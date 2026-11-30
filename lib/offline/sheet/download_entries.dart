@@ -41,7 +41,11 @@ List<DownloadEntry> downloadEntries(PlayerSession session) {
   if (video == null) return const [];
   final owner = detail?.owner ?? VideoOwner(mid: 0, name: video.owner ?? '', face: '');
   final season = detail?.season;
-  final collection = season == null ? null : OfflineCollection(id: season.id, title: season.title);
+  final sections = season?.sections ?? const <SeasonSection>[];
+  // The episode's place across the 合集's sections, which 离线缓存 lists and plays the 合集's parts by.
+  OfflineCollection? collectionAt(int index) =>
+      season == null ? null : OfflineCollection(id: season.id, title: season.title, index: index < 0 ? null : index);
+  final place = [for (final section in sections) ...section.episodes].indexWhere((e) => e.bvid == video.bvid);
   final pages = video.pages.isNotEmpty ? video.pages : detail?.pages ?? const <VideoPage>[];
   final playing = session.part?.cid;
 
@@ -57,7 +61,7 @@ List<DownloadEntry> downloadEntries(PlayerSession session) {
     ownerFace: owner.face,
     page: page.page,
     partTitle: inParts ? page.part : null,
-    collection: collection,
+    collection: collectionAt(place),
   );
 
   if (session.episodesAreParts && pages.length > 1) {
@@ -71,9 +75,14 @@ List<DownloadEntry> downloadEntries(PlayerSession session) {
     ];
   }
   final section = _section(detail, video.bvid);
-  if (collection != null && section != null && section.episodes.isNotEmpty) {
+  if (season != null && section != null && section.episodes.isNotEmpty) {
+    var start = 0;
+    for (final other in sections) {
+      if (identical(other, section)) break;
+      start += other.episodes.length;
+    }
     return [
-      for (final episode in section.episodes)
+      for (final (index, episode) in section.episodes.indexed)
         DownloadEntry(
           request: OfflineRequest(
             bvid: episode.bvid,
@@ -85,7 +94,7 @@ List<DownloadEntry> downloadEntries(PlayerSession session) {
             ownerMid: owner.mid,
             ownerName: owner.name,
             ownerFace: owner.face,
-            collection: collection,
+            collection: collectionAt(start + index),
           ),
           title: episode.title,
           current: episode.bvid == video.bvid,

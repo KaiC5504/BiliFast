@@ -438,7 +438,8 @@ class DoneRow extends StatelessWidget {
   );
 }
 
-/// A 合集's or a video's finished parts (155): the first part's cover with the stack and count, the name, the size.
+/// A 收藏夹's, a 合集's or a video's finished parts (155): the first part's cover with the stack and count, the name,
+/// the size.
 class GroupRow extends StatelessWidget {
   const GroupRow({
     super.key,

@@ -17,8 +17,9 @@ import 'offline_shelf.dart';
 
 typedef _T = OfflineListTheme;
 
-/// A 合集's page (156), or a multi-part video's (no screenshot, the same with each part by its name): its finished
-/// parts, each playing on a tap; ☰ is edit mode. Once its last part is deleted it closes.
+/// A 合集's page (156), a 收藏夹's (no screenshot, a 合集's), or a multi-part video's (no screenshot, the same with each
+/// part by its name): its finished parts, each playing on a tap; ☰ is edit mode. Once its last part is deleted it
+/// closes.
 class OfflineGroupPage extends StatefulWidget {
   const OfflineGroupPage({super.key, required this.group, required this.title, this.library, this.skin, this.openItem});
 
