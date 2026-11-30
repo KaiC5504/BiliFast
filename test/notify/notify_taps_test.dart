@@ -11,6 +11,7 @@ import 'package:bilifast/home/recent_store.dart';
 import 'package:bilifast/notify/notify_host.dart';
 import 'package:bilifast/notify/notify_taps.dart';
 import 'package:bilifast/playback/playback_controller.dart';
+import 'package:bilifast/video/page_playback.dart' show RestoredPageRoute;
 import 'package:bilifast/video/video_route.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -321,6 +322,77 @@ void main() {
     navigator.currentState!.pop();
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('home')), findsOneWidget);
+  });
+
+  testWidgets('a tap reached from a post-frame callback, as the login page\'s retry is, opens with no other frame due',
+      (tester) async {
+    taps().start();
+    await mount(tester);
+    await tester.pumpAndSettle();
+    tester.binding.addPostFrameCallback((_) => host.tap(const NotifyLikes()));
+    tester.binding.scheduleFrame();
+    await tester.pumpAndSettle();
+    expect(pages.likes, 1);
+    expect(find.byKey(const ValueKey('likes')), findsOneWidget);
+  });
+
+  /// The small window's restore button: its kept page pushed back in place, as PagePlayback does on a return.
+  void restoreKeptPage() => unawaited(
+    navigator.currentState!.push(
+      RestoredPageRoute<void>(
+        builder: (_) => const SizedBox.expand(key: ValueKey('restored')),
+        settings: VideoRoute.pageSettings,
+      ),
+    ),
+  );
+
+  for (final restoreFirst in [false, true]) {
+    final moment = restoreFirst ? 'just after' : 'just before';
+
+    testWidgets('a like tap $moment the small window\'s page comes back opens over that page', (tester) async {
+      taps().start();
+      await mount(tester);
+      await tester.pumpAndSettle();
+      if (restoreFirst) restoreKeptPage();
+      host.tap(const NotifyLikes());
+      if (!restoreFirst) restoreKeptPage();
+      await tester.pumpAndSettle();
+      expect(pages.likes, 1);
+      expect(ModalRoute.of(tester.element(find.byKey(const ValueKey('likes'))))!.isCurrent, isTrue);
+      navigator.currentState!.pop();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('restored')), findsOneWidget, reason: 'the restored page stays under it');
+    });
+
+    testWidgets('a video tap $moment the small window\'s page comes back replaces that page', (tester) async {
+      taps().start();
+      await mount(tester);
+      await tester.pumpAndSettle();
+      if (restoreFirst) restoreKeptPage();
+      host.tap(const NotifyVideo(bvid: 'BV1tap'));
+      if (!restoreFirst) restoreKeptPage();
+      await tester.pumpAndSettle();
+      expect([for (final (how, route) in pages.videos) '$how ${route.bvid}'], ['replace BV1tap']);
+      expect(find.byKey(const ValueKey('restored'), skipOffstage: false), findsNothing);
+      expect(ModalRoute.of(tester.element(find.byKey(const ValueKey('video-BV1tap'))))!.isCurrent, isTrue);
+      navigator.currentState!.pop();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('home')), findsOneWidget);
+      expect(navigator.currentState!.canPop(), isFalse);
+    });
+  }
+
+  testWidgets('a navigator gone before the tap\'s frame ends opens nothing, and says so', (tester) async {
+    taps().start();
+    await mount(tester);
+    await tester.pumpAndSettle();
+    host.tap(const NotifyLikes());
+    await tester.pumpWidget(const SizedBox());
+    expect(pages.likes, 0);
+    expect(logged('notify open'), isEmpty);
+    expect(logged('notify not opened'), [
+      {'kind': 'likes', 'reason': 'navigator gone'},
+    ]);
   });
 
   testWidgets('a post\'s route opens the post', (tester) async {

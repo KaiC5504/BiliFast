@@ -122,9 +122,14 @@ class NotifyTaps {
       return;
     }
     // A return with the small window up pushes its kept page back in the same moment; a frame first lets that page
-    // show, so the tap's page covers or replaces it instead of landing under it.
+    // show, so the tap's page covers or replaces it instead of landing under it. Reached from a post-frame callback
+    // (the login's retry), endOfFrame schedules no frame of its own.
+    WidgetsBinding.instance.ensureVisualUpdate();
     await WidgetsBinding.instance.endOfFrame;
-    if (!navigator.mounted) return;
+    if (!navigator.mounted) {
+      _logger.info(LogCategory.app, 'notify not opened', {'kind': kind, 'reason': 'navigator gone'});
+      return;
+    }
     _logger.info(LogCategory.app, 'notify open', {'kind': kind});
     _show(navigator, route);
   }

@@ -32,7 +32,8 @@ final class PlayerHostView: UIView, AVPictureInPictureControllerDelegate {
   /// Dart's answer to the one restore it hears of per window: the restore button and a return to the app can both ask,
   /// and a second ask would push a kept page twice.
   private var restoreAnswer: Bool?
-  /// willStart until didStart: a stop asked for then may never reach didStop.
+  /// willStart until didStart: a stop asked for then may never land, so a return closes the window only once it has
+  /// started.
   private var starting = false
   /// From a stop's first sign (willStop, AVKit's restore, a return's stop) until didStop.
   private var stopUnderWay = false
@@ -79,9 +80,9 @@ final class PlayerHostView: UIView, AVPictureInPictureControllerDelegate {
     videoView.isUserInteractionEnabled = false
     playerLayer.videoGravity = Self.gravity(for: fit)
     addSubview(videoView)
-    // UIScene's, this being a scene app (UIApplication's are summed up from them); from any scene, as there is one and
-    // a kept page's view has no window to name it. willEnterForeground is posted only on the way back from the
-    // background, so pulling Control Center or Notification Center over the app closes nothing.
+    // UIScene's notifications, as this is a scene app (UIApplication's are derived from them); object nil, as there is
+    // one scene and a kept page's view has no window to name it. willEnterForeground is posted only on the way back
+    // from the background, so pulling Control Center or Notification Center over the app closes nothing.
     let center = NotificationCenter.default
     lifecycle = [
       center.addObserver(forName: UIScene.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
@@ -137,7 +138,7 @@ final class PlayerHostView: UIView, AVPictureInPictureControllerDelegate {
   /// over between this and the activation), so the tap's page opens over the restored one rather than under it.
   private func cameBack() {
     guard let pip, !stopUnderWay, starting || pip.isPictureInPictureActive else { return }
-    // Dart asked for this window to stop (one asked while it was starting can be dropped): it hears of no restore.
+    // Not after a stop Dart asked for (one asked while starting may have been dropped): then it hears of no restore.
     if !stopping { _ = askRestore() }
     closeWhenActive = true
   }
@@ -205,8 +206,8 @@ final class PlayerHostView: UIView, AVPictureInPictureControllerDelegate {
       completion(window != nil)
       return
     }
-    // After a return Dart was asked as the app came back, and that answer holds: the page it pushed since has turned
-    // restorable off.
+    // After a return Dart was already asked as the app came back; asking again would say no, since the page it pushed
+    // has turned restorable off.
     let comingBack = askRestore()
     if window != nil {
       completion(true)

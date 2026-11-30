@@ -825,6 +825,21 @@ void main() {
     await back(tester);
   });
 
+  testWidgets('a kept page whose restore finds no navigator still ends the small window at once', (tester) async {
+    await host(tester);
+    final first = await open(tester, const VideoRoute(bvid: bv, cid: p1, start: 0));
+    await popIntoPip(tester, first);
+    expect(services.pipKeeper.kept, isNotNull);
+    await tester.pumpWidget(const SizedBox());
+    expect(services.navigator.currentState, isNull);
+    first.calls.clear();
+    first.emit(const PictureInPictureRestore());
+    await tester.pump();
+    expect(first.calls, ['restorable false'], reason: 'refused, so the window does not wait for a page');
+    services.pipKeeper.release();
+    await tester.pump();
+  });
+
   testWidgets('with 后台听视频 off, a page made after the app went to the background pauses its load once it plays',
       (tester) async {
     prefs.backgroundListen = false;
