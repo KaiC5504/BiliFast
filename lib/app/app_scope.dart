@@ -31,6 +31,7 @@ import '../message/message_prefs.dart';
 import '../notify/notify_host.dart';
 import '../offline/fake_offline_library.dart';
 import '../offline/offline_library.dart';
+import '../offline/offline_prefs.dart';
 import '../playback/codec_memory.dart';
 import '../playback/playback_controller.dart';
 import '../playback/shared_engine.dart';
@@ -230,6 +231,7 @@ class AppServices {
     LoginGate? loginGate,
     PipKeeper? pipKeeper,
     OfflineLibrary? offline,
+    OfflinePrefs? offlinePrefs,
     SideloadModel? sideload,
     AppIconHost? appIcons,
     IconNotice? iconNotice,
@@ -244,6 +246,7 @@ class AppServices {
        device = device ?? PlayerDevice.inWindow(),
        pipKeeper = pipKeeper ?? PipKeeper(),
        offline = offline ?? FakeOfflineLibrary(),
+       offlinePrefs = offlinePrefs ?? OfflinePrefs.memory(),
        sideload = sideload ?? SideloadModel.none(),
        appIcons = appIcons ?? MemoryAppIconHost(),
        iconNotice = iconNotice ?? IconNotice.memory(),
@@ -436,6 +439,9 @@ class AppServices {
 
   /// 离线缓存: the parts cached on the phone and their downloads.
   final OfflineLibrary offline;
+
+  /// 离线缓存设置 (`offline_prefs.json`).
+  final OfflinePrefs offlinePrefs;
 
   /// A sideloaded install's signature, updates and reminder; empty otherwise.
   final SideloadModel sideload;

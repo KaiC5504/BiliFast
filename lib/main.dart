@@ -43,6 +43,7 @@ import 'offline/fake_offline_library.dart';
 import 'offline/ios/ios_offline_host.dart';
 import 'offline/offline_host.dart';
 import 'offline/offline_library.dart';
+import 'offline/offline_prefs.dart';
 import 'playback/codec_memory.dart';
 import 'playback/playback_setup.dart';
 import 'playback/shared_engine.dart';
@@ -96,6 +97,7 @@ Future<void> main(List<String> args) async {
   final CodecMemory codecMemory;
   final MeProfileStore meProfile;
   final MessagePrefs messagePrefs;
+  final OfflinePrefs offlinePrefs;
   final AppearanceModel appearance;
   final FollowBaselines followBaselines;
   final HistoryOutbox historyOutbox;
@@ -112,6 +114,7 @@ Future<void> main(List<String> args) async {
     codecMemory = await CodecMemory.load(codecMemoryPath());
     meProfile = await MeProfileStore.load(supportFilePath('me.json'));
     messagePrefs = await MessagePrefs.load(supportFilePath('message_prefs.json'));
+    offlinePrefs = await OfflinePrefs.load(supportFilePath('offline_prefs.json'));
     appearance = await AppearanceModel.load(
       supportFilePath('appearance.json'),
       native: Platform.isIOS
@@ -212,6 +215,7 @@ Future<void> main(List<String> args) async {
     danmakuSettings: danmakuSettings,
     imageCache: imageCache,
     offline: offline,
+    offlinePrefs: offlinePrefs,
     sideload: sideload,
     appIcons: Platform.isIOS ? IosAppIconHost() : null,
     iconNotice: iconNotice,
