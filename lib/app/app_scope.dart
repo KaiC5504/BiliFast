@@ -1,6 +1,7 @@
 import 'appearance.dart';
 import 'dart:async';
 
+import 'package:bili_core/api.dart' show BiliClientVideo;
 import 'package:bili_core/devlog.dart';
 import 'package:bili_core/engine.dart' show NodeMode;
 import 'package:flutter/widgets.dart';
@@ -29,6 +30,9 @@ import '../message/message_api.dart';
 import '../message/message_model.dart';
 import '../message/message_prefs.dart';
 import '../notify/notify_host.dart';
+import '../offline/auto/fav_auto_cache.dart';
+import '../offline/auto/fav_auto_cache_api.dart';
+import '../offline/auto/fav_auto_cache_store.dart';
 import '../offline/fake_offline_library.dart';
 import '../offline/offline_library.dart';
 import '../offline/offline_prefs.dart';
@@ -232,6 +236,8 @@ class AppServices {
     PipKeeper? pipKeeper,
     OfflineLibrary? offline,
     OfflinePrefs? offlinePrefs,
+    FavAutoCacheStore? favAutoCacheStore,
+    this._favAutoCache,
     SideloadModel? sideload,
     AppIconHost? appIcons,
     IconNotice? iconNotice,
@@ -247,6 +253,7 @@ class AppServices {
        pipKeeper = pipKeeper ?? PipKeeper(),
        offline = offline ?? FakeOfflineLibrary(),
        offlinePrefs = offlinePrefs ?? OfflinePrefs.memory(),
+       favAutoCacheStore = favAutoCacheStore ?? FavAutoCacheStore.memory(),
        sideload = sideload ?? SideloadModel.none(),
        appIcons = appIcons ?? MemoryAppIconHost(),
        iconNotice = iconNotice ?? IconNotice.memory(),
@@ -313,6 +320,7 @@ class AppServices {
     _historyFlusher.dispose();
     _madeMessages?.dispose();
     _madeFollowBadge?.dispose();
+    _madeFavAutoCache?.dispose();
   }
 
   final AppEnvironment environment;
@@ -442,6 +450,27 @@ class AppServices {
 
   /// 离线缓存设置 (`offline_prefs.json`).
   final OfflinePrefs offlinePrefs;
+
+  /// What [favAutoCache] has seen and what waits to be queued (`fav_auto_cache.json`).
+  final FavAutoCacheStore favAutoCacheStore;
+
+  final FavAutoCache? _favAutoCache;
+  FavAutoCache? _madeFavAutoCache;
+
+  /// 收藏后自动缓存, made on first use over the page's and 我的收藏's calls; `main` starts it.
+  late final FavAutoCache favAutoCache =
+      _favAutoCache ??
+      (_madeFavAutoCache = FavAutoCache(
+        api: AppFavAutoCacheApi(
+          favourites: favouritesApi,
+          page: pageApi,
+          detail: (aid) => environment.client.videoDetail(aid: aid),
+        ),
+        library: offline,
+        prefs: offlinePrefs,
+        environment: environment,
+        store: favAutoCacheStore,
+      ));
 
   /// A sideloaded install's signature, updates and reminder; empty otherwise.
   final SideloadModel sideload;
