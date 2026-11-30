@@ -20,6 +20,7 @@ import 'disk/background_plan.dart';
 import 'disk/background_trials.dart';
 import 'disk/offline_entry.dart';
 import 'disk/offline_files.dart';
+import 'disk/wifi_gate.dart';
 import 'offline_host.dart';
 import 'offline_models.dart';
 
@@ -89,6 +90,7 @@ class DiskOfflineLibrary extends OfflineLibrary with WidgetsBindingObserver {
     required this.engine,
     required this.host,
     this.codecMemory,
+    this.wifiGate = OfflineWifiGate.open,
     BackgroundTrials? trials,
     Logger? logger,
     Future<Uint8List> Function(Uri url)? pictures,
@@ -119,6 +121,9 @@ class DiskOfflineLibrary extends OfflineLibrary with WidgetsBindingObserver {
   final Future<PlaybackEngine> Function() engine;
   final OfflineHost host;
   final CodecMemory? codecMemory;
+
+  /// 仅Wi-Fi下自动缓存: the parts 收藏后自动缓存 queued download only in the foreground on Wi-Fi while it is on.
+  final OfflineWifiGate wifiGate;
 
   /// How each way of downloading away did on this device (`trials.json`); it picks the way for the next trip.
   @override
@@ -207,6 +212,10 @@ class DiskOfflineLibrary extends OfflineLibrary with WidgetsBindingObserver {
   bool _handedOff = false;
   Future<void> _lifecycle = Future.value();
 
+  /// The [wifiGate]'s state as last followed, so its log line comes as it turns.
+  bool _gateWasClosed = false;
+  bool _gateHeard = false;
+
   _Continued _continued = _Continued.idle;
 
   /// Bumped by every request and every end, so what comes back for an older one is left alone.
@@ -264,14 +273,25 @@ class DiskOfflineLibrary extends OfflineLibrary with WidgetsBindingObserver {
 
   bool get _mayDownload => !_backgrounded || _graceRunning || _awayContinued;
 
-  /// Something is left to download: a part downloading, or one waiting that nothing holds back.
+  /// A part 收藏后自动缓存 queued, kept to the foreground by 仅Wi-Fi下自动缓存: the network can change while the app is
+  /// away, so it never goes to iOS's background session or continued processing.
+  bool _staysHome(_Part part) => wifiGate.wifiOnly && part.item.request.favFolder != null;
+
+  /// Away, or off Wi-Fi as last read (unknown included): such parts wait.
+  bool get _wifiGateClosed => wifiGate.wifiOnly && (_backgrounded || !wifiGate.onWifi);
+
+  bool _waitsForWifi(_Part part) => part.item.request.favFolder != null && _wifiGateClosed;
+
+  /// Something is left to download away from the app: a part downloading, or one waiting that nothing holds back.
   bool get _hasWork => _parts.values.any((part) {
+    if (_staysHome(part)) return false;
     final state = part.item.state;
     return state == OfflineState.downloading || (state == OfflineState.waiting && !_held);
   });
 
-  static bool _isQueued(_Part part) =>
-      part.item.state == OfflineState.waiting || part.item.state == OfflineState.downloading;
+  /// Waiting or downloading, and free to go on away from the app.
+  bool _isQueued(_Part part) =>
+      (part.item.state == OfflineState.waiting || part.item.state == OfflineState.downloading) && !_staysHome(part);
 
   @override
   Future<void> start() async {
@@ -295,6 +315,10 @@ class DiskOfflineLibrary extends OfflineLibrary with WidgetsBindingObserver {
     _sorted = null;
     _notifyNow();
     _track(refreshFreeSpace());
+    if (!_disposed) {
+      wifiGate.addListener(_followGate);
+      _gateHeard = true;
+    }
     // A launch iOS made in the background leaves the background session's transfers going until the app is opened.
     if (host.backgroundTransfers && await _launchedInBackground()) {
       _backgrounded = true;
@@ -512,15 +536,17 @@ class DiskOfflineLibrary extends OfflineLibrary with WidgetsBindingObserver {
     _held = false;
     await Future.wait([for (final part in added) _save(part)]);
     unawaited(_saveLibrary());
+    final forWifi = added.where(_waitsForWifi).length;
     logger.info(LogCategory.app, 'offline enqueued', {
       'parts': added.length,
       'ceiling': quality ?? 0,
       'cids': added.map((part) => part.cid).join(','),
+      if (forWifi > 0) 'waitForWifi': forWifi,
     });
     _notifyNow();
     _track(_savePicturesOf(added));
     _pump();
-    if (_continued == _Continued.running) _continuedParts.addAll(added.map((part) => part.cid));
+    if (_continued == _Continued.running) _continuedParts.addAll(added.where(_isQueued).map((part) => part.cid));
     _askContinued('enqueue');
   }
 
@@ -747,14 +773,54 @@ class DiskOfflineLibrary extends OfflineLibrary with WidgetsBindingObserver {
     if (!_started || _disposed || _held || !_mayDownload) return;
     var active = _parts.values.where((part) => part.item.state == OfflineState.downloading).length;
     if (active >= _concurrency) return;
-    final waiting = _parts.values.where((part) => part.item.state == OfflineState.waiting).toList()
-      ..sort((a, b) => a.item.addedAt.compareTo(b.item.addedAt));
+    final waiting =
+        _parts.values.where((part) => part.item.state == OfflineState.waiting && !_waitsForWifi(part)).toList()
+          ..sort((a, b) => a.item.addedAt.compareTo(b.item.addedAt));
     for (final part in waiting) {
       if (active >= _concurrency) break;
       active += 1;
       _setItem(part, part.item.copyWith(state: OfflineState.downloading, bps: 0, clearFailure: true));
       _launch(part);
     }
+  }
+
+  /// The setting or the network changed.
+  void _followGate() {
+    if (!_started || _disposed) return;
+    _holdForWifi();
+    _pump();
+    _maybeEndGrace();
+    _maybeEndContinued();
+  }
+
+  /// While the gate is closed the parts 收藏后自动缓存 queued go back to waiting, not failed and with no strike, the
+  /// engine keeping their bytes; [_pump] starts them once it opens. Logged as it turns, while any such part waits.
+  void _holdForWifi() {
+    final closed = _wifiGateClosed;
+    var stopped = 0;
+    if (closed) {
+      for (final part in _parts.values) {
+        if (part.item.state != OfflineState.downloading || part.item.request.favFolder == null) continue;
+        _halt(part);
+        _setItem(part, part.item.copyWith(state: OfflineState.waiting, bps: 0), notify: false);
+        stopped += 1;
+      }
+      if (stopped > 0) _notifyNow();
+    }
+    if (closed == _gateWasClosed) return;
+    _gateWasClosed = closed;
+    final waiting = _parts.values
+        .where((part) => part.item.state == OfflineState.waiting && part.item.request.favFolder != null)
+        .length;
+    if (waiting == 0) return;
+    logger.info(LogCategory.app, 'offline wifi gate', {
+      'open': !closed,
+      'wifiOnly': wifiGate.wifiOnly,
+      'wifi': wifiGate.onWifi,
+      'away': _backgrounded,
+      'stopped': stopped,
+      'waiting': waiting,
+    });
   }
 
   void _launch(_Part part) {
@@ -1439,6 +1505,7 @@ class DiskOfflineLibrary extends OfflineLibrary with WidgetsBindingObserver {
   void _beginLeaving() {
     if (_backgrounded || !_started) return;
     _backgrounded = true;
+    _holdForWifi();
     // Gone again before the return came round: the trip goes on.
     _trip
       ?..endedAt = null
@@ -1751,6 +1818,7 @@ class DiskOfflineLibrary extends OfflineLibrary with WidgetsBindingObserver {
     _closeTrip(results, takeBackFailed: takeBackFailed);
     _handedOff = false;
     _held = false;
+    _holdForWifi();
     for (final part in _parts.values) {
       part.bytesBeforeHandOff = null;
       if (part.item.state == OfflineState.downloading && !part.running) _launch(part);
@@ -1943,7 +2011,7 @@ class DiskOfflineLibrary extends OfflineLibrary with WidgetsBindingObserver {
   static const _continuedTitle = '离线缓存';
 
   /// The one video left, or how many are.
-  static String _continuedSubtitle(Iterable<_Part> parts) {
+  String _continuedSubtitle(Iterable<_Part> parts) {
     final left = parts.where(_isQueued).toList();
     return left.length == 1 ? left.single.item.request.title : '还剩 ${left.length} 个视频';
   }
@@ -1977,7 +2045,10 @@ class DiskOfflineLibrary extends OfflineLibrary with WidgetsBindingObserver {
   /// Sends the Live Activity the task's progress when it moved, and ends the task once nothing is left.
   void _continuedTick() {
     if (_continued != _Continued.running) return;
-    _continuedParts.removeWhere((cid) => !_parts.containsKey(cid));
+    _continuedParts.removeWhere((cid) {
+      final part = _parts[cid];
+      return part == null || _staysHome(part);
+    });
     _continuedParts.addAll(_parts.values.where(_isQueued).map((part) => part.cid));
     if (_maybeEndContinued()) return;
     final parts = [for (final cid in _continuedParts) ?_parts[cid]];
@@ -2230,6 +2301,7 @@ class DiskOfflineLibrary extends OfflineLibrary with WidgetsBindingObserver {
   void dispose() {
     _disposed = true;
     if (_started) WidgetsBinding.instance.removeObserver(this);
+    if (_gateHeard) wifiGate.removeListener(_followGate);
     _notifyTimer?.cancel();
     for (final part in _parts.values) {
       part.refresh?.cancel();

@@ -41,6 +41,7 @@ import 'notify/notify_host.dart';
 import 'notify/notify_taps.dart';
 import 'offline/auto/fav_auto_cache.dart';
 import 'offline/auto/fav_auto_cache_store.dart';
+import 'offline/disk/wifi_gate.dart';
 import 'offline/fake_offline_library.dart';
 import 'offline/ios/ios_offline_host.dart';
 import 'offline/offline_host.dart';
@@ -187,6 +188,7 @@ Future<void> main(List<String> args) async {
               engine: engine.lease,
               host: Platform.isIOS ? IosOfflineHost() : const NoOfflineHost(),
               codecMemory: codecMemory,
+              wifiGate: OfflineWifiGate.settings(prefs: offlinePrefs, network: AutoplayPolicy.shared),
             );
   // The Mac's development installs carry a profile too, so they pass `--dart-define=DEV_INSTALL=true` to skip it.
   final SideloadModel sideload = Platform.isIOS && !const bool.fromEnvironment('DEV_INSTALL')
