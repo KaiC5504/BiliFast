@@ -39,6 +39,8 @@ import 'message/message_prefs.dart';
 import 'notify/ios/ios_notify_host.dart';
 import 'notify/notify_host.dart';
 import 'notify/notify_taps.dart';
+import 'offline/auto/fav_auto_cache.dart';
+import 'offline/auto/fav_auto_cache_store.dart';
 import 'offline/fake_offline_library.dart';
 import 'offline/ios/ios_offline_host.dart';
 import 'offline/offline_host.dart';
@@ -98,6 +100,7 @@ Future<void> main(List<String> args) async {
   final MeProfileStore meProfile;
   final MessagePrefs messagePrefs;
   final OfflinePrefs offlinePrefs;
+  final FavAutoCacheStore favAutoCacheStore;
   final AppearanceModel appearance;
   final FollowBaselines followBaselines;
   final HistoryOutbox historyOutbox;
@@ -115,6 +118,7 @@ Future<void> main(List<String> args) async {
     meProfile = await MeProfileStore.load(supportFilePath('me.json'));
     messagePrefs = await MessagePrefs.load(supportFilePath('message_prefs.json'));
     offlinePrefs = await OfflinePrefs.load(supportFilePath('offline_prefs.json'));
+    favAutoCacheStore = await FavAutoCacheStore.load(supportFilePath('fav_auto_cache.json'));
     appearance = await AppearanceModel.load(
       supportFilePath('appearance.json'),
       native: Platform.isIOS
@@ -216,6 +220,7 @@ Future<void> main(List<String> args) async {
     imageCache: imageCache,
     offline: offline,
     offlinePrefs: offlinePrefs,
+    favAutoCacheStore: favAutoCacheStore,
     sideload: sideload,
     appIcons: Platform.isIOS ? IosAppIconHost() : null,
     iconNotice: iconNotice,
@@ -237,7 +242,14 @@ Future<void> main(List<String> args) async {
   );
   // Only the cache read is awaited, so the first frame has the theme; the check runs on.
   await services.skin.start();
-  unawaited(offline.start());
+  final offlineStarted = offline.start();
+  unawaited(offlineStarted);
+  // The PC's real login is only for checking APIs, so there it reads no favourites; `--fake-account` reads the fake
+  // account's favourites and folders, and only the view goes out, logged out as the page's own does.
+  if (Platform.isIOS || fakeAccount) {
+    FavAutoCache.shared = services.favAutoCache;
+    services.favAutoCache.start(ready: offlineStarted);
+  }
   unawaited(sideload.start());
   NotifyTaps(host: services.notify, navigator: services.navigator).start();
   appearance
