@@ -121,6 +121,10 @@ class NotifyTaps {
       });
       return;
     }
+    // A return with the small window up pushes its kept page back in the same moment; a frame first lets that page
+    // show, so the tap's page covers or replaces it instead of landing under it.
+    await WidgetsBinding.instance.endOfFrame;
+    if (!navigator.mounted) return;
     _logger.info(LogCategory.app, 'notify open', {'kind': kind});
     _show(navigator, route);
   }

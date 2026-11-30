@@ -813,7 +813,7 @@ void main() {
     expect(playback.live, 0);
   });
 
-  testWidgets('a restore the keeper refuses ends the small window at once', (tester) async {
+  testWidgets('a restore for a page that never left changes nothing: the window flies back into it', (tester) async {
     await host(tester);
     final first = await open(tester, const VideoRoute(bvid: bv, cid: p1, start: 0));
     first.emit(const PictureInPictureChanged(true));
@@ -821,7 +821,7 @@ void main() {
     first.calls.clear();
     first.emit(const PictureInPictureRestore());
     await tester.pump();
-    expect(first.calls, ['restorable false'], reason: 'its page never left, so nothing is kept to restore');
+    expect(first.calls, isEmpty, reason: 'a return to the app restores through here while the page still shows it');
     await back(tester);
   });
 

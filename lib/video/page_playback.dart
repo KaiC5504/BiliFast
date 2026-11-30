@@ -328,6 +328,8 @@ class PagePlayback extends ChangeNotifier implements KeptPlayback {
   void _restore() {
     final keeper = _services.pipKeeper;
     if (keeper.restore(this)) return;
+    // A return to the app closes the window through here too, while this page still shows the video.
+    if (!identical(keeper.kept, this) && !_closed) return;
     final reason = !identical(keeper.kept, this) ? 'not kept' : (_closed ? 'closed' : 'no navigator');
     Logger.shared.warn(LogCategory.ui, 'restore refused', {'bvid': _bvid, 'reason': reason});
     final controller = _controller;
