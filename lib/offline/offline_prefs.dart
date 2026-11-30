@@ -4,8 +4,7 @@ import 'dart:io';
 import 'package:bili_core/devlog.dart';
 import 'package:flutter/foundation.dart';
 
-/// 离线缓存设置, kept on the phone as a small JSON file in the support folder (`offline_prefs.json`). It notifies on
-/// every change.
+/// 离线缓存设置, kept on the phone as a small JSON file in the support folder (`offline_prefs.json`).
 class OfflinePrefs extends ChangeNotifier {
   OfflinePrefs._(this._path, this._autoCacheFavourites, this._autoCacheWifiOnly, this._logger);
 
@@ -54,47 +53,61 @@ class OfflinePrefs extends ChangeNotifier {
   /// 仅Wi-Fi下自动缓存: favourites found on mobile data wait for Wi-Fi.
   bool get autoCacheWifiOnly => _autoCacheWifiOnly;
 
-  /// Sets 收藏后自动缓存 and saves it; throws when the write fails (logged), the value kept in memory all the same.
+  /// Sets 收藏后自动缓存 and saves it. When the write fails (logged) the old value, the one the next launch reads,
+  /// comes back, notified, and it throws.
   Future<void> setAutoCacheFavourites(bool value) {
     if (value == _autoCacheFavourites) return Future.value();
     _autoCacheFavourites = value;
-    return _changed();
+    return _changed(() {
+      if (_autoCacheFavourites != value) return false;
+      _autoCacheFavourites = !value;
+      return true;
+    });
   }
 
   /// Sets 仅Wi-Fi下自动缓存 and saves it, as [setAutoCacheFavourites].
   Future<void> setAutoCacheWifiOnly(bool value) {
     if (value == _autoCacheWifiOnly) return Future.value();
     _autoCacheWifiOnly = value;
-    return _changed();
+    return _changed(() {
+      if (_autoCacheWifiOnly != value) return false;
+      _autoCacheWifiOnly = !value;
+      return true;
+    });
   }
 
-  Future<void> _changed() {
+  /// [undo] puts the old value back after a failed write, unless a later change already replaced it.
+  Future<void> _changed(bool Function() undo) {
     notifyListeners();
     final path = _path;
     if (path == null) return Future.value();
-    final text = jsonEncode({'autoCacheFavourites': _autoCacheFavourites, 'autoCacheWifiOnly': _autoCacheWifiOnly});
-    // One write after another, so an older state never lands last; a failed one doesn't stop the next.
-    final write = _writing.then((_) => _write(path, text));
+    // One write after another, each of the values as it starts, so an older state never lands last and a value put
+    // back isn't written by the next; a failed one doesn't stop the next.
+    final write = _writing.then((_) => _write(path, undo));
     _writing = write.then((_) {}, onError: (Object _) {});
     return write;
   }
 
-  Future<void> _write(String path, String text) async {
+  Future<void> _write(String path, bool Function() undo) async {
     try {
       await File(path).parent.create(recursive: true);
       final temporary = File('$path.tmp');
-      await temporary.writeAsString(text, flush: true);
+      await temporary.writeAsString(
+        jsonEncode({'autoCacheFavourites': _autoCacheFavourites, 'autoCacheWifiOnly': _autoCacheWifiOnly}),
+        flush: true,
+      );
       await temporary.rename(path);
     } catch (error) {
       _logger.warn(LogCategory.app, 'offline prefs not saved', {'error': _reason(error)});
+      if (undo()) notifyListeners();
       rethrow;
     }
   }
 
-  /// The error without the text that failed: a FormatException's toString quotes it.
+  /// The error without the text that failed (a FormatException's toString quotes it) or a path.
   static String _reason(Object error) => switch (error) {
     FormatException(:final message) => message,
-    FileSystemException(:final message, :final osError) => osError == null ? message : '$message: $osError',
+    FileSystemException(:final osError?) => 'os error ${osError.errorCode}',
     _ => '${error.runtimeType}',
   };
 

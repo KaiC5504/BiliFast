@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 
 import 'package:bili_core/api.dart';
 import 'package:bili_core/devlog.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../app/app_environment.dart';
+import '../../device/ios/device_api.g.dart';
 import '../../settings/autoplay_policy.dart';
 import '../offline_library.dart';
 import '../offline_models.dart';
@@ -14,14 +16,16 @@ import 'fav_auto_cache_store.dart';
 import 'favourite_parts.dart';
 
 /// 收藏后自动缓存 (离线缓存设置): a video favourited while the switch is on goes into 离线缓存, every part at the 缓存
-/// sheet's default quality, under the folder it was favourited to. One favourited on the video page is queued at
-/// once; one favourited elsewhere (the official app, the website) is found by a sync of 视频's first page at launch,
-/// on a return to the app at most once per [returnGap], and when the switch goes on. The first sync after the switch
-/// goes on only notes what 视频 lists, so favourites from before it are never queued. With 仅Wi-Fi下自动缓存 nothing
-/// is queued off Wi-Fi (an unknown network may be mobile data): what is found waits in the store for a sync on Wi-Fi.
+/// sheet's default quality. One favourited on the video page is queued at once, under the folder it was added to; one
+/// favourited elsewhere (the official app, the website) is found by a sync of 视频's first page at launch, on a return
+/// to the app at most once per [returnGap], when the switch goes on, and on a login, and goes under the first folder
+/// holding it. The first sync after the switch goes on only notes what 视频 lists, so favourites from before it are
+/// never queued. With 仅Wi-Fi下自动缓存 nothing is queued off Wi-Fi (an unknown network may be mobile data): what is
+/// found waits in the store, and Wi-Fi coming back queues it.
 ///
 /// One run at a time and nothing asked again in a loop: -101 stops the account's runs until a login, risk control holds
-/// every run for [riskHold], and any other failure leaves the rest for the next sync. Logged out it asks nothing.
+/// every run for [riskHold] (across launches), and any other failure leaves the rest for the next sync. Logged out it
+/// asks nothing.
 class FavAutoCache {
   FavAutoCache({
     required this.api,
@@ -30,11 +34,13 @@ class FavAutoCache {
     required this.environment,
     FavAutoCacheStore? store,
     Future<bool?> Function()? onCellular,
+    AutoplayPolicy? network,
     DateTime Function()? now,
     this.returnGap = const Duration(minutes: 10),
     Logger? logger,
   }) : store = store ?? FavAutoCacheStore.memory(),
-       _onCellular = onCellular ?? _policyCellular,
+       _onCellular = onCellular ?? _askNetwork,
+       _network = network ?? AutoplayPolicy.shared,
        _now = now ?? DateTime.now,
        _logger = logger ?? Logger.shared;
 
@@ -47,7 +53,12 @@ class FavAutoCache {
   final AppEnvironment environment;
   final FavAutoCacheStore store;
   final Duration returnGap;
+
+  /// True on mobile data, false on Wi-Fi, null with no network; a throw is a network that couldn't be read.
   final Future<bool?> Function() _onCellular;
+
+  /// Heard for Wi-Fi coming back.
+  final AutoplayPolicy _network;
   final DateTime Function() _now;
   final Logger _logger;
 
@@ -68,11 +79,11 @@ class FavAutoCache {
   /// Every run waits for the one before; the first waits for the library to start.
   Future<void> _tail = Future.value();
 
-  /// Bumped when the switch turns, so a run going stops before it queues more.
+  /// Bumped when the switch turns, so a run under way stops before it queues more.
   int _generation = 0;
   ({int generation, int mid, Future<void> done})? _syncing;
+  Future<void>? _wifiDrain;
   DateTime? _lastSync;
-  DateTime? _heldUntil;
 
   /// The account whose -101 stopped every run, until the next login.
   int? _stoppedFor;
@@ -81,14 +92,18 @@ class FavAutoCache {
   bool _wifiOnly = true;
   Account _account = const AccountUnknown();
 
-  static Future<bool?> _policyCellular() async {
-    final policy = AutoplayPolicy.shared;
-    await policy.refresh();
-    return policy.onCellular;
+  /// Asked each time rather than read from [AutoplayPolicy], which keeps its last reading when a read fails.
+  static Future<bool?> _askNetwork() async {
+    if (!Platform.isIOS) return false;
+    return switch (await DeviceHostApi().network()) {
+      NativeNetwork.cellular => true,
+      NativeNetwork.wifi => false,
+      NativeNetwork.none => null,
+    };
   }
 
-  /// Follows the switch, the account and the app's returns, and syncs once [ready] (the library's start) is done.
-  /// Called once at launch; again does nothing. Before it nothing is asked or queued.
+  /// Follows the switch, the account, the network and the app's returns, and syncs once [ready] (the library's start)
+  /// is done. Called once at launch; again does nothing. Before it nothing is asked or queued.
   void start({Future<void>? ready}) {
     if (_started || _disposed) return;
     _started = true;
@@ -98,8 +113,16 @@ class FavAutoCache {
     prefs.addListener(_prefsChanged);
     environment.addListener(_accountChanged);
     environment.logins.addListener(_loginMade);
+    _network.addListener(_networkChanged);
     WidgetsBinding.instance.addObserver(_foreground);
-    _tail = (ready ?? Future<void>.value()).then((_) {}, onError: (Object _) {});
+    _tail = (ready ?? Future<void>.value()).then(
+      (_) {},
+      onError: (Object error, StackTrace stack) {
+        _logger.warn(LogCategory.app, 'fav auto cache library not started', {'error': '${error.runtimeType}'});
+        // Listening marks it handled; passed on, it still reaches the crash log as main's unawaited start did.
+        Zone.current.handleUncaughtError(error, stack);
+      },
+    );
     unawaited(sync(force: true));
   }
 
@@ -147,6 +170,18 @@ class FavAutoCache {
       return;
     }
     if (!_current(mid, generation)) return;
+    if (page.items.isEmpty && (page.listed > 0 || page.total > 0)) {
+      // Not 视频's list (收藏's, when the tabs named no 视频): taken as a baseline, every favourite 视频 lists later
+      // would look new. The tab is asked again next time.
+      _tabId = null;
+      _logger.warn(LogCategory.app, 'fav auto cache not read', {
+        'reason': 'no videos',
+        'listed': page.listed,
+        'total': page.total,
+      });
+      await _drain(mid, generation);
+      return;
+    }
     final aids = [for (final item in page.items) item.aid];
     if (!store.baselined(mid)) {
       store.baseline(mid, aids, more: page.hasMore);
@@ -207,9 +242,11 @@ class FavAutoCache {
               if (entry.aid == only) entry,
           ];
     if (batch.isEmpty) return;
-    if (prefs.autoCacheWifiOnly && !await _onWifi()) {
-      _logger.info(LogCategory.app, 'fav auto cache waits for wifi', {'waiting': waiting.length});
-      return;
+    if (prefs.autoCacheWifiOnly) {
+      if (await _notWifi() case final network?) {
+        _logger.info(LogCategory.app, 'fav auto cache waits for wifi', {'waiting': waiting.length, 'network': network});
+        return;
+      }
     }
     for (final entry in batch) {
       if (!_current(mid, generation)) return;
@@ -217,12 +254,17 @@ class FavAutoCache {
     }
   }
 
-  Future<bool> _onWifi() async {
+  /// Null on Wi-Fi; otherwise `cellular`, `none`, or `unknown` when the network couldn't be read.
+  Future<String?> _notWifi() async {
     try {
-      return await _onCellular() == false;
+      return switch (await _onCellular()) {
+        false => null,
+        true => 'cellular',
+        null => 'none',
+      };
     } catch (error) {
       _logger.warn(LogCategory.app, 'fav auto cache network unknown', {'error': '${error.runtimeType}'});
-      return false;
+      return 'unknown';
     }
   }
 
@@ -295,12 +337,11 @@ class FavAutoCache {
       return true;
     }
     if (_refused(mid, error)) return false;
-    // An answer that refuses this one favourite would refuse it every time; a lost connection says nothing about it.
-    if (error is BiliAPIError || error is BiliDecodingError) {
-      if (store.refused(mid, entry.aid) >= maxTries) {
-        store.done(mid, entry.aid);
-        _dropped(entry.aid, 'refused');
-      }
+    // A lost connection says nothing about this favourite; anything else may fail it every time.
+    if (error is! BiliNetworkError && store.refused(mid, entry.aid) >= maxTries) {
+      // Seen too, or a sync would find it again with no tries counted.
+      _finish(mid, entry.aid);
+      _dropped(entry.aid, 'refused');
     }
     return false;
   }
@@ -318,7 +359,7 @@ class FavAutoCache {
       return true;
     }
     if (error case BiliAPIError(code: -352 || -412) || BiliHTTPError(status: 412)) {
-      _heldUntil = _now().add(riskHold);
+      store.hold(_now().add(riskHold));
       _logger.warn(LogCategory.app, 'fav auto cache held', {'hours': riskHold.inHours});
       return true;
     }
@@ -338,8 +379,13 @@ class FavAutoCache {
   bool _current(int mid, int generation) {
     if (_disposed || generation != _generation || !prefs.autoCacheFavourites || !_loggedInAs(mid)) return false;
     if (_stoppedFor == mid) return false;
-    final until = _heldUntil;
-    return until == null || !_now().isBefore(until);
+    final until = store.heldUntil;
+    if (until == null) return true;
+    final left = until.difference(_now());
+    if (left <= Duration.zero) return true;
+    // Longer than a hold lasts only when the clock went back since: held a hold's length from now, not for good.
+    if (left > riskHold) store.hold(_now().add(riskHold));
+    return false;
   }
 
   Future<void> _serial(Future<void> Function() run) {
@@ -383,6 +429,23 @@ class FavAutoCache {
     }
   }
 
+  void _networkChanged() {
+    if (_network.onCellular != false || !prefs.autoCacheWifiOnly || _wifiDrain != null) return;
+    final mid = environment.mid;
+    if (mid == null || store.waiting(mid).isEmpty || !_current(mid, _generation)) return;
+    // A sync on its way drains them anyway.
+    if (_syncing case (:final generation, mid: final asked, done: _) when generation == _generation && asked == mid) {
+      return;
+    }
+    _logger.info(LogCategory.app, 'fav auto cache on wifi', {'waiting': store.waiting(mid).length});
+    final generation = _generation;
+    late final Future<void> done;
+    done = _serial(() => _drain(mid, generation)).whenComplete(() {
+      if (identical(_wifiDrain, done)) _wifiDrain = null;
+    });
+    _wifiDrain = done;
+  }
+
   void _accountChanged() {
     final now = environment.account;
     final was = _account;
@@ -416,11 +479,11 @@ class FavAutoCache {
     prefs.removeListener(_prefsChanged);
     environment.removeListener(_accountChanged);
     environment.logins.removeListener(_loginMade);
+    _network.removeListener(_networkChanged);
     WidgetsBinding.instance.removeObserver(_foreground);
   }
 }
 
-/// A return to the app.
 class _Foreground with WidgetsBindingObserver {
   _Foreground(this._resumed);
 

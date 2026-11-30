@@ -70,15 +70,46 @@ void main() {
       expect(store.seen(1, FavAutoCacheStore.seenLimit + 5), isTrue);
     });
 
-    test('clear drops every account', () async {
+    test('waiting favourites are capped, the oldest dropped first and logged', () {
+      final store = FavAutoCacheStore.memory(logger: logger);
+      for (var aid = 1; aid <= FavAutoCacheStore.waitingLimit + 2; aid++) {
+        store.wait(1, FavWaiting(aid: aid), seen: true);
+      }
+      final waiting = store.waiting(1).map((entry) => entry.aid);
+      expect(waiting, hasLength(FavAutoCacheStore.waitingLimit));
+      expect(waiting.first, 3);
+      expect(waiting.last, FavAutoCacheStore.waitingLimit + 2);
+      expect(store.seen(1, 1), isTrue, reason: 'dropped, it is still no new favourite');
+      final dropped = sink.events.where((event) => event.msg == 'fav auto cache waiting dropped');
+      expect(dropped.map((event) => event.f['count']), const [LogInt(1), LogInt(1)]);
+    });
+
+    test('clear drops every account and keeps a hold', () async {
       final store = await FavAutoCacheStore.load(path, logger: logger);
+      final until = DateTime(2026, 11, 30, 18);
       store
         ..baseline(1, [11])
+        ..hold(until)
         ..clear();
       await store.settle();
       final again = await FavAutoCacheStore.load(path, logger: logger);
       expect(again.baselined(1), isFalse);
       expect(again.seen(1, 11), isFalse);
+      expect(again.heldUntil, until);
+    });
+
+    test('a hold is kept across launches beside the accounts', () async {
+      final store = await FavAutoCacheStore.load(path, logger: logger);
+      final until = DateTime(2026, 11, 30, 18);
+      store
+        ..hold(until)
+        ..baseline(1, [11]);
+      await store.settle();
+      final again = await FavAutoCacheStore.load(path, logger: logger);
+      expect(again.heldUntil, until);
+      expect(again.baselined(1), isTrue);
+      expect(sink.events.map((event) => event.msg), isNot(contains('fav auto cache store entries ignored')));
+      expect((await FavAutoCacheStore.load(null, logger: logger)).heldUntil, isNull);
     });
 
     test('an unreadable file is set aside and the store starts empty', () async {

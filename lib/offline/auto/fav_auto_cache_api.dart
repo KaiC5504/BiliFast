@@ -19,7 +19,8 @@ abstract interface class FavAutoCacheApi {
   Future<VideoDetail> video({required int aid});
 }
 
-/// Over the app's own APIs, so a `--fake-account` run answers from their fakes.
+/// Over the app's own APIs, so a `--fake-account` run reads the fakes' favourites and folders; the view still goes
+/// out, logged out.
 class AppFavAutoCacheApi implements FavAutoCacheApi {
   AppFavAutoCacheApi({required this.favourites, required this.page, required this.detail});
 

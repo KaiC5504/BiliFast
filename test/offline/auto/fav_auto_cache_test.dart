@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:bili_core/api.dart';
 import 'package:bili_core/devlog.dart';
@@ -8,6 +9,8 @@ import 'package:bilifast/offline/auto/fav_auto_cache_store.dart';
 import 'package:bilifast/offline/fake_offline_library.dart';
 import 'package:bilifast/offline/offline_models.dart';
 import 'package:bilifast/offline/offline_prefs.dart';
+import 'package:bilifast/settings/autoplay_policy.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -23,6 +26,8 @@ void main() {
   late FavAutoCacheStore store;
   late DateTime clock;
   late bool? cellular;
+  Object? networkUnread;
+  late AutoplayPolicy network;
   late MemorySink sink;
   late Logger logger;
 
@@ -33,6 +38,8 @@ void main() {
     environment = TestEnvironment();
     clock = DateTime(2026, 11, 30, 12);
     cellular = false;
+    networkUnread = null;
+    network = AutoplayPolicy.fixed();
     sink = MemorySink();
     logger = Logger(session: 'test')..add(sink);
     store = FavAutoCacheStore.memory(logger: logger);
@@ -45,7 +52,11 @@ void main() {
       prefs: prefs,
       environment: environment,
       store: store,
-      onCellular: () async => cellular,
+      onCellular: () async {
+        if (networkUnread case final error?) throw error;
+        return cellular;
+      },
+      network: network,
       now: () => clock,
       logger: logger,
     );
@@ -79,6 +90,19 @@ void main() {
       api.favourite(aid);
     }
   }
+
+  Future<void> later(FavAutoCache cache) async {
+    clock = clock.add(const Duration(minutes: 11));
+    backToApp();
+    await cache.settle();
+  }
+
+  List<String> videoCalls() => [
+    for (final call in api.calls)
+      if (call.startsWith('video ')) call,
+  ];
+
+  LogEvent line(String msg) => sink.events.singleWhere((event) => event.msg == msg);
 
   group('the baseline', () {
     test('the first sync notes what 视频 lists and queues nothing', () async {
@@ -149,6 +173,67 @@ void main() {
       await prefs.setAutoCacheFavourites(true);
       await cache.settle();
       expect(api.calls, ['videosTab', 'latest', 'latest']);
+    });
+
+    test(
+      'a page listing no videos is no baseline: the tab is asked again, and 视频\'s favourites then aren\'t queued',
+      () async {
+        api.nonVideos = 3;
+        final cache = make();
+        await cache.settle();
+        expect(store.baselined(1), isFalse);
+        expect(line('fav auto cache not read').f, {
+          'reason': const LogString('no videos'),
+          'listed': const LogInt(3),
+          'total': const LogInt(3),
+        });
+
+        api
+          ..nonVideos = 0
+          ..favourite(1001)
+          ..favourite(1002);
+        await later(cache);
+        expect(api.calls, ['videosTab', 'latest', 'videosTab', 'latest']);
+        expect(store.baselined(1), isTrue);
+        expect(library.enqueued, isEmpty, reason: 'favourited before the first read of 视频');
+
+        api.favourite(1003);
+        await later(cache);
+        expect(queuedAids(), [1003]);
+      },
+    );
+
+    test('a baselined account queues nothing from a page listing no videos', () async {
+      baselined([1000]);
+      api
+        ..unfavourite(1000)
+        ..nonVideos = 2;
+      final cache = make();
+      await cache.settle();
+      expect(api.calls, ['videosTab', 'latest']);
+      expect(store.waiting(1), isEmpty);
+      expect(library.enqueued, isEmpty);
+    });
+
+    test('an empty 视频 is a baseline: everything after it is new', () async {
+      final cache = make();
+      await cache.settle();
+      expect(store.baselined(1), isTrue);
+      api.favourite(1001);
+      await later(cache);
+      expect(queuedAids(), [1001]);
+    });
+
+    test('a library that fails to start is logged by its type, still reaches the crash log, and syncs go on', () async {
+      final uncaught = <Object>[];
+      late FavAutoCache cache;
+      runZonedGuarded(() {
+        cache = make(ready: Future.error(const FileSystemException('Cannot open', '/private/offline/library.json')));
+      }, (error, _) => uncaught.add(error));
+      await cache.settle();
+      expect(uncaught.single, isA<FileSystemException>());
+      expect(line('fav auto cache library not started').f, {'error': const LogString('FileSystemException')});
+      expect(api.calls, ['videosTab', 'latest']);
     });
   });
 
@@ -298,6 +383,92 @@ void main() {
       expect(api.calls.where((call) => call == 'video 1001'), hasLength(3));
     });
 
+    for (final (kind, error) in [
+      ('an HTTP error', const BiliError.http(500) as Object),
+      ('a decoding error', const BiliError.decoding('no data')),
+      ('an error of our own', StateError('bad state')),
+    ]) {
+      test('$kind counts towards giving up too, and the next favourite goes on after it', () async {
+        baselined([1000]);
+        api
+          ..favourite(1001)
+          ..favourite(1002);
+        api.failures['video 1001'] = error;
+        final cache = make();
+        await cache.settle();
+        for (var sync = 0; sync < 3; sync++) {
+          await later(cache);
+        }
+        expect(videoCalls(), ['video 1001', 'video 1001', 'video 1001', 'video 1002']);
+        expect(queuedAids(), [1002]);
+        expect(store.seen(1, 1001), isTrue);
+      });
+    }
+
+    test('a lost connection never counts towards giving up', () async {
+      baselined([1000]);
+      api.favourite(1001);
+      api.failures['folders'] = const BiliError.network('SocketException');
+      final cache = make();
+      await cache.settle();
+      for (var sync = 0; sync < 4; sync++) {
+        await later(cache);
+      }
+      expect(store.waiting(1), const [FavWaiting(aid: 1001)]);
+      api.failures.clear();
+      await later(cache);
+      expect(queuedAids(), [1001]);
+    });
+
+    test('a favourite told by the sheet that an answer keeps refusing gets three tries, not a fresh three', () async {
+      baselined([1000]);
+      final cache = make();
+      await cache.settle();
+      api.favourite(2001, folders: [32]);
+      api.failures['video 2001'] = const BiliError.api(code: -400, message: '请求错误');
+      cache.favourited(mid: 1, aid: 2001, folder: const OfflineFavFolder(id: 32, title: '二乃'), confirmed: true);
+      await cache.settle();
+      for (var sync = 0; sync < 6; sync++) {
+        await later(cache);
+      }
+      expect(api.calls.where((call) => call == 'video 2001'), hasLength(FavAutoCache.maxTries));
+      expect(store.known(1, 2001), isTrue);
+      expect(store.waiting(1), isEmpty);
+    });
+
+    test('switched off, what waits is dropped and never queued', () async {
+      baselined([1000]);
+      api.favourite(1001);
+      cellular = true;
+      final cache = make();
+      await cache.settle();
+      cache.favourited(mid: 1, aid: 2001, folder: const OfflineFavFolder(id: 32, title: '二乃'), confirmed: true);
+      await cache.settle();
+      expect(store.waiting(1).map((entry) => entry.aid), [1001, 2001]);
+
+      await prefs.setAutoCacheFavourites(false);
+      expect(store.waiting(1), isEmpty);
+      cellular = false;
+      await prefs.setAutoCacheFavourites(true);
+      await cache.settle();
+      await later(cache);
+      expect(library.enqueued, isEmpty);
+      expect(videoCalls(), isEmpty);
+    });
+
+    test('a favourite told for an account that isn\'t the one logged in is ignored', () async {
+      baselined([1000]);
+      final cache = make();
+      await cache.settle();
+      api.calls.clear();
+      cache.favourited(mid: 2, aid: 2001, folder: const OfflineFavFolder(id: 32, title: '二乃'), confirmed: true);
+      await cache.settle();
+      expect(store.waiting(2), isEmpty);
+      expect(store.known(2, 2001), isFalse);
+      expect(api.calls, isEmpty);
+      expect(library.enqueued, isEmpty);
+    });
+
     test('the switch going off mid-sync stops the queueing; what was queued stays', () async {
       baselined([1000]);
       api
@@ -353,13 +524,104 @@ void main() {
       expect(queuedAids(), [1001]);
     });
 
-    test('an unknown network counts as maybe mobile data', () async {
+    test('mobile data, no network and a network that can\'t be read all wait, each said in the log', () async {
       baselined([1000]);
       api.favourite(1001);
-      cellular = null;
+      cellular = true;
       final cache = make();
       await cache.settle();
+      cellular = null;
+      await later(cache);
+      networkUnread = PlatformException(code: 'channel-error');
+      await later(cache);
       expect(library.enqueued, isEmpty);
+      expect(videoCalls(), isEmpty);
+      expect(
+        [
+          for (final event in sink.events)
+            if (event.msg == 'fav auto cache waits for wifi') event.f['network'],
+        ],
+        const [LogString('cellular'), LogString('none'), LogString('unknown')],
+      );
+      expect(line('fav auto cache network unknown').f, {'error': const LogString('PlatformException')});
+    });
+
+    test('Wi-Fi coming back queues what waits at once, asking no list', () async {
+      baselined([1000]);
+      api.favourite(1001);
+      cellular = true;
+      network.onCellularForTest = true;
+      final cache = make();
+      await cache.settle();
+      cache.favourited(mid: 1, aid: 2001, folder: const OfflineFavFolder(id: 32, title: '二乃'), confirmed: true);
+      await cache.settle();
+      api
+        ..favourite(2001)
+        ..calls.clear();
+
+      cellular = false;
+      network.onCellularForTest = false;
+      await cache.settle();
+      expect(api.calls, ['folders 1001', 'video 1001', 'folders 2001', 'video 2001']);
+      expect(queuedAids(), [1001, 2001]);
+      expect(line('fav auto cache on wifi').f, {'waiting': const LogInt(2)});
+    });
+
+    test('Wi-Fi coming back queues at most 10, one drain at a time', () async {
+      baselined([1000]);
+      for (var aid = 1001; aid <= 1012; aid++) {
+        api.favourite(aid);
+      }
+      cellular = true;
+      network.onCellularForTest = true;
+      final cache = make();
+      await cache.settle();
+      api.calls.clear();
+
+      cellular = false;
+      network
+        ..onCellularForTest = false
+        ..onCellularForTest = true
+        ..onCellularForTest = false;
+      await cache.settle();
+      expect(videoCalls(), hasLength(FavAutoCache.maxPerSync));
+      expect(api.calls, isNot(contains('latest')));
+      expect(store.waiting(1).map((entry) => entry.aid), [1011, 1012]);
+    });
+
+    test('Wi-Fi coming back asks nothing under a hold', () async {
+      baselined([1000]);
+      api.favourite(1001);
+      cellular = true;
+      network.onCellularForTest = true;
+      final cache = make();
+      await cache.settle();
+      api.calls.clear();
+
+      cellular = false;
+      store.hold(clock.add(const Duration(hours: 1)));
+      network.onCellularForTest = false;
+      await cache.settle();
+      expect(api.calls, isEmpty);
+      expect(store.waiting(1).map((entry) => entry.aid), [1001]);
+    });
+
+    test('with 仅Wi-Fi off, Wi-Fi coming back leaves what a lost connection left for the next sync', () async {
+      prefs = OfflinePrefs.memory(autoCacheFavourites: true, autoCacheWifiOnly: false);
+      baselined([1000]);
+      api.favourite(1001);
+      api.failures['folders'] = const BiliError.network('SocketException');
+      network.onCellularForTest = true;
+      final cache = make();
+      await cache.settle();
+      api
+        ..failures.clear()
+        ..calls.clear();
+
+      network.onCellularForTest = false;
+      await cache.settle();
+      expect(api.calls, isEmpty);
+      expect(store.waiting(1).map((entry) => entry.aid), [1001]);
     });
 
     test('with 仅Wi-Fi off, mobile data queues; turning it off queues what waits', () async {
@@ -408,6 +670,93 @@ void main() {
       backToApp();
       await cache.settle();
       expect(api.calls, ['videosTab']);
+    });
+
+    for (final call in ['folders', 'video']) {
+      test('-352 on a video\'s $call call holds every run for 6 hours, counting no refusal', () async {
+        baselined([1000]);
+        api
+          ..favourite(1001)
+          ..favourite(1002);
+        api.failures['$call 1001'] = const BiliError.api(code: -352, message: '风控校验失败');
+        final cache = make();
+        await cache.settle();
+        expect(api.calls.last, '$call 1001', reason: 'nothing asked after it');
+        expect(store.waiting(1).first.tries, 0);
+        api.failures.clear();
+        final asked = api.calls.length;
+
+        clock = clock.add(const Duration(hours: 5));
+        backToApp();
+        await cache.settle();
+        cache.favourited(mid: 1, aid: 1002, folder: const OfflineFavFolder(id: 32, title: '二乃'), confirmed: true);
+        await cache.settle();
+        expect(api.calls, hasLength(asked), reason: 'held');
+
+        clock = clock.add(const Duration(hours: 1, minutes: 1));
+        backToApp();
+        await cache.settle();
+        expect(queuedAids(), [1001, 1002]);
+      });
+
+      test('-101 on a video\'s $call call stops every run until a login, counting no refusal', () async {
+        baselined([1000]);
+        api.favourite(1001);
+        api.failures['$call 1001'] = const BiliError.api(code: -101, message: '账号未登录');
+        final cache = make();
+        await cache.settle();
+        api.failures.clear();
+        final asked = api.calls.length;
+        await later(cache);
+        expect(api.calls, hasLength(asked));
+        expect(store.waiting(1).single.tries, 0);
+
+        environment.logins.value++;
+        await cache.settle();
+        expect(queuedAids(), [1001]);
+      });
+    }
+
+    test('a hold outlasts a relaunch', () async {
+      final folder = await Directory.systemTemp.createTemp('fav_auto_cache_hold');
+      addTearDown(() => folder.delete(recursive: true));
+      final path = '${folder.path}${Platform.pathSeparator}fav_auto_cache.json';
+      store = await FavAutoCacheStore.load(path, logger: logger);
+      baselined([1000]);
+      api.failures['latest'] = const BiliError.api(code: -412, message: '请求被拦截');
+      final first = make();
+      await first.settle();
+      first.dispose();
+      await store.settle();
+      api
+        ..failures.clear()
+        ..calls.clear()
+        ..favourite(1001);
+
+      clock = clock.add(const Duration(hours: 5));
+      store = await FavAutoCacheStore.load(path, logger: logger);
+      final again = make();
+      await again.settle();
+      expect(api.calls, isEmpty);
+
+      clock = clock.add(const Duration(hours: 1, minutes: 1));
+      await later(again);
+      expect(queuedAids(), [1001]);
+      await store.settle();
+    });
+
+    test('a hold longer than 6 hours (the clock went back) holds 6 hours from then', () async {
+      baselined([1000]);
+      store.hold(clock.add(const Duration(days: 3)));
+      final cache = make();
+      await cache.settle();
+      expect(api.calls, isEmpty);
+      expect(store.heldUntil, clock.add(FavAutoCache.riskHold));
+
+      clock = clock.add(const Duration(hours: 6, minutes: 1));
+      backToApp();
+      await cache.settle();
+      expect(api.calls, ['videosTab', 'latest']);
     });
 
     test('-101 stops every sync until a login', () async {

@@ -44,6 +44,38 @@ void main() {
     expect(again.autoCacheWifiOnly, isFalse);
   });
 
+  test('a refused save puts the old value back, heard, and throws; the log names no path', () async {
+    File('${folder.path}${Platform.pathSeparator}blocked').writeAsStringSync('a file where the folder should be');
+    final blocked = [folder.path, 'blocked', 'offline_prefs.json'].join(Platform.pathSeparator);
+    final prefs = await OfflinePrefs.load(blocked, logger: logger);
+    final heard = <(bool, bool)>[];
+    prefs.addListener(() => heard.add((prefs.autoCacheFavourites, prefs.autoCacheWifiOnly)));
+
+    await expectLater(prefs.setAutoCacheFavourites(true), throwsA(isA<FileSystemException>()));
+    expect(prefs.autoCacheFavourites, isFalse);
+    await expectLater(prefs.setAutoCacheWifiOnly(false), throwsA(isA<FileSystemException>()));
+    expect(prefs.autoCacheWifiOnly, isTrue);
+    expect(heard, [(true, true), (false, true), (false, false), (false, true)]);
+
+    final lines = [
+      for (final event in sink.events)
+        if (event.msg == 'offline prefs not saved') event,
+    ];
+    expect(lines, hasLength(2));
+    for (final event in lines) {
+      expect(event.f['error'], isA<LogString>().having((error) => error.value, 'value', matches(r'^os error \d+$')));
+    }
+    expect([for (final event in sink.events) '${event.toJson()}'].join(), isNot(contains('blocked')));
+  });
+
+  test('two changes made at once both land', () async {
+    final prefs = await OfflinePrefs.load(path, logger: logger);
+    final first = prefs.setAutoCacheFavourites(true);
+    final second = prefs.setAutoCacheWifiOnly(false);
+    await Future.wait([first, second]);
+    expect(jsonDecode(File(path).readAsStringSync()), {'autoCacheFavourites': true, 'autoCacheWifiOnly': false});
+  });
+
   test('a value of the wrong type falls back alone; an unreadable file is set aside', () async {
     File(path).writeAsStringSync(jsonEncode({'autoCacheFavourites': true, 'autoCacheWifiOnly': 'yes'}));
     final prefs = await OfflinePrefs.load(path, logger: logger);

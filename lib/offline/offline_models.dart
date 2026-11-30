@@ -1,7 +1,8 @@
 import 'package:bili_core/engine.dart' show LocalPlaybackRequest;
 import 'package:flutter/foundation.dart';
 
-/// The 合集 a part was cached from; 离线缓存 groups its parts under [title] (155, 156).
+/// The 合集 a part was cached from; 离线缓存 groups its parts under [title] (155, 156), unless it has an
+/// [OfflineRequest.favFolder].
 @immutable
 final class OfflineCollection {
   const OfflineCollection({required this.id, required this.title, this.index});
@@ -9,8 +10,8 @@ final class OfflineCollection {
   final int id;
   final String title;
 
-  /// The episode's place in the 合集 (0-based, across its sections) when it was cached; null for parts cached before
-  /// it was kept.
+  /// The episode's place in the 合集 (0-based, across its sections) when it was cached; null when cached before places
+  /// were kept, or when the 合集 doesn't list it.
   final int? index;
 
   Map<String, Object?> toJson() => {'id': id, 'title': title, 'index': ?index};
