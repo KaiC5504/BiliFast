@@ -118,6 +118,7 @@ OfflineRequest partRequest({
   required bool inParts,
   OfflineCollection? collection,
   OfflineFavFolder? favFolder,
+  bool autoCached = false,
 }) => OfflineRequest(
   bvid: bvid,
   aid: aid,
@@ -132,6 +133,7 @@ OfflineRequest partRequest({
   partTitle: inParts ? page.part : null,
   collection: collection,
   favFolder: favFolder,
+  autoCached: autoCached,
 );
 
 /// The 合集 section holding [bvid], else the first, as 选集 picks it.

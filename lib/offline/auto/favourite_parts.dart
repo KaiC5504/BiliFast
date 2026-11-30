@@ -28,6 +28,7 @@ List<OfflineRequest> favouriteParts(VideoDetail detail, OfflineFavFolder? folder
           inParts: inParts,
           collection: collection,
           favFolder: folder,
+          autoCached: true,
         ),
   ];
 }

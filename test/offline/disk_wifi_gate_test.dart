@@ -54,7 +54,7 @@ void main() {
     }
   });
 
-  OfflineRequest auto({int cid = autoCid}) {
+  OfflineRequest auto({int cid = autoCid, bool inFolder = true}) {
     final request = offlineRequest(cid: cid, title: '收藏的视频');
     return OfflineRequest(
       bvid: request.bvid,
@@ -66,7 +66,8 @@ void main() {
       ownerMid: request.ownerMid,
       ownerName: request.ownerName,
       ownerFace: request.ownerFace,
-      favFolder: const OfflineFavFolder(id: 5001, title: '默认收藏夹'),
+      favFolder: inFolder ? const OfflineFavFolder(id: 5001, title: '默认收藏夹') : null,
+      autoCached: !inFolder,
     );
   }
 
@@ -127,6 +128,20 @@ void main() {
     expect(starts(autoCid), 1);
     expect(fields(logged('offline wifi gate').last), containsPair('open', true));
     expectNoFailure(library, autoCid);
+  });
+
+  test('a part auto-cached to join a video cached elsewhere, with no folder, waits off Wi-Fi too', () async {
+    await reading(true);
+    final library = await rig.started();
+    await library.enqueue([auto(inFolder: false)]);
+    await library.settled();
+    expect(library.item(autoCid)?.state, OfflineState.waiting);
+    expect(starts(autoCid), 0);
+
+    await reading(false);
+    await library.settled();
+    expect(library.item(autoCid)?.state, OfflineState.downloading);
+    expect((rig.entry(autoCid)['request']! as Map)['autoCached'], isTrue, reason: 'kept across launches');
   });
 
   for (final value in [true, null]) {

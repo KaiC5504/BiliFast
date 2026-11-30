@@ -285,12 +285,12 @@ class DiskOfflineLibrary extends OfflineLibrary with WidgetsBindingObserver {
 
   /// A part 收藏后自动缓存 queued, kept to the foreground by 仅Wi-Fi下自动缓存: the network can change while the app is
   /// away, so it never goes to iOS's background session or continued processing.
-  bool _staysHome(_Part part) => wifiGate.wifiOnly && part.item.request.favFolder != null;
+  bool _staysHome(_Part part) => wifiGate.wifiOnly && part.item.request.isAutoCached;
 
   /// Away, or off Wi-Fi as last read (unknown included): such parts wait.
   bool get _wifiGateClosed => wifiGate.wifiOnly && (_backgrounded || !wifiGate.onWifi);
 
-  bool _waitsForWifi(_Part part) => part.item.request.favFolder != null && _wifiGateClosed;
+  bool _waitsForWifi(_Part part) => part.item.request.isAutoCached && _wifiGateClosed;
 
   /// Something is left to download away from the app: a part downloading, or one waiting that nothing holds back.
   bool get _hasWork => _parts.values.any((part) {
@@ -812,7 +812,7 @@ class DiskOfflineLibrary extends OfflineLibrary with WidgetsBindingObserver {
     var stopped = 0;
     if (closed) {
       for (final part in _parts.values) {
-        if (part.item.state != OfflineState.downloading || part.item.request.favFolder == null) continue;
+        if (part.item.state != OfflineState.downloading || !part.item.request.isAutoCached) continue;
         _halt(part);
         _setItem(part, part.item.copyWith(state: OfflineState.waiting, bps: 0), notify: false);
         stopped += 1;
@@ -822,7 +822,7 @@ class DiskOfflineLibrary extends OfflineLibrary with WidgetsBindingObserver {
     if (closed == _gateWasClosed) return;
     _gateWasClosed = closed;
     final waiting = _parts.values
-        .where((part) => part.item.state == OfflineState.waiting && part.item.request.favFolder != null)
+        .where((part) => part.item.state == OfflineState.waiting && part.item.request.isAutoCached)
         .length;
     if (waiting == 0) return;
     logger.info(LogCategory.app, 'offline wifi gate', {

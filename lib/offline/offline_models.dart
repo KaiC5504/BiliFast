@@ -76,6 +76,7 @@ final class OfflineRequest {
     this.ownerFace = '',
     this.collection,
     this.favFolder,
+    this.autoCached = false,
   });
 
   final String bvid;
@@ -98,6 +99,12 @@ final class OfflineRequest {
   /// Set only on parts 收藏后自动缓存 queued: 离线缓存 groups them by the folder rather than by [collection].
   final OfflineFavFolder? favFolder;
 
+  /// Queued by 收藏后自动缓存 without a folder, to join a video's parts already cached elsewhere; with [favFolder], what
+  /// 仅Wi-Fi下自动缓存 holds back.
+  final bool autoCached;
+
+  bool get isAutoCached => autoCached || favFolder != null;
+
   Map<String, Object?> toJson() => {
     'bvid': bvid,
     'aid': aid,
@@ -112,6 +119,7 @@ final class OfflineRequest {
     'partTitle': ?partTitle,
     'collection': ?collection?.toJson(),
     'favFolder': ?favFolder?.toJson(),
+    if (autoCached) 'autoCached': true,
   };
 
   static OfflineRequest? fromJson(Object? json) {
@@ -139,6 +147,7 @@ final class OfflineRequest {
       partTitle: partTitle is String ? partTitle : null,
       collection: OfflineCollection.fromJson(json['collection']),
       favFolder: OfflineFavFolder.fromJson(json['favFolder']),
+      autoCached: json['autoCached'] == true,
     );
   }
 
