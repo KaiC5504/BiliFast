@@ -68,7 +68,8 @@ All builders in ONE message: `isolation: "worktree"`, background, one agent per 
 are pieces). Each brief contains, in order:
 
 1. First command: `git log --oneline -1`; if it isn't the contracts commit, `git merge --ff-only <id>`. Worktrees
-   start on an old commit.
+   start on an old commit. Then `fvm flutter pub get --offline`: a worktree has no `.dart_tool`, and without it
+   analyze and tests resolve `package:bilifast` to the main checkout's `lib/` and pass against the wrong code.
 2. Read CLAUDE.md. Rules: public repo, no secrets in code or logs, tests never touch the network, theme tokens only,
    PiliPlus read only, Flutter through `fvm`.
 3. The job, with its Swift and PiliPlus references (PiliPlus for APIs, behaviour and assets only, never layout), and
