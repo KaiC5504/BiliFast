@@ -13,6 +13,7 @@ OfflineItem _part(
   OfflineState state = OfflineState.done,
   String bvid = '',
   int page = 1,
+  String? partTitle,
   OfflineCollection? collection,
   OfflineFavFolder? favFolder,
   int minute = 0,
@@ -27,6 +28,7 @@ OfflineItem _part(
     ownerMid: cid,
     ownerName: '测试UP',
     page: page,
+    partTitle: partTitle,
     collection: collection,
     favFolder: favFolder,
   ),
@@ -173,6 +175,31 @@ void main() {
       expect(line(7001), [7002, 7001], reason: 'cached out of order');
       expect(line(7005), [7005, 7006], reason: 'the folder wins over the 合集 7006 is in');
       expect(line(7003), [7003]);
+    });
+
+    test("names a multi-part video's parts by their own names in a 收藏夹 or a 合集, any other part by its video", () {
+      final library = FakeOfflineLibrary(
+        items: [
+          _part(1, bvid: 'BV1multi', page: 1, partTitle: '开头', favFolder: _folder),
+          _part(2, bvid: 'BV1multi', page: 2, partTitle: '', favFolder: _folder, minute: 1),
+          _part(3, favFolder: _folder, minute: 2),
+          _part(4, bvid: 'BV1season', page: 3, partTitle: '结尾', collection: _episode(0), minute: 3),
+          _part(5, collection: _episode(1), minute: 4),
+        ],
+      );
+      List<String> titles(int cid) {
+        final playlist = OfflinePlaylist(library, cid: cid);
+        addTearDown(playlist.dispose);
+        return [for (final episode in playlist.episodes) episode.title];
+      }
+
+      expect(titles(3), ['开头', 'P2', '视频3'], reason: 'a part with an empty name goes by its number');
+      expect(titles(5), ['结尾', '视频5']);
+      expect(
+        partName(_part(6, bvid: 'BV1old', page: 3).request, const ShelfGroup.video('BV1old')),
+        'P3',
+        reason: "a video's line names a part cached without its name by its number",
+      );
     });
   });
 }

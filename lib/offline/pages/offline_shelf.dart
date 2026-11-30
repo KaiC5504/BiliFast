@@ -55,7 +55,7 @@ final class GroupEntry extends ShelfEntry {
 }
 
 /// What a group gathers: the parts 收藏后自动缓存 cached for a 收藏夹 by its id, a 合集 by its id, or a video's parts by
-/// its BV. A part with a 收藏夹 is that folder's alone, whatever its 合集 (KaiC: auto-cached favourites by folder).
+/// its BV. A part with a 收藏夹 is that folder's alone, whatever its 合集 (KaiC).
 @immutable
 final class ShelfGroup {
   const ShelfGroup.favourite(int this.favourite) : collection = null, bvid = null;
@@ -115,8 +115,8 @@ final class OfflineShelf {
 
   bool get isEmpty => queued.isEmpty && done.isEmpty;
 
-  /// A 收藏夹's parts share a line, then a 合集's; so do two or more finished parts of one video outside both. A line
-  /// sits where its newest part was added.
+  /// A 收藏夹's parts share a line, and a 合集's outside any 收藏夹; so do two or more finished parts of one video
+  /// outside both. A line sits where its newest part was added.
   static OfflineShelf of(OfflineLibrary library) {
     final items = library.items;
     final queued = [
@@ -185,6 +185,14 @@ List<OfflineItem> groupParts(Iterable<OfflineItem> items, ShelfGroup group) {
     parts.sort(added);
   }
   return parts;
+}
+
+/// What a line's page and an offline page's 选集 call a part of [line]: a multi-part video's part by its own name, else
+/// P{n}; any other part by its video's title.
+String partName(OfflineRequest request, ShelfGroup? line) {
+  final part = request.partTitle;
+  if (part == null && line?.bvid == null) return request.title;
+  return part == null || part.isEmpty ? 'P${request.page}' : part;
 }
 
 /// The finished parts whose title, part title or uploader holds [query] (ignoring case), newest first.

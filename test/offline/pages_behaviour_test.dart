@@ -242,6 +242,31 @@ void main() {
       expect(opened, [1]);
     });
 
+    testWidgets("a 收藏夹's or a 合集's page names a multi-part video's parts by their own names", (tester) async {
+      const folder = OfflineFavFolder(id: 7, title: '默认收藏夹');
+      final library = FakeOfflineLibrary(
+        items: [
+          _part(1, favFolder: folder, bvid: 'BV1multi', title: '多P视频', partTitle: '第1话', minute: 1),
+          _part(2, favFolder: folder, bvid: 'BV1multi', title: '多P视频', page: 2, partTitle: '第2话', minute: 2),
+          _part(3, favFolder: folder, title: '单P视频', minute: 3),
+          _part(4, collection: _season, bvid: 'BV1season', title: '合集里的多P', page: 2, partTitle: '下集', minute: 4),
+          _part(5, collection: _season, title: '合集里的单P', minute: 5),
+        ],
+      );
+      String? title(int cid) => tester.widget<Text>(key('offline-title-$cid')).data;
+
+      await show(tester, library, OfflineListPage(skin: _noSkin));
+      await tester.tap(key('offline-row-f7'));
+      await settle(tester);
+      expect([title(1), title(2), title(3)], ['第1话', '第2话', '单P视频']);
+
+      await tester.tap(find.descendant(of: find.byType(OfflineGroupPage), matching: key('offline-back')));
+      await settle(tester);
+      await tester.tap(key('offline-row-c7'));
+      await settle(tester);
+      expect([title(4), title(5)], ['下集', '合集里的单P']);
+    });
+
     testWidgets('a download\'s progress redraws its row, not the list', (tester) async {
       final library = FakeOfflineLibrary(
         items: [

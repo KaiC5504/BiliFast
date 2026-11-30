@@ -156,7 +156,7 @@ class OfflinePlaylist extends ChangeNotifier implements SessionPlaylist {
         Episode(
           bvid: item.request.bvid,
           cid: item.cid,
-          title: item.request.title,
+          title: partName(item.request, line),
           current: false,
           duration: item.request.duration > 0 ? item.request.duration : null,
         ),

@@ -390,7 +390,7 @@ class DoneRow extends StatelessWidget {
   final bool divider;
   final ValueChanged<OfflineItem> onTap;
 
-  /// The row's title; the video's by default (a video's own page lists its parts by their names).
+  /// The row's title; the video's by default (a line's page names a multi-part video's parts, [partName]).
   final String Function(OfflineItem item)? titleOf;
 
   @override
