@@ -77,14 +77,21 @@ class FakeAutoCacheApi implements FavAutoCacheApi {
   Future<int?> videosTab() => _answer('videosTab', 'videosTab', () => tabId);
 
   @override
-  Future<FavTabPage> latest({required int tabId}) => _answer(
-    'latest',
-    'latest',
-    () => FavTabPage(items: listed.take(pageSize).toList(), hasMore: listed.length > pageSize),
-  );
+  Future<FavTabPage> latest({required int tabId}) => _answer('latest', 'latest', () {
+    final items = listed.take(pageSize).toList();
+    return FavTabPage(
+      items: items,
+      hasMore: listed.length > pageSize,
+      listed: items.length + nonVideos,
+      total: listed.length + nonVideos,
+    );
+  });
 
   /// 视频's first page holds this many.
   int pageSize = 20;
+
+  /// Items the page lists that aren't videos, as 收藏's tab lists its folders.
+  int nonVideos = 0;
 
   @override
   Future<List<FavFolder>> folders({required int mid, required int aid}) => _answer(

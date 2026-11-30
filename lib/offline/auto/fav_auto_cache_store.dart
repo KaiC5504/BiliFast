@@ -60,9 +60,9 @@ class _Account {
 
 /// What 收藏后自动缓存 knows per account, kept on the phone (`fav_auto_cache.json`): whether 视频 has been read once
 /// since the switch went on (its baseline), the favourites it has seen there or queued, and those waiting to be
-/// queued (oldest first).
+/// queued (oldest first); and, for every account, until when risk control holds its runs.
 class FavAutoCacheStore {
-  FavAutoCacheStore._(this._path, this._accounts, this._logger);
+  FavAutoCacheStore._(this._path, this._accounts, this._logger, [this._heldUntil]);
 
   /// Kept in memory only, for tests and for platforms without a support folder.
   factory FavAutoCacheStore.memory({Logger? logger}) => FavAutoCacheStore._(null, {}, logger ?? Logger.shared);
@@ -78,8 +78,13 @@ class FavAutoCacheStore {
       final json = jsonDecode(await file.readAsString());
       if (json is! Map<String, Object?>) throw const FormatException('not an object');
       final accounts = <int, _Account>{};
+      DateTime? held;
       var skipped = 0;
       for (final MapEntry(:key, :value) in json.entries) {
+        if (key == _heldKey) {
+          if (value is int) held = DateTime.fromMillisecondsSinceEpoch(value);
+          continue;
+        }
         final mid = int.tryParse(key);
         final account = mid == null ? null : _read(value);
         if (mid == null || account == null) {
@@ -89,7 +94,7 @@ class FavAutoCacheStore {
         }
       }
       if (skipped > 0) log.warn(LogCategory.app, 'fav auto cache store entries ignored', {'accounts': skipped});
-      return FavAutoCacheStore._(path, accounts, log);
+      return FavAutoCacheStore._(path, accounts, log, held);
     } catch (error) {
       log.warn(LogCategory.app, 'fav auto cache store unreadable, starting empty', {'error': _reason(error)});
     }
@@ -123,11 +128,23 @@ class FavAutoCacheStore {
   /// Waiting favourites kept per account; past it the oldest go (logged).
   static const waitingLimit = 200;
 
+  /// Beside the accounts' mids, which are all digits.
+  static const _heldKey = 'heldUntil';
+
   final String? _path;
   final Logger _logger;
   final Map<int, _Account> _accounts;
+  DateTime? _heldUntil;
   Future<void> _writing = Future.value();
   bool _queued = false;
+
+  /// Until when risk control holds every run; null when it never has.
+  DateTime? get heldUntil => _heldUntil;
+
+  void hold(DateTime until) {
+    _heldUntil = until;
+    _changed();
+  }
 
   bool baselined(int mid) => _accounts[mid]?.baselined ?? false;
 
@@ -138,7 +155,6 @@ class FavAutoCacheStore {
 
   bool waits(int mid, int aid) => _accounts[mid]?.waiting.any((entry) => entry.aid == aid) ?? false;
 
-  /// Seen or waiting.
   bool known(int mid, int aid) => seen(mid, aid) || waits(mid, aid);
 
   /// Oldest first.
@@ -199,7 +215,7 @@ class FavAutoCacheStore {
     return next.tries;
   }
 
-  /// The switch went off: every account starts again from its next baseline.
+  /// The switch went off: every account starts again from its next baseline. A hold stays.
   void clear() {
     if (_accounts.isEmpty) return;
     _accounts.clear();
@@ -232,6 +248,7 @@ class FavAutoCacheStore {
   }
 
   String _encode() => jsonEncode({
+    if (_heldUntil case final until?) _heldKey: until.millisecondsSinceEpoch,
     for (final MapEntry(:key, :value) in _accounts.entries)
       if (!value.isEmpty) '$key': value.toJson(),
   });

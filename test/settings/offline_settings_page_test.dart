@@ -16,7 +16,8 @@ import '../support/stand_in_fonts.dart';
 import '../video/mixed_lines.dart' show appTheme;
 import 'settings_fakes.dart';
 
-/// Prefs on a disk that refuses every write: each value is kept for the run and its save throws, as [OfflinePrefs]'s.
+/// Prefs on a disk that refuses every write: each value shows, then the old one comes back as its save throws, as
+/// [OfflinePrefs]'s.
 class _UnsavedPrefs extends ChangeNotifier implements OfflinePrefs {
   @override
   bool autoCacheFavourites = false;
@@ -25,15 +26,18 @@ class _UnsavedPrefs extends ChangeNotifier implements OfflinePrefs {
   bool autoCacheWifiOnly = true;
 
   @override
-  Future<void> setAutoCacheFavourites(bool value) => _refused(() => autoCacheFavourites = value);
+  Future<void> setAutoCacheFavourites(bool value) => _refused((on) => autoCacheFavourites = on, value);
 
   @override
-  Future<void> setAutoCacheWifiOnly(bool value) => _refused(() => autoCacheWifiOnly = value);
+  Future<void> setAutoCacheWifiOnly(bool value) => _refused((on) => autoCacheWifiOnly = on, value);
 
-  Future<void> _refused(void Function() change) {
-    change();
+  Future<void> _refused(void Function(bool on) set, bool value) async {
+    set(value);
     notifyListeners();
-    return Future.error(const FileSystemException('No space left on device'));
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    set(!value);
+    notifyListeners();
+    throw const FileSystemException('No space left on device');
   }
 
   @override
@@ -147,22 +151,29 @@ void main() {
     expect(toast, findsNothing);
   });
 
-  testWidgets('a refused save keeps the new value for the run and says so', (tester) async {
+  testWidgets('a refused save shows the old value again and says so', (tester) async {
     final prefs = _UnsavedPrefs();
     await showPage(tester, prefs);
-    await tap(tester, 'offline-auto-cache');
-    expect(prefs.autoCacheFavourites, isTrue);
-    expect(shownOn(tester, 'offline-auto-cache'), isTrue);
+    await tester.tap(row('offline-auto-cache'));
+    await tester.pump();
+    expect(prefs.autoCacheFavourites, isTrue, reason: 'shown at once, before the save answers');
+    expect(toast, findsNothing);
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(prefs.autoCacheFavourites, isFalse);
+    expect(shownOn(tester, 'offline-auto-cache'), isFalse);
     expect(toast, findsOneWidget);
     await tester.pump(const Duration(seconds: 4));
     await tester.pumpAndSettle();
 
     await tap(tester, 'offline-wifi-only');
-    expect(prefs.autoCacheWifiOnly, isFalse);
-    expect(shownOn(tester, 'offline-wifi-only'), isFalse);
+    expect(prefs.autoCacheWifiOnly, isTrue);
+    expect(shownOn(tester, 'offline-wifi-only'), isTrue);
     expect(toast, findsOneWidget);
-    await tester.pump(const Duration(seconds: 4));
+    for (var second = 0; second < 4; second++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
     await tester.pumpAndSettle();
+    expect(toast, findsNothing);
   });
 
   testWidgets('each switch tells VoiceOver its state and takes its press', (tester) async {

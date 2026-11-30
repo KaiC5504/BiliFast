@@ -14,7 +14,7 @@ class OfflineSettingsPage extends StatelessWidget {
 
   final OfflinePrefs prefs;
 
-  /// A failed save keeps the value for this run (the prefs log it); the user is told it may not last.
+  /// A failed save puts the old value back (the prefs log it), and the user is told.
   Future<void> _flip(BuildContext context, String key, bool on, Future<void> Function(bool on) save) async {
     Logger.shared.info(LogCategory.ui, 'settings offline', {'key': key, 'value': '$on'});
     try {
