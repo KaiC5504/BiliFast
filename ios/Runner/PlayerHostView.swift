@@ -20,14 +20,25 @@ final class PlayerHostView: UIView, AVPictureInPictureControllerDelegate {
   private(set) var pip: AVPictureInPictureController?
   /// Picture in picture is about to start (true) or has stopped (false).
   var onPiPActive: ((Bool) -> Void)?
-  /// The small window's restore button was tapped. Returns whether a page that shows this view may be on its way;
-  /// while off screen the restore then waits for the view to be back in a window.
+  /// The small window's restore button was tapped, or the app came back to the front while it plays. Returns whether a
+  /// page that shows this view may be on its way; while off screen the restore then waits for the view to be back in a
+  /// window.
   var onRestore: (() -> Bool)?
   var onLog: ((String, [String: Any]) -> Void)?
   private var pendingRestore: RestoreWaiter?
-  /// From a stop asked for here until picture in picture has stopped. AVKit asks for the restore on that stop too,
-  /// and it must not reach Dart as the restore button: a covered page or a released kept page would come back.
+  /// From a stop Dart asked for (`stopPiP`) until picture in picture has stopped. AVKit asks for the restore on that
+  /// stop too, and it must not reach Dart as the restore button: a covered page or a released kept page would come back.
   private var stopping = false
+  /// Dart's answer to the one restore it hears of per window: the restore button and a return to the app can both ask,
+  /// and a second ask would push a kept page twice.
+  private var restoreAnswer: Bool?
+  /// willStart until didStart: a stop asked for then may never reach didStop.
+  private var starting = false
+  /// From a stop's first sign (willStop, AVKit's restore, a return's stop) until didStop.
+  private var stopUnderWay = false
+  /// Back from the background with the window up: it closes once the app is active and the window has started.
+  private var closeWhenActive = false
+  private var lifecycle: [NSObjectProtocol] = []
 
   var playerLayer: AVPlayerLayer { videoView.playerLayer }
 
@@ -68,6 +79,18 @@ final class PlayerHostView: UIView, AVPictureInPictureControllerDelegate {
     videoView.isUserInteractionEnabled = false
     playerLayer.videoGravity = Self.gravity(for: fit)
     addSubview(videoView)
+    // UIScene's, this being a scene app (UIApplication's are summed up from them); from any scene, as there is one and
+    // a kept page's view has no window to name it. willEnterForeground is posted only on the way back from the
+    // background, so pulling Control Center or Notification Center over the app closes nothing.
+    let center = NotificationCenter.default
+    lifecycle = [
+      center.addObserver(forName: UIScene.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
+        MainActor.assumeIsolated { self?.cameBack() }
+      },
+      center.addObserver(forName: UIScene.didActivateNotification, object: nil, queue: .main) { [weak self] _ in
+        MainActor.assumeIsolated { self?.becameActive() }
+      },
+    ]
   }
 
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -109,8 +132,45 @@ final class PlayerHostView: UIView, AVPictureInPictureControllerDelegate {
     pip.stopPictureInPicture()
   }
 
+  /// Back from the background with the small window up: it closes as its restore button would, once the app is
+  /// active. Dart hears of the restore now, before a notification tap that brought the app back (iOS hands the tap
+  /// over between this and the activation), so the tap's page opens over the restored one rather than under it.
+  private func cameBack() {
+    guard let pip, !stopUnderWay, starting || pip.isPictureInPictureActive else { return }
+    // Dart asked for this window to stop (one asked while it was starting can be dropped): it hears of no restore.
+    if !stopping { _ = askRestore() }
+    closeWhenActive = true
+  }
+
+  private func becameActive() {
+    guard closeWhenActive, !starting else { return }
+    closeWhenActive = false
+    guard let pip, pip.isPictureInPictureActive, !stopUnderWay else { return }
+    stopUnderWay = true
+    onLog?("picture in picture closed on return", [:])
+    // Without setting `stopping`, so AVKit's restore takes the restore button's path.
+    pip.stopPictureInPicture()
+  }
+
+  private func askRestore() -> Bool {
+    if let restoreAnswer { return restoreAnswer }
+    let answer = onRestore?() ?? false
+    restoreAnswer = answer
+    return answer
+  }
+
+  private func clearWindowState() {
+    stopping = false
+    starting = false
+    stopUnderWay = false
+    restoreAnswer = nil
+    closeWhenActive = false
+  }
+
   /// The disposed player's first half: nothing of this view reaches Dart any more and it leaves the screen.
   func retire() {
+    lifecycle.forEach { NotificationCenter.default.removeObserver($0) }
+    lifecycle = []
     stopPiP()
     finishRestore(false)
     pip?.delegate = nil
@@ -136,15 +196,18 @@ final class PlayerHostView: UIView, AVPictureInPictureControllerDelegate {
     finishRestore(true)
   }
 
-  /// The small window's restore button, or a stop asked for here. AVKit waits on the handler before it animates the
-  /// window back, so it is always called, within 3 s.
+  /// The small window's restore button, a return to the app, or a stop Dart asked for. AVKit waits on the handler
+  /// before it animates the window back, so it is always called, within 3 s.
   func restoreForPiPStop(_ completion: @escaping (Bool) -> Void) {
     finishRestore(false)
+    stopUnderWay = true
     if stopping {
       completion(window != nil)
       return
     }
-    let comingBack = onRestore?() ?? false
+    // After a return Dart was asked as the app came back, and that answer holds: the page it pushed since has turned
+    // restorable off.
+    let comingBack = askRestore()
     if window != nil {
       completion(true)
       return
@@ -202,18 +265,28 @@ final class PlayerHostView: UIView, AVPictureInPictureControllerDelegate {
   nonisolated func pictureInPictureControllerWillStartPictureInPicture(_ controller: AVPictureInPictureController) {
     // A stop asked for while the window was still starting may never reach didStop.
     Task { @MainActor in
-      self.stopping = false
+      self.clearWindowState()
+      self.starting = true
       self.onPiPActive?(true)
     }
   }
 
   nonisolated func pictureInPictureControllerDidStartPictureInPicture(_ controller: AVPictureInPictureController) {
-    Task { @MainActor in self.onLog?("picture in picture started", [:]) }
+    Task { @MainActor in
+      self.starting = false
+      self.onLog?("picture in picture started", [:])
+      // The app came back while the window was still starting.
+      if UIApplication.shared.applicationState == .active { self.becameActive() }
+    }
+  }
+
+  nonisolated func pictureInPictureControllerWillStopPictureInPicture(_ controller: AVPictureInPictureController) {
+    Task { @MainActor in self.stopUnderWay = true }
   }
 
   nonisolated func pictureInPictureControllerDidStopPictureInPicture(_ controller: AVPictureInPictureController) {
     Task { @MainActor in
-      self.stopping = false
+      self.clearWindowState()
       self.onLog?("picture in picture stopped", [:])
       self.onPiPActive?(false)
     }
@@ -223,7 +296,7 @@ final class PlayerHostView: UIView, AVPictureInPictureControllerDelegate {
                                               failedToStartPictureInPictureWithError error: Error) {
     let detail = String(describing: error)
     Task { @MainActor in
-      self.stopping = false
+      self.clearWindowState()
       self.onLog?("picture in picture failed to start", ["error": detail])
       self.onPiPActive?(false)
     }
