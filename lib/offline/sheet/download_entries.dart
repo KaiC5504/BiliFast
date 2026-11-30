@@ -1,4 +1,4 @@
-import 'package:bili_core/api.dart' show QualityOption, SeasonSection, VideoDetail, VideoOwner, VideoPage;
+import 'package:bili_core/api.dart' show QualityOption, SeasonSection, UgcSeason, VideoDetail, VideoOwner, VideoPage;
 import 'package:bili_core/logic.dart' show QualityRules;
 import 'package:flutter/foundation.dart';
 
@@ -42,25 +42,20 @@ List<DownloadEntry> downloadEntries(PlayerSession session) {
   final owner = detail?.owner ?? VideoOwner(mid: 0, name: video.owner ?? '', face: '');
   final season = detail?.season;
   final sections = season?.sections ?? const <SeasonSection>[];
-  // The episode's place across the 合集's sections, which 离线缓存 lists and plays the 合集's parts by.
   OfflineCollection? collectionAt(int index) =>
       season == null ? null : OfflineCollection(id: season.id, title: season.title, index: index < 0 ? null : index);
-  final place = [for (final section in sections) ...section.episodes].indexWhere((e) => e.bvid == video.bvid);
+  final place = season == null ? -1 : seasonPlace(season, video.bvid);
   final pages = video.pages.isNotEmpty ? video.pages : detail?.pages ?? const <VideoPage>[];
   final playing = session.part?.cid;
 
-  OfflineRequest part(VideoPage page, {required bool inParts}) => OfflineRequest(
+  OfflineRequest part(VideoPage page, {required bool inParts}) => partRequest(
     bvid: video.bvid,
     aid: video.aid != 0 ? video.aid : detail?.aid ?? 0,
-    cid: page.cid,
     title: video.title.isNotEmpty ? video.title : detail?.title ?? '',
-    duration: page.duration,
     cover: detail?.cover ?? '',
-    ownerMid: owner.mid,
-    ownerName: owner.name,
-    ownerFace: owner.face,
-    page: page.page,
-    partTitle: inParts ? page.part : null,
+    owner: owner,
+    page: page,
+    inParts: inParts,
     collection: collectionAt(place),
   );
 
@@ -107,6 +102,37 @@ List<DownloadEntry> downloadEntries(PlayerSession session) {
   if (page.cid == 0) return const [];
   return [DownloadEntry(request: part(page, inParts: false), title: session.title, current: true)];
 }
+
+/// [bvid]'s place across [season]'s sections, which 离线缓存 lists and plays the 合集's parts by; -1 when not listed.
+int seasonPlace(UgcSeason season, String bvid) =>
+    [for (final section in season.sections) ...section.episodes].indexWhere((episode) => episode.bvid == bvid);
+
+/// A part of a video as 缓存 queues it; [inParts] keeps the part's own title, for a video of two or more.
+OfflineRequest partRequest({
+  required String bvid,
+  required int aid,
+  required String title,
+  required String cover,
+  required VideoOwner owner,
+  required VideoPage page,
+  required bool inParts,
+  OfflineCollection? collection,
+  OfflineFavFolder? favFolder,
+}) => OfflineRequest(
+  bvid: bvid,
+  aid: aid,
+  cid: page.cid,
+  title: title,
+  duration: page.duration,
+  cover: cover,
+  ownerMid: owner.mid,
+  ownerName: owner.name,
+  ownerFace: owner.face,
+  page: page.page,
+  partTitle: inParts ? page.part : null,
+  collection: collection,
+  favFolder: favFolder,
+);
 
 /// The 合集 section holding [bvid], else the first, as 选集 picks it.
 SeasonSection? _section(VideoDetail? detail, String bvid) {

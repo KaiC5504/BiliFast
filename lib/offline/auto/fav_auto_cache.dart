@@ -1,12 +1,10 @@
 import 'dart:async';
-import 'dart:io' show Platform;
 
 import 'package:bili_core/api.dart';
 import 'package:bili_core/devlog.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../app/app_environment.dart';
-import '../../device/ios/device_api.g.dart';
 import '../../settings/autoplay_policy.dart';
 import '../offline_library.dart';
 import '../offline_models.dart';
@@ -21,10 +19,12 @@ import 'favourite_parts.dart';
 /// to the app at most once per [returnGap], when the switch goes on, and on a login, and goes under the first folder
 /// holding it. The first sync after the switch goes on only notes what 视频 lists, so favourites from before it are
 /// never queued. With 仅Wi-Fi下自动缓存 nothing is queued off Wi-Fi (an unknown network may be mobile data): what is
-/// found waits in the store, and Wi-Fi coming back queues it.
+/// found waits in the store, and Wi-Fi coming back queues it. A video with a part in 离线缓存 already gets its other
+/// parts on that part's line, not the folder's.
 ///
 /// One run at a time and nothing asked again in a loop: -101 stops the account's runs until a login, risk control holds
-/// every run for [riskHold] (across launches), and any other failure leaves the rest for the next sync. Logged out it
+/// every run for [riskHold] (across launches), and so does the library's own hold for it until the library lifts it;
+/// any other failure leaves the rest for the next sync. What it queues never lifts the library's hold. Logged out it
 /// asks nothing.
 class FavAutoCache {
   FavAutoCache({
@@ -33,13 +33,11 @@ class FavAutoCache {
     required this.prefs,
     required this.environment,
     FavAutoCacheStore? store,
-    Future<bool?> Function()? onCellular,
     AutoplayPolicy? network,
     DateTime Function()? now,
     this.returnGap = const Duration(minutes: 10),
     Logger? logger,
   }) : store = store ?? FavAutoCacheStore.memory(),
-       _onCellular = onCellular ?? _askNetwork,
        _network = network ?? AutoplayPolicy.shared,
        _now = now ?? DateTime.now,
        _logger = logger ?? Logger.shared;
@@ -54,10 +52,7 @@ class FavAutoCache {
   final FavAutoCacheStore store;
   final Duration returnGap;
 
-  /// True on mobile data, false on Wi-Fi, null with no network; a throw is a network that couldn't be read.
-  final Future<bool?> Function() _onCellular;
-
-  /// Heard for Wi-Fi coming back.
+  /// The reading the library's Wi-Fi gate takes too, so the two never disagree; heard for Wi-Fi coming back.
   final AutoplayPolicy _network;
   final DateTime Function() _now;
   final Logger _logger;
@@ -91,16 +86,6 @@ class FavAutoCache {
   bool _on = false;
   bool _wifiOnly = true;
   Account _account = const AccountUnknown();
-
-  /// Asked each time rather than read from [AutoplayPolicy], which keeps its last reading when a read fails.
-  static Future<bool?> _askNetwork() async {
-    if (!Platform.isIOS) return false;
-    return switch (await DeviceHostApi().network()) {
-      NativeNetwork.cellular => true,
-      NativeNetwork.wifi => false,
-      NativeNetwork.none => null,
-    };
-  }
 
   /// Follows the switch, the account, the network and the app's returns, and syncs once [ready] (the library's start)
   /// is done. Called once at launch; again does nothing. Before it nothing is asked or queued.
@@ -158,7 +143,7 @@ class FavAutoCache {
   }
 
   Future<void> _sync(int mid, int generation) async {
-    if (!_current(mid, generation)) return;
+    if (!_runnable(mid, generation) || _libraryHeld()) return;
     _lastSync = _now();
     final tab = await _tab(mid);
     if (tab == null || !_current(mid, generation)) return;
@@ -233,7 +218,7 @@ class FavAutoCache {
   /// Queues the oldest [maxPerSync] waiting favourites, or only [only]; [confirmed] is [only]'s folder when the sheet
   /// knows the add went through.
   Future<void> _drain(int mid, int generation, {int? only, OfflineFavFolder? confirmed}) async {
-    if (!_current(mid, generation)) return;
+    if (!_runnable(mid, generation)) return;
     final waiting = store.waiting(mid);
     final batch = only == null
         ? waiting.take(maxPerSync).toList()
@@ -241,12 +226,14 @@ class FavAutoCache {
             for (final entry in waiting)
               if (entry.aid == only) entry,
           ];
-    if (batch.isEmpty) return;
-    if (prefs.autoCacheWifiOnly) {
-      if (await _notWifi() case final network?) {
-        _logger.info(LogCategory.app, 'fav auto cache waits for wifi', {'waiting': waiting.length, 'network': network});
-        return;
-      }
+    if (batch.isEmpty || _libraryHeld()) return;
+    if (prefs.autoCacheWifiOnly && !_network.onWifi) {
+      _logger.info(LogCategory.app, 'fav auto cache waits for wifi', {
+        'waiting': waiting.length,
+        // No network, none read yet and a failed read are all unknown.
+        'network': _network.onCellular == true ? 'cellular' : 'unknown',
+      });
+      return;
     }
     for (final entry in batch) {
       if (!_current(mid, generation)) return;
@@ -254,18 +241,10 @@ class FavAutoCache {
     }
   }
 
-  /// Null on Wi-Fi; otherwise `cellular`, `none`, or `unknown` when the network couldn't be read.
-  Future<String?> _notWifi() async {
-    try {
-      return switch (await _onCellular()) {
-        false => null,
-        true => 'cellular',
-        null => 'none',
-      };
-    } catch (error) {
-      _logger.warn(LogCategory.app, 'fav auto cache network unknown', {'error': '${error.runtimeType}'});
-      return 'unknown';
-    }
+  bool _libraryHeld() {
+    if (!library.heldForRiskControl) return false;
+    _logger.info(LogCategory.app, 'fav auto cache waits for library', {'reason': 'risk'});
+    return true;
   }
 
   /// Answers whether the run goes on to the next favourite.
@@ -298,14 +277,25 @@ class FavAutoCache {
       return _failed('view', mid, entry, error);
     }
     if (!_current(mid, generation)) return false;
-    final parts = favouriteParts(detail, folder);
-    if (parts.isEmpty) {
+    // A part already cached (from the 缓存 sheet, say) keeps the video on its line: the rest go there too.
+    final cached = library.items.where((item) => item.request.bvid == detail.bvid).firstOrNull;
+    final every = favouriteParts(detail, cached == null ? folder : cached.request.favFolder);
+    if (every.isEmpty) {
       _finish(mid, entry.aid);
       _dropped(entry.aid, 'no parts');
       return true;
     }
+    final parts = [
+      for (final part in every)
+        if (library.item(part.cid) == null) part,
+    ];
+    if (parts.isEmpty) {
+      _finish(mid, entry.aid);
+      _dropped(entry.aid, 'cached');
+      return true;
+    }
     try {
-      await library.enqueue(parts);
+      await library.enqueue(parts, resume: false);
     } catch (error) {
       _logger.warn(LogCategory.app, 'fav auto cache not queued', {'aid': entry.aid, 'error': '${error.runtimeType}'});
       return false;
@@ -315,6 +305,7 @@ class FavAutoCache {
       'aid': entry.aid,
       'bvid': detail.bvid,
       'parts': parts.length,
+      if (cached != null) 'cached': every.length - parts.length,
       'collection': parts.first.collection != null,
     });
     return true;
@@ -376,7 +367,11 @@ class FavAutoCache {
 
   bool _loggedInAs(int mid) => environment.account is LoggedIn && environment.mid == mid;
 
-  bool _current(int mid, int generation) {
+  /// The library's hold for risk control holds the account's calls here too.
+  bool _current(int mid, int generation) => _runnable(mid, generation) && !library.heldForRiskControl;
+
+  /// The run's switch, account and generation still stand, and no stop or hold of its own is on.
+  bool _runnable(int mid, int generation) {
     if (_disposed || generation != _generation || !prefs.autoCacheFavourites || !_loggedInAs(mid)) return false;
     if (_stoppedFor == mid) return false;
     final until = store.heldUntil;
@@ -430,7 +425,7 @@ class FavAutoCache {
   }
 
   void _networkChanged() {
-    if (_network.onCellular != false || !prefs.autoCacheWifiOnly || _wifiDrain != null) return;
+    if (!_network.onWifi || !prefs.autoCacheWifiOnly || _wifiDrain != null) return;
     final mid = environment.mid;
     if (mid == null || store.waiting(mid).isEmpty || !_current(mid, _generation)) return;
     // A sync on its way drains them anyway.

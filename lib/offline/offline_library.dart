@@ -50,8 +50,12 @@ abstract class OfflineLibrary extends ChangeNotifier {
   Future<void> start();
 
   /// Queues [parts] at the highest quality the account gets ([quality] null) or the best at or below [quality].
-  /// Parts already in the library are left as they are.
-  Future<void> enqueue(List<OfflineRequest> parts, {int? quality});
+  /// Parts already in the library are left as they are. [resume] lifts a hold on the queue, as the 缓存 sheet's tap
+  /// does; without it the parts wait for what lifts the hold.
+  Future<void> enqueue(List<OfflineRequest> parts, {int? quality, bool resume = true});
+
+  /// The queue waits after Bilibili's risk control refused a part, until a tap, 全部开始, the return or a launch.
+  bool get heldForRiskControl => false;
 
   void pause(int cid);
   void resume(int cid);
@@ -199,6 +203,9 @@ class DiskOfflineLibrary extends OfflineLibrary with WidgetsBindingObserver {
   /// A network, disk or risk-control failure: waiting parts wait for a tap, 全部开始, the next return or launch.
   bool _held = false;
 
+  /// [_held] by risk control; cleared with it.
+  bool _riskHeld = false;
+
   bool _backgrounded = false;
 
   /// Hidden or paused since the leave: gone for good, not a glance at Control Center or the app switcher.
@@ -270,6 +277,9 @@ class DiskOfflineLibrary extends OfflineLibrary with WidgetsBindingObserver {
 
   @override
   bool get unseen => _unseen;
+
+  @override
+  bool get heldForRiskControl => _held && _riskHeld;
 
   bool get _mayDownload => !_backgrounded || _graceRunning || _awayContinued;
 
@@ -506,7 +516,7 @@ class DiskOfflineLibrary extends OfflineLibrary with WidgetsBindingObserver {
   }
 
   @override
-  Future<void> enqueue(List<OfflineRequest> parts, {int? quality}) async {
+  Future<void> enqueue(List<OfflineRequest> parts, {int? quality, bool resume = true}) async {
     await _loading;
     // A part being deleted lets go of its folder first, so the new one isn't removed with it.
     for (;;) {
@@ -533,7 +543,8 @@ class DiskOfflineLibrary extends OfflineLibrary with WidgetsBindingObserver {
     if (added.isEmpty) return;
     _sorted = null;
     _unseen = true;
-    _held = false;
+    final held = _held && !resume;
+    if (resume) _held = _riskHeld = false;
     await Future.wait([for (final part in added) _save(part)]);
     unawaited(_saveLibrary());
     final forWifi = added.where(_waitsForWifi).length;
@@ -542,6 +553,7 @@ class DiskOfflineLibrary extends OfflineLibrary with WidgetsBindingObserver {
       'ceiling': quality ?? 0,
       'cids': added.map((part) => part.cid).join(','),
       if (forWifi > 0) 'waitForWifi': forWifi,
+      if (held) 'held': true,
     });
     _notifyNow();
     _track(_savePicturesOf(added));
@@ -576,7 +588,7 @@ class DiskOfflineLibrary extends OfflineLibrary with WidgetsBindingObserver {
     if (state != OfflineState.paused && state != OfflineState.failed) return;
     // 视频已失效 offers no retry; asking playurl again would only hear the same.
     if (part.item.failure == OfflineFailure.unavailable) return;
-    _held = false;
+    _held = _riskHeld = false;
     part.strikes = 0;
     _setItem(part, part.item.copyWith(state: OfflineState.waiting, bps: 0, clearFailure: true));
     logger.info(LogCategory.app, 'offline resumed', {'cid': cid});
@@ -610,7 +622,7 @@ class DiskOfflineLibrary extends OfflineLibrary with WidgetsBindingObserver {
       _setItem(part, part.item.copyWith(state: OfflineState.waiting, bps: 0, clearFailure: true), notify: false);
       started += 1;
     }
-    _held = false;
+    _held = _riskHeld = false;
     if (started > 0) logger.info(LogCategory.app, 'offline started all', {'parts': started});
     _notifyNow();
     _pump();
@@ -923,7 +935,10 @@ class DiskOfflineLibrary extends OfflineLibrary with WidgetsBindingObserver {
     _halt(part);
     _setItem(part, part.item.copyWith(state: OfflineState.failed, failure: failure, bps: 0));
     logger.warn(LogCategory.app, 'offline failed', {'cid': part.cid, 'failure': failure.name, 'error': _reason(error)});
-    if (failure == OfflineFailure.network || failure == OfflineFailure.disk) _held = true;
+    if (failure == OfflineFailure.network || failure == OfflineFailure.disk) {
+      _held = true;
+      if (_isRiskControl(error) || (error is BiliHTTPError && error.status == 412)) _riskHeld = true;
+    }
     _pump();
     _maybeEndGrace();
     _maybeEndContinued();
@@ -1129,7 +1144,7 @@ class DiskOfflineLibrary extends OfflineLibrary with WidgetsBindingObserver {
     } catch (error) {
       if (_isRiskControl(error)) {
         logger.warn(LogCategory.app, 'offline url refresh refused', {'cid': part.cid, 'error': _reason(error)});
-        _held = true;
+        _held = _riskHeld = true;
         if (expired) _runFailed(part, epoch, error);
         return;
       }
@@ -1817,7 +1832,7 @@ class DiskOfflineLibrary extends OfflineLibrary with WidgetsBindingObserver {
       ..bytesAtEnd ??= bytesAtEnd;
     _closeTrip(results, takeBackFailed: takeBackFailed);
     _handedOff = false;
-    _held = false;
+    _held = _riskHeld = false;
     _holdForWifi();
     for (final part in _parts.values) {
       part.bytesBeforeHandOff = null;

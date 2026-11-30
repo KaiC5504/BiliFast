@@ -15,7 +15,7 @@ abstract interface class OfflineWifiGate implements Listenable {
   /// 仅Wi-Fi下自动缓存 is on.
   bool get wifiOnly;
 
-  /// The phone's last reading was Wi-Fi. None yet, or no network, may be mobile data next.
+  /// The phone's last reading was Wi-Fi. None yet, no network or a failed read may be mobile data next.
   bool get onWifi;
 }
 
@@ -30,7 +30,7 @@ final class _SettingsGate implements OfflineWifiGate {
   bool get wifiOnly => prefs.autoCacheWifiOnly;
 
   @override
-  bool get onWifi => network.onCellular == false;
+  bool get onWifi => network.onWifi;
 
   @override
   void addListener(VoidCallback listener) => _changes.addListener(listener);

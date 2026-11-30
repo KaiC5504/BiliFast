@@ -5,9 +5,11 @@ import 'package:bilifast/offline/auto/fav_auto_cache_store.dart';
 import 'package:bilifast/offline/fake_offline_library.dart';
 import 'package:bilifast/offline/offline_models.dart';
 import 'package:bilifast/offline/offline_prefs.dart';
+import 'package:bilifast/settings/autoplay_policy.dart';
 import 'package:bilifast/video/actions/actions_model.dart';
 import 'package:bilifast/video/actions/favourites_model.dart';
 import 'package:bilifast/video/fake_page_api.dart';
+import 'package:bilifast/video/player_prefs.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -29,6 +31,7 @@ void main() {
   late FavAutoCacheStore store;
   late DateTime clock;
   late bool? cellular;
+  late AutoplayPolicy network;
   late Logger logger;
 
   setUp(() {
@@ -43,6 +46,14 @@ void main() {
     cellular = false;
     logger = Logger(session: 'test')..add(MemorySink());
     store = FavAutoCacheStore.memory(logger: logger);
+    // Asked again as the app comes back, as the app's is.
+    network = AutoplayPolicy(prefs: () => PlayerPrefs.shared, onCellular: () async => cellular, logger: logger)
+      ..onCellularForTest = cellular;
+    binding.addObserver(network);
+    addTearDown(() {
+      binding.removeObserver(network);
+      network.dispose();
+    });
   });
 
   tearDown(() => FavAutoCache.shared = null);
@@ -58,7 +69,7 @@ void main() {
       prefs: prefs,
       environment: environment,
       store: store,
-      onCellular: () async => cellular,
+      network: network,
       now: () => clock,
       logger: logger,
     );
@@ -211,6 +222,7 @@ void main() {
   test('off Wi-Fi the favourite waits, and the next sync on Wi-Fi queues it under its folder', () async {
     final cache = await cacheReady();
     cellular = true;
+    network.onCellularForTest = true;
     final (actions: _, :sheet) = open(cache: cache);
     await pumpEventQueue();
     sheet.toggle(3002);

@@ -46,8 +46,11 @@ class AutoplayPolicy extends ChangeNotifier with WidgetsBindingObserver {
   StreamSubscription<bool>? _changes;
   bool? _onCellular;
 
-  /// On mobile data as last asked; null until the first answer.
+  /// On mobile data as last asked; null until the first answer, with no network, and after a failed ask.
   bool? get onCellular => _onCellular;
+
+  /// On Wi-Fi as last asked: anything else may be mobile data. 收藏后自动缓存 and its downloads read this too.
+  bool get onWifi => _onCellular == false;
 
   /// 详情页直接播放 and 流量网络下自动播放: a video page opened plays at once.
   bool get detail {
@@ -65,24 +68,27 @@ class AutoplayPolicy extends ChangeNotifier with WidgetsBindingObserver {
     final prefs = _prefs();
     return switch (choice) {
       AutoplayChoice.off => false,
-      AutoplayChoice.wifiOnly => _onCellular == false,
+      AutoplayChoice.wifiOnly => onWifi,
       AutoplayChoice.always => _networkAllows(prefs),
     };
   }
 
   /// An unknown network may be mobile data.
-  bool _networkAllows(PlayerPrefs prefs) => prefs.cellularAutoplay || _onCellular == false;
+  bool _networkAllows(PlayerPrefs prefs) => prefs.cellularAutoplay || onWifi;
 
-  /// Asks the network again.
+  /// Asks the network again. A failed ask is unknown: the last answer may no longer hold.
   Future<void> refresh() async {
+    final bool? cellular;
     try {
-      final cellular = await _ask();
-      if (cellular == _onCellular) return;
-      _logger.info(LogCategory.app, 'autoplay network', {'cellular': cellular ?? 'unknown'});
-      _take(cellular);
+      cellular = await _ask();
     } catch (error) {
       _logger.warn(LogCategory.app, 'autoplay network unknown', {'error': '${error.runtimeType}'});
+      _take(null);
+      return;
     }
+    if (cellular == _onCellular) return;
+    _logger.info(LogCategory.app, 'autoplay network', {'cellular': cellular ?? 'unknown'});
+    _take(cellular);
   }
 
   void _take(bool? cellular) {
@@ -104,7 +110,7 @@ class AutoplayPolicy extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   @visibleForTesting
-  set onCellularForTest(bool value) => _take(value);
+  set onCellularForTest(bool? value) => _take(value);
 
   @override
   void dispose() {

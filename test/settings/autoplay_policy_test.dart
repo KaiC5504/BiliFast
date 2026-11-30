@@ -65,13 +65,27 @@ void main() {
       expect((rules.home, rules.list, rules.detail), (false, false, false));
     });
 
-    test('a failed ask after an answer keeps the answer', () async {
+    test('a failed ask after Wi-Fi is unknown again, heard, and holds what plays on Wi-Fi only', () async {
       var fails = false;
+      prefs.homeAutoplay = AutoplayChoice.wifiOnly;
       final rules = AutoplayPolicy(prefs: () => prefs, onCellular: () async => fails ? throw StateError('no') : false);
       await rules.refresh();
+      expect((rules.onWifi, rules.home), (true, true));
+      var heard = 0;
+      rules.addListener(() => heard++);
+
       fails = true;
       await rules.refresh();
-      expect(rules.onCellular, isFalse);
+      expect(rules.onCellular, isNull);
+      expect((rules.onWifi, rules.home, rules.list), (false, false, true));
+      expect(heard, 1);
+      await rules.refresh();
+      expect(heard, 1, reason: 'still unknown');
+
+      fails = false;
+      await rules.refresh();
+      expect((rules.onWifi, rules.home), (true, true));
+      expect(heard, 2);
     });
 
     test('no network is unknown again: the next one may be mobile data', () async {

@@ -24,6 +24,7 @@ void main() {
   late OfflinePrefs prefs;
   late AutoplayPolicy network;
   bool? cellular;
+  Object? unread;
 
   Future<void> reading(bool? value) async {
     cellular = value;
@@ -33,7 +34,14 @@ void main() {
   setUp(() async {
     rig = Rig();
     prefs = OfflinePrefs.memory();
-    network = AutoplayPolicy(prefs: () => PlayerPrefs.shared, onCellular: () async => cellular);
+    unread = null;
+    network = AutoplayPolicy(
+      prefs: () => PlayerPrefs.shared,
+      onCellular: () async {
+        if (unread case final error?) throw error;
+        return cellular;
+      },
+    );
     await reading(false);
     rig.wifiGate = OfflineWifiGate.settings(prefs: prefs, network: network);
   });
@@ -154,6 +162,25 @@ void main() {
       expectNoFailure(library, autoCid);
     });
   }
+
+  test('a failed read after Wi-Fi stops a running auto-cached part; Wi-Fi read again starts it', () async {
+    final library = await rig.started();
+    await library.enqueue([auto()]);
+    await library.settled();
+    expect(library.item(autoCid)?.state, OfflineState.downloading);
+
+    unread = StateError('channel');
+    await network.refresh();
+    await library.settled();
+    expect(library.item(autoCid)?.state, OfflineState.waiting, reason: 'the last reading no longer holds');
+    expect(rig.engine.downloadsStopped, ['$autoCid']);
+
+    unread = null;
+    await reading(false);
+    await library.settled();
+    expect(library.item(autoCid)?.state, OfflineState.downloading);
+    expectNoFailure(library, autoCid);
+  });
 
   test('a manual part downloads off Wi-Fi as before, beside an auto-cached one that waits', () async {
     await reading(true);

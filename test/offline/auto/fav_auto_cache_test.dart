@@ -6,10 +6,14 @@ import 'package:bili_core/devlog.dart';
 import 'package:bilifast/app/app_environment.dart';
 import 'package:bilifast/offline/auto/fav_auto_cache.dart';
 import 'package:bilifast/offline/auto/fav_auto_cache_store.dart';
+import 'package:bilifast/offline/auto/favourite_parts.dart';
+import 'package:bilifast/offline/disk/wifi_gate.dart';
 import 'package:bilifast/offline/fake_offline_library.dart';
 import 'package:bilifast/offline/offline_models.dart';
 import 'package:bilifast/offline/offline_prefs.dart';
+import 'package:bilifast/offline/pages/offline_shelf.dart';
 import 'package:bilifast/settings/autoplay_policy.dart';
+import 'package:bilifast/video/player_prefs.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -39,23 +43,34 @@ void main() {
     clock = DateTime(2026, 11, 30, 12);
     cellular = false;
     networkUnread = null;
-    network = AutoplayPolicy.fixed();
     sink = MemorySink();
     logger = Logger(session: 'test')..add(sink);
     store = FavAutoCacheStore.memory(logger: logger);
+    // Asked again as the app comes back, as the app's is.
+    network = AutoplayPolicy(
+      prefs: () => PlayerPrefs.shared,
+      onCellular: () async {
+        if (networkUnread case final error?) throw error;
+        return cellular;
+      },
+      logger: logger,
+    );
+    binding.addObserver(network);
+    addTearDown(() {
+      binding.removeObserver(network);
+      network.dispose();
+    });
   });
 
+  /// Started on the network [cellular] names, as read at launch.
   FavAutoCache make({bool start = true, Future<void>? ready}) {
+    network.onCellularForTest = cellular;
     final cache = FavAutoCache(
       api: api,
       library: library,
       prefs: prefs,
       environment: environment,
       store: store,
-      onCellular: () async {
-        if (networkUnread case final error?) throw error;
-        return cellular;
-      },
       network: network,
       now: () => clock,
       logger: logger,
@@ -541,16 +556,46 @@ void main() {
           for (final event in sink.events)
             if (event.msg == 'fav auto cache waits for wifi') event.f['network'],
         ],
-        const [LogString('cellular'), LogString('none'), LogString('unknown')],
+        const [LogString('cellular'), LogString('unknown'), LogString('unknown')],
       );
-      expect(line('fav auto cache network unknown').f, {'error': const LogString('PlatformException')});
+      expect(
+        {
+          for (final event in sink.events)
+            if (event.msg == 'autoplay network unknown') event.f['error'],
+        },
+        {const LogString('PlatformException')},
+      );
     });
+
+    test(
+      'a failed read after Wi-Fi closes the downloads\' gate and the queueing alike; Wi-Fi again opens both',
+      () async {
+        baselined([1000]);
+        final gate = OfflineWifiGate.settings(prefs: prefs, network: network);
+        final cache = make();
+        await cache.settle();
+        expect(gate.onWifi, isTrue);
+
+        networkUnread = PlatformException(code: 'channel-error');
+        api.favourite(1001);
+        await later(cache);
+        expect(gate.onWifi, isFalse, reason: 'the last reading no longer holds');
+        expect(videoCalls(), isEmpty);
+        expect(store.waiting(1).map((entry) => entry.aid), [1001]);
+
+        networkUnread = null;
+        await network.refresh();
+        await cache.settle();
+        expect(gate.onWifi, isTrue);
+        expect(queuedAids(), [1001]);
+        expect(line('fav auto cache on wifi').f, {'waiting': const LogInt(1)});
+      },
+    );
 
     test('Wi-Fi coming back queues what waits at once, asking no list', () async {
       baselined([1000]);
       api.favourite(1001);
       cellular = true;
-      network.onCellularForTest = true;
       final cache = make();
       await cache.settle();
       cache.favourited(mid: 1, aid: 2001, folder: const OfflineFavFolder(id: 32, title: '二乃'), confirmed: true);
@@ -573,7 +618,6 @@ void main() {
         api.favourite(aid);
       }
       cellular = true;
-      network.onCellularForTest = true;
       final cache = make();
       await cache.settle();
       api.calls.clear();
@@ -593,7 +637,6 @@ void main() {
       baselined([1000]);
       api.favourite(1001);
       cellular = true;
-      network.onCellularForTest = true;
       final cache = make();
       await cache.settle();
       api.calls.clear();
@@ -611,7 +654,7 @@ void main() {
       baselined([1000]);
       api.favourite(1001);
       api.failures['folders'] = const BiliError.network('SocketException');
-      network.onCellularForTest = true;
+      cellular = true;
       final cache = make();
       await cache.settle();
       api
@@ -635,6 +678,131 @@ void main() {
       await prefs.setAutoCacheWifiOnly(false);
       await cache.settle();
       expect(queuedAids(), [1001]);
+    });
+  });
+
+  group('the library', () {
+    OfflineItem cachedPart(int aid, {int part = 1, OfflineFavFolder? folder}) => OfflineItem(
+      request: favouriteParts(videoDetail(aid, parts: 3), folder)[part - 1],
+      state: OfflineState.done,
+      addedAt: clock.subtract(const Duration(days: 1)),
+    );
+
+    test('what it queues never lifts the library\'s hold', () async {
+      baselined([1000]);
+      api.favourite(1001);
+      final cache = make();
+      await cache.settle();
+      expect(library.enqueued.single.resume, isFalse);
+    });
+
+    test('held by the library for risk control, it asks nothing, a favourite from the sheet included', () async {
+      baselined([1000]);
+      api.favourite(1001);
+      library.heldForRiskControl = true;
+      final cache = make();
+      await cache.settle();
+      cache.favourited(mid: 1, aid: 2001, folder: const OfflineFavFolder(id: 32, title: '二乃'), confirmed: true);
+      await cache.settle();
+      expect(api.calls, isEmpty);
+      expect(library.enqueued, isEmpty);
+      expect(store.waiting(1).map((entry) => entry.aid), [2001]);
+      expect([
+        for (final event in sink.events)
+          if (event.msg == 'fav auto cache waits for library') event.f,
+      ], hasLength(2));
+
+      library.heldForRiskControl = false;
+      api.favourite(2001);
+      await later(cache);
+      expect(queuedAids().toSet(), {1001, 2001});
+    });
+
+    test('a hold coming mid-run stops it before it queues more', () async {
+      baselined([1000]);
+      api
+        ..favourite(1001)
+        ..favourite(1002);
+      final hold = api.holds['video'] = Completer<void>();
+      final cache = make();
+      await pumpEventQueue();
+      expect(api.calls.last, 'video 1001');
+      library.heldForRiskControl = true;
+      hold.complete();
+      await cache.settle();
+      expect(library.enqueued, isEmpty);
+      expect(videoCalls(), ['video 1001']);
+      expect(store.waiting(1).map((entry) => entry.aid), [1001, 1002]);
+    });
+
+    test(
+      'a video with a part cached from the sheet gets the rest on that part\'s line, the log counting them',
+      () async {
+        baselined([1000]);
+        library.put(cachedPart(1001));
+        api.favourite(1001, parts: 3, folders: [32]);
+        final cache = make();
+        await cache.settle();
+
+        final parts = library.enqueued.single.parts;
+        expect(parts.map((part) => part.cid), [10012, 10013]);
+        expect(parts.map((part) => part.favFolder), [null, null]);
+        expect(line('fav auto cache queued').f, {
+          'aid': const LogInt(1001),
+          'bvid': LogString(bvidOf(1001)),
+          'parts': const LogInt(2),
+          'cached': const LogInt(1),
+          'collection': const LogBool(false),
+        });
+
+        for (final item in library.items) {
+          library.put(item.copyWith(state: OfflineState.done));
+        }
+        expect(OfflineShelf.of(library).done, [
+          GroupEntry(group: ShelfGroup.video(bvidOf(1001)), title: '视频标题1001', cids: const [10011, 10012, 10013]),
+        ]);
+      },
+    );
+
+    test('a 合集 video with a part cached from the sheet keeps the 合集 on the rest', () async {
+      baselined([1000]);
+      const season = UgcSeason(id: 77, title: '合集', intro: '', sections: []);
+      final sheet = favouriteParts(videoDetail(1001, parts: 2, season: season), null).first;
+      library.put(OfflineItem(request: sheet, state: OfflineState.done, addedAt: clock));
+      api.favourite(1001, parts: 2, season: season);
+      final cache = make();
+      await cache.settle();
+
+      final part = library.enqueued.single.parts.single;
+      expect((part.cid, part.favFolder, part.collection), (10012, null, sheet.collection));
+    });
+
+    test('a video with a part another folder cached gets the rest in that folder', () async {
+      baselined([1000]);
+      const earlier = OfflineFavFolder(id: 31, title: '默认收藏夹');
+      library.put(cachedPart(1001, part: 2, folder: earlier));
+      api.favourite(1001, parts: 3, folders: [32]);
+      final cache = make();
+      await cache.settle();
+      expect(library.enqueued.single.parts.map((part) => (part.cid, part.favFolder)), [
+        (10011, earlier),
+        (10013, earlier),
+      ]);
+    });
+
+    test('a video whose every part is cached queues nothing and is done with', () async {
+      baselined([1000]);
+      library
+        ..put(cachedPart(1001))
+        ..put(cachedPart(1001, part: 2))
+        ..put(cachedPart(1001, part: 3));
+      api.favourite(1001, parts: 3);
+      final cache = make();
+      await cache.settle();
+      expect(library.enqueued, isEmpty);
+      expect(store.waiting(1), isEmpty);
+      expect(store.seen(1, 1001), isTrue);
+      expect(line('fav auto cache dropped').f, {'aid': const LogInt(1001), 'reason': const LogString('cached')});
     });
   });
 
@@ -840,7 +1008,7 @@ void main() {
       expect(lines.map((event) => event.msg).toSet(), containsAll(['fav auto cache sync', 'fav auto cache queued']));
       final allowed = RegExp(
         r'^(BV\w+|api -?\d+|http \d+|network \w+|list|tab|folders|view|gone|refused|not held|'
-        r'no parts|login)$',
+        r'no parts|cached|login|risk|cellular|unknown)$',
       );
       for (final event in lines) {
         for (final MapEntry(:key, :value) in event.f.entries) {

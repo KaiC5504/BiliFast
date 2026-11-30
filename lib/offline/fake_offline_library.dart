@@ -116,8 +116,12 @@ class FakeOfflineLibrary extends OfflineLibrary {
   int _concurrency = 1;
   bool _unseen = false;
   bool started = false;
-  final enqueued = <({List<OfflineRequest> parts, int? quality})>[];
+  final enqueued = <({List<OfflineRequest> parts, int? quality, bool resume})>[];
   final deleted = <int>[];
+
+  /// Set by a test; an enqueue that resumes lifts it, as the app's does.
+  @override
+  bool heldForRiskControl = false;
 
   /// Adds or replaces an item, as a download's progress would.
   void put(OfflineItem item) {
@@ -160,8 +164,9 @@ class FakeOfflineLibrary extends OfflineLibrary {
   Future<void> start() async => started = true;
 
   @override
-  Future<void> enqueue(List<OfflineRequest> parts, {int? quality}) async {
-    enqueued.add((parts: parts, quality: quality));
+  Future<void> enqueue(List<OfflineRequest> parts, {int? quality, bool resume = true}) async {
+    enqueued.add((parts: parts, quality: quality, resume: resume));
+    if (resume) heldForRiskControl = false;
     for (final part in parts) {
       _items.putIfAbsent(part.cid, () => OfflineItem(request: part, state: OfflineState.waiting, addedAt: _now()));
     }
