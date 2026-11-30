@@ -104,7 +104,7 @@ void main() {
     expectOnChineseLine(tester, find.text(licence));
   });
 
-  testWidgets('the order: 首页推荐设置, 播放设置, 推送设置, 深色设置, BTR, 应用图标, the clearing rows, 开发者, 退出登录, then the version', (
+  testWidgets('the order: 首页推荐设置, 播放设置, 离线缓存设置, 推送设置, 深色设置, BTR, 应用图标, clearing, 开发者, 退出登录, then the version', (
     tester,
   ) async {
     await show(
@@ -116,6 +116,7 @@ void main() {
     expect(rowTitles(tester), [
       '首页推荐设置',
       '播放设置',
+      '离线缓存设置',
       '推送设置',
       '深色设置',
       'BTR',

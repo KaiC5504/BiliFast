@@ -19,6 +19,7 @@ import 'app_icon.dart';
 import 'app_icon_page.dart';
 import 'btr_page.dart';
 import 'dark_mode_page.dart';
+import 'offline_settings_page.dart';
 import 'playback/autoplay_settings_page.dart' show AutoplayLabels;
 import 'playback/home_feed_settings_page.dart';
 import 'playback/playback_settings_page.dart';
@@ -48,7 +49,7 @@ String buildVersionLabel() => switch ((appBuildName, appBuildNumber)) {
   _ => '未知',
 };
 
-/// 设置 (50): 登录 while logged out, the playback pages, 推送设置, 深色设置, BTR, clearing what the app keeps, 开发者 in dev
+/// 设置 (50): 登录 while logged out, the playback pages, 离线缓存设置, 推送设置, 深色设置, BTR, clearing what the app keeps, 开发者 in dev
 /// builds, a sideloaded install's 签名, 退出登录 (51), and the version under it all.
 class SettingsPage extends StatefulWidget {
   const SettingsPage({
@@ -271,6 +272,11 @@ class _SettingsPageState extends State<SettingsPage> with SingleTickerProviderSt
                         key: const ValueKey('settings-playback'),
                         title: '播放设置',
                         onTap: () => _push((_) => PlaybackSettingsPage(prefs: _prefs)),
+                      ),
+                      SettingsRow(
+                        key: const ValueKey('settings-offline'),
+                        title: '离线缓存设置',
+                        onTap: () => _push((_) => OfflineSettingsPage(prefs: services.offlinePrefs)),
                       ),
                     ],
                   ),
