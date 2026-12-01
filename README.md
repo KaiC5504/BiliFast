@@ -36,6 +36,8 @@ BiliFast 是一个从零开始写的第三方 B 站客户端，用 Flutter 开�
 | **SideStore** | 第一次用电脑装好 SideStore，再从 App Store 装 LocalDevVPN | 打开 LocalDevVPN，在 SideStore 里刷新，手机上就能完成 |
 | **已有证书** | 付费开发者账号，或 Feather 等签名工具里已有的证书 | 不用管，到证书过期为止 |
 
+iOS 27 及以上可以不使用电脑：按 [SideInstaller](https://github.com/FrizzleM/SideInstaller) 的步骤，在手机上就能装好 SideStore。
+
 更新：下载新版 IPA，用同一种方式覆盖安装，数据会保留。每个版本的更新内容写在 Releases 里。
 
 SideStore、AltStore Classic 和 Feather 可以添加源 `https://github.com/KaiC5504/BiliFast/releases/latest/download/source.json`，之后新版本直接在里面更新。
