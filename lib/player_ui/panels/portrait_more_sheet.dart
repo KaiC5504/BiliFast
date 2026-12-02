@@ -9,6 +9,7 @@ import '../../devtools/log_forwarder.dart';
 import '../../device/orientation.dart';
 import '../../offline/sheet/sheet_art.dart';
 import '../../player/bili_player.dart';
+import '../../settings/playback/playback_settings_page.dart';
 import '../../shared/custom_icons.dart';
 import '../../shared/theme.dart';
 import '../../video/actions/video_actions.dart';
@@ -21,9 +22,14 @@ import 'panel_glyphs.dart';
 
 enum _Page { root, timer, custom, fit }
 
+/// The icon font's `playsetting-line@500` (assets/README.md), as wide as 277's ink.
+const _playSettingsArt = 'assets/images/player/more_play_settings.png';
+const _playSettingsWidth = 53 / 3;
+
 /// ⋮ in the small player and 竖屏 (42, 43): the official light sheet. Its squares, then a card of rows, each doing what
 /// landscape's [MorePanel] does through [MoreRows]. KaiC's change: 42's row of share apps is one 分享 square that opens
-/// the system's share sheet. Rows the app can't serve (不感兴趣, 投屏, 字幕, 单双击手势, 自动上滑) toast.
+/// the system's share sheet. The small player's 更多播放设置 (277) opens 设置's 播放设置. Rows the app can't serve
+/// (不感兴趣, 投屏, 字幕, 单双击手势, 自动上滑) toast.
 class PortraitMoreSheet extends StatefulWidget {
   const PortraitMoreSheet({
     super.key,
@@ -67,6 +73,13 @@ class _PortraitMoreSheetState extends State<PortraitMoreSheet> {
   void _soon() => widget.toast('暂未开放');
 
   void _go(_Page page) => setState(() => _page = page);
+
+  /// 设置 → 播放设置 over the page, which pauses while covered and plays on when it shows again.
+  void _openPlaybackSettings() {
+    final navigator = Navigator.of(context, rootNavigator: true);
+    widget.close();
+    openSettingsPage(navigator.context, (_) => const PlaybackSettingsPage());
+  }
 
   Future<void> _share() async {
     // Through the actions the page counts the share once the sheet completes it.
@@ -214,6 +227,18 @@ class _PortraitMoreSheetState extends State<PortraitMoreSheet> {
           value: session.mirrored,
           onChanged: rows.setMirrored,
         ),
+        if (!vertical)
+          _SheetRow(
+            key: const ValueKey('more-play-settings'),
+            // 277 sits it a point below the row's middle, a third right of the column the others share.
+            icon: Transform.translate(
+              offset: const Offset(1 / 3, 1),
+              child: SheetIcon(_playSettingsArt, width: _playSettingsWidth),
+            ),
+            title: '更多播放设置',
+            onTap: _openPlaybackSettings,
+            trailing: const _Disclosure(),
+          ),
         _SheetRow(
           key: const ValueKey('more-fit'),
           icon: PanelGlyph(PanelGlyphKind.fit, color: DownloadSheetTheme.ink),

@@ -29,6 +29,7 @@ import 'package:bilifast/shared/action_glyphs.dart';
 import 'package:bilifast/shared/remote_image.dart';
 import 'package:bilifast/shared/theme.dart';
 import 'package:bilifast/video/fake_page_api.dart';
+import 'package:bilifast/video/player_prefs.dart';
 import 'package:bilifast/video/player_session.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
@@ -51,7 +52,8 @@ class CountingChrome extends ChromeState {
 /// The landscape chrome on an iPhone 17 Pro Max turned sideways (956 × 440 pt, the island's 62 pt each side, the
 /// home indicator's 21 below), the size 04 was taken at.
 final class Rig {
-  Rig({this.details, this.danmaku, this.statusBar, this.replyCount});
+  Rig({this.details, this.danmaku, this.statusBar, this.replyCount, PlayerPrefs? prefs})
+    : prefs = prefs ?? PlayerPrefs.memory();
 
   final session = FakePlayerSession();
   final chrome = CountingChrome();
@@ -61,6 +63,7 @@ final class Rig {
   final DanmakuRig? danmaku;
   final StatusBarFeed? statusBar;
   final ValueNotifier<int?>? replyCount;
+  final PlayerPrefs prefs;
   int backs = 0;
   int comments = 0;
 
@@ -97,7 +100,7 @@ final class Rig {
       MaterialApp(
         home: ColoredBox(
           color: Colors.black,
-          child: LandscapeChrome(ui: ui),
+          child: LandscapeChrome(ui: ui, prefs: prefs),
         ),
       ),
     );
@@ -942,6 +945,62 @@ void main() {
     await tester.pumpAndSettle();
     expect(corner, findsNothing);
     expect(find.text('3人正在看'), findsOneWidget, reason: 'the controls show it under the title instead');
+  });
+
+  testWidgets("其它设置's 全屏播放面板展示同时在看人数 off hides the corner count (285); the title's stays either way", (tester) async {
+    final details = FakePageDetails(online: '1');
+    final rig = Rig(details: details, prefs: PlayerPrefs.memory()..showViewers = false);
+    await rig.mount(tester);
+    final corner = find.byKey(const ValueKey('landscape-corner-online'));
+    expect(find.text('1人正在看'), findsOneWidget);
+    expect(find.byKey(const ValueKey('landscape-online')), findsOneWidget);
+
+    rig.chrome.hide();
+    await tester.pumpAndSettle();
+    expect(corner, findsNothing);
+    expect(find.textContaining('人正在看'), findsOneWidget, reason: "only the title's, faded out with the controls");
+    rig.chrome.show();
+    rig.panels.open(PlayerPanel.chapters);
+    rig.session
+      ..duration.value = 241
+      ..chapters = const [Chapter(from: 0, to: 108, title: '1'), Chapter(from: 108, to: 241, title: '2.3')]
+      ..changed();
+    await tester.pumpAndSettle();
+    expect(corner, findsNothing, reason: "not over 章节's strip either");
+    rig.panels.close();
+    await tester.pumpAndSettle();
+
+    rig.prefs.showViewers = true;
+    rig.chrome.hide();
+    await tester.pumpAndSettle();
+    expect(corner, findsOneWidget);
+    expect(find.descendant(of: corner, matching: find.text('1人正在看')), findsOneWidget);
+    rig.chrome.show();
+    await tester.pumpAndSettle();
+    expect(corner, findsNothing);
+    expect(find.byKey(const ValueKey('landscape-online')), findsOneWidget);
+  });
+
+  testWidgets('without prefs of its own the corner (the end screen\'s too) reads PlayerPrefs.shared', (tester) async {
+    final saved = PlayerPrefs.shared;
+    addTearDown(() => PlayerPrefs.shared = saved);
+    final rig = Rig(details: FakePageDetails(online: '1'));
+    await rig.mount(tester);
+    Future<void> show() => tester.pumpWidget(
+      MaterialApp(
+        key: UniqueKey(),
+        home: LandscapeCornerOnline(ui: rig.ui, shown: true),
+      ),
+    );
+    final corner = find.byKey(const ValueKey('landscape-corner-online'));
+    PlayerPrefs.shared = PlayerPrefs.memory()..showViewers = false;
+    await show();
+    await tester.pumpAndSettle();
+    expect(corner, findsNothing);
+    PlayerPrefs.shared = PlayerPrefs.memory();
+    await show();
+    await tester.pumpAndSettle();
+    expect(corner, findsOneWidget);
   });
 
   testWidgets('without page details there is no corner count', (tester) async {

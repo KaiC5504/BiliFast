@@ -12,6 +12,7 @@ import '../shared/remote_image.dart';
 import '../shared/theme.dart';
 import '../shared/toast.dart';
 import '../video/actions/video_actions.dart';
+import '../video/player_prefs.dart';
 import '../video/player_session.dart';
 import 'chapter_strip.dart';
 import 'panels/panel_controller.dart';
@@ -33,9 +34,12 @@ const _fade = Duration(milliseconds: 220);
 /// as 25, 27 and the panels (05, 06, 20) show none. The page details' parts have their room kept until they arrive.
 /// While the bar is dragged everything but the bar fades for the seek preview (102).
 class LandscapeChrome extends StatelessWidget {
-  const LandscapeChrome({super.key, required this.ui});
+  const LandscapeChrome({super.key, required this.ui, this.prefs});
 
   final PlayerUi ui;
+
+  /// [PlayerPrefs.shared] unless a test passes its own.
+  final PlayerPrefs? prefs;
 
   static const _timeStyle = TextStyle(
     color: BiliColors.onVideo,
@@ -68,6 +72,7 @@ class LandscapeChrome extends StatelessWidget {
               ui: ui,
               shown: (strip || !ui.chrome.visible && ui.panels.value == null) && ui.overlay?.value == null,
               lifted: strip,
+              prefs: prefs,
             ),
             _chapterStrip(context, open: strip),
             _controls(context, insets, shown),
@@ -1352,18 +1357,21 @@ class LandscapeOnline extends StatelessWidget {
 
 /// 25's faint N人正在看 in the bottom-left corner, which takes no touches; [shown] while the controls are hidden and
 /// no panel is open (BiliNative `LandscapeChrome.swift`), and over the 章节 panel's strip, [lifted] clear of it (273).
-/// The end screen keeps it under its dim, as 27 does.
+/// The end screen keeps it under its dim, as 27 does. 其它设置's 全屏播放面板展示同时在看人数 off, it never shows (285).
 class LandscapeCornerOnline extends StatelessWidget {
-  const LandscapeCornerOnline({super.key, required this.ui, required this.shown, this.lifted = false});
+  const LandscapeCornerOnline({super.key, required this.ui, required this.shown, this.lifted = false, this.prefs});
 
   final PlayerUi ui;
   final bool shown;
   final bool lifted;
 
+  /// [PlayerPrefs.shared] unless a test passes its own.
+  final PlayerPrefs? prefs;
+
   @override
   Widget build(BuildContext context) {
     final details = ui.details;
-    if (details == null) return const SizedBox.shrink();
+    if (details == null || !(prefs ?? PlayerPrefs.shared).showViewers) return const SizedBox.shrink();
     final motion = _motion(context);
     return IgnorePointer(
       // The same count is read under the title once the controls show.

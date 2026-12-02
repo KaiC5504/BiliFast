@@ -1,10 +1,13 @@
+import 'package:bilifast/app/route_observer.dart';
 import 'package:bilifast/device/device_controls.dart';
 import 'package:bilifast/device/orientation.dart';
 import 'package:bilifast/player_ui/chrome_state.dart';
 import 'package:bilifast/player_ui/panels/more_panel.dart';
 import 'package:bilifast/player_ui/panels/panel_controller.dart';
+import 'package:bilifast/player_ui/panels/panel_glyphs.dart';
 import 'package:bilifast/player_ui/panels/portrait_more_sheet.dart';
 import 'package:bilifast/player_ui/player_ui.dart';
+import 'package:bilifast/settings/playback/playback_settings_page.dart';
 import 'package:bilifast/shared/theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -46,10 +49,11 @@ void main() {
       expect(lefts, [...lefts]..sort());
       expect(lefts.first, closeTo(DownloadSheetTheme.tileLead + DownloadSheetTheme.tileSize / 2, 0.5));
 
-      final rows = ['倍速', '自动连播', '循环播放', '定时关闭', '后台听视频', '字幕', '弹幕设置', '镜像翻转', '画面尺寸', 'BTR 加速', '显示统计'];
+      final rows = ['倍速', '自动连播', '循环播放', '定时关闭', '后台听视频', '字幕', '弹幕设置', '镜像翻转', '更多播放设置', '画面尺寸', 'BTR 加速', '显示统计'];
       final tops = [for (final title in rows) tester.getTopLeft(find.text(title)).dy];
       expect(tops, [...tops]..sort());
       expect(tops[1] - tops[0], DownloadSheetTheme.rowHeight);
+      expect(tops[8] - tops[7], DownloadSheetTheme.rowHeight, reason: '277: 更多播放设置 right under 镜像翻转');
       for (final hidden in ['自动上滑', '单双击手势', '清晰度']) {
         expect(find.text(hidden), findsNothing);
       }
@@ -175,6 +179,87 @@ void main() {
       expect(rig.panels.value, PlayerPanel.danmakuSettings);
     });
 
+    testWidgets("更多播放设置 › closes the sheet and pushes 设置's 播放设置; back comes to the page", (tester) async {
+      final rig = await pumpSheetRig(tester, session: singleVideo());
+      await openSheet(tester, rig, PlayerPanel.more);
+      final row = find.byKey(const ValueKey('more-play-settings'));
+      expect(find.descendant(of: row, matching: find.byType(Image)), findsOneWidget);
+      expect(
+        find.descendant(of: row, matching: find.byType(PanelGlyph)),
+        findsOneWidget,
+        reason: 'the › of 弹幕设置',
+      );
+      await tapText(tester, '更多播放设置');
+      expect(rig.panels.value, isNull);
+      expect(find.byType(PortraitMoreSheet), findsNothing);
+      expect(find.byType(PlaybackSettingsPage), findsOneWidget);
+      expect(find.text('播放设置'), findsOneWidget);
+      expect(rig.session.calls, isEmpty);
+
+      await tester.tap(find.byKey(const ValueKey('settings-back')));
+      await tester.pumpAndSettle();
+      expect(find.byType(PlaybackSettingsPage), findsNothing);
+      expect(rig.panels.value, isNull, reason: 'the page shows again with ⋮ closed');
+    });
+
+    testWidgets('更多播放设置 opens through an accessibility press too', (tester) async {
+      final handle = tester.ensureSemantics();
+      final rig = await pumpSheetRig(tester, session: singleVideo());
+      await openSheet(tester, rig, PlayerPanel.more);
+      expect(
+        tester.getSemantics(find.byKey(const ValueKey('more-play-settings'))),
+        isSemantics(label: '更多播放设置', isButton: true, hasTapAction: true),
+      );
+      tester.semantics.tap(find.semantics.byLabel('更多播放设置'));
+      await tester.pumpAndSettle();
+      expect(rig.panels.value, isNull);
+      expect(find.byType(PlaybackSettingsPage), findsOneWidget);
+      handle.dispose();
+    });
+
+    testWidgets('the page under it counts as covered while 播放设置 is up, and shown again after', (tester) async {
+      final session = singleVideo();
+      addTearDown(session.dispose);
+      final panels = PanelController();
+      final chrome = ChromeState();
+      final orientation = OrientationController();
+      addTearDown(() {
+        panels.dispose();
+        chrome.dispose();
+        orientation.dispose();
+      });
+      final ui = PlayerUi(
+        session: session,
+        chrome: chrome,
+        panels: panels,
+        orientation: orientation,
+        device: NoDeviceControls(),
+        onBack: () {},
+      );
+      final page = GlobalKey<_CoverWatchState>();
+      var closed = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          navigatorObservers: [pageRoutes],
+          home: _CoverWatch(
+            key: page,
+            child: SizedBox(
+              height: 900,
+              child: PortraitMoreSheet(ui: ui, toast: (_) {}, close: () => closed++),
+            ),
+          ),
+        ),
+      );
+      await tester.ensureVisible(find.text('更多播放设置'));
+      await tester.tap(find.text('更多播放设置'));
+      await tester.pumpAndSettle();
+      expect(closed, 1);
+      expect(page.currentState!.events, ['covered']);
+      await tester.tap(find.byKey(const ValueKey('settings-back')));
+      await tester.pumpAndSettle();
+      expect(page.currentState!.events, ['covered', 'shown']);
+    });
+
     testWidgets("a cached video's own page has no 缓存 square; the rest keep their order", (tester) async {
       final rig = await pumpSheetRig(tester, session: singleVideo()..offline = true);
       await openSheet(tester, rig, PlayerPanel.more);
@@ -256,7 +341,8 @@ void main() {
       expect(tops, [...tops]..sort());
       expect(find.text('单击暂停'), findsOneWidget);
       expect(find.text('1080P 60帧'), findsOneWidget);
-      for (final hidden in ['自动连播', '循环播放', '字幕']) {
+      // 更多播放设置 is the small player's (277); 竖屏's sheet below 弹幕设置 has no reference yet.
+      for (final hidden in ['自动连播', '循环播放', '字幕', '更多播放设置']) {
         expect(find.text(hidden), findsNothing);
       }
 
@@ -338,4 +424,39 @@ void main() {
     expect(MoreRows.sleepItems(const Duration(minutes: 42)).last.$2, '42分钟');
     session.dispose();
   });
+}
+
+/// Hears what the video page hears from the app's page-route observer.
+class _CoverWatch extends StatefulWidget {
+  const _CoverWatch({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  State<_CoverWatch> createState() => _CoverWatchState();
+}
+
+class _CoverWatchState extends State<_CoverWatch> with RouteAware {
+  final events = <String>[];
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    pageRoutes.subscribe(this, ModalRoute.of(context)! as PageRoute<dynamic>);
+  }
+
+  @override
+  void dispose() {
+    pageRoutes.unsubscribe(this);
+    super.dispose();
+  }
+
+  @override
+  void didPushNext() => events.add('covered');
+
+  @override
+  void didPopNext() => events.add('shown');
+
+  @override
+  Widget build(BuildContext context) => Material(child: widget.child);
 }
