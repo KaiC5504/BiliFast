@@ -913,7 +913,19 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
   int get quality => _controller.selectedQuality;
 
   @override
-  int get playingQuality => _controller.playing?.quality ?? quality;
+  int get playingQuality {
+    final playing = _controller.playing;
+    if (playing != null) return playing.quality;
+    final ceiling = quality;
+    // 自动 saves a ceiling (127), not what this part plays: until a stream is chosen, name the best the part offers under
+    // it, so a 4K-only video doesn't read 8K while it loads.
+    final offered = [
+      for (final option in qualities)
+        if (option.id == ceiling || (option.id < ceiling && (_prefs.preferHdr || !TrackSelector.isHdr(option.id))))
+          option.id,
+    ];
+    return offered.isEmpty ? ceiling : offered.reduce(max);
+  }
 
   @override
   String qualityName(int qn) => _controller.qualityName(qn);

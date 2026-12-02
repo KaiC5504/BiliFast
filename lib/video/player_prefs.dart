@@ -244,7 +244,12 @@ class PlayerPrefs {
     // A 1.0.0 (13) or (14) file holds a turnMethod instead, where every method but 系统 draws the turn; the next
     // write drops it and its turnPicture and turnSpinStart.
     _turnTakeover = pick<bool>('turnTakeover') ?? values['turnMethod'] != 'system';
-    _quality = pick<int>('quality');
+    // Before 自动 saved a ceiling it saved the qn it landed on, and a saved 125/126 would now count as a hand pick that
+    // 优先播放HDR清晰度 can't pass over; read as the ceiling, they still play HDR while that is on.
+    _quality = switch (pick<int>('quality')) {
+      125 || 126 => 127,
+      final quality => quality,
+    };
     _codec = named('codec', VideoCodec.values);
     _cellularAutoplay = pick<bool>('cellularAutoplay') ?? _cellularAutoplay;
     _detailAutoplay = pick<bool>('detailAutoplay') ?? _detailAutoplay;

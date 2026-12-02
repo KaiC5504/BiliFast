@@ -276,6 +276,14 @@ void main() {
       expect(cleared.keys, isNot(anyOf(contains('showViewers'), contains('rememberDanmaku'), contains('preferHdr'))));
     });
 
+    for (final (saved, read) in [(125, 127), (126, 127), (127, 127), (120, 120), (80, 80)]) {
+      test('a saved quality $saved reads as $read', () async {
+        File(path).writeAsStringSync('{"quality":$saved}');
+        final prefs = await PlayerPrefs.load(path, logger: logger);
+        expect(prefs.quality, read);
+      });
+    }
+
     test('a value of the wrong type falls back alone, logged by its key only', () async {
       File(path).writeAsStringSync('{"showViewers":"no","preferHdr":false}');
       final prefs = await PlayerPrefs.load(path, logger: logger);
