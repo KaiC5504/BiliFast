@@ -5,6 +5,7 @@ import '../../app/app_environment.dart';
 import '../../favourites/favourites_api.dart';
 import '../offline_library.dart';
 import '../offline_models.dart';
+import 'favourite_parts.dart';
 
 /// The calls 缓存全部 makes, all with the web login: a folder's videos 20 at a time and a video's parts.
 abstract interface class FolderCacheApi {
@@ -81,6 +82,9 @@ class FolderCache {
 
   static const maxVideos = 200;
 
+  /// The view's answers for a video that is gone or hidden, as 收藏后自动缓存 reads them.
+  static const _goneCodes = {-404, 62002, 62004, 62012};
+
   final FolderCacheApi api;
   final OfflineLibrary library;
   final AppEnvironment environment;
@@ -88,13 +92,158 @@ class FolderCache {
   /// Between two calls of a run.
   final Duration gap;
 
-  // ignore: unused_field
   final Logger _logger;
 
+  final _runs = <int, Future<FolderCacheOutcome>>{};
+
   /// Whether a run for [folderId] is under way.
-  bool isRunning(int folderId) => false;
+  bool isRunning(int folderId) => _runs.containsKey(folderId);
 
   /// Queues every video of [folder]; completes when the run ends. A second call for a folder already running returns
   /// that run's future.
-  Future<FolderCacheOutcome> cacheAll(OfflineFavFolder folder) => throw UnimplementedError();
+  Future<FolderCacheOutcome> cacheAll(OfflineFavFolder folder) {
+    if (_runs[folder.id] case final run?) return run;
+    // A block body: the removed future, returned, would be awaited by its own run.
+    final run = _run(folder).whenComplete(() {
+      _runs.remove(folder.id);
+    });
+    _runs[folder.id] = run;
+    return run;
+  }
+
+  Future<FolderCacheOutcome> _run(OfflineFavFolder folder) async {
+    final run = _Run(folder, environment.mid);
+    _logger.info(LogCategory.app, 'folder cache start', {'folder': folder.id});
+    FolderCacheStop stop;
+    try {
+      stop = await _walk(run);
+    } catch (error) {
+      _logger.warn(LogCategory.app, 'folder cache failed', {'folder': folder.id, 'error': '${error.runtimeType}'});
+      stop = FolderCacheStop.failed;
+    }
+    _logger.info(LogCategory.app, 'folder cache end', {
+      'folder': folder.id,
+      'queued': run.queued,
+      'cached': run.alreadyCached,
+      'invalid': run.invalid,
+      'views': run.views,
+      'stop': stop.name,
+    });
+    return FolderCacheOutcome(queued: run.queued, alreadyCached: run.alreadyCached, invalid: run.invalid, stop: stop);
+  }
+
+  Future<FolderCacheStop> _walk(_Run run) async {
+    for (var page = 1; ; page++) {
+      if (_blocked(run) case final stop?) return stop;
+      await _pace(run);
+      final FavFolderPage list;
+      try {
+        list = await api.folderVideos(folderId: run.folder.id, page: page);
+      } catch (error) {
+        return _stopFor('list', run, error);
+      }
+      for (final video in list.videos) {
+        if (video.invalid) {
+          run.invalid++;
+          continue;
+        }
+        if (_cachedWhole(video)) {
+          run.alreadyCached++;
+          continue;
+        }
+        if (run.views >= maxVideos) return FolderCacheStop.limit;
+        if (_blocked(run) case final stop?) return stop;
+        run.views++;
+        await _pace(run);
+        final VideoDetail detail;
+        try {
+          detail = await api.video(aid: video.aid);
+        } catch (error) {
+          if (error is BiliAPIError && _goneCodes.contains(error.code)) {
+            run.invalid++;
+            continue;
+          }
+          return _stopFor('view', run, error);
+        }
+        // A part already cached keeps the video on its line: the rest go there too.
+        final cached = library.items.where((item) => item.request.bvid == detail.bvid).firstOrNull;
+        final every = favouriteParts(detail, cached == null ? run.folder : cached.request.favFolder);
+        if (every.isEmpty) {
+          run.invalid++;
+          continue;
+        }
+        final parts = [
+          for (final part in every)
+            if (library.item(part.cid) == null) part,
+        ];
+        if (parts.isEmpty) {
+          run.alreadyCached++;
+          continue;
+        }
+        if (_blocked(run) case final stop?) return stop;
+        // Never lifts the library's hold for risk control.
+        await library.enqueue(parts, resume: false);
+        run.queued++;
+      }
+      if (!list.hasMore) return FolderCacheStop.finished;
+    }
+  }
+
+  /// Every part the list says the video has is in the library; a list without the count can't tell.
+  bool _cachedWhole(FavVideo video) {
+    if (video.parts <= 0) return false;
+    final cids = {
+      for (final item in library.items)
+        if (item.request.aid == video.aid) item.request.cid,
+    };
+    return cids.length >= video.parts;
+  }
+
+  /// Why the run can't make its next call or queue: the library's hold, or the account that started it gone.
+  FolderCacheStop? _blocked(_Run run) {
+    if (library.heldForRiskControl) return FolderCacheStop.riskControl;
+    if (environment.account is! LoggedIn || run.mid == null || environment.mid != run.mid) {
+      return FolderCacheStop.loggedOut;
+    }
+    return null;
+  }
+
+  Future<void> _pace(_Run run) async {
+    if (run.calls++ > 0) await Future<void>.delayed(gap);
+  }
+
+  FolderCacheStop _stopFor(String call, _Run run, Object error) {
+    _logger.warn(LogCategory.app, 'folder cache failed', {
+      'folder': run.folder.id,
+      'call': call,
+      'error': _reason(error),
+    });
+    return switch (error) {
+      BiliError(needsLogin: true) => FolderCacheStop.loggedOut,
+      BiliAPIError(code: -352 || -412) || BiliHTTPError(status: 412) => FolderCacheStop.riskControl,
+      _ => FolderCacheStop.failed,
+    };
+  }
+
+  /// The error without its text: a transport error's names the URL.
+  static String _reason(Object error) => switch (error) {
+    BiliHTTPError(:final status) => 'http $status',
+    BiliAPIError(:final code) => 'api $code',
+    BiliNetworkError(:final type) => 'network $type',
+    _ => '${error.runtimeType}',
+  };
+}
+
+final class _Run {
+  _Run(this.folder, this.mid);
+
+  final OfflineFavFolder folder;
+
+  /// The account that started the run; another one stops it.
+  final int? mid;
+  int calls = 0;
+  int views = 0;
+  int queued = 0;
+  int alreadyCached = 0;
+  int invalid = 0;
 }
