@@ -9,7 +9,8 @@
                                                     # run a tools/phone_drive UI test on the iPhone
 
 Everything runs headless: nothing opens on the Mac's screen. HEAD is pushed to the Mac's own repo
-(the `mac` remote), never through GitHub, so uncommitted changes are left out.
+(the `mac` remote), never through GitHub, so uncommitted changes are left out. A Mac with ~/.mac-dev/NO_SIMULATOR
+refuses `sim` and `stop`; on battery below 30% nothing builds.
 
 The phone build is development-signed, release mode, with DEV_INSTALL so its profile doesn't count as a
 sideload; it replaces the TestFlight install and keeps its login and data. The simulator build is debug
@@ -42,8 +43,19 @@ SIMULATORS = {
 
 PREPARE = r"""
 set -euo pipefail
-export LANG=en_US.UTF-8 PATH="$HOME/.mac-dev/tools/flutter-3.47.7/bin:/opt/homebrew/bin:$PATH"
-export PUB_CACHE="$HOME/.mac-dev/tools/pub-cache"
+TOOLS=$HOME/.mac-dev/tools
+export LANG=en_US.UTF-8 PATH="$TOOLS/flutter-3.47.7/bin:$TOOLS/ruby/bin:$TOOLS/gems/bin:/opt/homebrew/bin:$PATH"
+export PUB_CACHE="$TOOLS/pub-cache" GEM_HOME="$TOOLS/gems" GEM_PATH="$TOOLS/gems"
+# An Xcode kept in the hidden folder (a borrowed Mac) wins over the system one. Dart's build hooks drop
+# DEVELOPER_DIR but keep PATH, so wrappers in xcode-shims carry it to their xcrun and clang.
+if [ -d ~/.mac-dev/Xcode.app ]; then
+  export DEVELOPER_DIR=~/.mac-dev/Xcode.app/Contents/Developer PATH="$TOOLS/xcode-shims:$PATH"
+fi
+# A laptop someone else uses: never drain it.
+if pmset -g batt | grep -q "Battery Power"; then
+  pct=$(pmset -g batt | grep -oE "[0-9]+%" | head -1 | tr -d %)
+  if [ "${pct:-0}" -lt 30 ]; then echo "the Mac is on battery at $pct%: not building"; exit 1; fi
+fi
 set -a; . ~/.mac-dev/signing/signing.env; set +a
 HERE=~/.mac-dev/bilifast
 LOGS=$HERE/logs
@@ -90,6 +102,11 @@ xcrun devicectl device install app --device "$PHONE_UDID" "$app" \
 installed=$(xcrun devicectl device info apps --device "$PHONE_UDID" --bundle-id com.kaichuan.bilifast 2>/dev/null \
   | grep -oE "[0-9]+\.[0-9]+\.[0-9]+ +[0-9]+" | head -1)
 echo "installed on the iPhone: $installed (this build: $build)"
+"""
+
+# A Mac whose speakers belong to someone else carries this marker: a simulator's sound would play through them.
+NO_SIM = r"""
+if [ -e ~/.mac-dev/NO_SIMULATOR ]; then echo "this Mac runs no simulator (~/.mac-dev/NO_SIMULATOR): use phone"; exit 1; fi
 """
 
 SIM = r"""
@@ -190,7 +207,9 @@ def push_head() -> None:
 
 def on_mac(script: str) -> None:
     # Bytes, not text: on Windows a text pipe sends \r\n, and bash then reads `set -e\r`.
-    result = subprocess.run(["ssh", "-o", "BatchMode=yes", "mac", "bash", "-s"], input=script.encode())
+    # caffeinate keeps a Mac from idling to sleep mid-build, and only for the run.
+    result = subprocess.run(["ssh", "-o", "BatchMode=yes", "mac", "caffeinate", "-i", "bash", "-s"],
+                            input=script.encode())
     if result.returncode:
         sys.exit(result.returncode)
 
@@ -211,8 +230,10 @@ def main() -> None:
     args = parser.parse_args()
 
     if args.command == "stop":
-        on_mac(STOP)
+        on_mac(NO_SIM + STOP)
         return
+    if args.command == "sim":
+        on_mac(NO_SIM)
     push_head()
     if args.command == "phone":
         on_mac(PREPARE + PHONE)
