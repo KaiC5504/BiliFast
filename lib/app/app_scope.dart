@@ -33,6 +33,7 @@ import '../notify/notify_host.dart';
 import '../offline/auto/fav_auto_cache.dart';
 import '../offline/auto/fav_auto_cache_api.dart';
 import '../offline/auto/fav_auto_cache_store.dart';
+import '../offline/auto/folder_cache.dart';
 import '../offline/fake_offline_library.dart';
 import '../offline/offline_library.dart';
 import '../offline/offline_prefs.dart';
@@ -238,6 +239,7 @@ class AppServices {
     OfflinePrefs? offlinePrefs,
     FavAutoCacheStore? favAutoCacheStore,
     this._favAutoCache,
+    this._folderCache,
     SideloadModel? sideload,
     AppIconHost? appIcons,
     IconNotice? iconNotice,
@@ -471,6 +473,17 @@ class AppServices {
         environment: environment,
         store: favAutoCacheStore,
       ));
+
+  final FolderCache? _folderCache;
+
+  /// 缓存全部 on a 收藏夹's ⋮, made on first use.
+  late final FolderCache folderCache =
+      _folderCache ??
+      FolderCache(
+        api: AppFolderCacheApi(favourites: favouritesApi, detail: (aid) => environment.client.videoDetail(aid: aid)),
+        library: offline,
+        environment: environment,
+      );
 
   /// A sideloaded install's signature, updates and reminder; empty otherwise.
   final SideloadModel sideload;
