@@ -239,6 +239,53 @@ void main() {
     });
   }
 
+  group('其它设置, 弹幕/字幕设置 and 清晰度设置', () {
+    test('defaults without a file', () async {
+      final prefs = await PlayerPrefs.load(path, logger: logger);
+      expect(prefs.showViewers, isTrue);
+      expect(prefs.rememberDanmaku, isFalse);
+      expect(prefs.preferHdr, isTrue);
+    });
+
+    test('come back on the next launch, and leave the file at their defaults', () async {
+      final prefs = await PlayerPrefs.load(path, logger: logger)
+        ..showViewers = false
+        ..rememberDanmaku = true
+        ..preferHdr = false;
+      await prefs.settle();
+      final written = jsonDecode(File(path).readAsStringSync()) as Map<String, Object?>;
+      expect(
+        written,
+        allOf(
+          containsPair('showViewers', false),
+          containsPair('rememberDanmaku', true),
+          containsPair('preferHdr', false),
+        ),
+      );
+
+      final again = await PlayerPrefs.load(path, logger: logger);
+      expect(again.showViewers, isFalse);
+      expect(again.rememberDanmaku, isTrue);
+      expect(again.preferHdr, isFalse);
+      again
+        ..showViewers = true
+        ..rememberDanmaku = false
+        ..preferHdr = true;
+      await again.settle();
+      final cleared = jsonDecode(File(path).readAsStringSync()) as Map<String, Object?>;
+      expect(cleared.keys, isNot(anyOf(contains('showViewers'), contains('rememberDanmaku'), contains('preferHdr'))));
+    });
+
+    test('a value of the wrong type falls back alone, logged by its key only', () async {
+      File(path).writeAsStringSync('{"showViewers":"no","preferHdr":false}');
+      final prefs = await PlayerPrefs.load(path, logger: logger);
+      expect(prefs.showViewers, isTrue);
+      expect(prefs.preferHdr, isFalse);
+      final ignored = logs.events.where((event) => event.msg == 'player prefs value ignored').toList();
+      expect(ignored.map((event) => event.f['key']), [LogString('showViewers')]);
+    });
+  });
+
   group('Hi-Res 无损 and 章节进度条', () {
     test('off and on without a file', () async {
       final prefs = await PlayerPrefs.load(path, logger: logger);

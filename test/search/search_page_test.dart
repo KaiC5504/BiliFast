@@ -179,6 +179,16 @@ void main() {
     expect(keyboardUp(tester), isFalse);
   });
 
+  testWidgets('搜索 with the field empty leaves the grey word\'s · note out of the search', (tester) async {
+    await show(tester, placeholder: '某个默认词 ·2小时前更新');
+    expect(find.text('某个默认词 ·2小时前更新'), findsOneWidget);
+    await tester.tap(key('search-submit'));
+    await settle(tester);
+    expect(fieldText(tester), '某个默认词');
+    expect(history.words, ['某个默认词']);
+    expect(api.calls, contains('videos 某个默认词 1'));
+  });
+
   testWidgets('the keyboard\'s search key with the field empty and no grey word does nothing', (tester) async {
     await show(tester, placeholder: null, searchApi: FakeSearchApi());
     await tester.testTextInput.receiveAction(TextInputAction.search);

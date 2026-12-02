@@ -102,6 +102,9 @@ class PlayerPrefs {
   bool _backgroundNext = true;
   bool _hiRes = false;
   bool _chapterBar = true;
+  bool _showViewers = true;
+  bool _rememberDanmaku = false;
+  bool _preferHdr = true;
 
   bool get autoplay => _autoplay;
   set autoplay(bool value) => _set(() => _autoplay = value);
@@ -198,6 +201,20 @@ class PlayerPrefs {
   bool get chapterBar => _chapterBar;
   set chapterBar(bool value) => _set(() => _chapterBar = value);
 
+  /// 其它设置 (279)'s 全屏播放面板展示同时在看人数: the faint N人正在看 in full screen's bottom-left corner (284, 285);
+  /// the count under the title stays either way.
+  bool get showViewers => _showViewers;
+  set showViewers(bool value) => _set(() => _showViewers = value);
+
+  /// 弹幕/字幕设置 (282)'s 记忆弹幕开关状态: on, [danmakuOn] carries to every video; off, each video page starts with
+  /// danmaku on and its switch stays with that page.
+  bool get rememberDanmaku => _rememberDanmaku;
+  set rememberDanmaku(bool value) => _set(() => _rememberDanmaku = value);
+
+  /// 清晰度设置 (283)'s 优先播放HDR清晰度: off, the automatic quality passes over 真彩 HDR (125) and 杜比视界 (126).
+  bool get preferHdr => _preferHdr;
+  set preferHdr(bool value) => _set(() => _preferHdr = value);
+
   void _read(Map<String, Object?> values) {
     void ignored(String key) => _logger.warn(LogCategory.app, 'player prefs value ignored', {'key': key});
     T? pick<T>(String key) {
@@ -242,6 +259,9 @@ class PlayerPrefs {
     _backgroundNext = pick<bool>('backgroundNext') ?? _backgroundNext;
     _hiRes = pick<bool>('hiRes') ?? _hiRes;
     _chapterBar = pick<bool>('chapterBar') ?? _chapterBar;
+    _showViewers = pick<bool>('showViewers') ?? _showViewers;
+    _rememberDanmaku = pick<bool>('rememberDanmaku') ?? _rememberDanmaku;
+    _preferHdr = pick<bool>('preferHdr') ?? _preferHdr;
   }
 
   Map<String, Object?> toJson() => {
@@ -270,6 +290,9 @@ class PlayerPrefs {
     if (!_backgroundNext) 'backgroundNext': false,
     if (_hiRes) 'hiRes': true,
     if (!_chapterBar) 'chapterBar': false,
+    if (!_showViewers) 'showViewers': false,
+    if (_rememberDanmaku) 'rememberDanmaku': true,
+    if (!_preferHdr) 'preferHdr': false,
   };
 
   void _set(void Function() change) {

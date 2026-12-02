@@ -125,8 +125,16 @@ class SearchModel extends ChangeNotifier {
   DateTime? _asOf;
   bool _answered = false;
 
-  /// The grey word in the empty field, which 搜索 searches; '' until known.
+  /// The grey word in the empty field; '' until known.
   String get placeholder => _placeholder;
+
+  /// What 搜索 with the field empty searches: the grey word up to its first ·, since the word can carry a note
+  /// (`某某·2小时前更新`) that isn't part of the keyword.
+  String get placeholderKeyword {
+    final cut = _placeholder.indexOf('·');
+    final keyword = (cut < 0 ? _placeholder : _placeholder.substring(0, cut)).trim();
+    return keyword.isEmpty ? _placeholder.trim() : keyword;
+  }
   SearchStage get stage => _stage;
 
   /// The search the results are for.

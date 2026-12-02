@@ -176,8 +176,8 @@ class _SearchPageState extends State<SearchPage> with SingleTickerProviderStateM
   void _submit() {
     final text = _field.text;
     if (text.trim().isEmpty) {
-      final placeholder = _search.placeholder;
-      if (placeholder.isNotEmpty) _searchWord(placeholder);
+      final keyword = _search.placeholderKeyword;
+      if (keyword.isNotEmpty) _searchWord(keyword);
       return;
     }
     if (isSearchFieldLink(text)) {
