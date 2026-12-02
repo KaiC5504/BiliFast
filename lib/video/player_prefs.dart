@@ -206,8 +206,8 @@ class PlayerPrefs {
   bool get showViewers => _showViewers;
   set showViewers(bool value) => _set(() => _showViewers = value);
 
-  /// 弹幕/字幕设置 (282)'s 记忆弹幕开关状态: on, [danmakuOn] carries to every video; off, each video page starts with
-  /// danmaku on and its switch stays with that page.
+  /// 弹幕/字幕设置 (282)'s 记忆弹幕开关状态: each video page keeps its own danmaku switch; while this is on, a toggle is
+  /// saved to [danmakuOn] and later pages start from it, otherwise they start on.
   bool get rememberDanmaku => _rememberDanmaku;
   set rememberDanmaku(bool value) => _set(() => _rememberDanmaku = value);
 
