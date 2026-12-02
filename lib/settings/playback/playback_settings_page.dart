@@ -8,6 +8,9 @@ import '../../shared/toast.dart';
 import '../../video/player_prefs.dart';
 import '../settings_page.dart';
 import 'autoplay_settings_page.dart';
+import 'danmaku_subtitle_settings_page.dart';
+import 'other_settings_page.dart';
+import 'quality_settings_page.dart';
 
 /// Logs a playback setting the user changed; the values are choices and switches, nothing of the account's.
 void logPlaybackSetting(String key, Object value) =>
@@ -19,8 +22,7 @@ void showNotBuilt(BuildContext context) => showToast(context, '暂未开放');
 void openSettingsPage(BuildContext context, WidgetBuilder builder, {VoidCallback? then}) =>
     unawaited(Navigator.of(context).push(SwipeBackPageRoute<void>(builder: builder)).then((_) => then?.call()));
 
-/// 设置 → 播放设置 (171): 自动播放设置, 竖屏模式设置 and 小窗播放/后台听视频设置 open their pages; 弹幕/字幕设置, 清晰度设置
-/// and 其它设置 aren't built.
+/// 设置 → 播放设置 (171): each row opens its page (172-177).
 class PlaybackSettingsPage extends StatelessWidget {
   const PlaybackSettingsPage({super.key, this.prefs});
 
@@ -29,7 +31,6 @@ class PlaybackSettingsPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    void soon() => showNotBuilt(context);
     return SettingsScaffold(
       title: '播放设置',
       children: [
@@ -50,9 +51,21 @@ class PlaybackSettingsPage extends StatelessWidget {
               title: '小窗播放/后台听视频设置',
               onTap: () => openSettingsPage(context, (_) => PipSettingsPage(prefs: prefs)),
             ),
-            SettingsRow(key: const ValueKey('playback-danmaku'), title: '弹幕/字幕设置', onTap: soon),
-            SettingsRow(key: const ValueKey('playback-quality'), title: '清晰度设置', onTap: soon),
-            SettingsRow(key: const ValueKey('playback-other'), title: '其它设置', onTap: soon),
+            SettingsRow(
+              key: const ValueKey('playback-danmaku'),
+              title: '弹幕/字幕设置',
+              onTap: () => openSettingsPage(context, (_) => DanmakuSubtitleSettingsPage(prefs: prefs)),
+            ),
+            SettingsRow(
+              key: const ValueKey('playback-quality'),
+              title: '清晰度设置',
+              onTap: () => openSettingsPage(context, (_) => QualitySettingsPage(prefs: prefs)),
+            ),
+            SettingsRow(
+              key: const ValueKey('playback-other'),
+              title: '其它设置',
+              onTap: () => openSettingsPage(context, (_) => OtherSettingsPage(prefs: prefs)),
+            ),
           ],
         ),
       ],

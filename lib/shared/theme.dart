@@ -8598,6 +8598,17 @@ abstract final class SettingsListTheme {
   /// to, 订阅/预约通知 2 (one is between its second and third rows; ours goes at the end), 关注通知, 其他通知 and the
   /// last none.
   static const pushGroupEnd = 1 / 3;
+
+  /// 其它设置's 音量均衡 modes (279): 1 px of white under 音量均衡's hairline, then 175 px rows over 2 px hairlines, 30 pt
+  /// in, their lines and ✓ placed as a switch row's lines and switch; the ✓ is 170's, its ink ending 52 px from the edge.
+  static const volumeTop = 1 / 3;
+  static const volumeInset = 30.0;
+  static const volumeHeight = 175 / 3;
+  static const volumeRule = 2 / 3;
+  static const volumeCheckEnd = 52 / 3;
+
+  /// 清晰度设置 (283): 12 px of grey over its row and no hairline.
+  static const qualityTop = 12 / 3;
 }
 
 /// 深色设置 (249): its one switch row, 175 px over a 2 px hairline where the playback pages' are 176 over 1.

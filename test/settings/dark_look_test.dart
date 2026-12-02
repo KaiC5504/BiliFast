@@ -3,6 +3,9 @@ import 'dart:io';
 import 'package:bilifast/app/app_scope.dart';
 import 'package:bilifast/app/appearance.dart';
 import 'package:bilifast/settings/dark_mode_page.dart';
+import 'package:bilifast/settings/playback/danmaku_subtitle_settings_page.dart';
+import 'package:bilifast/settings/playback/other_settings_page.dart';
+import 'package:bilifast/settings/playback/quality_settings_page.dart';
 import 'package:bilifast/settings/settings_page.dart';
 import 'package:bilifast/shared/theme.dart';
 import 'package:bilifast/video/player_prefs.dart';
@@ -16,7 +19,8 @@ import 'settings_fakes.dart';
 
 // Its own file: the stand-ins replace Roboto and the Cupertino families for every later test in the isolate.
 
-/// 设置 and 深色设置 in 深色模式 as KaiC's iPhone draws them (242, 249), and 深色设置 in light, which has no screenshot:
+/// 设置 and 深色设置 in 深色模式 as KaiC's iPhone draws them (242, 249), 深色设置 in light, and 279, 282 and 283 in dark,
+/// which have no screenshot:
 /// each must fit at 440 pt; with BILIFAST_SHOTS naming a folder outside the repo, the 3× shots are saved there for
 /// tools/screen_diff.py (the official bar is iOS 26's, 10 pt taller: `--anchor 106:116`).
 void main() {
@@ -67,4 +71,18 @@ void main() {
     await shoot(tester, '249-dark-mode-light', (services) => DarkModePage(model: services.appearance), dark: false);
     expect(tester.widget<Scaffold>(find.byType(Scaffold)).backgroundColor, const Color(0xFFF1F2F3));
   });
+
+  for (final (name, page) in [
+    ('279-other-dark', () => OtherSettingsPage(prefs: PlayerPrefs.memory())),
+    ('282-danmaku-subtitle-dark', () => DanmakuSubtitleSettingsPage(prefs: PlayerPrefs.memory())),
+    ('283-quality-dark', () => QualitySettingsPage(prefs: PlayerPrefs.memory())),
+  ]) {
+    testWidgets('$name: 设置\'s night page, rows and hairlines', (tester) async {
+      await shoot(tester, name, (_) => page());
+      expect(tester.widget<Scaffold>(find.byType(Scaffold)).backgroundColor, const Color(0xFF0A0B0C));
+      Finder boxes(Color color) => find.byWidgetPredicate((widget) => widget is ColoredBox && widget.color == color);
+      expect(boxes(SettingsTheme.row), findsWidgets);
+      expect(boxes(const Color(0xFFFFFFFF)), findsNothing, reason: 'no day white left');
+    });
+  }
 }
