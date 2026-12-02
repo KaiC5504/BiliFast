@@ -51,6 +51,7 @@ flutter:
     - assets/images/player/
     - assets/images/home/
     - assets/images/dynamic/
+    - assets/images/favourites/
     - assets/images/offline/
     - assets/images/friends/
     - assets/images/message/

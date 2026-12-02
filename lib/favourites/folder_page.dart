@@ -10,8 +10,11 @@ import '../app/app_environment.dart';
 import '../app/app_scope.dart';
 import '../comments/comments_tab.dart' show NearEndPaging;
 import '../history/history_glyphs.dart' show HistoryBackPainter;
+import '../offline/auto/folder_cache.dart';
+import '../offline/offline_models.dart' show OfflineFavFolder;
 import '../player_ui/end_screen_portrait.dart' show ShareLink, shareThroughSystem;
 import '../shared/action_glyphs.dart';
+import '../shared/bili_alert.dart';
 import '../shared/release_refresh.dart';
 import '../shared/theme.dart';
 import '../shared/toast.dart';
@@ -20,13 +23,15 @@ import 'favourite_rows.dart';
 import 'favourites_api.dart';
 import 'favourites_glyphs.dart';
 import 'favourites_model.dart';
+import 'folder_more_sheet.dart';
 import 'unfavourite_sheet.dart';
 
 /// Opens a row's video.
 typedef OpenFavourite = void Function(BuildContext context, VideoRoute route);
 
-/// A folder (81), from its card: the bar with 🔍, multi-select and ⋮ (all 暂未开放), the title, 创建者 and the count,
-/// 点赞 and 收藏 (暂未开放) and 分享, then its videos 20 at a time. A row opens its video; its ⋮ opens 82's sheet.
+/// A folder (81), from its card: the bar with 🔍 and multi-select (暂未开放) and ⋮ (275's sheet, where only 缓存全部
+/// works), the title, 创建者 and the count, 点赞 and 收藏 (暂未开放) and 分享, then its videos 20 at a time. A row
+/// opens its video; its ⋮ opens 82's sheet.
 class FolderPage extends StatefulWidget {
   const FolderPage({
     super.key,
@@ -61,6 +66,8 @@ class _FolderPageState extends State<FolderPage> {
   FolderVideosModel? _model;
   AppEnvironment? _environment;
   final _sheet = ValueNotifier<FavouriteRow?>(null);
+  final _more = ValueNotifier(false);
+  late final _sheets = Listenable.merge([_sheet, _more]);
   late final _paging = NearEndPaging(canAsk: () => _model?.canLoadMore ?? false, ask: () => _model!.loadMore());
 
   @override
@@ -92,11 +99,89 @@ class _FolderPageState extends State<FolderPage> {
     _environment?.removeListener(_accountChanged);
     _paging.dispose();
     _sheet.dispose();
+    _more.dispose();
     _model?.dispose();
     super.dispose();
   }
 
   void _soon() => showToast(context, '暂未开放');
+
+  bool get _loggedIn => switch (_environment?.account) {
+    LoggedOut() || LoginExpired() || null => false,
+    _ => true,
+  };
+
+  Future<void> _cacheAll() async {
+    final services = AppScope.of(context);
+    final gate = widget.loginGate ?? services.loginGate;
+    final model = _model;
+    if (model == null) return;
+    if (!_loggedIn) {
+      await gate.request(context);
+      return;
+    }
+    final cache = services.folderCache;
+    final folderId = widget.folder.id;
+    if (cache.isRunning(folderId)) {
+      showToast(context, '正在加入缓存…');
+      return;
+    }
+    final count = model.info.count;
+    if (count <= 0) {
+      showToast(context, '这个收藏夹还没有内容哦');
+      return;
+    }
+    final confirmed = await showBiliAlert(
+      context,
+      AlertWords(key: 'fav-folder-cache-all-alert', title: '缓存全部 $count 个视频?', action: '缓存'),
+    );
+    if (!confirmed || !mounted) return;
+    showToast(context, '正在加入缓存…');
+    final title = model.info.title.isEmpty ? widget.folder.title : model.info.title;
+    FolderCacheOutcome? outcome;
+    try {
+      outcome = await cache.cacheAll(OfflineFavFolder(id: folderId, title: title));
+    } catch (error) {
+      Logger.shared.warn(LogCategory.ui, 'favourites cache all failed', {'folder': folderId, 'error': '$error'});
+    }
+    // The run outlives the page: once it is gone the answer goes up on the app's navigator.
+    final where = mounted ? context : _inAppOverlay(services);
+    if (where == null || !where.mounted) return;
+    if (outcome?.stop == FolderCacheStop.loggedOut) {
+      unawaited(gate.request(where));
+      return;
+    }
+    final message = _cacheAllMessage(outcome);
+    if (message != null) showToast(where, message);
+  }
+
+  /// A context inside one of the app navigator's overlay entries: Overlay.of finds the overlay only from there, a few
+  /// levels under the overlay itself.
+  static BuildContext? _inAppOverlay(AppServices services) {
+    BuildContext? context = services.navigator.currentState?.overlay?.context;
+    for (var depth = 0; context != null && depth < 8; depth++) {
+      if (Overlay.maybeOf(context, rootOverlay: true) != null) return context;
+      BuildContext? child;
+      context.visitChildElements((element) => child ??= element);
+      context = child;
+    }
+    return null;
+  }
+
+  static String? _cacheAllMessage(FolderCacheOutcome? outcome) {
+    if (outcome == null) return '缓存失败，请稍后再试';
+    final queued = outcome.queued;
+    return switch (outcome.stop) {
+      FolderCacheStop.riskControl => '操作太频繁，请稍后再试',
+      FolderCacheStop.loggedOut => null,
+      FolderCacheStop.limit when queued > 0 => '已加入缓存 $queued 个视频，一次最多${FolderCache.maxVideos}个',
+      FolderCacheStop.failed when queued > 0 => '已加入缓存 $queued 个视频，其余未能加入',
+      _ when queued > 0 => '已加入缓存 $queued 个视频',
+      FolderCacheStop.failed => '缓存失败，请稍后再试',
+      _ when outcome.alreadyCached > 0 => '视频都已缓存',
+      _ => '没有可缓存的视频',
+    };
+  }
 
   Future<void> _login() async {
     final gate = widget.loginGate ?? AppScope.of(context).loginGate;
@@ -148,12 +233,14 @@ class _FolderPageState extends State<FolderPage> {
   Widget build(BuildContext context) {
     final model = _model!;
     final top = MediaQuery.paddingOf(context).top;
-    return ValueListenableBuilder<FavouriteRow?>(
-      valueListenable: _sheet,
-      builder: (context, open, page) => PopScope<Object?>(
-        canPop: open == null,
+    return ListenableBuilder(
+      listenable: _sheets,
+      builder: (context, page) => PopScope<Object?>(
+        canPop: _sheet.value == null && !_more.value,
         onPopInvokedWithResult: (didPop, _) {
-          if (!didPop) _sheet.value = null;
+          if (didPop) return;
+          _sheet.value = null;
+          _more.value = false;
         },
         child: page!,
       ),
@@ -169,7 +256,7 @@ class _FolderPageState extends State<FolderPage> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     SizedBox(height: top),
-                    _FolderBar(onSoon: _soon),
+                    _FolderBar(onSoon: _soon, onMore: () => _more.value = true),
                     Expanded(
                       child: ListenableBuilder(
                         listenable: model,
@@ -206,6 +293,9 @@ class _FolderPageState extends State<FolderPage> {
                 Positioned.fill(
                   child: UnfavouriteSheet(row: _sheet, onRemove: (row) => unawaited(_remove(row))),
                 ),
+                Positioned.fill(
+                  child: FolderMoreSheet(open: _more, onCacheAll: () => unawaited(_cacheAll()), onSoon: _soon),
+                ),
               ],
             ),
           ),
@@ -215,16 +305,17 @@ class _FolderPageState extends State<FolderPage> {
   }
 }
 
-/// ‹, then 🔍, multi-select and ⋮ on the right, all 暂未开放.
+/// ‹, then 🔍 and multi-select (暂未开放) and ⋮ on the right.
 class _FolderBar extends StatelessWidget {
-  const _FolderBar({required this.onSoon});
+  const _FolderBar({required this.onSoon, required this.onMore});
 
   final VoidCallback onSoon;
+  final VoidCallback onMore;
 
   @override
   Widget build(BuildContext context) {
     const slot = FavouritesTheme.folderToolSlot;
-    Widget tool(String key, String label, double centreRight, Widget glyph) => Positioned(
+    Widget tool(String key, String label, double centreRight, Widget glyph, {VoidCallback? onTap}) => Positioned(
       right: centreRight - slot / 2,
       width: slot,
       top: 0,
@@ -232,7 +323,7 @@ class _FolderBar extends StatelessWidget {
       child: FavTap(
         key: ValueKey(key),
         label: label,
-        onTap: onSoon,
+        onTap: onTap ?? onSoon,
         child: Center(
           child: Transform.translate(offset: const Offset(0, FavouritesTheme.folderToolDrop), child: glyph),
         ),
@@ -288,6 +379,7 @@ class _FolderBar extends StatelessWidget {
               height: FavouritesTheme.folderMoreDot + FavouritesTheme.folderMorePitch * 2,
               color: FavouritesTheme.folderBarInk,
             ),
+            onTap: onMore,
           ),
         ],
       ),

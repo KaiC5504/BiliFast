@@ -5352,6 +5352,52 @@ abstract final class FavouritesTheme {
   static const coverSheetTextDrop = 2 / 3;
   static Color get coverSheetInk => tone(0xFFD16585, 0xFFD44E7D);
   static const coverSheetCancelWeight = FontWeight.w600;
+
+  /// A folder's ⋮ sheet (275) over the page dimmed by half: #F6F7F8 with a 12 corner, its 30 × 3 #C9CCD0 grabber 8
+  /// down; 19 down a white card 16 in with an 8 corner, 12 above the home indicator's room. Night values are the
+  /// palette's (Ga12, Ga3, Ga11): there is no dark reference.
+  static const moreDim = Color(0x80000000);
+  static Color get moreFill => tone(0xFFF6F7F8, 0xFF202123);
+  static const moreRadius = 12.0;
+  static const moreGrabberTop = 8.0;
+  static const moreGrabberWidth = 30.0;
+  static const moreGrabberHeight = 3.0;
+  static Color get moreGrabberInk => tone(0xFFC9CCD0, 0xFF46494D);
+  static const moreCardTop = 19.0;
+  static const moreCardInset = 16.0;
+  static const moreCardRadius = 8.0;
+  static Color get moreCardFill => tone(0xFFFFFFFF, 0xFF242628);
+  static const moreCardBottom = 12.0;
+
+  /// Rows 53 tall, a 1/3 rule at the foot of all but the last from 44 into the card to its right edge. The icons
+  /// centred 25.83 in on the row's middle; the words 14 pt from 44 in, their middle 26.33 down. 置顶收藏夹's two lines
+  /// sit 18.17 and 36 down, the second 12 pt grey; 编辑信息's › 5.33 × 9.33 in #9499A0, 19.33 from the card's right.
+  static const moreRow = 53.0;
+  static const moreRule = 1 / 3;
+  static Color get moreRuleInk => BiliColors.divider;
+  static const moreIconCentre = 155 / 6;
+  static const moreTextLeft = 44.0;
+  static const moreText = 14.0;
+  static const moreLine = 20.0;
+  static const moreTextCentre = 79 / 3;
+  static Color get moreInk => BiliColors.text;
+  static const moreTitleCentre = 109 / 6;
+  static const moreNoteText = 12.0;
+  static const moreNoteLine = 17.0;
+  static const moreNoteCentre = 36.0;
+  static Color get moreNoteInk => BiliColors.secondaryText;
+  static const moreChevronWidth = 16 / 3;
+  static const moreChevronHeight = 28 / 3;
+  static const moreChevronRight = 58 / 3;
+  static const moreChevronStroke = 1.0;
+  static Color get moreChevronInk => BiliColors.secondaryText;
+
+  /// The icon font's glyphs' ink widths on 275 (缓存全部's is ours, sized as the others).
+  static const moreTopIcon = 38 / 3;
+  static const moreClearIcon = 46 / 3;
+  static const moreEditIcon = 46 / 3;
+  static const moreDeleteIcon = 50 / 3;
+  static const moreCacheIcon = 16.0;
 }
 
 /// 稍后再看: the list and its empty page (85, 86).
