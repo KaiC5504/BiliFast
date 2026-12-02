@@ -4,7 +4,8 @@ import 'dart:math' show max;
 import 'package:bili_core/api.dart';
 import 'package:bili_core/devlog.dart';
 import 'package:bili_core/engine.dart' show PlaybackMode;
-import 'package:bili_core/logic.dart' as logic show Autoplay, LoopMode, NextPlay, NextReplay, NextStop, PlayItem;
+import 'package:bili_core/logic.dart' as logic
+    show Autoplay, LoopMode, NextPlay, NextReplay, NextStop, PlayItem, QualityRules;
 import 'package:bili_core/shared.dart' show MonotonicClock;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
@@ -149,7 +150,7 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
   })  : _controller = controller,
         _accountChanges = accountChanges,
         _prefs = prefs ?? PlayerPrefs.shared,
-        _danmakuShared = (prefs ?? PlayerPrefs.shared).rememberDanmaku,
+        _pageDanmaku = danmakuAtStart(prefs ?? PlayerPrefs.shared),
         _playlist = playlist,
         _coverFile = coverFile ?? cachedCoverFile,
         _monotonic = clock ?? MonotonicClock.system,
@@ -285,10 +286,8 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
   /// 推荐's card's ([holdForCard]), on AAC until a page shows it.
   bool _hiResHeld = false;
 
-  /// 记忆弹幕开关状态 as the page started: on, the switch is [PlayerPrefs.danmakuOn], every video's; off, the page keeps
-  /// its own in [_pageDanmaku].
-  bool _danmakuShared;
-  bool _pageDanmaku = true;
+  /// The page's own danmaku switch, from [danmakuAtStart].
+  bool _pageDanmaku;
 
   /// The controller's open whose picks last took the pref ([PlaybackController.opens]).
   int? _hiResOpen;
@@ -320,11 +319,13 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
     if (codec != null && codec != controller.codec) _quietly(() => controller.setCodec(codec), 'codec');
   }
 
-  /// Each open chooses by 优先播放HDR清晰度 as it stands then (清晰度设置 opens over the page); the part playing keeps
-  /// what it opened with.
+  /// Each open chooses by 优先播放HDR清晰度 as it stands then (清晰度设置 opens over the page), and so does 竖屏's next
+  /// video warmed ahead of its open; the part playing keeps what it opened with.
   void _followPreferHdr() {
     final controller = _controller;
-    if (offline || controller.opens == _preferHdrOpen) return;
+    if (offline) return;
+    controller.nextPreferHdr = _prefs.preferHdr;
+    if (controller.opens == _preferHdrOpen) return;
     _preferHdrOpen = controller.opens;
     controller.preferHdr = _prefs.preferHdr;
   }
@@ -871,15 +872,13 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
   }
 
   @override
-  bool get danmakuOn => _danmakuShared ? _prefs.danmakuOn : _pageDanmaku;
+  bool get danmakuOn => _pageDanmaku;
 
+  /// 记忆弹幕开关状态 is read at each toggle, not as the page starts: it can be turned on from this page's own ⋮.
   @override
   void setDanmakuOn(bool on) {
-    if (_danmakuShared) {
-      _prefs.danmakuOn = on;
-    } else {
-      _pageDanmaku = on;
-    }
+    _pageDanmaku = on;
+    if (_prefs.rememberDanmaku) _prefs.danmakuOn = on;
     notifyListeners();
   }
 
@@ -923,14 +922,16 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
   bool get isVip => _isVip();
 
   @override
-  bool get preferHdr => _prefs.preferHdr;
-
-  @override
   Future<String?> setQuality(int qn) {
     if (offline) return Future.value();
     _prefs.quality = qn;
-    return _attempt(() => _controller.setQuality(qn), 'quality', '切换清晰度失败');
+    return _attempt(() => _controller.setQuality(qn, preferHdr: _prefs.preferHdr), 'quality', '切换清晰度失败');
   }
+
+  /// Saves a ceiling rather than the quality it lands on: a saved 真彩 HDR or 杜比视界 counts as a hand pick, and a saved
+  /// quality below them never reaches them, so neither would follow a later change of 优先播放HDR清晰度.
+  @override
+  Future<String?> setAutoQuality() => setQuality(logic.QualityRules.autoCeiling(isVip: _isVip()));
 
   @override
   VideoCodec get codec => _controller.codec;
@@ -1194,12 +1195,11 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
     if (_disposed || value == _active) return;
     _active = value;
     if (value) {
-      // A page taking 推荐's card over starts there, with the danmaku switch a page starts with.
-      if (_hiResHeld) {
-        _danmakuShared = _prefs.rememberDanmaku;
-        _pageDanmaku = true;
-      }
+      // Only holdForCard sets _hiResHeld: this is 推荐's card becoming the page, whose danmaku switch starts here.
+      if (_hiResHeld) _pageDanmaku = danmakuAtStart(_prefs);
       _hiResHeld = false;
+      // 清晰度设置 over the page may have changed it.
+      _followPreferHdr();
       // The picks to come take the pref at once; the part playing waits for the slide.
       _settleHiRes();
       _matchHiRes();

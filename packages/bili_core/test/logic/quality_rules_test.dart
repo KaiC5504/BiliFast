@@ -1,3 +1,4 @@
+import 'package:bili_core/api.dart' show TrackSelector;
 import 'package:bili_core/logic.dart';
 import 'package:test/test.dart';
 
@@ -22,27 +23,23 @@ void main() {
   test('auto quality is null when nothing is playable', () {
     expect(QualityRules.auto(offered: [], isVip: true), isNull);
     expect(QualityRules.auto(offered: [120, 116], isVip: false), isNull);
-    expect(QualityRules.auto(offered: [126, 125], isVip: false, preferHdr: false), isNull);
   });
 
-  group('优先播放HDR清晰度', () {
-    test('on, HDR is the best as before', () {
-      expect(QualityRules.auto(offered: [80, 126, 125, 120], isVip: true), 126);
-      expect(QualityRules.auto(offered: [80, 126, 125, 120], isVip: true, preferHdr: true), 126);
+  group("自动's ceiling", () {
+    test('the top of what the account may play, never 真彩 HDR or 杜比视界 so it never counts as a hand pick', () {
+      expect(QualityRules.autoCeiling(isVip: true), 127);
+      expect(QualityRules.autoCeiling(isVip: false), 80);
+      expect(QualityRules.needsVip(QualityRules.autoCeiling(isVip: false)), isFalse);
+      for (final isVip in [true, false]) {
+        expect(TrackSelector.isHdr(QualityRules.autoCeiling(isVip: isVip)), isFalse);
+      }
     });
 
-    test('off, the best below HDR', () {
-      expect(QualityRules.auto(offered: [80, 126, 125, 120], isVip: true, preferHdr: false), 120);
-      expect(QualityRules.auto(offered: [125, 116, 80], isVip: true, preferHdr: false), 116);
-      expect(QualityRules.auto(offered: [127, 126, 120], isVip: true, preferHdr: false), 127, reason: '8K is not HDR');
-    });
-
-    test('off, a video offering only HDR still gets its best', () {
-      expect(QualityRules.auto(offered: [125, 126], isVip: true, preferHdr: false), 126);
-    });
-
-    test('off changes nothing without 大会员', () {
-      expect(QualityRules.auto(offered: [126, 125, 120, 80], isVip: false, preferHdr: false), 80);
+    test('the best each account may play of every quality Bilibili names', () {
+      const offered = [127, 126, 125, 120, 116, 112, 80, 74, 64, 32, 16];
+      for (final isVip in [true, false]) {
+        expect(QualityRules.autoCeiling(isVip: isVip), QualityRules.auto(offered: offered, isVip: isVip));
+      }
     });
   });
 }

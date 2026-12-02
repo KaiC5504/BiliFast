@@ -25,7 +25,7 @@ final class TrackChoice {
 }
 
 abstract final class TrackSelector {
-  /// 真彩 HDR (125) and 杜比视界 (126).
+  /// 真彩 HDR and 杜比视界.
   static bool isHdr(int qn) => qn == 125 || qn == 126;
 
   /// The highest quality not above `quality` (or the lowest offered), then the first codec of

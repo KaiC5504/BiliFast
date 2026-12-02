@@ -117,6 +117,7 @@ void main() {
   late Set<String> refused;
   late MemorySink logs;
   late bool loggedIn;
+  late bool vip;
   late int logins;
   final sessions = <PagePlayerSession>[];
   final controllers = <PlaybackController>[];
@@ -137,6 +138,7 @@ void main() {
     refused = {};
     logs = MemorySink();
     loggedIn = true;
+    vip = false;
     logins = 0;
   });
 
@@ -185,7 +187,7 @@ void main() {
         followedOpens.add(followed);
         unawaited(controller.openVideo(bvid, cid: cid));
       },
-      isVip: () => false,
+      isVip: () => vip,
       isLoggedIn: () => loggedIn,
       requestLogin: () => logins += 1,
       onSeeked: onSeeked ?? seeks.add,
@@ -2107,13 +2109,16 @@ void main() {
       expect(first.danmakuOn, isFalse, reason: 'each page keeps its own');
     });
 
-    test('off, a switch saved while it was on is not where pages start', () {
+    test('off, a switch saved while it was on is not where pages start, nor where an open page goes once it is on', () {
       prefs.danmakuOn = false;
       expect(PagePlayerSession.danmakuAtStart(prefs), isTrue);
-      expect(makeSession().danmakuOn, isTrue);
+      final page = makeSession();
+      expect(page.danmakuOn, isTrue);
+      prefs.rememberDanmaku = true;
+      expect(page.danmakuOn, isTrue, reason: 'the page keeps its own until toggled');
     });
 
-    test('on, the saved switch carries to every page, as before', () {
+    test('on, each toggle is saved and the pages opened after start with it; a page already open keeps its own', () {
       prefs.rememberDanmaku = true;
       expect(PagePlayerSession.danmakuAtStart(prefs), isTrue);
       final first = makeSession();
@@ -2124,39 +2129,46 @@ void main() {
       final next = makeSession();
       expect(next.danmakuOn, isFalse);
       next.setDanmakuOn(true);
-      expect(first.danmakuOn, isTrue, reason: 'one switch for every page');
+      expect(prefs.danmakuOn, isTrue);
+      expect(first.danmakuOn, isFalse, reason: 'each page keeps its own');
     });
 
-    test('read as the page starts: flipping it changes only the pages opened after', () {
-      final local = makeSession()..setDanmakuOn(false);
+    test('read at each toggle: turned on during a page, its toggles from then on are saved for the next video', () {
+      final page = makeSession();
+      // From this video's ⋮ → 更多播放设置 → 弹幕/字幕设置.
       prefs.rememberDanmaku = true;
-      expect(local.danmakuOn, isFalse);
+      page.setDanmakuOn(false);
+      expect(prefs.danmakuOn, isFalse, reason: 'though the page started without it');
+      expect(makeSession().danmakuOn, isFalse, reason: 'the next video opens with danmaku off');
+      page.setDanmakuOn(true);
       expect(prefs.danmakuOn, isTrue);
 
-      final shared = makeSession();
-      expect(shared.danmakuOn, isTrue);
       prefs.rememberDanmaku = false;
-      shared.setDanmakuOn(false);
-      expect(prefs.danmakuOn, isFalse, reason: 'it started remembering');
-      expect(local.danmakuOn, isFalse);
-      local.setDanmakuOn(true);
-      expect(prefs.danmakuOn, isFalse);
+      page.setDanmakuOn(false);
+      expect(page.danmakuOn, isFalse);
+      expect(prefs.danmakuOn, isTrue, reason: 'turned off again, a toggle stays on its page');
     });
 
-    test('the parts opened on the page keep its switch, and so does showing it again', () async {
-      final session = makeSession();
-      await controller.openVideo(bv, cid: p1);
-      session.setDanmakuOn(false);
-      session.playEpisode(session.episodes[1]);
-      await settle();
-      expect(controller.page?.cid, p2);
-      expect(session.danmakuOn, isFalse);
-      session
-        ..active = false
-        ..active = true;
-      expect(session.danmakuOn, isFalse);
-      expect(prefs.danmakuOn, isTrue);
-    });
+    for (final remember in [false, true]) {
+      test('the parts opened on the page keep its switch, and so does showing it again (记忆 ${remember ? '开' : '关'})',
+          () async {
+        prefs.rememberDanmaku = remember;
+        final session = makeSession();
+        await controller.openVideo(bv, cid: p1);
+        session.setDanmakuOn(false);
+        expect(prefs.danmakuOn, !remember);
+        // Another page's toggle, saved while this one was covered.
+        prefs.danmakuOn = true;
+        session.playEpisode(session.episodes[1]);
+        await settle();
+        expect(controller.page?.cid, p2);
+        expect(session.danmakuOn, isFalse);
+        session
+          ..active = false
+          ..active = true;
+        expect(session.danmakuOn, isFalse);
+      });
+    }
 
     test("a page taking 推荐's card over starts there", () {
       prefs
@@ -2216,9 +2228,8 @@ void main() {
     int chosen() => engine.prepared.last.choice.video.id;
 
     test('on, HDR plays as before', () async {
-      final session = makeSession(on: logged());
+      makeSession(on: logged());
       expect(controller.preferHdr, isTrue);
-      expect(session.preferHdr, isTrue);
       await controller.openVideo(bv, cid: p1);
       expect(chosen(), 126);
       expect(passedOver(), isEmpty);
@@ -2226,9 +2237,8 @@ void main() {
 
     test('off, the page opens at the best below HDR and says what it passed over', () async {
       prefs.preferHdr = false;
-      final session = makeSession(on: logged());
+      makeSession(on: logged());
       expect(controller.preferHdr, isFalse, reason: 'handed over as the page starts');
-      expect(session.preferHdr, isFalse);
       await controller.openVideo(bv, cid: p1);
       expect(chosen(), 120);
       expect(passedOver(), [
@@ -2252,13 +2262,116 @@ void main() {
       expect(chosen(), 126);
       prefs.preferHdr = false;
       expect(controller.preferHdr, isTrue, reason: 'nothing reopens for it');
-      expect(session.preferHdr, isFalse, reason: "清晰度's 自动 reads it now");
 
       session.playEpisode(session.episodes[1]);
       await settle();
       expect(controller.page?.cid, p2);
       expect(controller.preferHdr, isFalse);
       expect(chosen(), 120);
+    });
+
+    test('自动 saves the ceiling the account may play: turned off afterwards, the next open passes HDR over', () async {
+      vip = true;
+      prefs.quality = null;
+      final session = makeSession(on: logged());
+      await controller.openVideo(bv, cid: p1);
+      expect(chosen(), 120, reason: 'nothing saved: 4K');
+      await session.setAutoQuality();
+      await settle();
+      expect(prefs.quality, 127);
+      expect(chosen(), 126);
+      expect(session.playingQuality, 126, reason: '清晰度 marks the stream it landed on, as when it saved that');
+
+      prefs.preferHdr = false;
+      session.playEpisode(session.episodes[1]);
+      await settle();
+      expect(controller.page?.cid, p2);
+      expect(controller.preferHdr, isFalse);
+      expect(chosen(), 120, reason: 'off, a video offering HDR opens at the best below it');
+    });
+
+    test('自动 tapped with it off saves the same ceiling: turned on afterwards, the next open reaches HDR', () async {
+      vip = true;
+      prefs
+        ..quality = null
+        ..preferHdr = false;
+      final session = makeSession(on: logged());
+      await controller.openVideo(bv, cid: p1);
+      await session.setAutoQuality();
+      await settle();
+      expect(prefs.quality, 127);
+      expect(chosen(), 120);
+
+      prefs.preferHdr = true;
+      session.playEpisode(session.episodes[1]);
+      await settle();
+      expect(chosen(), 126);
+    });
+
+    test('自动 chooses the part playing again by the pref as it stands, its ceiling already saved', () async {
+      vip = true;
+      final session = makeSession(on: logged());
+      await controller.openVideo(bv, cid: p1);
+      expect(chosen(), 126);
+      prefs.preferHdr = false;
+      await session.setAutoQuality();
+      await settle();
+      expect(prefs.quality, 127);
+      expect(chosen(), 120);
+      expect(controller.preferHdr, isFalse);
+    });
+
+    test('a tap on a quality still saves that quality: 杜比视界 picked with it off plays', () async {
+      vip = true;
+      prefs.preferHdr = false;
+      final session = makeSession(on: logged());
+      await controller.openVideo(bv, cid: p1);
+      expect(chosen(), 120);
+      await session.setQuality(126);
+      await settle();
+      expect(prefs.quality, 126);
+      expect(chosen(), 126);
+    });
+
+    test("without 大会员 自动's ceiling is 1080P, so no 大会员 stream is chosen", () async {
+      final session = makeSession(on: logged());
+      await controller.openVideo(bv, cid: p1);
+      await session.setAutoQuality();
+      await settle();
+      expect(prefs.quality, 80);
+      expect(chosen(), 80);
+    });
+
+    test("竖屏's next video, warmed after it changed over the page, is chosen as its open will and plays from the warm",
+        () async {
+      const nextBv = 'BV1Nx411c7mD';
+      const nextCid = 222;
+      final nextDetail = VideoDetail.fromJson({
+        'bvid': nextBv,
+        'aid': 2,
+        'title': '下一个',
+        'owner': {'mid': 3, 'name': 'UP'},
+        'pages': [
+          {'cid': nextCid, 'page': 1, 'part': '', 'duration': 60},
+        ],
+      });
+      final session = makeSession(on: logged());
+      await controller.openVideo(bv, cid: p1);
+      await controller.warm(nextBv, cid: nextCid, detail: nextDetail);
+      expect(engine.warmed.single.choice.video.id, 126);
+
+      // 清晰度设置 over the page. Its cover drops the warm too (PagePlayback), which here is left to the ask again.
+      session.active = false;
+      prefs.preferHdr = false;
+      session.active = true;
+      expect(controller.preferHdr, isTrue, reason: 'the part playing keeps its choice');
+      await controller.warm(nextBv, cid: nextCid, detail: nextDetail);
+      expect(engine.warmed.map((request) => request.choice.video.id), [126, 120]);
+
+      await controller.openVideo(nextBv, cid: nextCid);
+      final load = choices.events.where((event) => event.msg == 'load').last;
+      expect(load.f['warm']?.toJson(), 'hit');
+      expect(controller.playing?.quality, 120);
     });
 
     test('an offline page leaves it alone', () {
@@ -2296,7 +2409,7 @@ final class _RefusingController extends PlaybackController {
   Future<void> setMode(PlaybackMode mode) => Future.error(StateError('mode refused'));
 
   @override
-  Future<void> setQuality(int quality) => Future.error(StateError('quality refused'));
+  Future<void> setQuality(int quality, {bool? preferHdr}) => Future.error(StateError('quality refused'));
 
   @override
   Future<void> setCodec(VideoCodec codec) => Future.error(StateError('codec refused'));

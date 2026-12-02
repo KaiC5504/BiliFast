@@ -271,12 +271,16 @@ class FakePlayerSession extends ChangeNotifier implements PlayerSession {
   bool isVip = false;
 
   @override
-  bool preferHdr = true;
-
-  @override
   Future<String?> setQuality(int qn) async {
     calls.add('setQuality $qn');
     quality = qn;
+    notifyListeners();
+    return failure;
+  }
+
+  @override
+  Future<String?> setAutoQuality() async {
+    calls.add('setAutoQuality');
     notifyListeners();
     return failure;
   }
