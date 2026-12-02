@@ -1665,7 +1665,7 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
         listenable: Listenable.merge([session ?? _tabs, ?danmaku, ?danmaku?.sendOpen]),
         builder: (context, _) => OfflinePageHeader(
           count: count,
-          danmakuOn: session?.danmakuOn ?? PlayerPrefs.shared.danmakuOn,
+          danmakuOn: session?.danmakuOn ?? PagePlayerSession.danmakuAtStart(PlayerPrefs.shared),
           onToggleDanmaku: session == null ? null : () => session.setDanmakuOn(!session.danmakuOn),
           onSendDanmaku: () => danmaku?.openSend(),
           danmakuInputOpen: danmaku?.sendOpen.value ?? false,
@@ -2452,7 +2452,7 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
     );
   }
 
-  /// The tab row under the small player. Before the session exists it shows the saved danmaku switch.
+  /// The tab row under the small player. Before the session exists it shows the danmaku switch the page starts with.
   Widget _tabRow(BuildContext context) {
     final session = _session;
     final danmaku = _danmaku;
@@ -2462,7 +2462,7 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
           ? PadPageTabRow(
               controller: _tabs,
               replyCount: _listCount.value ?? _intro.detail?.stat.reply,
-              danmakuOn: session?.danmakuOn ?? PlayerPrefs.shared.danmakuOn,
+              danmakuOn: session?.danmakuOn ?? PagePlayerSession.danmakuAtStart(PlayerPrefs.shared),
               onToggleDanmaku: session == null ? null : () => session.setDanmakuOn(!session.danmakuOn),
               onSendDanmaku: () => danmaku?.openSend(),
               danmakuInputOpen: danmaku?.sendOpen.value ?? false,
@@ -2471,7 +2471,7 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
           : PageTabRow(
               controller: _tabs,
               replyCount: _listCount.value ?? _intro.detail?.stat.reply,
-              danmakuOn: session?.danmakuOn ?? PlayerPrefs.shared.danmakuOn,
+              danmakuOn: session?.danmakuOn ?? PagePlayerSession.danmakuAtStart(PlayerPrefs.shared),
               onToggleDanmaku: session == null ? null : () => session.setDanmakuOn(!session.danmakuOn),
               onSendDanmaku: () => danmaku?.openSend(),
               danmakuInputOpen: danmaku?.sendOpen.value ?? false,
@@ -2489,7 +2489,7 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
       builder: (context, _) {
         final closed = danmaku?.closed ?? false;
         return PadDanmakuCapsule(
-          on: session?.danmakuOn ?? PlayerPrefs.shared.danmakuOn,
+          on: session?.danmakuOn ?? PagePlayerSession.danmakuAtStart(PlayerPrefs.shared),
           onToggle: session == null ? null : () => session.setDanmakuOn(!session.danmakuOn),
           onSend: closed ? null : () => danmaku?.openSend(),
           text: closed ? 'UP主已关闭弹幕' : ((danmaku?.sendOpen.value ?? false) ? '弹幕输入中' : '点我发弹幕'),

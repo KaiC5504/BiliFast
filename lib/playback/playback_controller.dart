@@ -437,6 +437,10 @@ class PlaybackController extends ChangeNotifier {
   /// Hi-Res 无损 for this controller's picks ([setHiRes]); off unless a page's session turns it on.
   bool get hiRes => _hiRes;
 
+  /// 优先播放HDR清晰度 for the picks to come ([TrackSelector.choose]'s `preferHdr`); on unless a page's session says
+  /// otherwise, which it does as each open starts, so a part's refreshes keep the choice it opened with.
+  bool preferHdr = true;
+
   /// The part's answer carries a Hi-Res 无损 track ([Dash.flac]); never for a cached part.
   bool get hiResOffered => _local == null && _flacOffered;
 
@@ -1174,7 +1178,8 @@ class PlaybackController extends ChangeNotifier {
               quality: warm.quality,
               codecOrder: _memory.order(preferred: warm.codec),
               excluded: _memory.failedKinds,
-              hiRes: hiRes);
+              hiRes: hiRes,
+              preferHdr: preferHdr);
       if (choice == null) {
         warm.failure = dash == null ? 'dash' : 'track';
         return;
@@ -1535,6 +1540,15 @@ class PlaybackController extends ChangeNotifier {
       'host': Uri.tryParse(choice.video.baseURL)?.host ?? '',
       'btr': activeMode == PlaybackMode.btr,
     });
+    if (!preferHdr && !TrackSelector.isHdr(_selectedQuality)) {
+      final passed = {
+        for (final stream in dash.video)
+          if (TrackSelector.isHdr(stream.id) && stream.id > choice.video.id && stream.id <= _selectedQuality) stream.id,
+      }.toList()..sort();
+      if (passed.isNotEmpty) {
+        _logger.info(LogCategory.player, 'hdr passed over', {'hdr': passed.join(','), 'quality': choice.video.id});
+      }
+    }
     _notify();
     return choice;
   }
@@ -1546,7 +1560,8 @@ class PlaybackController extends ChangeNotifier {
         codecOrder: _memory.order(preferred: _codec),
         excluded: excluded,
         skipHEV1: skipHEV1,
-        hiRes: _hiRes && !_flacRefused && !_flacGone);
+        hiRes: _hiRes && !_flacRefused && !_flacGone,
+        preferHdr: preferHdr);
     if (choice != null) return choice;
     final offered = TrackSelector.choose(dash, quality: _selectedQuality, codecOrder: const []) != null;
     final withoutMemory = choose(dash,
@@ -1563,13 +1578,15 @@ class PlaybackController extends ChangeNotifier {
   }
 
   /// TrackSelector falls back to any codec the quality has, so rejected kinds are removed from the streams
-  /// first. Once anything was rejected, codecs of unknown kind are left out too. [hiRes] takes the FLAC track.
+  /// first. Once anything was rejected, codecs of unknown kind are left out too. [hiRes] takes the FLAC track; without
+  /// [preferHdr] HDR is passed over as [TrackSelector.choose] says.
   static TrackChoice? choose(Dash dash,
       {required int quality,
       required List<VideoCodec> codecOrder,
       required Set<String> excluded,
       bool skipHEV1 = false,
-      bool hiRes = false}) {
+      bool hiRes = false,
+      bool preferHdr = true}) {
     final banned = {...excluded};
     if (banned.isNotEmpty) banned.add('other');
     final videos = dash.video
@@ -1577,7 +1594,10 @@ class PlaybackController extends ChangeNotifier {
         .toList();
     if (videos.isEmpty) return null;
     return TrackSelector.choose(Dash(duration: dash.duration, video: videos, audio: dash.audio, flac: dash.flac),
-        quality: quality, codecOrder: codecOrder.where((codec) => !banned.contains(codec.name)).toList(), hiRes: hiRes);
+        quality: quality,
+        codecOrder: codecOrder.where((codec) => !banned.contains(codec.name)).toList(),
+        hiRes: hiRes,
+        preferHdr: preferHdr);
   }
 
   bool _picksFlac(Dash dash) => _hiRes && !_flacRefused && !_flacGone && dash.flac != null;

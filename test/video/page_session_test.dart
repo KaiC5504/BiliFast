@@ -2041,6 +2041,7 @@ void main() {
   });
 
   test('settings that Swift kept are saved and applied to the next page', () async {
+    prefs.rememberDanmaku = true;
     final session = makeSession();
     session
       ..setLoop(LoopMode.list)
@@ -2060,6 +2061,7 @@ void main() {
       'coinAlsoLike': true,
       'quality': 80,
       'codec': 'avc',
+      'rememberDanmaku': true,
     });
 
     final fresh = PlaybackController(
@@ -2086,6 +2088,204 @@ void main() {
     expect(next.loop, LoopMode.list);
     controllers.add(fresh);
   });
+
+  group('记忆弹幕开关状态', () {
+    test('off, a page starts with danmaku on and its switch never reaches the prefs', () {
+      final before = prefs.toJson();
+      final first = makeSession();
+      expect(first.danmakuOn, isTrue);
+      var heard = 0;
+      first.addListener(() => heard++);
+      first.setDanmakuOn(false);
+      expect(first.danmakuOn, isFalse);
+      expect(heard, 1);
+      expect(prefs.danmakuOn, isTrue);
+      expect(prefs.toJson(), before);
+
+      final next = makeSession();
+      expect(next.danmakuOn, isTrue, reason: 'another video page');
+      expect(first.danmakuOn, isFalse, reason: 'each page keeps its own');
+    });
+
+    test('off, a switch saved while it was on is not where pages start', () {
+      prefs.danmakuOn = false;
+      expect(PagePlayerSession.danmakuAtStart(prefs), isTrue);
+      expect(makeSession().danmakuOn, isTrue);
+    });
+
+    test('on, the saved switch carries to every page, as before', () {
+      prefs.rememberDanmaku = true;
+      expect(PagePlayerSession.danmakuAtStart(prefs), isTrue);
+      final first = makeSession();
+      expect(first.danmakuOn, isTrue);
+      first.setDanmakuOn(false);
+      expect(prefs.danmakuOn, isFalse);
+      expect(PagePlayerSession.danmakuAtStart(prefs), isFalse);
+      final next = makeSession();
+      expect(next.danmakuOn, isFalse);
+      next.setDanmakuOn(true);
+      expect(first.danmakuOn, isTrue, reason: 'one switch for every page');
+    });
+
+    test('read as the page starts: flipping it changes only the pages opened after', () {
+      final local = makeSession()..setDanmakuOn(false);
+      prefs.rememberDanmaku = true;
+      expect(local.danmakuOn, isFalse);
+      expect(prefs.danmakuOn, isTrue);
+
+      final shared = makeSession();
+      expect(shared.danmakuOn, isTrue);
+      prefs.rememberDanmaku = false;
+      shared.setDanmakuOn(false);
+      expect(prefs.danmakuOn, isFalse, reason: 'it started remembering');
+      expect(local.danmakuOn, isFalse);
+      local.setDanmakuOn(true);
+      expect(prefs.danmakuOn, isFalse);
+    });
+
+    test('the parts opened on the page keep its switch, and so does showing it again', () async {
+      final session = makeSession();
+      await controller.openVideo(bv, cid: p1);
+      session.setDanmakuOn(false);
+      session.playEpisode(session.episodes[1]);
+      await settle();
+      expect(controller.page?.cid, p2);
+      expect(session.danmakuOn, isFalse);
+      session
+        ..active = false
+        ..active = true;
+      expect(session.danmakuOn, isFalse);
+      expect(prefs.danmakuOn, isTrue);
+    });
+
+    test("a page taking 推荐's card over starts there", () {
+      prefs
+        ..rememberDanmaku = true
+        ..danmakuOn = false;
+      final card = makeSession()
+        ..holdForCard()
+        ..active = false;
+      expect(card.danmakuOn, isFalse);
+      prefs.rememberDanmaku = false;
+      card.active = true;
+      expect(card.danmakuOn, isTrue);
+      card.setDanmakuOn(false);
+      card
+        ..active = false
+        ..active = true;
+      expect(card.danmakuOn, isFalse, reason: 'shown again is no new start');
+    });
+  });
+
+  group('优先播放HDR清晰度', () {
+    late MemorySink choices;
+
+    String hdrStream(int id, String codecs) =>
+        '{"id":$id,"baseUrl":"https://upos-sz-mirrorcos.bilivideo.com/v/$id.m4s?deadline=${Canned.deadline}&upsig=a",'
+        '"backupUrl":[],"bandwidth":20000000,"mimeType":"video/mp4","codecs":"$codecs","width":3840,"height":2160,'
+        '"SegmentBase":{"Initialization":"0-1200","indexRange":"1201-1800"},"codecid":12}';
+
+    setUp(() {
+      final hdr = '${hdrStream(126, 'dvh1.08.07')},${hdrStream(125, 'hvc1.2.4.L153.90')}';
+      http.routes[Canned.playUrlPath] = (200, Canned.playUrl().replaceFirst('"video":[', '"video":[$hdr,'));
+      // 自动 on an 8K video saved this ceiling: HDR is the best below it.
+      prefs.quality = 127;
+      choices = MemorySink();
+    });
+
+    PlaybackController logged() {
+      final now = DateTime.fromMillisecondsSinceEpoch((Canned.deadline - 1000) * 1000);
+      final logger = Logger(session: 'test')..add(choices);
+      final made = controller = PlaybackController(
+        client: BiliClient(transport: http, cookies: CookieJar(Canned.cookies), now: () => now),
+        engine: engine,
+        player: player,
+        clock: time.clock,
+        now: () => now,
+        startTimer: FakeTimers().start,
+        logger: logger,
+      );
+      controllers.add(made);
+      return made;
+    }
+
+    Iterable<Map<String, Object?>> passedOver() => choices.events
+        .where((event) => event.msg == 'hdr passed over')
+        .map((event) => event.f.map((key, value) => MapEntry(key, value.toJson())));
+
+    int chosen() => engine.prepared.last.choice.video.id;
+
+    test('on, HDR plays as before', () async {
+      final session = makeSession(on: logged());
+      expect(controller.preferHdr, isTrue);
+      expect(session.preferHdr, isTrue);
+      await controller.openVideo(bv, cid: p1);
+      expect(chosen(), 126);
+      expect(passedOver(), isEmpty);
+    });
+
+    test('off, the page opens at the best below HDR and says what it passed over', () async {
+      prefs.preferHdr = false;
+      final session = makeSession(on: logged());
+      expect(controller.preferHdr, isFalse, reason: 'handed over as the page starts');
+      expect(session.preferHdr, isFalse);
+      await controller.openVideo(bv, cid: p1);
+      expect(chosen(), 120);
+      expect(passedOver(), [
+        {'hdr': '125,126', 'quality': 120},
+      ]);
+    });
+
+    test('off, a hand pick of 真彩 HDR still plays', () async {
+      prefs
+        ..preferHdr = false
+        ..quality = 125;
+      makeSession(on: logged());
+      await controller.openVideo(bv, cid: p1);
+      expect(chosen(), 125);
+      expect(passedOver(), isEmpty);
+    });
+
+    test('each open takes it as it stands; the part playing keeps its choice', () async {
+      final session = makeSession(on: logged());
+      await controller.openVideo(bv, cid: p1);
+      expect(chosen(), 126);
+      prefs.preferHdr = false;
+      expect(controller.preferHdr, isTrue, reason: 'nothing reopens for it');
+      expect(session.preferHdr, isFalse, reason: "清晰度's 自动 reads it now");
+
+      session.playEpisode(session.episodes[1]);
+      await settle();
+      expect(controller.page?.cid, p2);
+      expect(controller.preferHdr, isFalse);
+      expect(chosen(), 120);
+    });
+
+    test('an offline page leaves it alone', () {
+      prefs.preferHdr = false;
+      final made = logged();
+      final session = PagePlayerSession(
+        controller: made,
+        client: BiliClient(transport: http, cookies: CookieJar(Canned.cookies)),
+        open: (_, {cid, followed = false}) {},
+        isVip: () => true,
+        isLoggedIn: () => true,
+        requestLogin: () {},
+        prefs: prefs,
+        playlist: _NoPlaylist(),
+      );
+      sessions.add(session);
+      expect(made.preferHdr, isTrue);
+    });
+  });
+}
+
+final class _NoPlaylist extends ChangeNotifier implements SessionPlaylist {
+  @override
+  List<Episode> get episodes => const [];
+
+  @override
+  String? coverFileOf(int cid) => null;
 }
 
 /// A controller whose switches fail outright.

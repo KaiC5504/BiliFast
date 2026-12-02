@@ -24,6 +24,7 @@ import '../intro/tag_chips.dart';
 import '../intro/title_block.dart' show OnlinePainter;
 import '../intro/uploader_row.dart';
 import '../page_details.dart';
+import '../page_session.dart' show PagePlayerSession;
 import '../page_tabs.dart' show DanmakuMark;
 import '../player_prefs.dart';
 import '../player_session.dart';
@@ -344,7 +345,7 @@ class _DanmakuEntry extends StatelessWidget {
       builder: (context, _) {
         final closed = danmaku?.closed ?? false;
         return PadDanmakuCapsule(
-          on: player?.danmakuOn ?? PlayerPrefs.shared.danmakuOn,
+          on: player?.danmakuOn ?? PagePlayerSession.danmakuAtStart(PlayerPrefs.shared),
           onToggle: player == null ? null : () => player.setDanmakuOn(!player.danmakuOn),
           onSend: closed ? null : () => danmaku?.openSend(),
           text: closed ? 'UP主已关闭弹幕' : ((danmaku?.sendOpen.value ?? false) ? '弹幕输入中' : '点我发弹幕'),

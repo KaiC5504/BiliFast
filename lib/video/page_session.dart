@@ -149,6 +149,7 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
   })  : _controller = controller,
         _accountChanges = accountChanges,
         _prefs = prefs ?? PlayerPrefs.shared,
+        _danmakuShared = (prefs ?? PlayerPrefs.shared).rememberDanmaku,
         _playlist = playlist,
         _coverFile = coverFile ?? cachedCoverFile,
         _monotonic = clock ?? MonotonicClock.system,
@@ -190,6 +191,10 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
   static const interruptionPause = Duration(seconds: 1);
 
   static Timer _systemPeriodic(Duration period, void Function() tick) => Timer.periodic(period, (_) => tick());
+
+  /// The danmaku switch a page starts with, which its row shows before the session is made: the saved one under
+  /// 记忆弹幕开关状态, else on.
+  static bool danmakuAtStart(PlayerPrefs prefs) => !prefs.rememberDanmaku || prefs.danmakuOn;
 
   final PlaybackController _controller;
   final BiliClient _client;
@@ -280,8 +285,16 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
   /// 推荐's card's ([holdForCard]), on AAC until a page shows it.
   bool _hiResHeld = false;
 
+  /// 记忆弹幕开关状态 as the page started: on, the switch is [PlayerPrefs.danmakuOn], every video's; off, the page keeps
+  /// its own in [_pageDanmaku].
+  bool _danmakuShared;
+  bool _pageDanmaku = true;
+
   /// The controller's open whose picks last took the pref ([PlaybackController.opens]).
   int? _hiResOpen;
+
+  /// The open whose picks last took 优先播放HDR清晰度.
+  int? _preferHdrOpen;
 
   /// Hi-Res无损音质开启中 is up, waiting for the FLAC stream to play.
   bool _hiResPending = false;
@@ -296,6 +309,7 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
     if (controller.mirrored) _quietly(() => controller.setMirrored(false), 'mirror');
     if (controller.fit != _prefs.fit) _quietly(() => controller.setFit(_prefs.fit), 'fit');
     if (offline) return;
+    _followPreferHdr();
     final mode = _prefs.btr ? PlaybackMode.btr : PlaybackMode.direct;
     if (controller.mode != mode) _quietly(() => controller.setMode(mode), 'mode');
     final quality = _prefs.quality;
@@ -304,6 +318,15 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
     }
     final codec = _prefs.codec;
     if (codec != null && codec != controller.codec) _quietly(() => controller.setCodec(codec), 'codec');
+  }
+
+  /// Each open chooses by 优先播放HDR清晰度 as it stands then (清晰度设置 opens over the page); the part playing keeps
+  /// what it opened with.
+  void _followPreferHdr() {
+    final controller = _controller;
+    if (offline || controller.opens == _preferHdrOpen) return;
+    _preferHdrOpen = controller.opens;
+    controller.preferHdr = _prefs.preferHdr;
   }
 
   @override
@@ -512,6 +535,7 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
     // Kept while covered too: the page can be shown again mid-open.
     if (videoShape != null) _shapeVertical = isVertical;
     if (_disposed) return;
+    _followPreferHdr();
     final offerChanged = _followHiRes();
     if (!_active) {
       if (offerChanged) notifyListeners();
@@ -847,11 +871,15 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
   }
 
   @override
-  bool get danmakuOn => _prefs.danmakuOn;
+  bool get danmakuOn => _danmakuShared ? _prefs.danmakuOn : _pageDanmaku;
 
   @override
   void setDanmakuOn(bool on) {
-    _prefs.danmakuOn = on;
+    if (_danmakuShared) {
+      _prefs.danmakuOn = on;
+    } else {
+      _pageDanmaku = on;
+    }
     notifyListeners();
   }
 
@@ -893,6 +921,9 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
 
   @override
   bool get isVip => _isVip();
+
+  @override
+  bool get preferHdr => _prefs.preferHdr;
 
   @override
   Future<String?> setQuality(int qn) {
@@ -1163,6 +1194,11 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
     if (_disposed || value == _active) return;
     _active = value;
     if (value) {
+      // A page taking 推荐's card over starts there, with the danmaku switch a page starts with.
+      if (_hiResHeld) {
+        _danmakuShared = _prefs.rememberDanmaku;
+        _pageDanmaku = true;
+      }
       _hiResHeld = false;
       // The picks to come take the pref at once; the part playing waits for the slide.
       _settleHiRes();
