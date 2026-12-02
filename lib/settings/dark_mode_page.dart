@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../app/appearance.dart';
-import '../shared/theme.dart';
 import 'settings_page.dart';
 
 /// 设置 → 深色设置 (249): 深色跟随系统, dark whenever iOS is.
@@ -28,13 +27,11 @@ class _DarkModePageState extends State<DarkModePage> {
     title: '深色设置',
     children: [
       SettingsSection(
-        look: const SettingsSectionLook(rule: DarkModeTheme.rule),
         children: [
           SettingsSwitchRow(
             key: const ValueKey('dark-follow-system'),
             title: '深色跟随系统',
             subtitle: '开启后，将跟随系统打开或关闭深色模式',
-            tallHeight: DarkModeTheme.rowHeight,
             value: widget.model.followSystem,
             onChanged: _set,
           ),

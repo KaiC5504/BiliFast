@@ -187,20 +187,24 @@ class _PushSettingsPageState extends State<PushSettingsPage> {
   @override
   Widget build(BuildContext context) {
     void soon() => showNotBuilt(context);
-    Widget kept(PushKind kind) => SettingsSwitchRow(
+    const long = SettingsListTheme.longRowHeight;
+    Widget kept(PushKind kind, {double height = SettingsSection.rowHeight}) => SettingsSwitchRow(
       key: ValueKey('push-${kind.name}'),
       title: kind.title,
+      height: height,
       value: kind.of(_kinds),
       onChanged: (on) => unawaited(_flip(kind, on)),
     );
-    Widget drawn(String key, String title, {String? subtitle}) => SettingsSwitchRow(
-      key: ValueKey('push-$key'),
-      title: title,
-      subtitle: subtitle,
-      value: false,
-      onChanged: (_) => soon(),
-    );
-    Widget labelled(String label, List<Widget> rows, {double end = SettingsListTheme.pushGroupEnd}) => Column(
+    Widget drawn(String key, String title, {String? subtitle, double height = SettingsSection.rowHeight}) =>
+        SettingsSwitchRow(
+          key: ValueKey('push-$key'),
+          title: title,
+          subtitle: subtitle,
+          height: height,
+          value: false,
+          onChanged: (_) => soon(),
+        );
+    Widget labelled(String label, List<Widget> rows, {double end = 0}) => Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         SettingsSection(look: SettingsSectionLook.labelled, label: label, children: rows),
@@ -214,7 +218,7 @@ class _PushSettingsPageState extends State<PushSettingsPage> {
       title: '推送设置',
       children: [
         SettingsSection(
-          look: const SettingsSectionLook(top: SettingsListTheme.pushTop),
+          look: const SettingsSectionLook(top: SettingsListTheme.pushTop, rule: SettingsListTheme.switchTallRule),
           children: [
             _LinkRow(
               key: const ValueKey('push-master'),
@@ -230,21 +234,28 @@ class _PushSettingsPageState extends State<PushSettingsPage> {
             _LinkRow(key: const ValueKey('push-quiet'), title: '消息免打扰', subtitle: '开启后，免打扰时间内将不会收到推送消息', onTap: soon),
           ],
         ),
-        labelled('互动通知', [kept(PushKind.likes), kept(PushKind.replies), kept(PushKind.mentions)]),
-        labelled('私信通知', [kept(PushKind.messages)]),
-        labelled('关注通知', [kept(PushKind.uploads)], end: 0),
-        labelled('内容推荐', [drawn('recommend', '推荐可能感兴趣的内容'), drawn('hot', '热点'), drawn('events', '活动')]),
-        labelled('订阅/预约通知', end: 2 * SettingsListTheme.pushGroupEnd, [
+        labelled('互动通知', [kept(PushKind.likes), kept(PushKind.replies), kept(PushKind.mentions, height: long)]),
+        labelled('私信通知', [kept(PushKind.messages)], end: SettingsListTheme.pushGroupEnd),
+        labelled('关注通知', [kept(PushKind.uploads)]),
+        labelled('内容推荐', [
+          drawn('recommend', '推荐可能感兴趣的内容'),
+          drawn('hot', '热点'),
+          drawn('events', '活动', height: long),
+        ]),
+        labelled('订阅/预约通知', [
           drawn('bangumi', '追番追剧更新提醒'),
-          drawn('live', '直播提醒'),
+          drawn('live', '直播提醒', height: long),
           drawn('collection', '订阅合集更新提醒'),
           drawn('search', '搜索内容更新提醒'),
-          drawn('reserve', '其他订阅/预约提醒'),
+          drawn('reserve', '其他订阅/预约提醒', height: long),
         ]),
-        labelled('UP主小助手', [drawn('creator', '投稿服务通知')]),
-        labelled('服务通知', [drawn('orders', '物流与订单通知'), drawn('vip', '增值服务通知')]),
-        labelled('其他通知', [drawn('security', '账号安全通知'), drawn('other', '其他通知')], end: 0),
-        labelled('APP内通知横幅', end: 0, [drawn('banner', '应用内顶部横幅提醒', subtitle: '开启后，应用使用期间会收到推送通知')]),
+        labelled('UP主小助手', [drawn('creator', '投稿服务通知')], end: SettingsListTheme.pushGroupEnd),
+        labelled('服务通知', [
+          drawn('orders', '物流与订单通知'),
+          drawn('vip', '增值服务通知'),
+        ], end: SettingsListTheme.pushGroupEnd),
+        labelled('其他通知', [drawn('security', '账号安全通知'), drawn('other', '其他通知')]),
+        labelled('APP内通知横幅', [drawn('banner', '应用内顶部横幅提醒', subtitle: '开启后，应用使用期间会收到推送通知')]),
       ],
     );
   }

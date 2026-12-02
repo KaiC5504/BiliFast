@@ -4,6 +4,7 @@ import 'package:bili_core/devlog.dart';
 import 'package:flutter/material.dart';
 
 import '../../app/swipe_back_route.dart';
+import '../../shared/theme.dart';
 import '../../shared/toast.dart';
 import '../../video/player_prefs.dart';
 import '../settings_page.dart';
@@ -49,6 +50,7 @@ class PlaybackSettingsPage extends StatelessWidget {
             SettingsRow(
               key: const ValueKey('playback-pip'),
               title: '小窗播放/后台听视频设置',
+              height: SettingsListTheme.longRowHeight,
               onTap: () => openSettingsPage(context, (_) => PipSettingsPage(prefs: prefs)),
             ),
             SettingsRow(
@@ -59,6 +61,7 @@ class PlaybackSettingsPage extends StatelessWidget {
             SettingsRow(
               key: const ValueKey('playback-quality'),
               title: '清晰度设置',
+              height: SettingsListTheme.longRowHeight,
               onTap: () => openSettingsPage(context, (_) => QualitySettingsPage(prefs: prefs)),
             ),
             SettingsRow(

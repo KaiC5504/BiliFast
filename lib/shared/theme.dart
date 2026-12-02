@@ -8548,13 +8548,18 @@ abstract final class SettingsListTheme {
   static Color get switchOff => tone(0xFFC5C5C7, 0xFF525357);
   static Color get switchKnob => tone(0xFFFFFFFF, 0xFFD7D9DB);
 
-  /// A switch row with a second line (172-174): 177 px from hairline to hairline; the switch's middle sits a little
-  /// above the row's, a one-line row's a little above too.
-  static const switchTallHeight = 176 / 3;
+  /// A row with a second line (172-176, 189, 190, 249, 282, 283): 175 px over a 2 px hairline, a one-line row's 1 px;
+  /// the switch's middle sits a little above the row's, a one-line row's a little above too.
+  static const switchTallHeight = 175 / 3;
+  static const switchTallRule = 2 / 3;
   static const switchTitleCentre = 20.92;
   static const switchSubtitleCentre = 45.5;
   static const switchTallCentre = 28.75;
   static const switchCentre = 21.0;
+
+  /// A one-line row 130 px over its hairline, a pixel more than the others: iOS rounds each hairline of its fractional
+  /// rows to a pixel, so some fall a pixel lower (171's third and fifth rows, 172's last, a few of 189 and 190's).
+  static const longRowHeight = 130 / 3;
 
   /// 首页推荐设置's ✓ rows (170): 130 px over a 2 px hairline, 190 with a second line, titles 15 pt in; the ✓'s ink
   /// ends 61 px from the edge.
@@ -8587,6 +8592,10 @@ abstract final class SettingsListTheme {
   static const pickerCheckStroke = 1.0;
   static const pickerTitleText = SettingsTheme.rowTitleText;
 
+  /// 179's rows are a pixel shorter than 178's, over 2 px hairlines.
+  static const homePickerHeight = 124 / 3;
+  static const homePickerRule = 2 / 3;
+
   /// 推送设置 (189, 190): 35 px of grey over its first section, where 设置's is 41. 接收通知总开关's [已开启] is set in
   /// the second line's grey 13 pt after the title, its '[' from 22 px past the title's end and its glyphs' middle
   /// 9.5 px below the title's; the gap and the drop are what put the stand-ins' 已开启 there.
@@ -8594,9 +8603,8 @@ abstract final class SettingsListTheme {
   static const pushStateGap = 17 / 3;
   static const pushStateDrop = 3.0;
 
-  /// White under a labelled group's last hairline: 189 and 190's groups each end 1 px lower than their rows add up
-  /// to, 订阅/预约通知 2 (one is between its second and third rows; ours goes at the end), 关注通知, 其他通知 and the
-  /// last none.
+  /// White under a labelled group's last hairline: 私信通知, UP主小助手 and 服务通知 (189, 190) have a pixel of it; the
+  /// other groups' extra pixels are in their rows ([longRowHeight]).
   static const pushGroupEnd = 1 / 3;
 
   /// 其它设置's 音量均衡 modes (279): 1 px of white under 音量均衡's hairline, then 175 px rows over 2 px hairlines, 30 pt
@@ -8607,14 +8615,11 @@ abstract final class SettingsListTheme {
   static const volumeRule = 2 / 3;
   static const volumeCheckEnd = 52 / 3;
 
+  /// 启用https播放 is 176 px over its 2 px hairline, a pixel more than the other pages' rows with a second line.
+  static const httpsHeight = 176 / 3;
+
   /// 清晰度设置 (283): 12 px of grey over its row and no hairline.
   static const qualityTop = 12 / 3;
-}
-
-/// 深色设置 (249): its one switch row, 175 px over a 2 px hairline where the playback pages' are 176 over 1.
-abstract final class DarkModeTheme {
-  static const rowHeight = 175 / 3;
-  static const rule = 2 / 3;
 }
 
 /// 首页's tab row (204): 直播 推荐 热门 动画 影视, 推荐 and 热门 side by side as pages. Filled by the tab row's builder.

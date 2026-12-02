@@ -63,15 +63,22 @@ void main() {
     );
   });
 
-  testWidgets('推送设置 at its top (189)', (tester) async {
+  testWidgets('推送设置 at its top (189): the two link rows 175 px over 2 px hairlines', (tester) async {
     await shoot(tester, '189-push-top', PushSettingsPage(host: allowedHost()));
     final state = tester.getRect(find.text('[已开启]'));
     expect(state.right, lessThan(tester.getRect(find.text('请在您设备的“设置-通知”中，选择“BiliFast”进行修改')).right));
+    // 189's px; the official bar is 30 px taller.
+    for (final (key, top, rule) in [('push-master', 384, 559), ('push-quiet', 561, 736), ('push-likes', 831, 960)]) {
+      final rect = tester.getRect(find.byKey(ValueKey(key)));
+      expect(rect.top * 3 + 30, closeTo(top, 0.01), reason: key);
+      expect(rect.bottom * 3 + 30, closeTo(rule, 0.01), reason: key);
+    }
   });
 
   testWidgets('推送设置 scrolled to its end (190)', (tester) async {
     await shoot(tester, '190-push-bottom', PushSettingsPage(host: allowedHost()), end: true);
     final banner = tester.getRect(find.byKey(const ValueKey('push-banner')));
-    expect(banner.bottom, closeTo(956 - 34 - 1 / 3, 0.01), reason: 'the last row ends over the home indicator');
+    expect(banner.height * 3, closeTo(175, 0.01));
+    expect(banner.bottom, closeTo(956 - 34 - 2 / 3, 0.01), reason: 'its 2 px hairline ends over the home indicator');
   });
 }

@@ -567,6 +567,7 @@ class SettingsSectionLook {
     top: SettingsListTheme.plainGap,
     topRule: false,
     inset: SettingsListTheme.pickerInset,
+    rule: SettingsListTheme.homePickerRule,
   );
 
   /// The grey above the rows, the label in it when there is one, its middle [labelCentre] down.
@@ -612,8 +613,8 @@ Widget _greyLine(String text, double size, Color color) {
 }
 
 /// The grey gap, a full-width hairline (dropped by looks that set `topRule: false`), then white rows each with an
-/// inset hairline under it; grey text below when there is a [footer]. A [label] sits in the gap; the [look] sets the
-/// gap, the hairlines and the label's place.
+/// inset hairline under it, a switch row with a second line over a thicker one; grey text below when there is a
+/// [footer]. A [label] sits in the gap; the [look] sets the gap, the hairlines and the label's place.
 class SettingsSection extends StatelessWidget {
   const SettingsSection({
     super.key,
@@ -637,9 +638,14 @@ class SettingsSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final label = this.label;
-    final rule = ColoredBox(
+    Widget ruleUnder(Widget row) => ColoredBox(
       color: SettingsTheme.hairlineColor,
-      child: SizedBox(height: look.rule),
+      child: SizedBox(
+        height: switch (row) {
+          SettingsSwitchRow(subtitle: _?) => SettingsListTheme.switchTallRule,
+          _ => look.rule,
+        },
+      ),
     );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -673,7 +679,7 @@ class SettingsSection extends StatelessWidget {
                 child,
                 Padding(
                   padding: EdgeInsets.only(left: look.inset, right: look.ruleEnd),
-                  child: rule,
+                  child: ruleUnder(child),
                 ),
               ],
             ],
@@ -794,6 +800,7 @@ class SettingsSwitchRow extends StatelessWidget {
     required this.value,
     required this.onChanged,
     this.subtitle,
+    this.height = SettingsSection.rowHeight,
     this.tallHeight = SettingsListTheme.switchTallHeight,
   });
 
@@ -802,7 +809,8 @@ class SettingsSwitchRow extends StatelessWidget {
   final bool value;
   final ValueChanged<bool> onChanged;
 
-  /// The row's height with a [subtitle].
+  /// The row's height without a [subtitle], and with one.
+  final double height;
   final double tallHeight;
 
   static const _textRight = SettingsListTheme.switchRight + SettingsListTheme.switchWidth + SettingsTheme.valueGap;
@@ -818,7 +826,7 @@ class SettingsSwitchRow extends StatelessWidget {
         child: PressHighlight(
           onTap: flip,
           child: SizedBox(
-            height: subtitle == null ? SettingsSection.rowHeight : tallHeight,
+            height: subtitle == null ? height : tallHeight,
             child: Stack(
               children: [
                 if (subtitle == null)
@@ -928,6 +936,19 @@ class SettingsPickLook {
   static const picker = SettingsPickLook(
     inset: SettingsListTheme.pickerInset,
     height: SettingsListTheme.pickerHeight,
+    titleCentre: SettingsListTheme.pickerTitleCentre,
+    checkCentre: SettingsListTheme.pickerCheckCentre,
+    checkEnd: SettingsListTheme.pickerCheckEnd,
+    checkShort: SettingsListTheme.pickerCheckShort,
+    checkLong: SettingsListTheme.pickerCheckLong,
+    checkStroke: SettingsListTheme.pickerCheckStroke,
+    titleText: SettingsListTheme.pickerTitleText,
+  );
+
+  /// 179's: [picker]'s rows a pixel shorter.
+  static const homePicker = SettingsPickLook(
+    inset: SettingsListTheme.pickerInset,
+    height: SettingsListTheme.homePickerHeight,
     titleCentre: SettingsListTheme.pickerTitleCentre,
     checkCentre: SettingsListTheme.pickerCheckCentre,
     checkEnd: SettingsListTheme.pickerCheckEnd,
