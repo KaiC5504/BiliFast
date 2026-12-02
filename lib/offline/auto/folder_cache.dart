@@ -5,6 +5,8 @@ import '../../app/app_environment.dart';
 import '../../favourites/favourites_api.dart';
 import '../offline_library.dart';
 import '../offline_models.dart';
+import 'fav_auto_cache.dart';
+import 'fav_auto_cache_store.dart';
 import 'favourite_parts.dart';
 
 /// The calls 缓存全部 makes, all with the web login: a folder's videos 20 at a time and a video's parts.
@@ -76,9 +78,13 @@ class FolderCache {
     required this.api,
     required this.library,
     required this.environment,
+    FavAutoCacheStore? holds,
     this.gap = const Duration(seconds: 1),
+    DateTime Function()? now,
     Logger? logger,
-  }) : _logger = logger ?? Logger.shared;
+  }) : holds = holds ?? FavAutoCacheStore.memory(),
+       _now = now ?? DateTime.now,
+       _logger = logger ?? Logger.shared;
 
   static const maxVideos = 200;
 
@@ -89,12 +95,19 @@ class FolderCache {
   final OfflineLibrary library;
   final AppEnvironment environment;
 
+  /// 收藏后自动缓存's store, for its risk-control hold: either one's -352 holds both for [FavAutoCache.riskHold].
+  final FavAutoCacheStore holds;
+
   /// Between two calls of a run.
   final Duration gap;
 
+  final DateTime Function() _now;
   final Logger _logger;
 
   final _runs = <int, Future<FolderCacheOutcome>>{};
+
+  /// Runs go one after another, so several folders never call at once.
+  Future<void> _tail = Future.value();
 
   /// Whether a run for [folderId] is under way.
   bool isRunning(int folderId) => _runs.containsKey(folderId);
@@ -104,10 +117,11 @@ class FolderCache {
   Future<FolderCacheOutcome> cacheAll(OfflineFavFolder folder) {
     if (_runs[folder.id] case final run?) return run;
     // A block body: the removed future, returned, would be awaited by its own run.
-    final run = _run(folder).whenComplete(() {
+    final run = _tail.then((_) => _run(folder)).whenComplete(() {
       _runs.remove(folder.id);
     });
     _runs[folder.id] = run;
+    _tail = run.then<void>((_) {}, onError: (_) {});
     return run;
   }
 
@@ -202,9 +216,10 @@ class FolderCache {
   /// Why the run can't make its next call or queue: the library's hold, or the account that started it gone.
   FolderCacheStop? _blocked(_Run run) {
     if (library.heldForRiskControl) return FolderCacheStop.riskControl;
-    if (environment.account is! LoggedIn || run.mid == null || environment.mid != run.mid) {
-      return FolderCacheStop.loggedOut;
-    }
+    if (holds.heldUntil case final until? when _now().isBefore(until)) return FolderCacheStop.riskControl;
+    if (environment.account is! LoggedIn || run.mid == null) return FolderCacheStop.loggedOut;
+    // Another account logged in meanwhile: its own tap would start its own run.
+    if (environment.mid != run.mid) return FolderCacheStop.failed;
     return null;
   }
 
@@ -218,11 +233,13 @@ class FolderCache {
       'call': call,
       'error': _reason(error),
     });
-    return switch (error) {
+    final stop = switch (error) {
       BiliError(needsLogin: true) => FolderCacheStop.loggedOut,
       BiliAPIError(code: -352 || -412) || BiliHTTPError(status: 412) => FolderCacheStop.riskControl,
       _ => FolderCacheStop.failed,
     };
+    if (stop == FolderCacheStop.riskControl) holds.hold(_now().add(FavAutoCache.riskHold));
+    return stop;
   }
 
   /// The error without its text: a transport error's names the URL.

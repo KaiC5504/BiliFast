@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:bili_core/api.dart';
 import 'package:bili_core/devlog.dart';
 import 'package:bilifast/app/app_environment.dart';
+import 'package:bilifast/offline/auto/fav_auto_cache.dart';
+import 'package:bilifast/offline/auto/fav_auto_cache_store.dart';
 import 'package:bilifast/offline/auto/favourite_parts.dart';
 import 'package:bilifast/offline/auto/folder_cache.dart';
 import 'package:bilifast/offline/fake_offline_library.dart';
@@ -65,8 +67,12 @@ void main() {
   late TestEnvironment environment;
   late MemorySink sink;
   late Logger logger;
+  late FavAutoCacheStore holds;
+  var now = DateTime(2026, 12, 2, 12);
 
   setUp(() {
+    holds = FavAutoCacheStore.memory();
+    now = DateTime(2026, 12, 2, 12);
     api = FakeFolderApi();
     library = FakeOfflineLibrary();
     environment = TestEnvironment();
@@ -75,7 +81,15 @@ void main() {
   });
 
   FolderCache make({Duration gap = Duration.zero}) =>
-      FolderCache(api: api, library: library, environment: environment, gap: gap, logger: logger);
+      FolderCache(
+        api: api,
+        library: library,
+        environment: environment,
+        holds: holds,
+        gap: gap,
+        now: () => now,
+        logger: logger,
+      );
 
   List<OfflineRequest> queued() => [
     for (final batch in library.enqueued) ...batch.parts,
@@ -227,6 +241,26 @@ void main() {
       expect(api.calls, isEmpty);
     });
 
+    test('while 收藏后自动缓存 is held for risk control', () async {
+      api.add(1001);
+      holds.hold(now.add(const Duration(hours: 1)));
+      expect((await make().cacheAll(folder)).stop, FolderCacheStop.riskControl);
+      expect(api.calls, isEmpty);
+      now = now.add(const Duration(hours: 2));
+      expect((await make().cacheAll(folder)).stop, FolderCacheStop.finished);
+    });
+
+    test('after its own risk control, for 6 h, and holds 收藏后自动缓存 too', () async {
+      api.add(1001);
+      api.failures['video 1001'] = const BiliError.api(code: -352, message: '风控校验失败');
+      final cache = make();
+      expect((await cache.cacheAll(folder)).stop, FolderCacheStop.riskControl);
+      expect(holds.heldUntil, now.add(FavAutoCache.riskHold));
+      api.calls.clear();
+      expect((await cache.cacheAll(folder)).stop, FolderCacheStop.riskControl);
+      expect(api.calls, isEmpty);
+    });
+
     test('before the account is known', () async {
       environment.set(const AccountUnknown());
       expect((await make().cacheAll(folder)).stop, FolderCacheStop.loggedOut);
@@ -298,9 +332,27 @@ void main() {
       await pumpEventQueue();
       environment.set(loggedIn, mid: 2);
       hold.complete();
-      expect((await run).stop, FolderCacheStop.loggedOut);
+      expect((await run).stop, FolderCacheStop.failed);
       expect(library.enqueued, isEmpty);
     });
+  });
+
+  test('a second folder waits for the first run, so two never call at once', () async {
+    api
+      ..add(1001)
+      ..add(1002);
+    final hold = api.holds['video 1001'] = Completer<void>();
+    final cache = make();
+    final first = cache.cacheAll(folder);
+    final second = cache.cacheAll(const OfflineFavFolder(id: 77, title: '另一个'));
+    await pumpEventQueue();
+    expect(api.calls, ['list 1', 'video 1001']);
+    expect(cache.isRunning(77), isTrue);
+    hold.complete();
+    await first;
+    await second;
+    expect(api.calls.where((call) => call == 'list 1'), hasLength(2));
+    expect(api.calls.indexOf('video 1002'), lessThan(api.calls.lastIndexOf('list 1')));
   });
 
   test('waits the gap before every call after the first', () {

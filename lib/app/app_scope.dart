@@ -483,6 +483,7 @@ class AppServices {
         api: AppFolderCacheApi(favourites: favouritesApi, detail: (aid) => environment.client.videoDetail(aid: aid)),
         library: offline,
         environment: environment,
+        holds: favAutoCacheStore,
       );
 
   /// A sideloaded install's signature, updates and reminder; empty otherwise.

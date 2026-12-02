@@ -13,6 +13,7 @@ import '../history/history_glyphs.dart' show HistoryBackPainter;
 import '../offline/auto/folder_cache.dart';
 import '../offline/offline_models.dart' show OfflineFavFolder;
 import '../player_ui/end_screen_portrait.dart' show ShareLink, shareThroughSystem;
+import '../settings/autoplay_policy.dart';
 import '../shared/action_glyphs.dart';
 import '../shared/bili_alert.dart';
 import '../shared/release_refresh.dart';
@@ -142,7 +143,7 @@ class _FolderPageState extends State<FolderPage> {
     try {
       outcome = await cache.cacheAll(OfflineFavFolder(id: folderId, title: title));
     } catch (error) {
-      Logger.shared.warn(LogCategory.ui, 'favourites cache all failed', {'folder': folderId, 'error': '$error'});
+      Logger.shared.warn(LogCategory.ui, 'favourites cache all failed', {'folder': folderId, 'error': '${error.runtimeType}'});
     }
     // The run outlives the page: once it is gone the answer goes up on the app's navigator.
     final where = mounted ? context : _inAppOverlay(services);
@@ -151,7 +152,8 @@ class _FolderPageState extends State<FolderPage> {
       unawaited(gate.request(where));
       return;
     }
-    final message = _cacheAllMessage(outcome);
+    final waitsForWifi = services.offlinePrefs.autoCacheWifiOnly && !AutoplayPolicy.shared.onWifi;
+    final message = _cacheAllMessage(outcome, waitsForWifi: waitsForWifi);
     if (message != null) showToast(where, message);
   }
 
@@ -168,19 +170,22 @@ class _FolderPageState extends State<FolderPage> {
     return null;
   }
 
-  static String? _cacheAllMessage(FolderCacheOutcome? outcome) {
+  static String? _cacheAllMessage(FolderCacheOutcome? outcome, {bool waitsForWifi = false}) {
     if (outcome == null) return '缓存失败，请稍后再试';
     final queued = outcome.queued;
-    return switch (outcome.stop) {
+    final message = switch (outcome.stop) {
       FolderCacheStop.riskControl => '操作太频繁，请稍后再试',
       FolderCacheStop.loggedOut => null,
       FolderCacheStop.limit when queued > 0 => '已加入缓存 $queued 个视频，一次最多${FolderCache.maxVideos}个',
       FolderCacheStop.failed when queued > 0 => '已加入缓存 $queued 个视频，其余未能加入',
       _ when queued > 0 => '已加入缓存 $queued 个视频',
       FolderCacheStop.failed => '缓存失败，请稍后再试',
+      FolderCacheStop.limit => '没有新的视频加入缓存，一次最多${FolderCache.maxVideos}个',
       _ when outcome.alreadyCached > 0 => '视频都已缓存',
       _ => '没有可缓存的视频',
     };
+    // 仅Wi-Fi下自动缓存 holds these parts, so on mobile data the toast says why nothing moves.
+    return queued > 0 && waitsForWifi ? '$message，将在Wi-Fi下缓存' : message;
   }
 
   Future<void> _login() async {

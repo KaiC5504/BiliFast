@@ -198,7 +198,7 @@ void main() {
       _outcome(FolderCacheStop.limit, queued: 200): '已加入缓存 200 个视频，一次最多200个',
       _outcome(FolderCacheStop.failed, queued: 3): '已加入缓存 3 个视频，其余未能加入',
       _outcome(FolderCacheStop.finished, alreadyCached: 2): '视频都已缓存',
-      _outcome(FolderCacheStop.limit, alreadyCached: 5): '视频都已缓存',
+      _outcome(FolderCacheStop.limit, alreadyCached: 5): '没有新的视频加入缓存，一次最多200个',
       _outcome(FolderCacheStop.finished): '没有可缓存的视频',
       _outcome(FolderCacheStop.failed, alreadyCached: 1): '缓存失败，请稍后再试',
       _outcome(FolderCacheStop.riskControl, queued: 4): '操作太频繁，请稍后再试',
