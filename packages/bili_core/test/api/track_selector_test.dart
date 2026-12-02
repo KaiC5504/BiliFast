@@ -79,6 +79,71 @@ void main() {
     expect(TrackSelector.choose(silent, quality: 120, codecOrder: [VideoCodec.hevc]), isNull);
   });
 
+  group('优先播放HDR清晰度', () {
+    late Dash hdr;
+
+    DashStream video(int id) {
+      final template = dash.video.first;
+      return DashStream(
+        id: id,
+        baseURL: 'https://upos.example.com/upgcxcode/1/2/3/3-1-$id.m4s?deadline=1',
+        backupURLs: const [],
+        bandwidth: id * 100000,
+        mimeType: 'video/mp4',
+        codecs: id == 126 ? 'dvh1.08.07' : 'hvc1.2.4.L153.90',
+        codecid: 12,
+        width: 3840,
+        height: 2160,
+        frameRate: null,
+        initialization: template.initialization,
+        indexRange: template.indexRange,
+      );
+    }
+
+    Dash offering(List<int> ids) =>
+        Dash(duration: dash.duration, video: [for (final id in ids) video(id)], audio: dash.audio);
+
+    int? picked(Dash dash, int quality, {required bool preferHdr}) =>
+        TrackSelector.choose(dash, quality: quality, codecOrder: [VideoCodec.hevc], preferHdr: preferHdr)?.video.id;
+
+    setUp(() => hdr = offering([126, 125, 120, 80]));
+
+    test('only 真彩 HDR and 杜比视界 count as HDR', () {
+      expect([for (final qn in [127, 126, 125, 120, 116]) TrackSelector.isHdr(qn)], [false, true, true, false, false]);
+    });
+
+    test('off, the best below HDR plays', () {
+      expect(picked(hdr, 127, preferHdr: false), 120);
+      expect(picked(dash, 127, preferHdr: false), 120, reason: 'the fixture offers 杜比视界 over 4K');
+      expect(picked(offering([127, 126, 125, 120]), 127, preferHdr: false), 127, reason: '8K is not HDR');
+    });
+
+    test('on, as before: HDR when the ceiling reaches it', () {
+      expect(picked(hdr, 127, preferHdr: true), 126);
+      expect(picked(dash, 127, preferHdr: true), 126);
+      expect(TrackSelector.choose(hdr, quality: 127, codecOrder: [VideoCodec.hevc])?.video.id, 126,
+          reason: 'on unless asked');
+    });
+
+    test('a hand pick of 125 or 126 still wins with it off', () {
+      expect(picked(hdr, 125, preferHdr: false), 125);
+      expect(picked(hdr, 126, preferHdr: false), 126);
+      expect(picked(offering([125, 120]), 126, preferHdr: false), 125, reason: '杜比视界 asked, 真彩 HDR offered');
+    });
+
+    test('a video offering only HDR still plays', () {
+      final only = offering([126, 125]);
+      expect(picked(only, 127, preferHdr: false), 126);
+      expect(picked(only, 120, preferHdr: false), 125, reason: 'the lowest offered, as below everything');
+    });
+
+    test('below every HDR quality nothing changes', () {
+      expect(picked(hdr, 120, preferHdr: false), 120);
+      expect(picked(hdr, 116, preferHdr: false), 80);
+      expect(picked(hdr, 16, preferHdr: false), 80);
+    });
+  });
+
   group('Hi-Res', () {
     late DashStream flac;
     late Dash lossless;

@@ -25,17 +25,25 @@ final class TrackChoice {
 }
 
 abstract final class TrackSelector {
+  /// 真彩 HDR (125) and 杜比视界 (126).
+  static bool isHdr(int qn) => qn == 125 || qn == 126;
+
   /// The highest quality not above `quality` (or the lowest offered), then the first codec of
   /// `codecOrder` that quality has, else whatever it has. `hiRes` takes [Dash.flac] for the audio when it is offered.
+  /// Without `preferHdr` (优先播放HDR清晰度 off) the [isHdr] qualities are passed over, unless `quality` is one of them
+  /// (picked by hand) or they are all the answer offers.
   static TrackChoice? choose(
     Dash dash, {
     required int quality,
     required List<VideoCodec> codecOrder,
     bool hiRes = false,
+    bool preferHdr = true,
   }) {
     final audio = (hiRes ? dash.flac : null) ?? bestAudio(dash.audio);
     if (audio == null) return null;
-    final qualities = dash.video.map((stream) => stream.id).toSet().toList()..sort((a, b) => b.compareTo(a));
+    final offered = dash.video.map((stream) => stream.id).toSet().toList()..sort((a, b) => b.compareTo(a));
+    final passOver = !preferHdr && !isHdr(quality) && offered.any((id) => !isHdr(id));
+    final qualities = passOver ? offered.where((id) => !isHdr(id)).toList() : offered;
     final picked = qualities.where((id) => id <= quality).firstOrNull ?? qualities.lastOrNull;
     if (picked == null) return null;
     final candidates = dash.video.where((stream) => stream.id == picked).toList();

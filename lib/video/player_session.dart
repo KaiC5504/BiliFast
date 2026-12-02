@@ -208,6 +208,8 @@ abstract interface class PlayerSession implements Listenable {
 
   void setSleepTimer(Duration? after);
 
+  /// The page's danmaku switch: under 记忆弹幕开关状态 the saved one every video shares, otherwise the page's own, on
+  /// when it starts.
   bool get danmakuOn;
 
   void setDanmakuOn(bool on);
@@ -240,6 +242,9 @@ abstract interface class PlayerSession implements Listenable {
 
   /// Logged in with 大会员: 大会员 qualities play rather than toasting 开通大会员后可观看.
   bool get isVip;
+
+  /// 清晰度设置's 优先播放HDR清晰度: off, 清晰度's 自动 passes over 真彩 HDR and 杜比视界 as the automatic choice does.
+  bool get preferHdr;
 
   Future<String?> setQuality(int qn);
 

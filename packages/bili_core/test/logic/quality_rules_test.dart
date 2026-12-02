@@ -22,5 +22,27 @@ void main() {
   test('auto quality is null when nothing is playable', () {
     expect(QualityRules.auto(offered: [], isVip: true), isNull);
     expect(QualityRules.auto(offered: [120, 116], isVip: false), isNull);
+    expect(QualityRules.auto(offered: [126, 125], isVip: false, preferHdr: false), isNull);
+  });
+
+  group('优先播放HDR清晰度', () {
+    test('on, HDR is the best as before', () {
+      expect(QualityRules.auto(offered: [80, 126, 125, 120], isVip: true), 126);
+      expect(QualityRules.auto(offered: [80, 126, 125, 120], isVip: true, preferHdr: true), 126);
+    });
+
+    test('off, the best below HDR', () {
+      expect(QualityRules.auto(offered: [80, 126, 125, 120], isVip: true, preferHdr: false), 120);
+      expect(QualityRules.auto(offered: [125, 116, 80], isVip: true, preferHdr: false), 116);
+      expect(QualityRules.auto(offered: [127, 126, 120], isVip: true, preferHdr: false), 127, reason: '8K is not HDR');
+    });
+
+    test('off, a video offering only HDR still gets its best', () {
+      expect(QualityRules.auto(offered: [125, 126], isVip: true, preferHdr: false), 126);
+    });
+
+    test('off changes nothing without 大会员', () {
+      expect(QualityRules.auto(offered: [126, 125, 120, 80], isVip: false, preferHdr: false), 80);
+    });
   });
 }

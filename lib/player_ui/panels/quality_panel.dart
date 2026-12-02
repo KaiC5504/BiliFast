@@ -94,7 +94,11 @@ class QualityPanel extends StatelessWidget {
   );
 
   void _chooseAuto(List<QualityOption> options) {
-    final best = QualityRules.auto(offered: [for (final option in options) option.id], isVip: session.isVip);
+    final best = QualityRules.auto(
+      offered: [for (final option in options) option.id],
+      isVip: session.isVip,
+      preferHdr: session.preferHdr,
+    );
     if (best == null) return;
     _apply(best);
   }

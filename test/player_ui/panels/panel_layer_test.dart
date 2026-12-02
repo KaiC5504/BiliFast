@@ -338,11 +338,12 @@ void main() {
   });
 
   group('清晰度', () {
-    Future<Rig> quality(WidgetTester tester, {bool vip = false}) async {
+    Future<Rig> quality(WidgetTester tester, {bool vip = false, bool preferHdr = true}) async {
       final session = FakePlayerSession()
         ..qualities = _qualities
         ..quality = 120
-        ..isVip = vip;
+        ..isVip = vip
+        ..preferHdr = preferHdr;
       final rig = await pumpLayer(tester, Shape.landscape, session: session);
       await open(tester, rig, PlayerPanel.quality);
       return rig;
@@ -436,6 +437,16 @@ void main() {
       final rig = await quality(tester);
       await tapText(tester, '自动');
       expect(rig.session.calls, ['setQuality 80']);
+    });
+
+    testWidgets('自动 with 大会员 takes 真彩 HDR, or the best below it with 优先播放HDR清晰度 off', (tester) async {
+      final on = await quality(tester, vip: true);
+      await tapText(tester, '自动');
+      expect(on.session.calls, ['setQuality 125']);
+
+      final off = await quality(tester, vip: true, preferHdr: false);
+      await tapText(tester, '自动');
+      expect(off.session.calls, ['setQuality 120']);
     });
 
     testWidgets('高级设置 opens 编码: the current codec pink, a pick sets it and closes, the arrow goes back', (
