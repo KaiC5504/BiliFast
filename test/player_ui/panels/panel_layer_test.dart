@@ -338,12 +338,11 @@ void main() {
   });
 
   group('清晰度', () {
-    Future<Rig> quality(WidgetTester tester, {bool vip = false, bool preferHdr = true}) async {
+    Future<Rig> quality(WidgetTester tester, {bool vip = false, List<QualityOption> offered = _qualities}) async {
       final session = FakePlayerSession()
-        ..qualities = _qualities
+        ..qualities = offered
         ..quality = 120
-        ..isVip = vip
-        ..preferHdr = preferHdr;
+        ..isVip = vip;
       final rig = await pumpLayer(tester, Shape.landscape, session: session);
       await open(tester, rig, PlayerPanel.quality);
       return rig;
@@ -374,6 +373,20 @@ void main() {
       await open(tester, rig, PlayerPanel.quality);
       expect(textColor(tester, '1080P 高清'), BiliColors.pink);
       expect(textColor(tester, '4K 超高清'), BiliColors.panelText);
+    });
+
+    testWidgets("under 自动's ceiling the quality it landed on is the pink one", (tester) async {
+      final session = FakePlayerSession()
+        ..qualities = _qualities
+        ..quality = 127
+        ..playing = 120
+        ..isVip = true;
+      final rig = await pumpLayer(tester, Shape.landscape, session: session);
+      await open(tester, rig, PlayerPanel.quality);
+      expect(textColor(tester, '4K 超高清'), BiliColors.pink);
+      for (final other in ['HDR 真彩', '1080P 高清', '720P 准高清']) {
+        expect(textColor(tester, other), BiliColors.panelText);
+      }
     });
 
     testWidgets("the HDR card keeps the cards' height with its second line", (tester) async {
@@ -433,20 +446,18 @@ void main() {
       expect(rig.panels.value, isNull);
     });
 
-    testWidgets('自动 picks the best one the account may play', (tester) async {
+    testWidgets('自动 leaves the quality to the session and closes', (tester) async {
       final rig = await quality(tester);
       await tapText(tester, '自动');
-      expect(rig.session.calls, ['setQuality 80']);
+      expect(rig.session.calls, ['setAutoQuality']);
+      expect(rig.panels.value, isNull);
     });
 
-    testWidgets('自动 with 大会员 takes 真彩 HDR, or the best below it with 优先播放HDR清晰度 off', (tester) async {
-      final on = await quality(tester, vip: true);
+    testWidgets('自动 with nothing offered the account may play does nothing, and the panel stays', (tester) async {
+      final rig = await quality(tester, offered: [for (final option in _qualities) if (option.id >= 112) option]);
       await tapText(tester, '自动');
-      expect(on.session.calls, ['setQuality 125']);
-
-      final off = await quality(tester, vip: true, preferHdr: false);
-      await tapText(tester, '自动');
-      expect(off.session.calls, ['setQuality 120']);
+      expect(rig.session.calls, isEmpty);
+      expect(rig.panels.value, PlayerPanel.quality);
     });
 
     testWidgets('高级设置 opens 编码: the current codec pink, a pick sets it and closes, the arrow goes back', (

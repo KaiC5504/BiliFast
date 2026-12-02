@@ -438,8 +438,14 @@ class PlaybackController extends ChangeNotifier {
   bool get hiRes => _hiRes;
 
   /// 优先播放HDR清晰度 for the picks to come ([TrackSelector.choose]'s `preferHdr`); on unless a page's session says
-  /// otherwise, which it does as each open starts, so a part's refreshes keep the choice it opened with.
+  /// otherwise, which it does as each open starts and with a [setQuality], so a part's refreshes keep its choice.
   bool preferHdr = true;
+
+  /// 优先播放HDR清晰度 as the next open will take it, which [warm] chooses by; null, [preferHdr]. It can differ from
+  /// [preferHdr] once the pref changes over a page whose part keeps what it opened with.
+  bool? nextPreferHdr;
+
+  bool get _preferHdrAhead => nextPreferHdr ?? preferHdr;
 
   /// The part's answer carries a Hi-Res 无损 track ([Dash.flac]); never for a cached part.
   bool get hiResOffered => _local == null && _flacOffered;
@@ -822,11 +828,15 @@ class PlaybackController extends ChangeNotifier {
     await _restart(sameChoice: true);
   }
 
-  Future<void> setQuality(int quality) async {
-    if (quality == _selectedQuality) return;
+  /// A [preferHdr] given is the part's from here on, as a choice made now takes the pref as it stands; a change of it
+  /// alone chooses again too.
+  Future<void> setQuality(int quality, {bool? preferHdr}) async {
+    final hdr = preferHdr ?? this.preferHdr;
+    if (quality == _selectedQuality && hdr == this.preferHdr) return;
     _logger.info(LogCategory.ui, 'quality', {'id': quality});
-    _dropWarm('quality');
+    if (quality != _selectedQuality) _dropWarm('quality');
     _selectedQuality = quality;
+    this.preferHdr = hdr;
     _notify();
     await _restart(sameChoice: false);
   }
@@ -1121,7 +1131,8 @@ class PlaybackController extends ChangeNotifier {
         held.page.cid == page?.cid &&
         held.quality == _selectedQuality &&
         held.codec == _codec &&
-        (held.hiRes ?? _hiRes) == _hiRes) {
+        (held.hiRes ?? _hiRes) == _hiRes &&
+        (held.preferHdr ?? _preferHdrAhead) == _preferHdrAhead) {
       return;
     }
     _dropWarm('replaced');
@@ -1172,6 +1183,7 @@ class PlaybackController extends ChangeNotifier {
       final dash = info.dash;
       // Read as the answer lands, not when the warm began: a page's session sets it just after the open starts.
       final hiRes = warm.hiRes = _hiRes;
+      final hdr = warm.preferHdr = warm.parallel ? preferHdr : _preferHdrAhead;
       final choice = dash == null
           ? null
           : choose(dash,
@@ -1179,7 +1191,7 @@ class PlaybackController extends ChangeNotifier {
               codecOrder: _memory.order(preferred: warm.codec),
               excluded: _memory.failedKinds,
               hiRes: hiRes,
-              preferHdr: preferHdr);
+              preferHdr: hdr);
       if (choice == null) {
         warm.failure = dash == null ? 'dash' : 'track';
         return;
@@ -2532,6 +2544,9 @@ final class _Warm {
   /// Whether its pick took Hi-Res, as the controller had it when its answer landed; null before.
   bool? hiRes;
   bool tookFlac = false;
+
+  /// The 优先播放HDR清晰度 its pick took, read as its answer landed; null before.
+  bool? preferHdr;
 
   /// The fingerprint cookies' ask, shared with the open's view.
   Future<void>? cookies;
