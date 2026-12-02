@@ -118,7 +118,7 @@ void main() {
     final auto = tester.getRect(row('offline-auto-cache'));
     final wifi = tester.getRect(row('offline-wifi-only'));
     expect(label.bottom, lessThan(auto.top));
-    expect(wifi.top, closeTo(auto.bottom + SettingsTheme.hairline, 0.01));
+    expect(wifi.top, closeTo(auto.bottom + SettingsListTheme.switchTallRule, 0.01));
     for (final text in ['收藏后自动缓存', '收藏的视频会自动缓存到本地，按收藏夹分组']) {
       expect(find.descendant(of: row('offline-auto-cache'), matching: find.text(text)), findsOneWidget);
     }

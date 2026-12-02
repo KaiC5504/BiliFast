@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../shared/theme.dart';
 import '../../video/player_prefs.dart';
 import '../settings_page.dart';
 import 'playback_settings_page.dart';
@@ -97,6 +98,7 @@ class _AutoplaySettingsPageState extends State<AutoplaySettingsPage> {
             key: const ValueKey('autoplay-home'),
             title: '首页自动播放',
             value: _prefs.homeAutoplay.homeLabel,
+            height: SettingsListTheme.longRowHeight,
             onTap: () => _openChoice(
               (prefs) => AutoplayChoicePage.home(
                 choice: prefs.homeAutoplay,
@@ -160,7 +162,7 @@ class _AutoplayChoicePageState extends State<AutoplayChoicePage> {
               key: ValueKey('${widget.keyPrefix}-${choice.name}'),
               title: widget.home ? choice.homePickerLabel : choice.listLabel,
               chosen: choice == _choice,
-              look: SettingsPickLook.picker,
+              look: widget.home ? SettingsPickLook.homePicker : SettingsPickLook.picker,
               onTap: () => _pick(choice),
             ),
         ],

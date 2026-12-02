@@ -113,6 +113,7 @@ class _OtherSettingsPageState extends State<OtherSettingsPage> {
               key: const ValueKey('other-https'),
               title: '启用https播放',
               subtitle: '启用更安全',
+              tallHeight: SettingsListTheme.httpsHeight,
               value: false,
               onChanged: (_) => soon(),
             ),

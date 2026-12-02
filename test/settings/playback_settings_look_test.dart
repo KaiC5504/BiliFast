@@ -58,36 +58,77 @@ void main() {
     expect(tester.getSize(value).width, lessThan(240), reason: 'the whole value shows');
   });
 
+  // The official bar is 10 pt taller than ours, so 3× rows sit 30 px higher than in the screenshots.
+  double px(double pt) => pt * 3 + 30;
+
+  /// Each row's first px and the px its hairline starts on, on the official screenshot.
+  void expectRows(WidgetTester tester, Map<String, (int, int)> rows) {
+    for (final MapEntry(:key, value: (top, rule)) in rows.entries) {
+      final rect = tester.getRect(find.byKey(ValueKey(key)));
+      expect(px(rect.top), closeTo(top, 0.01), reason: '$key top');
+      expect(px(rect.bottom), closeTo(rule, 0.01), reason: '$key hairline');
+    }
+  }
+
   testWidgets('首页推荐设置 (170)', (tester) async {
     await shoot(tester, '170-home-feed', HomeFeedSettingsPage(prefs: PlayerPrefs.memory()));
   });
 
-  testWidgets('播放设置 (171)', (tester) async {
+  testWidgets('播放设置 (171): rows 130 and 131 px apart as 171\'s', (tester) async {
     await shoot(tester, '171-playback', PlaybackSettingsPage(prefs: PlayerPrefs.memory()));
+    expectRows(tester, {
+      'playback-autoplay': (390, 519),
+      'playback-vertical': (520, 649),
+      'playback-pip': (650, 780),
+      'playback-danmaku': (781, 910),
+      'playback-quality': (911, 1041),
+      'playback-other': (1042, 1171),
+    });
   });
 
-  testWidgets('自动播放设置 (172)', (tester) async {
+  testWidgets('自动播放设置 (172): the rows with a second line over 2 px hairlines', (tester) async {
     await shoot(tester, '172-autoplay', AutoplaySettingsPage(prefs: PlayerPrefs.memory()));
+    expectRows(tester, {
+      'autoplay-cellular': (390, 519),
+      'autoplay-detail': (520, 695),
+      'autoplay-detail-full-screen': (697, 872),
+      'autoplay-list': (874, 1003),
+      'autoplay-home': (1004, 1134),
+    });
   });
 
   testWidgets('竖屏模式设置 (173)', (tester) async {
     await shoot(tester, '173-vertical', VerticalModeSettingsPage(prefs: PlayerPrefs.memory()));
+    expectRows(tester, {'vertical-full-screen': (390, 565)});
   });
 
   testWidgets('小窗播放/后台听视频设置 (174)', (tester) async {
     await shoot(tester, '174-pip', PipSettingsPage(prefs: PlayerPrefs.memory()));
+    expectRows(tester, {
+      'pip-outside': (441, 616),
+      'pip-inside': (618, 793),
+      'pip-background': (888, 1063),
+      'pip-background-next': (1065, 1194),
+    });
   });
 
   testWidgets('动态视频是否自动播放 (178)', (tester) async {
     await shoot(tester, '178-list-picker', AutoplayChoicePage.list(choice: AutoplayChoice.always, onChanged: (_) {}));
+    expectRows(tester, {
+      'list-autoplay-always': (474, 599),
+      'list-autoplay-wifiOnly': (600, 725),
+      'list-autoplay-off': (726, 851),
+    });
   });
 
-  testWidgets('首页自动播放 (179)', (tester) async {
+  testWidgets('首页自动播放 (179): rows a px shorter than 178\'s over 2 px hairlines', (tester) async {
     await shoot(tester, '179-home-picker', AutoplayChoicePage.home(choice: AutoplayChoice.always, onChanged: (_) {}));
+    expectRows(tester, {
+      'home-autoplay-always': (408, 532),
+      'home-autoplay-wifiOnly': (534, 658),
+      'home-autoplay-off': (660, 784),
+    });
   });
-
-  // The official bar is 10 pt taller than ours, so 3× rows sit 30 px higher than in the screenshots.
-  double px(double pt) => pt * 3 + 30;
 
   testWidgets('其它设置 (279): 音量均衡\'s modes 30 pt in under 2 px hairlines, the ✓ on 标准模式', (tester) async {
     await shoot(tester, '279-other', OtherSettingsPage(prefs: PlayerPrefs.memory()));
@@ -99,7 +140,7 @@ void main() {
     expect(px(row('other-volume-dynamic').top), closeTo(828, 0.5));
     expect(px(row('other-eye-care').top), closeTo(1005, 0.5));
     expect(px(row('other-colour-assist').top), closeTo(1135, 0.5));
-    expect(px(row('other-https').top), closeTo(1265, 0.5));
+    expectRows(tester, {'other-https': (1265, 1441)});
     expect(tester.getTopLeft(find.text('标准模式')).dx * 3, closeTo(90, 1));
     final check = tester.getRect(find.byKey(const ValueKey('settings-check')));
     // 279's ✓ ink: 1230-1267 × 723-750 px.
@@ -111,14 +152,16 @@ void main() {
   testWidgets('弹幕/字幕设置 (282)', (tester) async {
     await shoot(tester, '282-danmaku-subtitle', DanmakuSubtitleSettingsPage(prefs: PlayerPrefs.memory()));
     // 282: as 174, the labelled sections' hairlines at 440 and 887 px and the rows under them.
-    expect(px(tester.getRect(find.byKey(const ValueKey('danmaku-remember'))).top), closeTo(441, 0.5));
-    expect(px(tester.getRect(find.byKey(const ValueKey('subtitle-feedback'))).top), closeTo(888, 0.5));
+    expectRows(tester, {
+      'danmaku-remember': (441, 616),
+      'danmaku-quick-select': (618, 793),
+      'subtitle-feedback': (888, 1063),
+      'subtitle-drag': (1065, 1240),
+    });
   });
 
   testWidgets('清晰度设置 (283): its row 12 px under the bar with no hairline over it', (tester) async {
     await shoot(tester, '283-quality', QualitySettingsPage(prefs: PlayerPrefs.memory()));
-    final row = tester.getRect(find.byKey(const ValueKey('quality-prefer-hdr')));
-    expect(px(row.top), closeTo(360, 0.5));
-    expect(row.height * 3, closeTo(176, 0.01));
+    expectRows(tester, {'quality-prefer-hdr': (360, 535)});
   });
 }

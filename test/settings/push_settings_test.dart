@@ -348,7 +348,7 @@ void main() {
     expect(tester.getSemantics(row('push-replies')), isSemantics(hasToggledState: true, isToggled: true));
   });
 
-  testWidgets('each group starts where 189 and 190 have it, the rows inside it as they were', (tester) async {
+  testWidgets('every row starts where 189 and 190 have it', (tester) async {
     await showPage(tester);
     // The official's px from 点赞's top; 190's lined up with 189 by 订阅/预约通知's rows.
     const official = {
@@ -358,12 +358,17 @@ void main() {
       'push-uploads': 708,
       'push-recommend': 931,
       'push-hot': 1061,
+      'push-events': 1191,
       'push-bangumi': 1415,
       'push-live': 1545,
+      'push-collection': 1676,
+      'push-search': 1806,
+      'push-reserve': 1936,
       'push-creator': 2160,
       'push-orders': 2384,
       'push-vip': 2514,
       'push-security': 2738,
+      'push-other': 2868,
       'push-banner': 3091,
     };
     final likes = tester.getRect(row('push-likes')).top;

@@ -62,7 +62,7 @@ void main() {
     expect(find.text('深色跟随系统'), findsOneWidget);
     expect(find.text('开启后，将跟随系统打开或关闭深色模式'), findsOneWidget);
     expect(switchOn(tester), isFalse);
-    expect(tester.getSize(follow).height, closeTo(DarkModeTheme.rowHeight, 0.01));
+    expect(tester.getSize(follow).height, closeTo(SettingsListTheme.switchTallHeight, 0.01));
   });
 
   testWidgets('on, it follows iOS both ways and the page redraws; off, it keeps the mode it shows', (tester) async {
