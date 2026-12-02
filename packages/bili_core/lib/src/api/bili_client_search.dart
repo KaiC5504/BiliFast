@@ -59,14 +59,18 @@ SearchPage<T> _searchPage<T>(
 }
 
 extension BiliClientSearch on BiliClient {
-  /// The grey word in the search field (`/x/web-interface/wbi/search/default`); null when there is none.
-  Future<String?> searchDefaultWord() => _getIfPresent<String?>(
+  /// The grey word in the search field (`/x/web-interface/wbi/search/default`): `show_name` drawn, `name` searched,
+  /// each standing in for the other when empty; null when both are.
+  Future<SearchDefaultWord?> searchDefaultWord() => _getIfPresent<SearchDefaultWord?>(
     _searchDefaultPath,
     query: const {'web_location': '333.1365'},
     signed: true,
     decode: (json) {
       final object = JsonObject.from(json);
-      return _filled(object.text('show_name')) ?? _filled(object.text('name'));
+      final shown = _filled(object.text('show_name'));
+      final name = _filled(object.text('name'));
+      if (shown == null && name == null) return null;
+      return SearchDefaultWord(keyword: name ?? shown!, showName: shown ?? name!);
     },
   );
 

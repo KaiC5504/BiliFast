@@ -547,7 +547,7 @@ void main() {
       final real = SearchModel(
         api: search,
         history: SearchHistoryStore.memory(),
-        placeholder: '默认',
+        placeholder: const SearchDefaultWord.plain('默认'),
         searchGap: Duration.zero,
       );
       addTearDown(real.dispose);
@@ -593,7 +593,7 @@ void main() {
       final real = SearchModel(
         api: search,
         history: SearchHistoryStore.memory(),
-        placeholder: '默认',
+        placeholder: const SearchDefaultWord.plain('默认'),
         searchGap: Duration.zero,
       );
       addTearDown(real.dispose);
@@ -624,7 +624,7 @@ void main() {
       final real = SearchModel(
         api: search,
         history: SearchHistoryStore.memory(),
-        placeholder: '默认',
+        placeholder: const SearchDefaultWord.plain('默认'),
         searchGap: Duration.zero,
       );
       addTearDown(real.dispose);

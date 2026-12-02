@@ -222,7 +222,7 @@ void main() {
 
     await tester.tap(magnifier());
     await settle(tester, 20);
-    expect(tester.widget<SearchPage>(find.byType(SearchPage)).placeholder, _word);
+    expect(tester.widget<SearchPage>(find.byType(SearchPage)).placeholder?.showName, _word);
     await tester.binding.handlePopRoute();
     await settle(tester, 20);
     expect(find.byType(SearchPage), findsNothing);

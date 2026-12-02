@@ -4,7 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:bili_core/api.dart' show AppToken;
+import 'package:bili_core/api.dart' show AppToken, SearchDefaultWord;
 import 'package:bili_core/devlog.dart';
 import 'package:bili_core/shared.dart';
 import 'package:bilifast/account/keychain_store.dart';
@@ -102,7 +102,7 @@ Future<Uint8List> _coverPng() async {
 
 class _FailingSearchApi extends FakeSearchApi {
   @override
-  Future<String?> defaultWord() async {
+  Future<SearchDefaultWord?> defaultWord() async {
     calls.add('defaultWord');
     throw Exception('offline');
   }
@@ -975,7 +975,8 @@ void main() {
 
   group('the search entry', () {
     testWidgets('shows the default word, asked for once, and opens 搜索 with it; back returns home', (tester) async {
-      final search = FakeSearchApi(defaultWord: _word);
+      const word = SearchDefaultWord(keyword: '崩铁新版本', showName: _word);
+      final search = FakeSearchApi(searchDefaultWord: word);
       final semantics = tester.ensureSemantics();
       await show(tester, search: search);
       await settle(tester);
@@ -988,7 +989,7 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('home-search')));
       await settle(tester, 20);
-      expect(tester.widget<SearchPage>(find.byType(SearchPage)).placeholder, _word);
+      expect(tester.widget<SearchPage>(find.byType(SearchPage)).placeholder, word);
       await tester.binding.handlePopRoute();
       await settle(tester, 20);
       expect(find.byType(SearchPage), findsNothing);

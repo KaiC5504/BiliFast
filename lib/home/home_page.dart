@@ -107,7 +107,7 @@ class _HomePageState extends State<HomePage> {
   bool _opening = false;
 
   /// The search entry's grey word, asked for once; null until it comes, and after a failure.
-  String? _searchWord;
+  SearchDefaultWord? _searchWord;
 
   /// Whether the feed on screen was fetched logged in; null until the first account check has answered.
   bool? _feedSignedIn;
@@ -459,7 +459,7 @@ class _HomePageState extends State<HomePage> {
                   builder: (context, _) => HomeHeader(
                     skin: head,
                     face: _environment.face,
-                    searchWord: _searchWord,
+                    searchWord: _searchWord?.showName,
                     // Each page keeps its own scroll; the header folds by the one on screen.
                     feedOffset: hotShown
                         ? _hotOffset

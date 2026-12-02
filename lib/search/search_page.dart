@@ -24,7 +24,7 @@ import 'search_model.dart';
 import 'suggestion_list.dart';
 
 /// Opens 搜索 from 首页's field; [placeholder] is the default word home already shows.
-Future<void> openSearchPage(BuildContext context, {String? placeholder}) =>
+Future<void> openSearchPage(BuildContext context, {SearchDefaultWord? placeholder}) =>
     Navigator.of(context).push(SwipeBackPageRoute<void>(builder: (_) => SearchPage(placeholder: placeholder)));
 
 final _urlPattern = RegExp(r'https?://|b23\.tv|bilibili\.com', caseSensitive: false);
@@ -45,7 +45,7 @@ bool isSearchFieldLink(String text) {
 class SearchPage extends StatefulWidget {
   const SearchPage({super.key, this.placeholder, this.linkOpener, this.openVideo, this.openSpace});
 
-  final String? placeholder;
+  final SearchDefaultWord? placeholder;
 
   /// Tests hand in their own; the page makes one otherwise.
   final LinkOpener? linkOpener;

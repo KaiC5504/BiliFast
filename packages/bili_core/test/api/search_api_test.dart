@@ -32,9 +32,9 @@ void main() {
   }
 
   group('default word', () {
-    test('is signed and prefers show_name', () async {
+    test('is signed, shows show_name and searches name', () async {
       fakeHTTP.routes[defaultPath] = (200, SearchFixtures.defaultWord);
-      expect(await client.searchDefaultWord(), '测试默认词');
+      expect(await client.searchDefaultWord(), const SearchDefaultWord(keyword: '测试默认词全名', showName: '测试默认词'));
       final request = only(defaultPath);
       expect(request.url.host, 'api.bilibili.com');
       final query = fakeHTTP.query(request);
@@ -43,9 +43,11 @@ void main() {
       expect(query['wts'], isNotNull);
     });
 
-    test('falls back to name, and is null when both are empty or there is no data', () async {
+    test('takes either for the other when it is empty, and is null when both are or there is no data', () async {
       fakeHTTP.routes[defaultPath] = (200, SearchFixtures.defaultWordNameOnly);
-      expect(await client.searchDefaultWord(), '只有名字');
+      expect(await client.searchDefaultWord(), const SearchDefaultWord.plain('只有名字'));
+      fakeHTTP.routes[defaultPath] = (200, SearchFixtures.defaultWordShowNameOnly);
+      expect(await client.searchDefaultWord(), const SearchDefaultWord.plain('只有展示 ·2小时前更新'));
       fakeHTTP.routes[defaultPath] = (200, SearchFixtures.defaultWordEmpty);
       expect(await client.searchDefaultWord(), isNull);
       fakeHTTP.routes[defaultPath] = (200, '{"code":0,"message":"0","ttl":1,"data":null}');

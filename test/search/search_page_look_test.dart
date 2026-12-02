@@ -136,7 +136,7 @@ void main() {
           key: boundary,
           child: AppScope(services: services, child: child!),
         ),
-        home: const SearchPage(placeholder: '本周推荐好物'),
+        home: const SearchPage(placeholder: SearchDefaultWord.plain('本周推荐好物')),
       ),
     );
     await tester.pumpAndSettle();

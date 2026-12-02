@@ -165,7 +165,7 @@ void main() {
           key: boundary,
           child: AppScope(services: services, child: child!),
         ),
-        home: const SearchPage(placeholder: _word),
+        home: const SearchPage(placeholder: SearchDefaultWord.plain(_word)),
       ),
     );
     await _settle(tester);
