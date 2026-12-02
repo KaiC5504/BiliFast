@@ -1,7 +1,14 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:bili_core/devlog.dart';
 import 'package:bilifast/app/app_scope.dart';
 import 'package:bilifast/settings/playback/autoplay_settings_page.dart';
+import 'package:bilifast/settings/playback/danmaku_subtitle_settings_page.dart';
 import 'package:bilifast/settings/playback/home_feed_settings_page.dart';
+import 'package:bilifast/settings/playback/other_settings_page.dart';
 import 'package:bilifast/settings/playback/playback_settings_page.dart';
+import 'package:bilifast/settings/playback/quality_settings_page.dart';
 import 'package:bilifast/settings/settings_page.dart';
 import 'package:bilifast/shared/theme.dart';
 import 'package:bilifast/video/player_prefs.dart';
@@ -162,24 +169,24 @@ void main() {
       expect(find.byType(PlaybackSettingsPage), findsOneWidget);
     }
 
-    testWidgets('opens 自动播放设置, 竖屏模式设置 and 小窗播放/后台听视频设置; the other three toast', (tester) async {
+    testWidgets('every row opens its page, and back returns to 播放设置', (tester) async {
       await open(tester);
       for (final (key, page) in [
         ('playback-autoplay', AutoplaySettingsPage),
         ('playback-vertical', VerticalModeSettingsPage),
         ('playback-pip', PipSettingsPage),
+        ('playback-danmaku', DanmakuSubtitleSettingsPage),
+        ('playback-quality', QualitySettingsPage),
+        ('playback-other', OtherSettingsPage),
       ]) {
         await tap(tester, key);
         await tester.pumpAndSettle();
         expect(find.byType(page), findsOneWidget);
         await back(tester);
         expect(find.byType(page), findsNothing);
-      }
-      for (final key in ['playback-danmaku', 'playback-quality', 'playback-other']) {
-        await tap(tester, key);
-        await expectToast(tester);
         expect(find.byType(PlaybackSettingsPage), findsOneWidget);
       }
+      expect(toast, findsNothing);
     });
 
     testWidgets('自动播放设置\'s switches save both ways', (tester) async {
@@ -320,6 +327,128 @@ void main() {
       await expectToast(tester);
       expect(shownOn(tester, 'pip-inside'), isFalse);
     });
+
+    Future<void> openPage(WidgetTester tester, String key) async {
+      await tap(tester, key);
+      await tester.pumpAndSettle();
+    }
+
+    List<String> logged(MemorySink logs) => [
+      for (final event in logs.events.where((event) => event.msg == 'settings playback'))
+        '${event.f['key']?.toJson()}=${event.f['value']?.toJson()}',
+    ];
+
+    final real = {
+      'other-viewers': ('playback-other', 'showViewers', () => prefs.showViewers),
+      'danmaku-remember': ('playback-danmaku', 'rememberDanmaku', () => prefs.rememberDanmaku),
+      'quality-prefer-hdr': ('playback-quality', 'preferHdr', () => prefs.preferHdr),
+    };
+
+    testWidgets('同时在看人数, 记忆弹幕开关状态 and 优先播放HDR清晰度 start as their defaults, save both ways and log their names', (
+      tester,
+    ) async {
+      final logs = MemorySink();
+      Logger.shared.add(logs);
+      addTearDown(() => Logger.shared.remove(logs));
+      await open(tester);
+      final defaults = {'other-viewers': true, 'danmaku-remember': false, 'quality-prefer-hdr': true};
+      final expected = <String>[];
+      for (final MapEntry(key: key, value: (page, name, read)) in real.entries) {
+        final start = defaults[key]!;
+        await openPage(tester, page);
+        expect(read(), start, reason: key);
+        expect(shownOn(tester, key), start, reason: key);
+        await tap(tester, key);
+        expect(read(), !start, reason: key);
+        expect(shownOn(tester, key), !start, reason: key);
+        await tap(tester, key);
+        expect(read(), start, reason: key);
+        expect(shownOn(tester, key), start, reason: key);
+        await back(tester);
+        expected.addAll(['$name=${!start}', '$name=$start']);
+      }
+      expect(logged(logs), expected);
+      expect(toast, findsNothing);
+    });
+
+    /// Lets the prefs' file writes, started in the test's fake zone, finish on the real event loop.
+    Future<void> settleWrites(WidgetTester tester) async {
+      var done = false;
+      unawaited(prefs.settle().then((_) => done = true));
+      for (var turn = 0; turn < 200 && !done; turn++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
+        await tester.pump();
+      }
+      expect(done, isTrue, reason: 'the writes finished');
+    }
+
+    testWidgets('the three are kept in player_prefs.json, and their pages open on them after a reload', (tester) async {
+      final folder = Directory.systemTemp.createTempSync('playback_prefs');
+      addTearDown(() => folder.deleteSync(recursive: true));
+      final path = '${folder.path}${Platform.pathSeparator}player_prefs.json';
+      prefs = (await tester.runAsync(() => PlayerPrefs.load(path)))!;
+      await open(tester);
+      for (final MapEntry(key: key, value: (page, _, _)) in real.entries) {
+        await openPage(tester, page);
+        await tap(tester, key);
+        await back(tester);
+      }
+      await settleWrites(tester);
+
+      prefs = (await tester.runAsync(() => PlayerPrefs.load(path)))!;
+      expect([prefs.showViewers, prefs.rememberDanmaku, prefs.preferHdr], [false, true, false]);
+      await tester.pumpWidget(const SizedBox());
+      await open(tester);
+      for (final MapEntry(key: key, value: (page, _, read)) in real.entries) {
+        await openPage(tester, page);
+        expect(shownOn(tester, key), read(), reason: key);
+        await back(tester);
+      }
+    });
+
+    testWidgets('其它设置: 音量均衡, its modes, 护眼模式, 色觉辅助 and 启用https播放 toast and stay as 279 draws them', (tester) async {
+      await open(tester);
+      await openPage(tester, 'playback-other');
+      void expectDrawn() {
+        expect(shownOn(tester, 'other-volume'), isTrue);
+        expect(checkOf('other-volume-standard'), findsOneWidget);
+        expect(checkOf('other-volume-dynamic'), findsNothing);
+        for (final key in ['other-eye-care', 'other-colour-assist', 'other-https']) {
+          expect(shownOn(tester, key), isFalse, reason: key);
+        }
+      }
+
+      expectDrawn();
+      for (final key in [
+        'other-volume',
+        'other-volume-standard',
+        'other-volume-dynamic',
+        'other-eye-care',
+        'other-colour-assist',
+        'other-https',
+      ]) {
+        await tap(tester, key);
+        await expectToast(tester);
+        expectDrawn();
+      }
+      expect(prefs.toJson(), PlayerPrefs.memory().toJson(), reason: 'nothing saved');
+      expect(find.byType(OtherSettingsPage), findsOneWidget);
+    });
+
+    testWidgets('弹幕/字幕设置: 弹幕快捷选择功能 and both 字幕 rows toast and stay as 282 draws them', (tester) async {
+      await open(tester);
+      await openPage(tester, 'playback-danmaku');
+      final drawn = {'danmaku-quick-select': true, 'subtitle-feedback': false, 'subtitle-drag': false};
+      for (final MapEntry(key: key, value: on) in drawn.entries) {
+        expect(shownOn(tester, key), on, reason: key);
+        await tap(tester, key);
+        await expectToast(tester);
+        expect(shownOn(tester, key), on, reason: key);
+      }
+      expect(find.text('弹幕设置'), findsOneWidget);
+      expect(find.text('字幕设置'), findsOneWidget);
+      expect(prefs.toJson(), PlayerPrefs.memory().toJson(), reason: 'nothing saved');
+    });
   });
 
   testWidgets('every new row presses through accessibility, as the Windows test driver does', (tester) async {
@@ -371,6 +500,50 @@ void main() {
     tester.semantics.tap(find.semantics.byLabel(RegExp('^应用内自动小窗播放')));
     await tester.pump();
     await expectToast(tester);
+    semantics.dispose();
+  });
+
+  testWidgets('弹幕/字幕设置, 清晰度设置 and 其它设置 press through accessibility, every row of them', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await show(tester);
+    tester.semantics.tap(find.semantics.byLabel('播放设置'));
+    await tester.pumpAndSettle();
+    Future<void> press(String label) async {
+      tester.semantics.tap(find.semantics.byLabel(RegExp('^$label')));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> pressToast(String label) async {
+      tester.semantics.tap(find.semantics.byLabel(RegExp('^$label')));
+      await tester.pump();
+      await expectToast(tester);
+    }
+
+    Future<void> pressBack() async {
+      tester.semantics.tap(find.semantics.byLabel('返回').last);
+      await tester.pumpAndSettle();
+    }
+
+    await press('弹幕/字幕设置');
+    await press('记忆弹幕开关状态');
+    expect(prefs.rememberDanmaku, isTrue);
+    for (final label in ['弹幕快捷选择功能', '字幕反馈模式', '字幕拖拽']) {
+      await pressToast(label);
+    }
+    await pressBack();
+
+    await press('清晰度设置');
+    await press('优先播放HDR清晰度');
+    expect(prefs.preferHdr, isFalse);
+    await pressBack();
+
+    await press('其它设置');
+    await press('全屏播放面板展示同时在看人数');
+    expect(prefs.showViewers, isFalse);
+    for (final label in ['音量均衡', '标准模式', '高动态模式', '护眼模式', '色觉辅助', '启用https播放']) {
+      await pressToast(label);
+    }
+    expect(find.byType(OtherSettingsPage), findsOneWidget);
     semantics.dispose();
   });
 }
