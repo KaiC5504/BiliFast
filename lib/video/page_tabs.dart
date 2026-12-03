@@ -70,7 +70,7 @@ class PageTabsController extends ChangeNotifier {
     _set(tab);
     if (!pager.hasClients) return;
     if (animate) {
-      pager.animateToPage(tab.index, duration: _slide, curve: Curves.easeOutCubic);
+      pager.slideToPage(tab.index, duration: _slide, curve: Curves.easeOutCubic);
     } else {
       pager.jumpToPage(tab.index);
     }

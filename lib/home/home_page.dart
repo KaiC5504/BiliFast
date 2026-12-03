@@ -212,7 +212,7 @@ class _HomePageState extends State<HomePage> {
     if (MediaQuery.disableAnimationsOf(context)) {
       _pages.jumpToPage(page);
     } else {
-      unawaited(_pages.animateToPage(page, duration: HomeTabRowTheme.pageTurn, curve: HomeTabRowTheme.pageCurve));
+      unawaited(_pages.slideToPage(page, duration: HomeTabRowTheme.pageTurn, curve: HomeTabRowTheme.pageCurve));
     }
   }
 

@@ -164,7 +164,7 @@ class _FriendsPageState extends State<FriendsPage> {
     if (MediaQuery.disableAnimationsOf(context)) {
       _pager.jumpToPage(tab.index);
     } else {
-      unawaited(_pager.animateToPage(tab.index, duration: FriendsTheme.tabMotion, curve: Curves.easeOutCubic));
+      unawaited(_pager.slideToPage(tab.index, duration: FriendsTheme.tabMotion, curve: Curves.easeOutCubic));
     }
   }
 

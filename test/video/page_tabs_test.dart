@@ -341,6 +341,43 @@ void main() {
       expect(tabs.selected, PageTab.intro);
     });
 
+    testWidgets('an upward swipe while a tap on 评论 slides the pager scrolls 评论, and the slide lands', (tester) async {
+      await host(tester, page(comments: scrolling('评论')));
+      await tester.tap(find.text('评论'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      final touched = tabs.position;
+      expect(touched, inExclusiveRange(0.3, 0.95), reason: 'still on its way');
+
+      final scroll = await tester.startGesture(const Offset(400, 700));
+      for (var i = 0; i < 8; i++) {
+        await scroll.moveBy(const Offset(0, -25));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(tabs.offsetOf(PageTab.comments), greaterThan(100));
+      expect(tabs.position, greaterThan(touched), reason: 'the slide went on under the finger');
+      await scroll.up();
+      await tester.pumpAndSettle();
+      expect(tabs.selected, PageTab.comments);
+      expect(tabs.position, 1);
+    });
+
+    testWidgets('a tap on 简介 while a tap on 评论 still slides goes back to 简介', (tester) async {
+      await host(tester, page(comments: scrolling('评论')));
+      await tester.tap(find.text('评论'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      final midway = tabs.position;
+      expect(midway, greaterThan(0.1));
+      await tester.tap(find.text('简介'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(tabs.position, lessThan(midway));
+      await tester.pumpAndSettle();
+      expect(tabs.selected, PageTab.intro);
+      expect(tabs.position, 0);
+    });
+
     testWidgets('a kept tab out of sight stops its tickers; both run during a swipe', (tester) async {
       await host(tester, page(comments: scrolling('评论')));
       bool ticking(String text) => TickerMode.valuesOf(tester.element(find.text(text, skipOffstage: false))).enabled;
