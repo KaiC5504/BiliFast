@@ -80,7 +80,8 @@ typedef _Shape = ({
 /// The bottom bar under 首页 and 我的 (01, 02): 首页, 关注, the pink +, 消息 and 我的 over the home indicator, [selected]
 /// pink; on the iPad 首页, 分区, 动态 and 我的, centred (ipad/01, 02). A [skin] that [dresses] it draws its picture,
 /// icons and label colours instead (109, 110), once its still pictures have decoded; until then, or for good when
-/// one won't, the bar stays stock. [glass] puts the stock row in a floating capsule instead.
+/// one won't, the bar stays stock. [glass] puts the stock row in a floating capsule instead, where the system's own
+/// tab bar isn't drawn.
 class HomeTabBar extends StatelessWidget {
   const HomeTabBar({
     super.key,
@@ -102,9 +103,9 @@ class HomeTabBar extends StatelessWidget {
   /// The equipped 装扮; null, or one [dresses] refuses, leaves it stock.
   final Skin? skin;
 
-  /// 液态玻璃底栏 (`GlassBar.shows`): the stock row inside the capsule `GlassBarSurface` draws behind it, its places
-  /// sharing the capsule's width and the selected one on a pill; no fill, no hairline and no 装扮. Each place takes
-  /// taps over the capsule's whole height.
+  /// 液态玻璃底栏 (`GlassBar.shows`) where `GlassBarSurface` is its plain capsule (off iOS, and while Flutter blurs
+  /// over the bar): the stock row inside that capsule, its places sharing the capsule's width and the selected one
+  /// on a pill; no fill, no hairline and no 装扮. Each place takes taps over the capsule's whole height.
   final bool glass;
 
   /// 消息's red count (211); none at 0. The iPad's bar has no 消息.

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:bili_core/devlog.dart';
@@ -21,6 +22,7 @@ import 'package:bilifast/message/message_page.dart';
 import 'package:bilifast/search/fake_search_api.dart';
 import 'package:bilifast/shared/theme.dart';
 import 'package:bilifast/skin/skin.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -182,7 +184,7 @@ void main() {
   for (final (safe, lift) in [(34.0, 21.0), (0.0, 8.0)]) {
     testWidgets(
       'over a ${safe.round()} pt home indicator the capsule is 62 pt tall, 21 pt from the sides and ${lift.round()} pt '
-      'off the bottom; its surface 12 pt bigger all round',
+      'off the bottom; its surface ${GlassBarTheme.room.round()} pt bigger all round',
       (tester) async {
         await show(tester, safeBottom: safe);
         await settle(tester);
@@ -622,18 +624,36 @@ void main() {
     }
   });
 
-  group('the surface', () {
-    final ios = TargetPlatformVariant.only(TargetPlatform.iOS);
-    final native = find.byKey(const ValueKey('glass-bar-native'));
+  final ios = TargetPlatformVariant.only(TargetPlatform.iOS);
+  final native = find.byKey(const ValueKey('glass-bar-native'));
 
-    Widget host({bool plain = false}) => Directionality(
+  group('the surface', () {
+    Widget host({
+      bool plain = false,
+      HomeTab selected = HomeTab.home,
+      int messageBadge = 0,
+      int followBadge = 0,
+      ValueChanged<HomeTab>? onTap,
+      VoidCallback? onNative,
+    }) => Directionality(
       textDirection: TextDirection.ltr,
       child: Center(
-        child: SizedBox(width: 422, height: 86, child: GlassBarSurface(plain: plain)),
+        child: SizedBox(
+          width: 398 + 2 * GlassBarTheme.room,
+          height: GlassBarTheme.height + 2 * GlassBarTheme.room,
+          child: GlassBarSurface(
+            plain: plain,
+            selected: selected,
+            messageBadge: messageBadge,
+            followBadge: followBadge,
+            onTap: onTap,
+            onNative: onNative,
+          ),
+        ),
       ),
     );
 
-    testWidgets('off iOS is the plain capsule, 12 pt inside its box, taking no touches', (tester) async {
+    testWidgets('off iOS is the plain capsule, its room inside its box, taking no touches', (tester) async {
       await tester.pumpWidget(host());
       expect(find.byType(UiKitView), findsNothing);
       expect(tester.getRect(capsule()), tester.getRect(find.byType(GlassBarSurface)).deflate(GlassBarTheme.room));
@@ -641,53 +661,165 @@ void main() {
     });
 
     group('on iOS', () {
-      late List<MethodCall> views;
+      final views = _NativeViews();
+      setUp(views.install);
+      tearDown(views.uninstall);
 
-      setUp(() {
-        views = [];
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
-          SystemChannels.platform_views,
-          (call) async {
-            views.add(call);
-            return null;
-          },
-        );
-      });
-      tearDown(
-        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
-          SystemChannels.platform_views,
-          null,
-        ),
-      );
+      /// What the bar is told of the selection and counts, as it is made and in each `update`.
+      Map<String, Object?> state({HomeTab selected = HomeTab.home, List<String?>? badges, int tap = 0}) => {
+        'selected': selected.index,
+        'badges': badges ?? List<String?>.filled(HomeTab.values.length, null),
+        'tint': TabIconTheme.selectedInk.toARGB32(),
+        'tap': tap,
+      };
 
-      Iterable<MethodCall> calls(String method) => views.where((call) => call.method == method);
+      testWidgets("the plain capsule stands in until the places are drawn and iOS has made the view; then the system's "
+          'bar fills the whole box and takes the touches on it at once', (tester) async {
+        final made = views.hold = Completer<void>();
+        var told = 0;
+        await tester.pumpWidget(host(onNative: () => told++));
+        expect(capsule(), findsOneWidget);
+        expect(find.byType(UiKitView), findsNothing, reason: 'the pictures are still being drawn');
 
-      testWidgets("is the system's glass in a native view over its whole box, with the room round the capsule, "
-          'letting touches through', (tester) async {
-        await tester.pumpWidget(host());
-        expect(capsule(), findsOneWidget, reason: 'the plain capsule stands in until iOS has made the view');
+        await views.make(tester);
+        expect(find.byType(UiKitView), findsOneWidget);
+        expect(capsule(), findsOneWidget, reason: 'iOS has not made the view yet');
+        expect(told, 0);
+
+        made.complete();
         await tester.pump();
         await tester.pump();
-        final view = tester.widget<UiKitView>(native);
-        expect(view.viewType, 'bilifast/glass_bar');
-        expect(view.creationParams, {'inset': GlassBarTheme.room});
-        expect(view.creationParamsCodec, isA<StandardMessageCodec>());
-        expect(view.hitTestBehavior, PlatformViewHitTestBehavior.transparent);
-        expect(find.ancestor(of: native, matching: find.byType(IgnorePointer)), findsWidgets);
-        expect(tester.getRect(native), tester.getRect(find.byType(GlassBarSurface)));
         expect(capsule(), findsNothing);
-        final create = calls('create').single.arguments as Map<Object?, Object?>;
+        expect(told, 1);
+        expect(tester.getRect(native), tester.getRect(find.byType(GlassBarSurface)));
+        final view = tester.widget<UiKitView>(native);
+        expect(view.viewType, GlassBar.viewType);
+        expect(view.hitTestBehavior, PlatformViewHitTestBehavior.opaque);
+        final recognizer = view.gestureRecognizers!.single.constructor();
+        addTearDown(recognizer.dispose);
+        expect(recognizer, isA<EagerGestureRecognizer>());
+        expect(find.ancestor(of: native, matching: find.byType(IgnorePointer)), findsNothing);
+      }, variant: ios);
+
+      testWidgets('made with the room, the margin, the five places as pictures at the screen\'s scale (发布 in its own '
+          'colours, selecting nothing), the selection, the counts and the tint', (tester) async {
+        await tester.pumpWidget(host(selected: HomeTab.messages, messageBadge: 120, followBadge: 3));
+        await views.make(tester);
+        final params = tester.widget<UiKitView>(native).creationParams! as Map<String, Object?>;
+        expect(params.keys, unorderedEquals(['inset', 'margin', 'items', 'selected', 'badges', 'tint', 'tap']));
+        expect(params['inset'], GlassBarTheme.room);
+        expect(params['margin'], GlassBarTheme.barMargin);
+        expect(params['selected'], HomeTab.messages.index);
+        expect(params['badges'], [null, TabCount.label(3), null, '99+', null]);
+        expect(params['tint'], TabIconTheme.selectedInk.toARGB32());
+        expect(params['tap'], 0);
+
+        final scale = tester.view.devicePixelRatio;
+        void expectPng(Object? png, double side, String reason) {
+          expect(png, isA<Uint8List>(), reason: reason);
+          final bytes = png! as Uint8List;
+          expect(bytes.take(8), [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A], reason: reason);
+          expect(ByteData.sublistView(bytes).getUint32(16), (side * scale).ceil(), reason: '$reason: its width');
+        }
+
+        final items = (params['items']! as List<Object?>).cast<Map<String, Object?>>();
+        expect(items, hasLength(HomeTab.values.length));
+        for (final (i, tab) in HomeTab.values.indexed) {
+          final item = items[i];
+          expect(item['scale'], scale, reason: tab.label);
+          if (tab == HomeTab.post) {
+            expect(item['label'], isNull);
+            expect(item['original'], isTrue);
+            expect(item['selects'], isFalse);
+            expect(item['selectedIcon'], isNull);
+            expectPng(item['icon'], GlassBarTheme.post, tab.label);
+            continue;
+          }
+          expect(item['label'], tab.label);
+          expect(item['original'], isFalse, reason: tab.label);
+          expect(item['selects'], isTrue, reason: tab.label);
+          expectPng(item['icon'], GlassBarTheme.glyph, tab.label);
+          expectPng(item['selectedIcon'], GlassBarTheme.glyph, '${tab.label} selected');
+          if (tab == HomeTab.home || tab == HomeTab.mine) {
+            expect(item['icon'], isNot(item['selectedIcon']), reason: '${tab.label} changes its face when selected');
+          }
+        }
+
+        final create = views.calls('create').single.arguments as Map<Object?, Object?>;
         expect(create['viewType'], GlassBar.viewType);
-        expect(const StandardMessageCodec().decodeMessage(ByteData.sublistView(create['params']! as Uint8List)), {
-          'inset': GlassBarTheme.room,
-        });
+        expect(
+          const StandardMessageCodec().decodeMessage(ByteData.sublistView(create['params']! as Uint8List)),
+          params,
+        );
+      }, variant: ios);
+
+      testWidgets("a `select` from the bar is that place's tap; a bad index or malformed arguments are let go", (
+        tester,
+      ) async {
+        final taps = <HomeTab>[];
+        await tester.pumpWidget(host(onTap: taps.add));
+        await views.make(tester);
+        for (final (i, _) in HomeTab.values.indexed) {
+          await views.send('select', {'index': i, 'tap': i + 1});
+        }
+        expect(taps, HomeTab.values);
+
+        for (final arguments in <Object?>[
+          null,
+          3,
+          [1, 9],
+          {'index': HomeTab.values.length, 'tap': 9},
+          {'index': -1, 'tap': 9},
+          {'index': '1', 'tap': 9},
+          {'index': 1.0, 'tap': 9},
+          {'index': 1, 'tap': '9'},
+          {'index': 1},
+          {'tap': 9},
+        ]) {
+          await views.send('select', arguments);
+        }
+        await views.send('selected', {'index': 1, 'tap': 9});
+        await tester.pump();
+        expect(taps, HomeTab.values, reason: 'nothing more');
+
+        await tester.pumpWidget(host(selected: HomeTab.mine, onTap: taps.add));
+        expect(views.updates.last, state(selected: HomeTab.mine, tap: HomeTab.values.length));
+      }, variant: ios);
+
+      testWidgets('an `update` tells the bar a new selection or count with the last tap it heard, and only when '
+          'something changed', (tester) async {
+        await tester.pumpWidget(host());
+        await views.make(tester);
+        expect(views.updates, [state()], reason: 'once made, what it shows');
+
+        await tester.pumpWidget(host());
+        expect(views.updates, hasLength(1));
+
+        await views.send('select', {'index': HomeTab.messages.index, 'tap': 4});
+        await tester.pumpWidget(host(selected: HomeTab.messages));
+        expect(views.updates.last, state(selected: HomeTab.messages, tap: 4));
+
+        await tester.pumpWidget(host(selected: HomeTab.messages, messageBadge: 120));
+        expect(views.updates.last, state(selected: HomeTab.messages, badges: [null, null, null, '99+', null], tap: 4));
+
+        await tester.pumpWidget(host(selected: HomeTab.messages, messageBadge: 120, followBadge: 7));
+        final both = state(selected: HomeTab.messages, badges: [null, TabCount.label(7), null, '99+', null], tap: 4);
+        expect(views.updates.last, both);
+        final sent = views.updates.length;
+
+        await tester.pumpWidget(host(selected: HomeTab.messages, messageBadge: 120, followBadge: 7));
+        await tester.pumpWidget(host(plain: true, selected: HomeTab.messages, messageBadge: 120, followBadge: 7));
+        expect(views.updates, hasLength(sent), reason: 'nothing it shows changed');
+
+        await tester.pumpWidget(host(selected: HomeTab.messages, followBadge: 7));
+        expect(views.updates.last, state(selected: HomeTab.messages, badges: [null, '7', null, null, null], tap: 4));
+        expect(views.updates, hasLength(sent + 1));
       }, variant: ios);
 
       testWidgets('plain, the capsule shows over a view kept out of the frame, which comes back without being made '
           'again', (tester) async {
         await tester.pumpWidget(host());
-        await tester.pump();
-        await tester.pump();
+        await views.make(tester);
         await tester.pumpWidget(host(plain: true));
         expect(capsule(), findsOneWidget);
         expect(native, findsNothing);
@@ -696,10 +828,165 @@ void main() {
         await tester.pumpWidget(host());
         expect(capsule(), findsNothing);
         expect(native, findsOneWidget);
-        expect(calls('create'), hasLength(1));
-        expect(calls('dispose'), isEmpty);
+        expect(views.calls('create'), hasLength(1));
+        expect(views.calls('dispose'), isEmpty);
+      }, variant: ios);
+
+      testWidgets("inside the capsule a touch is the bar's; in the room round it and past its round ends, the page's", (
+        tester,
+      ) async {
+        await tester.pumpWidget(host());
+        await views.make(tester);
+        final bar = tester.renderObject(native);
+        final box = tester.getRect(find.byType(GlassBarSurface));
+        final shape = box.deflate(GlassBarTheme.room);
+        bool hits(Offset at) => tester.hitTestOnBinding(at).path.any((entry) => entry.target == bar);
+        for (final at in [
+          shape.center,
+          shape.centerLeft + const Offset(2, 0),
+          shape.centerRight - const Offset(2, 0),
+          shape.topCenter + const Offset(0, 1),
+          shape.bottomCenter - const Offset(0, 1),
+        ]) {
+          expect(hits(at), isTrue, reason: '$at is the bar\'s');
+        }
+        for (final at in [
+          box.centerLeft + const Offset(GlassBarTheme.room / 2, 0),
+          box.centerRight - const Offset(GlassBarTheme.room / 2, 0),
+          box.topCenter + const Offset(0, GlassBarTheme.room / 2),
+          box.bottomCenter - const Offset(0, GlassBarTheme.room / 2),
+          shape.topLeft + const Offset(3, 3),
+          shape.bottomRight - const Offset(3, 3),
+        ]) {
+          expect(hits(at), isFalse, reason: '$at is the page\'s');
+        }
+      }, variant: ios);
+
+      testWidgets('at night the pictures are drawn again and sent in an `update` of their own, after the tint', (
+        tester,
+      ) async {
+        await tester.pumpWidget(host());
+        await views.make(tester);
+        final day = (tester.widget<UiKitView>(native).creationParams! as Map<String, Object?>)['items']! as List;
+        final sent = views.updates.length;
+
+        BiliTheme.dark = true;
+        await tester.pumpWidget(host());
+        await views.until(tester, () => views.updates.any((update) => update.containsKey('items')));
+        final updates = views.updates.skip(sent).toList();
+        expect(updates, hasLength(2));
+        expect(updates.first, state(), reason: "the night's tint at once");
+        expect(updates.first['tint'], BiliColors.pink.toARGB32());
+        expect(updates.last.keys, ['items']);
+        final night = updates.last['items']! as List;
+        expect(night, hasLength(HomeTab.values.length));
+        final post = HomeTab.post.index;
+        expect((night[post]! as Map)['icon'], isNot((day[post]! as Map)['icon']), reason: '发布 keeps its own colours');
+        expect(views.calls('create'), hasLength(1), reason: 'the same view');
       }, variant: ios);
     });
+  });
+
+  group("on iOS, the system's tab bar in the shell", () {
+    final views = _NativeViews();
+    setUp(views.install);
+    tearDown(views.uninstall);
+
+    testWidgets("once made it takes the row's place: its `select`s switch places, 发布 says 暂未开放; while the face "
+        'sheet is up the row is back over the plain capsule', (tester) async {
+      await show(tester);
+      await settle(tester);
+      expect(slot(HomeTab.home), findsOneWidget, reason: "Flutter's row until iOS has made the bar");
+      expect(capsule(), findsOneWidget);
+
+      await views.make(tester);
+      expect(slot(HomeTab.home), findsNothing);
+      expect(find.byKey(const ValueKey('home-tab-home'), skipOffstage: false), findsOneWidget, reason: 'offstage');
+      expect(capsule(), findsNothing);
+      expect(tester.getRect(native), tester.getRect(find.byType(GlassBarSurface)));
+      final bar = tester.renderObject(native);
+      for (final (i, _) in HomeTab.values.indexed) {
+        expect(tester.hitTestOnBinding(placeRect(i).center).path.any((entry) => entry.target == bar), isTrue);
+      }
+
+      await views.send('select', {'index': HomeTab.follow.index, 'tap': 1});
+      await settle(tester);
+      expect(find.byType(FollowTabPage), findsOneWidget);
+      expect(find.byType(HomePage), findsNothing);
+      expect(views.updates.last, containsPair('selected', HomeTab.follow.index));
+      expect(views.updates.last, containsPair('tap', 1));
+
+      await views.send('select', {'index': HomeTab.post.index, 'tap': 2});
+      await tester.pump();
+      expect(find.text('暂未开放'), findsOneWidget);
+      await settle(tester, 60);
+      expect(find.byType(FollowTabPage), findsOneWidget);
+      expect(tester.widget<GlassBarSurface>(find.byType(GlassBarSurface)).selected, HomeTab.follow);
+
+      await tester.tap(find.byKey(const ValueKey('follow-face-101')));
+      await tester.pump();
+      expect(plain(tester), isTrue);
+      expect(slot(HomeTab.follow), findsOneWidget);
+      expect(capsule(), findsOneWidget);
+      expect(native, findsNothing);
+      await settle(tester, 12);
+
+      await tester.tap(find.byKey(const ValueKey('face-sheet-close')));
+      await settle(tester);
+      expect(plain(tester), isFalse);
+      expect(slot(HomeTab.follow), findsNothing);
+      expect(capsule(), findsNothing);
+      expect(native, findsOneWidget);
+      expect(views.calls('create'), hasLength(1));
+    }, variant: ios);
+
+    testWidgets("inside the capsule the touch is the bar's; beside, above, below and past its round ends, 推荐's", (
+      tester,
+    ) async {
+      await show(tester);
+      await settle(tester, 40);
+      await views.make(tester);
+      final feed = tester.renderObject(find.byKey(const ValueKey('feed')));
+      final bar = tester.renderObject(native);
+      bool reaches(Offset at, RenderObject target) => tester.hitTestOnBinding(at).path.any((e) => e.target == target);
+      for (final at in [const Offset(220, _capsuleTop + 31), const Offset(40, _capsuleTop + 31)]) {
+        expect(reaches(at, bar), isTrue, reason: "$at is the bar's");
+        expect(reaches(at, feed), isFalse, reason: "$at is the bar's");
+      }
+      for (final at in [
+        const Offset(10, _capsuleTop + 31),
+        const Offset(430, _capsuleTop + 31),
+        const Offset(220, _capsuleTop - 1),
+        const Offset(220, 956 - 10),
+        const Offset(24, _capsuleTop + 3),
+        const Offset(416, _capsuleTop + 59),
+      ]) {
+        expect(reaches(at, feed), isTrue, reason: "$at is the page's");
+        expect(reaches(at, bar), isFalse, reason: "$at is the page's");
+      }
+    }, variant: ios);
+
+    testWidgets('switched off and on again, the row shows until the new bar is made', (tester) async {
+      await show(tester);
+      await settle(tester);
+      await views.make(tester);
+      expect(slot(HomeTab.home), findsNothing);
+
+      await services.interfacePrefs.setGlassBar(false);
+      await tester.pump();
+      expect(find.byType(GlassBarSurface), findsNothing);
+      expect(slot(HomeTab.home), findsOneWidget);
+
+      await services.interfacePrefs.setGlassBar(true);
+      await tester.pump();
+      expect(slot(HomeTab.home), findsOneWidget, reason: 'the new bar is not made yet');
+      expect(capsule(), findsOneWidget);
+
+      await views.make(tester, count: 2);
+      expect(slot(HomeTab.home), findsNothing);
+      expect(capsule(), findsNothing);
+      expect(native, findsOneWidget);
+    }, variant: ios);
   });
 
   for (final dark in [false, true]) {
@@ -721,6 +1008,79 @@ void main() {
       final shots = Platform.environment['BILIFAST_SHOTS'];
       if (shots != null) await saveShot(tester, find.byKey(_screen), '$shots/glass-bar-${dark ? 'dark' : 'light'}.png');
     });
+  }
+}
+
+/// iOS's side of the platform views channel and of each glass bar's own channel: `create` answered (or held until
+/// [hold] completes), every call recorded.
+class _NativeViews {
+  final views = <MethodCall>[];
+  final bars = <int, List<MethodCall>>{};
+  Completer<void>? hold;
+
+  static TestDefaultBinaryMessenger get _messenger => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+
+  static MethodChannel _bar(int id) => MethodChannel('${GlassBar.viewType}/$id');
+
+  void install() {
+    views.clear();
+    bars.clear();
+    hold = null;
+    _messenger.setMockMethodCallHandler(SystemChannels.platform_views, (call) async {
+      views.add(call);
+      if (call.method == 'create') {
+        final id = (call.arguments as Map<Object?, Object?>)['id']! as int;
+        final calls = bars[id] = [];
+        _messenger.setMockMethodCallHandler(_bar(id), (call) async {
+          calls.add(call);
+          return null;
+        });
+        await hold?.future;
+      }
+      return null;
+    });
+  }
+
+  void uninstall() {
+    _messenger.setMockMethodCallHandler(SystemChannels.platform_views, null);
+    for (final id in bars.keys) {
+      _messenger.setMockMethodCallHandler(_bar(id), null);
+    }
+  }
+
+  Iterable<MethodCall> calls(String method) => views.where((call) => call.method == method);
+
+  /// The `update`s sent to the newest bar.
+  List<Map<Object?, Object?>> get updates => [
+    for (final call in bars[bars.keys.last]!)
+      if (call.method == 'update') call.arguments as Map<Object?, Object?>,
+  ];
+
+  /// Sends a call from the newest bar as iOS would, failing if Dart answers with an error.
+  Future<void> send(String method, Object? arguments) async {
+    final reply = Completer<ByteData?>();
+    await _messenger.handlePlatformMessage(
+      _bar(bars.keys.last).name,
+      const StandardMethodCodec().encodeMethodCall(MethodCall(method, arguments)),
+      reply.complete,
+    );
+    expect(const StandardMethodCodec().decodeEnvelope((await reply.future)!), isNull);
+  }
+
+  /// Gives the engine real time between frames until [done]: the places' pictures are drawn by it.
+  Future<void> until(WidgetTester tester, bool Function() done) async {
+    for (var i = 0; i < 500 && !done(); i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 2)));
+      await tester.pump();
+    }
+    expect(done(), isTrue);
+  }
+
+  /// Waits until [count] views have been asked for, then lets iOS's answer land.
+  Future<void> make(WidgetTester tester, {int count = 1}) async {
+    await until(tester, () => calls('create').length >= count);
+    await tester.pump();
+    await tester.pump();
   }
 }
 

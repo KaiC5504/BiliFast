@@ -3863,8 +3863,16 @@ abstract final class GlassBarTheme {
   /// The official row's 49 pt start this far under the capsule's top, so a glyph and its label sit centred in it.
   static const rowTop = 5.0;
 
-  /// The clear room the native view keeps round the capsule, for the rim UIKit draws outside it.
-  static const room = 12.0;
+  /// The clear room the native view keeps round the capsule: under a finger the bar and its lens grow past it.
+  static const room = 16.0;
+
+  /// The system's tab bar draws its capsule this far inside its own sides and bottom.
+  static const barMargin = 21.0;
+
+  /// The places' pictures on the system's bar: the stock glyphs at the size of its own symbols, and 发布's square
+  /// small enough to sit inside the capsule.
+  static const glyph = 24.0;
+  static const post = 34.0;
 
   /// The selected place's pill, this far inside the capsule and its own place.
   static const pillInset = 4.0;

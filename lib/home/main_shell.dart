@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../app/app_scope.dart';
 import '../app/form_factor.dart';
+import '../app/interface_prefs.dart';
 import '../dynamic/follow_tab/face_sheet.dart';
 import '../dynamic/follow_tab/follow_badge.dart';
 import '../dynamic/follow_tab/follow_tab_page.dart';
@@ -23,8 +24,9 @@ import 'home_tab_bar.dart';
 
 /// The bottom bar's places: 首页, 关注, 消息 and 我的 kept alive side by side, the bar under them (01, 02, 127). A bar dressed
 /// by the equipped 装扮 lies over the pages' bottom instead, so they show behind its picture (109, 110), and so does
-/// the phone's glass bar (界面设置's 液态玻璃底栏), which takes no 装扮. 关注's face sheet lies over everything, the bar
-/// included (139), and a sideloaded install's launch alert over that. 消息's counts start with the shell; their total
+/// the phone's glass bar (界面设置's 液态玻璃底栏), which takes no 装扮 and on iOS is the system's own tab bar. 关注's
+/// face sheet lies over everything, the bar included (139), and a sideloaded install's launch alert over that.
+/// 消息's counts start with the shell; their total
 /// is the bar's badge (211), and a tapped 私信 notification shows 消息. 关注's count (238) starts with it too, and isn't
 /// drawn while 关注 shows. The iPad has no 消息 and no count on 动态.
 class MainShell extends StatefulWidget {
@@ -62,6 +64,10 @@ class _MainShellState extends State<MainShell> with SingleTickerProviderStateMix
   final _plainBar = ValueNotifier(false);
   bool _sheetOpen = false;
 
+  /// Whether iOS has made the glass bar's own tab bar: while it shows, the Flutter row stays away.
+  final _nativeBar = ValueNotifier(false);
+  InterfacePrefs? _prefs;
+
   /// Reduce Motion as the last build saw it: the sheet then closes at once.
   bool _still = false;
 
@@ -80,6 +86,7 @@ class _MainShellState extends State<MainShell> with SingleTickerProviderStateMix
     super.didChangeDependencies();
     if (_messages != null) return;
     final services = AppScope.of(context);
+    _prefs = services.interfacePrefs..addListener(_prefsChanged);
     final messages = _messages = services.messages;
     _counts = messages;
     // The iPad's bar has no 消息 and no count on 动态: nothing asks for either, and a tapped 私信 notification only
@@ -96,6 +103,8 @@ class _MainShellState extends State<MainShell> with SingleTickerProviderStateMix
   @override
   void dispose() {
     _messages?.showRequests.removeListener(_showMessages);
+    _prefs?.removeListener(_prefsChanged);
+    _nativeBar.dispose();
     _reloads.dispose();
     _followReloads.dispose();
     _followCountReloads.dispose();
@@ -104,6 +113,11 @@ class _MainShellState extends State<MainShell> with SingleTickerProviderStateMix
     _sheetClosing.dispose();
     _plainBar.dispose();
     super.dispose();
+  }
+
+  /// Switched on again, the bar is a new one, not made yet.
+  void _prefsChanged() {
+    if (!_prefs!.glassBar) _nativeBar.value = false;
   }
 
   void _sheetChanged() {
@@ -244,9 +258,16 @@ class _MainShellState extends State<MainShell> with SingleTickerProviderStateMix
               right: GlassBarTheme.side - GlassBarTheme.room,
               bottom: GlassBarTheme.bottom(media.padding.bottom) - GlassBarTheme.room,
               height: GlassBarTheme.height + 2 * GlassBarTheme.room,
-              child: ValueListenableBuilder<bool>(
-                valueListenable: _plainBar,
-                builder: (context, plain, _) => GlassBarSurface(plain: plain),
+              child: ListenableBuilder(
+                listenable: Listenable.merge([_counts, _plainBar]),
+                builder: (context, _) => GlassBarSurface(
+                  plain: _plainBar.value,
+                  selected: _tab,
+                  onTap: _tapped,
+                  messageBadge: _messages!.badge,
+                  followBadge: follow ? 0 : _followBadge?.count ?? 0,
+                  onNative: () => _nativeBar.value = true,
+                ),
               ),
             ),
           Positioned(
@@ -254,15 +275,19 @@ class _MainShellState extends State<MainShell> with SingleTickerProviderStateMix
             right: 0,
             bottom: 0,
             child: ListenableBuilder(
-              listenable: _counts,
-              builder: (context, _) => HomeTabBar(
-                selected: _tab,
-                onTap: _tapped,
-                onPartition: () => showToast(context, '暂未开放'),
-                skin: skin,
-                glass: glass,
-                messageBadge: _messages!.badge,
-                followBadge: follow ? 0 : _followBadge?.count ?? 0,
+              listenable: Listenable.merge([_counts, _plainBar, _nativeBar]),
+              // The system's tab bar draws the places itself; the row comes back with the plain capsule.
+              builder: (context, _) => Offstage(
+                offstage: glass && _nativeBar.value && !_plainBar.value,
+                child: HomeTabBar(
+                  selected: _tab,
+                  onTap: _tapped,
+                  onPartition: () => showToast(context, '暂未开放'),
+                  skin: skin,
+                  glass: glass,
+                  messageBadge: _messages!.badge,
+                  followBadge: follow ? 0 : _followBadge?.count ?? 0,
+                ),
               ),
             ),
           ),
