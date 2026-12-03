@@ -7,7 +7,7 @@ import 'package:flutter/foundation.dart';
 /// 界面设置: BiliFast's own looks, the ones the official app doesn't have, kept on the phone as a small JSON file in
 /// the support folder (`interface_prefs.json`).
 class InterfacePrefs extends ChangeNotifier {
-  InterfacePrefs._(this._path, this._glassBar, this._logger);
+  InterfacePrefs._(this._path, this._glassBar, this._logger) : _saved = _glassBar;
 
   /// Kept in memory only, for tests and for platforms without a support folder.
   factory InterfacePrefs.memory({bool glassBar = false, Logger? logger}) =>
@@ -42,6 +42,12 @@ class InterfacePrefs extends ChangeNotifier {
   final String? _path;
   final Logger _logger;
   bool _glassBar;
+
+  /// What the next launch would read: the value as loaded or last written.
+  bool _saved;
+
+  /// Counts the changes, so a write knows whether a later one follows it.
+  int _changes = 0;
   bool _saving = true;
   Future<void> _writing = Future.value();
 
@@ -56,31 +62,35 @@ class InterfacePrefs extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Sets 液态玻璃底栏 and saves it. When the write fails (logged) the old value, the one the next launch reads, comes
-  /// back, notified, and it throws.
+  /// Sets 液态玻璃底栏 and saves it. When the write fails (logged) the value the next launch reads comes back, notified,
+  /// and it throws; unless a later change waits to be written, which then answers for the value alone.
   Future<void> setGlassBar(bool value) {
     if (value == _glassBar) return Future.value();
     _glassBar = value;
+    final change = ++_changes;
     notifyListeners();
     final path = _path;
     if (path == null || !_saving) return Future.value();
     // One write after another, each of the value as it starts, so an older state never lands last; a failed one
     // doesn't stop the next.
-    final write = _writing.then((_) => _write(path, value));
+    final write = _writing.then((_) => _write(path, change));
     _writing = write.then((_) {}, onError: (Object _) {});
     return write;
   }
 
-  Future<void> _write(String path, bool asked) async {
+  Future<void> _write(String path, int change) async {
+    final value = _glassBar;
     try {
       await File(path).parent.create(recursive: true);
       final temporary = File('$path.tmp');
-      await temporary.writeAsString(jsonEncode({'glassBar': _glassBar}), flush: true);
+      await temporary.writeAsString(jsonEncode({'glassBar': value}), flush: true);
       await temporary.rename(path);
+      _saved = value;
     } catch (error) {
       _logger.warn(LogCategory.app, 'interface prefs not saved', {'error': _reason(error)});
-      if (_glassBar == asked) {
-        _glassBar = !asked;
+      if (change != _changes) return;
+      if (_glassBar != _saved) {
+        _glassBar = _saved;
         notifyListeners();
       }
       rethrow;

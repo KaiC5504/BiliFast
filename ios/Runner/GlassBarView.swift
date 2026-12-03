@@ -6,6 +6,7 @@ enum GlassBarView {
   static let viewType = "bilifast/glass_bar"
 
   static func register(with registrar: FlutterPluginRegistrar) {
+    // Touchless, and IgnorePointer in Dart: nothing to block, and no delaying recognizer over the bar's row.
     registrar.register(GlassBarFactory(), withId: viewType,
                        gestureRecognizersBlockingPolicy: FlutterPlatformViewGestureRecognizersBlockingPolicyDoNotBlockGesture)
   }

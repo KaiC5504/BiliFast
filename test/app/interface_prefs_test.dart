@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -81,6 +82,68 @@ void main() {
     blocker.deleteSync();
     await prefs.setGlassBar(true);
     expect(jsonDecode(File(blocked).readAsStringSync()), {'glassBar': true});
+  });
+
+  test('toggled faster than the writes land, the file ends on the last choice', () async {
+    final prefs = await InterfacePrefs.load(path, logger: logger);
+    await Future.wait([prefs.setGlassBar(true), prefs.setGlassBar(false), prefs.setGlassBar(true)]);
+    expect(jsonDecode(File(path).readAsStringSync()), {'glassBar': true});
+    unawaited(prefs.setGlassBar(false));
+    unawaited(prefs.setGlassBar(true));
+    unawaited(prefs.setGlassBar(false));
+    await prefs.settle();
+    expect(jsonDecode(File(path).readAsStringSync()), {'glassBar': false});
+    expect((await InterfacePrefs.load(path, logger: logger)).glassBar, isFalse);
+  });
+
+  test('on then off, both writes failing: the switch shows what the next launch reads', () async {
+    final blocker = File('${folder.path}${Platform.pathSeparator}blocker')..writeAsStringSync('');
+    final blocked = '${blocker.path}${Platform.pathSeparator}interface_prefs.json';
+    final prefs = await InterfacePrefs.load(blocked, logger: logger);
+    final on = prefs.setGlassBar(true);
+    final off = prefs.setGlassBar(false);
+    await on;
+    await expectLater(off, throwsA(isA<FileSystemException>()), reason: 'the last change alone tells of the failure');
+    blocker.deleteSync();
+    expect(prefs.glassBar, isFalse);
+    expect((await InterfacePrefs.load(blocked, logger: logger)).glassBar, isFalse);
+  });
+
+  test('on, off, on with the first write failing: the last choice holds and is saved, and nothing is told', () async {
+    final prefs = await InterfacePrefs.load(path, logger: logger);
+    final blocker = Directory('$path.tmp')..createSync();
+    var heard = 0;
+    final first = prefs.setGlassBar(true);
+    prefs.addListener(() => heard++);
+    await Future<void>.delayed(Duration.zero);
+    final second = prefs.setGlassBar(false);
+    final third = prefs.setGlassBar(true);
+    await first;
+    blocker.deleteSync();
+    await second;
+    await third;
+    expect(prefs.glassBar, isTrue);
+    expect(heard, 2, reason: 'the two taps, and no put-back');
+    expect((await InterfacePrefs.load(path, logger: logger)).glassBar, isTrue);
+  });
+
+  test('saved on, then an off that fails: on comes back, as the next launch reads', () async {
+    final prefs = await InterfacePrefs.load(path, logger: logger);
+    await prefs.setGlassBar(true);
+    // A folder where the write's temporary file goes.
+    Directory('$path.tmp').createSync();
+    await expectLater(prefs.setGlassBar(false), throwsA(isA<FileSystemException>()));
+    expect(prefs.glassBar, isTrue);
+    expect((await InterfacePrefs.load(path, logger: logger)).glassBar, isTrue);
+  });
+
+  test('forced over a saved on, a later choice is still not saved', () async {
+    File(path).writeAsStringSync('{"glassBar": true}');
+    final prefs = await InterfacePrefs.load(path, logger: logger);
+    prefs.forceGlassBar();
+    await prefs.setGlassBar(false);
+    await prefs.settle();
+    expect(jsonDecode(File(path).readAsStringSync()), {'glassBar': true});
   });
 
   test('an unreadable file is set aside as .bad and the bar is stock, its text never logged', () async {

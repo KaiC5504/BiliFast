@@ -56,8 +56,8 @@ class _MainShellState extends State<MainShell> with SingleTickerProviderStateMix
   late Listenable _counts;
 
   /// The glass bar's surface is plain while the face sheet is up and while it closes: the sheet's full-screen frost
-  /// over the native glass makes iOS draw the capsule's ends square. The controller turns closed as the close starts,
-  /// so the frost's fade is waited out on a motion of the sheet's own length, ticking in step with it.
+  /// over the native glass makes iOS draw the capsule's ends square. [_faceSheet] turns closed as the close starts, so
+  /// the frost's fade is waited out on a motion of the sheet's own length, ticking in step with it.
   late final AnimationController _sheetClosing;
   final _plainBar = ValueNotifier(false);
   bool _sheetOpen = false;

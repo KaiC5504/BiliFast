@@ -233,15 +233,20 @@ class HomeTabBar extends StatelessWidget {
       DecoratedBox(decoration: _stockFill(shape), child: _row(context, null, places, shape));
 
   /// The capsule's own box: [GlassBarTheme.side] from the screen's sides, [GlassBarTheme.bottom] above its bottom.
+  /// The clip draws nothing away: it only keeps taps past the capsule's round ends for the page.
   Widget _glass(BuildContext context, List<_Place> places, _Shape shape) => Padding(
     padding: EdgeInsets.only(
       left: GlassBarTheme.side,
       right: GlassBarTheme.side,
       bottom: GlassBarTheme.bottom(MediaQuery.paddingOf(context).bottom),
     ),
-    child: SizedBox(
-      height: GlassBarTheme.height,
-      child: _slots(shape, [for (final place in places) _Slot(place: place, shape: shape, glass: true)]),
+    child: ClipPath(
+      clipper: const ShapeBorderClipper(shape: StadiumBorder()),
+      clipBehavior: Clip.none,
+      child: SizedBox(
+        height: GlassBarTheme.height,
+        child: _slots(shape, [for (final place in places) _Slot(place: place, shape: shape, glass: true)]),
+      ),
     ),
   );
 

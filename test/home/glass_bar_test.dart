@@ -586,6 +586,42 @@ void main() {
     },
   );
 
+  testWidgets('under Reduce Motion the face sheet closes at once, and the surface is the glass again in that frame', (
+    tester,
+  ) async {
+    tester.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    await show(tester);
+    await settle(tester);
+    await tester.tap(slot(HomeTab.follow));
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey('follow-face-101')));
+    await tester.pump();
+    expect(plain(tester), isTrue);
+
+    await tester.tap(find.byKey(const ValueKey('face-sheet-close')));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('face-sheet-frost')), findsNothing);
+    expect(plain(tester), isFalse);
+  });
+
+  testWidgets('beside, above and below the capsule the tap reaches 推荐, not only misses the bar', (tester) async {
+    await show(tester);
+    await settle(tester, 40);
+    final feed = tester.renderObject(find.byKey(const ValueKey('feed')));
+    for (final at in [
+      const Offset(10, _capsuleTop + 31),
+      const Offset(430, _capsuleTop + 31),
+      const Offset(220, _capsuleTop - 1),
+      const Offset(220, 956 - 10),
+      // Inside the capsule's box, past its round ends.
+      const Offset(24, _capsuleTop + 3),
+      const Offset(416, _capsuleTop + 59),
+    ]) {
+      expect(tester.hitTestOnBinding(at).path.any((entry) => entry.target == feed), isTrue, reason: "$at is the page's");
+    }
+  });
+
   group('the surface', () {
     final ios = TargetPlatformVariant.only(TargetPlatform.iOS);
     final native = find.byKey(const ValueKey('glass-bar-native'));
@@ -629,6 +665,8 @@ void main() {
       testWidgets("is the system's glass in a native view over its whole box, with the room round the capsule, "
           'letting touches through', (tester) async {
         await tester.pumpWidget(host());
+        expect(capsule(), findsOneWidget, reason: 'the plain capsule stands in until iOS has made the view');
+        await tester.pump();
         await tester.pump();
         final view = tester.widget<UiKitView>(native);
         expect(view.viewType, 'bilifast/glass_bar');
@@ -648,6 +686,7 @@ void main() {
       testWidgets('plain, the capsule shows over a view kept out of the frame, which comes back without being made '
           'again', (tester) async {
         await tester.pumpWidget(host());
+        await tester.pump();
         await tester.pump();
         await tester.pumpWidget(host(plain: true));
         expect(capsule(), findsOneWidget);

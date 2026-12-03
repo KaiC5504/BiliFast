@@ -19,13 +19,22 @@ abstract final class GlassBar {
 
 /// The capsule behind the bar's row: the system's glass on iOS, a plain fill elsewhere and while [plain]. Laid out
 /// at the capsule grown by [GlassBarTheme.room] on every side; it takes no touches.
-class GlassBarSurface extends StatelessWidget {
+class GlassBarSurface extends StatefulWidget {
   const GlassBarSurface({super.key, this.plain = false});
 
   /// Draws the plain fill on iOS too, for the moments Flutter blurs over the bar.
   final bool plain;
 
+  @override
+  State<GlassBarSurface> createState() => _GlassBarSurfaceState();
+}
+
+class _GlassBarSurfaceState extends State<GlassBarSurface> {
   static bool get _native => defaultTargetPlatform == TargetPlatform.iOS && !kIsWeb;
+
+  /// The native view draws nothing until iOS has made it; the plain capsule stands in, so a launch never shows the
+  /// row bare.
+  bool _made = false;
 
   @override
   Widget build(BuildContext context) {
@@ -50,18 +59,21 @@ class GlassBarSurface extends StatelessWidget {
         // Kept while plain, only left out of the frame: a view made again would leave the row bare for the frames
         // it takes to come up.
         Offstage(
-          offstage: plain,
-          child: const IgnorePointer(
+          offstage: widget.plain,
+          child: IgnorePointer(
             child: UiKitView(
-              key: ValueKey('glass-bar-native'),
+              key: const ValueKey('glass-bar-native'),
               viewType: GlassBar.viewType,
-              creationParams: <String, Object?>{'inset': GlassBarTheme.room},
-              creationParamsCodec: StandardMessageCodec(),
+              creationParams: const <String, Object?>{'inset': GlassBarTheme.room},
+              creationParamsCodec: const StandardMessageCodec(),
               hitTestBehavior: PlatformViewHitTestBehavior.transparent,
+              onPlatformViewCreated: (_) {
+                if (mounted) setState(() => _made = true);
+              },
             ),
           ),
         ),
-        if (plain) capsule,
+        if (widget.plain || !_made) capsule,
       ],
     );
   }
