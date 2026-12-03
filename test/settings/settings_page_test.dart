@@ -6,6 +6,7 @@ import 'package:bili_core/engine.dart';
 import 'package:bilifast/app/app_environment.dart';
 import 'package:bilifast/app/app_scope.dart';
 import 'package:bilifast/settings/btr_page.dart';
+import 'package:bilifast/settings/interface_settings_page.dart';
 import 'package:bilifast/settings/playback/home_feed_settings_page.dart';
 import 'package:bilifast/settings/settings_page.dart';
 import 'package:bilifast/shared/image_disk_cache.dart';
@@ -104,7 +105,7 @@ void main() {
     expectOnChineseLine(tester, find.text(licence));
   });
 
-  testWidgets('the order: 首页推荐设置, 播放设置, 离线缓存设置, 推送设置, 深色设置, BTR, 应用图标, clearing, 开发者, 退出登录, then the version', (
+  testWidgets('the order: the playback pages, 离线缓存设置, 推送设置, 深色设置, 界面设置, BTR, 应用图标, clearing, 开发者, 退出登录, the version', (
     tester,
   ) async {
     await show(
@@ -119,6 +120,7 @@ void main() {
       '离线缓存设置',
       '推送设置',
       '深色设置',
+      '界面设置',
       'BTR',
       '应用图标',
       '清除最近观看',
@@ -497,7 +499,9 @@ void main() {
   });
 
   group('every row presses through accessibility, as the Windows test driver does', () {
-    testWidgets('logged out: 登录, the playback pages, BTR and its page, the clearing rows, 开发者', (tester) async {
+    testWidgets('logged out: 登录, the playback pages, 界面设置 and its switch, BTR and its page, the clearing rows, 开发者', (
+      tester,
+    ) async {
       final semantics = tester.ensureSemantics();
       final pictures = FakeImageDiskCache(1024);
       await show(tester, developerPage: (_) => const Scaffold(body: Text('开发者页面')), imageCache: pictures);
@@ -516,6 +520,15 @@ void main() {
       tester.semantics.tap(find.semantics.byLabel('播放设置'));
       await tester.pumpAndSettle();
       expect(find.text('自动播放设置'), findsOneWidget);
+      tester.semantics.tap(find.semantics.byLabel('返回'));
+      await tester.pumpAndSettle();
+
+      tester.semantics.tap(find.semantics.byLabel('界面设置'));
+      await tester.pumpAndSettle();
+      expect(find.byType(InterfaceSettingsPage), findsOneWidget);
+      tester.semantics.tap(find.semantics.byLabel(RegExp('^液态玻璃底栏')));
+      await tester.pumpAndSettle();
+      expect(world.services.interfacePrefs.glassBar, isTrue);
       tester.semantics.tap(find.semantics.byLabel('返回'));
       await tester.pumpAndSettle();
 
