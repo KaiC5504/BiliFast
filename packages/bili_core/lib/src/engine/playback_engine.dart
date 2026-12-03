@@ -224,8 +224,13 @@ abstract interface class PlaybackEngine {
   /// The address of a plain MP4 over [token]'s own segments (`fast.mp4` on the local server), for a player that plays
   /// every frame above 2.0× only from a file (AVPlayer: from the playlists it shows keyframes only). Its index is built
   /// from each segment's `moof`, fetched beside the playback (cached segments and 离线缓存 files need no fetch); the
-  /// media is read segment by segment as the playlists' would be, so the cache, prefetch and hints serve both. Asked
-  /// again for the same token, the same address. Throws [PlaybackError], or [RipperError] once [token] is released.
+  /// media is read segment by segment as the playlists' would be, so the cache, prefetch and hints serve both (直连
+  /// reads from the address that answered, 离线缓存 from the files). Asked again for the same token, the same address,
+  /// and one build for asks that overlap. Throws [PlaybackError] ([PlaybackErrorKind.noSidx] for a `moof` it can't
+  /// use, [PlaybackErrorKind.noSource] when the fetches fail; a later ask tries again), or [RipperError] once [token]
+  /// is released, or for a token it never prepared. AVPlayer reads a plain file to its end as fast as it is served, so
+  /// the file's reads open no segment past the prefetch look-ahead of the playhead [updatePlayhead] reports (直连 too,
+  /// from its first report; 离线缓存 reads at once), save the first of a read that jumps past everything read so far.
   Future<Uri> prepareFast(String token);
 
   /// Signed media URLs expire: the caller refreshes them before their deadline.
@@ -236,7 +241,8 @@ abstract interface class PlaybackEngine {
   // These are fire and forget, so four updates a second cost no round trip; after dispose they are dropped.
 
   /// The playhead and the player's rate (0 while paused), about four times a second while a BTR source plays and
-  /// after every jump. Deadlines, hurry and prefetch follow it, and cached segments it left behind are dropped.
+  /// after every jump. Deadlines, hurry and prefetch follow it, and cached segments it left behind are dropped. A
+  /// direct source playing [prepareFast]'s file reports it too: its reads keep within reach of it.
   void updatePlayhead(String token, {required double seconds, required double rate});
 
   /// Seconds buffered ahead of the playhead and whether the player is playing, for the automatic connection count.
