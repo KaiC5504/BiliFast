@@ -134,7 +134,8 @@ void main() {
   late List<PlaybackController> made;
 
   setUp(() {
-    http = Canned.http();
+    // 1080P60, which 3× plays as it is; fast_cap_test holds the streams above it down.
+    http = Canned.http()..routes[Canned.playUrlPath] = (200, Canned.playUrl().replaceAll('"id":120', '"id":116'));
     engine = FakeEngine();
     player = FakePlayer(capabilities: iosCapabilities);
     time = ManualClock(10000);
