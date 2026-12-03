@@ -75,6 +75,9 @@ final class _Format {
   FlatTrack? audio;
   int? Function(Uint8List head)? moofEnd;
 
+  /// Thrown by the layout, as [FlatMp4.build] throws for segments it can't lay out.
+  Object? buildError;
+
   FlatFormat get format => FlatFormat(
     defaultsOf: (init) => SampleDefaults(duration: init.length),
     moofEnd: moofEnd ?? (head) => head.length < 4 ? null : ByteData.sublistView(head).getUint32(0),
@@ -83,6 +86,7 @@ final class _Format {
       return fakeParse(head, defaults: defaults);
     },
     build: ({required video, required audio}) {
+      if (buildError case final error?) throw error;
       this.video = video;
       this.audio = audio;
       return fakeBuild(video: video, audio: audio);
@@ -192,6 +196,9 @@ final class _Window implements FlatWindow {
 
   /// How often a read asked to be woken.
   int waits = 0;
+
+  /// Where reads jumped to.
+  final jumps = <double>[];
   Completer<void>? _moved;
 
   void advance(double seconds) {
@@ -203,6 +210,12 @@ final class _Window implements FlatWindow {
 
   @override
   bool reaches(double seconds) => seconds - playhead <= ahead;
+
+  @override
+  void jumped(double seconds) {
+    jumps.add(seconds);
+    advance(seconds);
+  }
 
   @override
   Future<void> get moved {
@@ -390,6 +403,21 @@ void main() {
       );
     });
 
+    test('segments the layout can\'t pair up or size fail as noSidx with its reason, not noSource', () async {
+      for (final error in [ArgumentError('video: 4 segments but 3 fragments'), StateError('box of 4294967296 bytes')]) {
+        prepare();
+        format.buildError = error;
+        await expectLater(
+          FlatSource.build(prepared, reader, format: format.format),
+          throwsA(
+            isA<PlaybackError>()
+                .having((thrown) => thrown.kind, 'kind', PlaybackErrorKind.noSidx)
+                .having((thrown) => thrown.detail, 'detail', '$error'),
+          ),
+        );
+      }
+    });
+
     test('a moof running past its segment fails as noSidx', () async {
       prepare(audioMoofs: const [300, 3001, 300, 300]);
       await expectLater(
@@ -539,24 +567,43 @@ void main() {
       expect(builder.takeBytes(), Uint8List.sublistView(expected(source), range.start));
     });
 
-    test('a read that jumps past everything read so far opens its first segment at once', () async {
+    test('a read that jumps past everything read so far moves the window to its first segment', () async {
       final pieces = source.layout.pieces;
-      expect(pieces[4].segment.startTime, 10);
-      final subscription = source.read(ByteRange(pieces[4].offset + 10, source.layout.totalSize - 1)).listen(null);
+      expect(pieces[3].segment.startTime, 5);
+      // As AVPlayer's 64 KiB-aligned start does, it begins in the tail of the piece before the one it wants.
+      final subscription = source.read(ByteRange(pieces[3].offset + 10, source.layout.totalSize - 1)).listen(null);
       addTearDown(subscription.cancel);
+      expect(window.jumps, [5]);
       expect(await eventually(() => window.waits == 1), isTrue);
-      expect(reader.reads, hasLength(1), reason: 'video 2 at once; audio 2 waits for the playhead');
+      expect(reader.reads, hasLength(3), reason: 'audio 1 at 5 s, video and audio 2 at 10 s; 15 s is past the window');
       window.advance(10);
-      expect(await eventually(() => reader.reads.length == 4), isTrue);
+      expect(await eventually(() => reader.reads.length == 5), isTrue);
 
       // A read going on from where reading stopped is no jump, so it keeps to the window.
       window.advance(0);
       final continuing = source.read(ByteRange(pieces[2].offset, source.layout.totalSize - 1)).listen(null);
       addTearDown(continuing.cancel);
-      expect(await eventually(() => reader.reads.length == 6 && window.waits == 2), isTrue);
+      expect(await eventually(() => reader.reads.length == 7 && window.waits == 2), isTrue);
       await Future<void>.delayed(const Duration(milliseconds: 30));
-      expect(reader.reads, hasLength(6), reason: 'video 1 and audio 1 opened; video 2 is past the window');
+      expect(reader.reads, hasLength(7), reason: 'video 1 and audio 1 opened; video 2 is past the window');
+      expect(window.jumps, [5]);
     });
+
+    test(
+      '直连\'s window: a jump sets its playhead, also before any report, and holds the read to the look-ahead',
+      () async {
+        final playhead = PlayheadWindow(const RipperConfig(prefetchAheadSeconds: 5));
+        final source = await FlatSource.build(prepared, reader, window: playhead, format: format.format);
+        final pieces = source.layout.pieces;
+        final subscription = source.read(ByteRange(pieces[3].offset + 10, source.layout.totalSize - 1)).listen(null);
+        addTearDown(subscription.cancel);
+        expect(await eventually(() => reader.reads.length == 3), isTrue);
+        await Future<void>.delayed(const Duration(milliseconds: 30));
+        expect(reader.reads, hasLength(3), reason: 'from 5 s, the segments at 15 s are past 5 s of look-ahead');
+        playhead.update(seconds: 10, rate: 1);
+        expect(await eventually(() => reader.reads.length == 5), isTrue);
+      },
+    );
   });
 
   group('over a BTR session', () {
@@ -573,25 +620,29 @@ void main() {
         ),
     ];
 
-    test('heads come beside the player\'s reads; a segment the player let go of mid-read is fetched once', () async {
-      // Slow enough that the cancel lands mid-segment: its first 64 KiB piece takes a quarter of a second.
-      final cdn = SimCDN(
+    late SimCDN cdn;
+    late _Recording transport;
+    late RipperSession session;
+    late FlatSource source;
+
+    setUp(() async {
+      // Slow enough that a cancel lands mid-segment: its first 64 KiB piece takes a quarter of a second.
+      cdn = SimCDN(
         size: 4 << 20,
         behaviors: {slowNode: NodeBehavior(bytesPerSecond: segmentLength.toDouble())},
       );
-      final transport = _Recording(cdn);
-      final session = RipperSession(
+      transport = _Recording(cdn);
+      session = RipperSession(
         sources: {
           TrackKind.video: (primary: TestEngine.primary, backups: const []),
           TrackKind.audio: (primary: TestEngine.primary, backups: const []),
         },
         mode: CustomNodes([NodeAddress(slowNode)]),
         transport: transport,
-        // No prefetch and no hurry: every byte of the segment is asked for by the read alone, once.
+        // No prefetch and no hurry: every byte of a segment is asked for by the reads alone.
         config: TestEngine.slowConfig.copyWith(prefetchVideoBytes: 0, prefetchAudioBytes: 0, hurry: false),
         logger: Logger(session: 'test'),
       );
-      addTearDown(session.close);
       session
         ..setSegments(TrackKind.video, all)
         ..setSegments(TrackKind.audio, all);
@@ -604,10 +655,14 @@ void main() {
         segments: all,
       );
       final playback = PreparedPlayback(video: track(80), audio: track(30280), rewroteHEV1: false, sourceEntry: 'avc1');
+      source = await FlatSource.build(playback, SessionFlatReader(session), format: fakeFlatFormat);
+    });
 
-      final source = await FlatSource.build(playback, SessionFlatReader(session), format: fakeFlatFormat);
+    tearDown(() => session.close());
+
+    test('heads come beside the player\'s reads; a segment the player let go of mid-read is fetched once', () async {
       expect(source.fetched, 12);
-      expect(transport.ranges, hasLength(12));
+      expect(transport.ranges, hasLength(12), reason: 'one request per head, no race');
       expect(session.seekCount, 0);
       expect(session.mediaRequestCount, 0, reason: 'head reads are not the player\'s');
 
@@ -640,7 +695,99 @@ void main() {
         reason: 'video segment 1 was downloaded once',
       );
     });
+
+    test('two reads in one segment at once download it once', () async {
+      final p = source.layout.pieces[2];
+      final before = transport.requestedBytes(p.segment.range);
+      final a = _collect(source.read(ByteRange(p.offset, p.end - 1)));
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+      final b = _collect(source.read(ByteRange(p.offset + 150000, p.end - 1)));
+      final (first, second) = await (a, b).wait;
+      final segment = Uint8List.sublistView(cdn.content, p.segment.range.start, p.segment.range.end + 1);
+      expect(first, segment);
+      expect(second, Uint8List.sublistView(segment, 150000));
+      expect(transport.requestedBytes(p.segment.range) - before, segmentLength);
+    });
+
+    test('the second of two reads in one segment keeps the download when the first lets go', () async {
+      final p = source.layout.pieces[2];
+      final before = transport.requestedBytes(p.segment.range);
+      final first = Completer<void>();
+      final abandoned = source.read(ByteRange(p.offset, p.end - 1)).listen((_) {
+        if (!first.isCompleted) first.complete();
+      });
+      await first.future;
+      final b = _collect(source.read(ByteRange(p.offset + 1000, p.end - 1)));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      await abandoned.cancel();
+      expect(await b, Uint8List.sublistView(cdn.content, p.segment.range.start + 1000, p.segment.range.end + 1));
+      expect(transport.requestedBytes(p.segment.range) - before, segmentLength);
+    });
   });
+
+  group('直连 reads', () {
+    Future<Object?> failure(RangeTransport transport) async {
+      prepare();
+      final reader = DirectFlatReader(transport, prepared, reads: CancelToken());
+      final segment = prepared.video.segments.first;
+      try {
+        await _collect(reader.read(TrackKind.video, segment, segment.range));
+        return null;
+      } catch (error) {
+        return error;
+      }
+    }
+
+    test('a transport\'s own error comes out as noSource with its type alone; the engine\'s own pass', () async {
+      final secret = Exception('https://upos.invalid/80.m4s?upsig=secret');
+      for (final midBody in [false, true]) {
+        final error = await failure(_BrokenTransport(secret, midBody: midBody));
+        expect(
+          error,
+          isA<PlaybackError>()
+              .having((error) => error.kind, 'kind', PlaybackErrorKind.noSource)
+              .having((error) => error.detail, 'detail', '_Exception'),
+          reason: midBody ? 'mid-body' : 'before the headers',
+        );
+        expect('$error', isNot(contains('upsig')));
+      }
+      expect(await failure(_BrokenTransport(const RipperError.badResponse(403))), const RipperError.badResponse(403));
+      const own = PlaybackError(PlaybackErrorKind.noSidx, 'kept');
+      expect(await failure(_BrokenTransport(own, midBody: true)), same(own));
+    });
+  });
+}
+
+/// Fails every request with [error]: before its headers, or after the first bytes of its body.
+final class _BrokenTransport implements RangeTransport {
+  _BrokenTransport(this.error, {this.midBody = false});
+
+  final Object error;
+  final bool midBody;
+
+  @override
+  int? get connectionsPerHost => null;
+
+  @override
+  String get name => 'broken';
+
+  @override
+  void close() {}
+
+  @override
+  Future<TransportResponse> fetch(Uri url, ByteRange range, {CancelToken? cancel}) async {
+    if (!midBody) throw error;
+    Stream<List<int>> body() async* {
+      yield Uint8List(10);
+      throw error;
+    }
+
+    return TransportResponse(
+      status: 206,
+      headers: {'content-range': 'bytes ${range.start}-${range.end}/${range.end + 1}'},
+      body: body(),
+    );
+  }
 }
 
 /// Every segment read fails after its first chunk.

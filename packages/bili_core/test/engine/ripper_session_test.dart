@@ -8,6 +8,7 @@ import 'package:bili_core/shared.dart';
 import 'package:bili_core/src/engine/attempt.dart';
 import 'package:bili_core/src/engine/ban_list.dart';
 import 'package:bili_core/src/engine/connection_pool.dart';
+import 'package:bili_core/src/engine/flat_source.dart';
 import 'package:bili_core/src/engine/piece_downloader.dart';
 import 'package:bili_core/src/engine/resolver.dart';
 import 'package:test/test.dart';
@@ -996,6 +997,187 @@ void main() {
       await read(session, all[9].range);
       expect(session.prefetchesRunning(TrackKind.video), 0);
       expect(deliveredBytes(transport), segmentLength, reason: 'segment 9 only');
+    });
+
+    Future<Uint8List> collect(Stream<List<int>> stream) async {
+      final builder = BytesBuilder(copy: false);
+      await for (final chunk in stream) {
+        builder.add(chunk);
+      }
+      return builder.takeBytes();
+    }
+
+    test('a read away from the playhead (the file\'s opening read, one far behind it) is no seek: the prefetch '
+        'stays, nothing is prefetched after it, and it fetches as prefetch', () async {
+      final all = segments();
+      final transport = ScriptedTransport(SimCDN(size: size));
+      final session = makeSession(transport, config: TestEngine.config.copyWith(prefetchVideoBytes: 2 * segmentLength));
+      addTearDown(session.close);
+      session
+        ..setSegments(TrackKind.video, all)
+        ..updatePlayhead(seconds: 14, rate: 1);
+      await read(session, all[7].range);
+      await waitUntil(
+          () => session.isCached(TrackKind.video, all[8].range) && session.isCached(TrackKind.video, all[9].range));
+      final seeks = session.seekCount;
+      final generation = session.seekGeneration(TrackKind.video);
+      for (final segment in [all[0], all[2]]) {
+        expect(await collect(session.read(TrackKind.video, segment.range, handBack: true)),
+            bytesOf(transport.cdn, segment.range));
+        expect(transport.ranges.where((range) => range.start == segment.range.start), hasLength(1),
+            reason: 'its head raced over no nodes, as a seek\'s is');
+      }
+      expect(session.seekCount, seeks);
+      expect(session.seekGeneration(TrackKind.video), generation);
+      expect(session.isCached(TrackKind.video, all[8].range), isTrue, reason: 'the prefetch ahead stays');
+      expect(session.isCached(TrackKind.video, all[9].range), isTrue);
+      await sleepMs(50);
+      expect(session.prefetchesRunning(TrackKind.video), 0);
+      for (final index in [1, 3, 4, 5, 6]) {
+        expect(transport.requestedBytes(all[index].range), 0, reason: 'segment $index');
+      }
+      await read(session, all[7].range);
+      expect(session.seekCount, seeks, reason: 'the player\'s last read is still segment 7');
+    });
+
+    test('handBack reads of one segment at once follow one download; the last to leave hands it back', () async {
+      final (session, transport, all) = slowSession();
+      addTearDown(session.close);
+      final first = session.read(TrackKind.video, all[1].range, handBack: true).listen((_) {}, onError: (Object _) {});
+      await waitUntil(() => session.mediaRequestCount == 1);
+      await sleepMs(100);
+      final second = session.read(TrackKind.video, all[1].range, handBack: true).listen((_) {}, onError: (Object _) {});
+      await sleepMs(100);
+      await first.cancel();
+      expect(session.prefetchesRunning(TrackKind.video), 0, reason: 'the other still reads it');
+      await sleepMs(100);
+      await second.cancel();
+      await waitUntil(() => session.readsRunning == 0);
+      expect(session.prefetchesRunning(TrackKind.video), 1, reason: 'handed back by the last to leave');
+      expect(await read(session, all[1].range), bytesOf(transport.cdn, all[1].range));
+      expect(transport.requestedBytes(all[1].range), segmentLength, reason: 'downloaded once');
+    });
+
+    test('a handBack read follows a prefetch another handBack read took over', () async {
+      final (session, transport, all) = await makeSlowPrefetchSession();
+      addTearDown(session.close);
+      final first = collect(session.read(TrackKind.video, all[1].range, handBack: true));
+      await waitUntil(() => session.mediaRequestCount == 2);
+      expect(session.prefetchesRunning(TrackKind.video), 0, reason: 'taken over');
+      await sleepMs(100);
+      final second = collect(session.read(TrackKind.video, all[1].range, handBack: true));
+      expect(await first, bytesOf(transport.cdn, all[1].range));
+      expect(await second, bytesOf(transport.cdn, all[1].range));
+      expect(transport.requestedBytes(all[1].range), segmentLength);
+    });
+
+    test('a handBack seek onto a prefetch still downloading fetches the rest under the download it hands back',
+        () async {
+      final all = segments();
+      final transport = ScriptedTransport(
+          SimCDN(size: size, behaviors: {slowNode: NodeBehavior(bytesPerSecond: segmentLength.toDouble())}));
+      final config = TestEngine.slowConfig.copyWith(
+        minChunkBytes: segmentLength,
+        prefetchVideoBytes: 3 * segmentLength,
+        seekHurriesPrefetch: true,
+        hurry: false,
+      );
+      final session = makeSession(transport, config: config, mode: CustomNodes([NodeAddress(slowNode)]));
+      addTearDown(session.close);
+      session.setSegments(TrackKind.video, all);
+      await read(session, all[0].range);
+      await waitUntil(() => session.prefetchesRunning(TrackKind.video) == 3);
+      await sleepMs(150);
+      // Segment 3 is a seek from segment 0; segments 1 and 2 are passed.
+      final reader = session.read(TrackKind.video, all[3].range, handBack: true).listen((_) {}, onError: (Object _) {});
+      await waitUntil(() => session.mediaRequestCount == 2);
+      await sleepMs(100);
+      await reader.cancel();
+      await waitUntil(() => session.readsRunning == 0);
+      expect(session.prefetchesRunning(TrackKind.video), 1, reason: 'the rest, handed back');
+      final asked = transport.requestedBytes(all[3].range);
+      expect(await read(session, all[3].range), bytesOf(transport.cdn, all[3].range));
+      expect(transport.requestedBytes(all[3].range), asked, reason: 'nothing of it asked for again');
+    });
+
+    test('readAside waits its turn at prefetch priority in the ordinary class', () async {
+      final transport = ScriptedTransport(SimCDN(size: size), open: false);
+      final session = makeSession(transport, config: TestEngine.config.copyWith(fixedConcurrency: 1));
+      addTearDown(session.close);
+      session.setSegments(TrackKind.video, segments());
+      final pool = session.context.pool;
+      final held = await pool.acquire(priority: 0, queueClass: QueueClass.ordinary);
+      final head = headOf(segments()[3]);
+      final aside = session.readAside(TrackKind.video, head);
+      final above = pool.acquire(priority: 11, queueClass: QueueClass.ordinary);
+      var belowGranted = false;
+      final below = pool.acquire(priority: 9, queueClass: QueueClass.ordinary).then((permit) {
+        belowGranted = true;
+        return permit;
+      });
+      held.release();
+      final abovePermit = await above;
+      expect(transport.ranges, isEmpty, reason: 'a higher priority in its class goes first');
+      abovePermit.release();
+      await waitUntil(() => transport.ranges.isNotEmpty);
+      expect(belowGranted, isFalse, reason: 'it goes before a lower one');
+      transport.open = true;
+      expect((await aside).bytes, bytesOf(transport.cdn, head));
+      (await below).release();
+      expect(transport.ranges, [head]);
+    });
+
+    test('readAside races no copies, and moves on to the next node when one fails', () async {
+      final nodes = [...NodeCatalog.overseas, slowNode];
+      final slow = SimCDN(size: size, behaviors: {for (final node in nodes) node: const NodeBehavior(firstByteMs: 150)});
+      final session = makeSession(slow);
+      addTearDown(session.close);
+      session.setSegments(TrackKind.video, segments());
+      final head = headOf(segments()[3]);
+      expect((await session.readAside(TrackKind.video, head)).bytes, bytesOf(slow, head));
+      expect(slow.requestCount, 1);
+
+      // Every node drops its connections for a while: the head is asked again, one node at a time.
+      final failing =
+          SimCDN(size: 1 << 20, behaviors: {for (final node in nodes) node: const NodeBehavior(failForMs: 300)});
+      final retried = makeSession(failing);
+      addTearDown(retried.close);
+      retried.setSegments(TrackKind.video, segments());
+      expect((await retried.readAside(TrackKind.video, head)).bytes, bytesOf(failing, head));
+      expect(failing.requestCount, greaterThan(1));
+      expect(failing.peakInflight, 1);
+    });
+
+    test('setIdle(false) wakes reads the idle window held', () async {
+      final s = makeSession(SimCDN(size: size), config: TestEngine.config.copyWith(prefetchAheadSeconds: 45));
+      addTearDown(s.close);
+      s
+        ..setSegments(TrackKind.video, segments())
+        ..updatePlayhead(seconds: 0, rate: 1)
+        ..setIdle(true);
+      final w = SessionFlatWindow(s);
+      expect(w.reaches(20), isFalse, reason: 'idle, 10 s');
+      var woke = false;
+      unawaited(w.moved.then((_) => woke = true));
+      s.setIdle(false);
+      await Future<void>.delayed(Duration.zero);
+      expect(woke, isTrue);
+      expect(w.reaches(20), isTrue);
+    });
+
+    test('SessionFlatWindow reaches from a read\'s jump until the session\'s playhead next moves', () async {
+      final s = makeSession(SimCDN(size: size), config: TestEngine.config.copyWith(prefetchAheadSeconds: 5));
+      addTearDown(s.close);
+      s.setSegments(TrackKind.video, segments());
+      final w = SessionFlatWindow(s);
+      expect(w.reaches(12), isFalse);
+      w.jumped(10);
+      expect(w.reaches(12), isTrue);
+      expect(w.reaches(15), isTrue);
+      expect(w.reaches(15.5), isFalse);
+      s.updatePlayhead(seconds: 0, rate: 1);
+      await Future<void>.delayed(Duration.zero);
+      expect(w.reaches(12), isFalse, reason: 'the reported playhead holds the reads again');
     });
   });
 }
