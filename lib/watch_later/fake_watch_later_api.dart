@@ -53,7 +53,6 @@ class FakeWatchLaterApi implements WatchLaterApi {
   /// open and the phone rig's. Titles and counts stay made up.
   static const demoOpens = [
     (bvid: 'BV17x411w7KC', aid: 170001),
-    (bvid: 'BV1GJ411x7h7', aid: 80433022),
     (bvid: 'BV13as367Ebh', aid: 117614407850785),
     (bvid: 'BV1bXsh6vE1m', aid: 117642509818637),
   ];

@@ -4,16 +4,15 @@ import 'package:bilifast/watch_later/watch_later_model.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test("the demo's first four rows are real videos with no part named, so 播放全部 plays on the PC", () {
+  test("the demo's first three rows are real videos with no part named, so 播放全部 plays on the PC", () {
     final rows = FakeWatchLaterApi.demo().items;
-    expect([for (final item in rows.take(5)) (item.bvid, item.cid)], [
+    expect([for (final item in rows.take(4)) (item.bvid, item.cid)], [
       ('BV17x411w7KC', 0),
-      ('BV1GJ411x7h7', 0),
       ('BV13as367Ebh', 0),
       ('BV1bXsh6vE1m', 0),
-      ('BV1later0005', 140000005),
+      ('BV1later0004', 140000004),
     ]);
-    for (final item in rows.take(4)) {
+    for (final item in rows.take(3)) {
       expect(bvidOf(item.aid), item.bvid, reason: 'aid and BV id name the same video');
       expect(WatchLaterModel.route(item).cid, isNull, reason: 'the page plays the part Bilibili picks');
     }
