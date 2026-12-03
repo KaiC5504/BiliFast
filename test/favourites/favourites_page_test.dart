@@ -493,6 +493,8 @@ void main() {
         [for (final item in queue.items) item.bvid],
         [for (var i = 0; i < (pages + 1) * 20 && i < 65; i++) bvidOf(7000 + i)],
       );
+      // No page took it over here, and its gap after a page is a timer.
+      queue.dispose();
     });
 
     testWidgets('a 已失效 row opens alone, and the others’ queue leaves it out', (tester) async {
