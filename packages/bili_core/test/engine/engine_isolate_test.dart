@@ -602,12 +602,106 @@ void main() {
         mediaHeaders: plain.mediaHeaders,
       )));
       expect(next.warm, (segmentBytes: PlaybackRequest.warmPrimeMaxBytes + 1024, primed: false));
+      await warmed.primed(next.token).timeout(const Duration(seconds: 2));
       await Future<void>.delayed(const Duration(milliseconds: 200));
       expect(named('prime'), isEmpty);
 
       warmed.promote(next.token, startSeconds: 0);
       expect(await _eventually(() => primed() == 2, seconds: 10), isTrue);
       expect(named('prime').every((event) => event.f['warm'] == null), isTrue, reason: 'primed as an ordinary playback');
+    });
+  });
+
+  // The controller's quality switch loads a second playback only once its start is in (PlaybackEngine.primed).
+  group('primed', () {
+    late IsolatePlaybackEngine primer;
+    late Completer<void> gate;
+    const closed = RipperError(RipperErrorKind.closed);
+
+    setUp(() async {
+      primer = await IsolatePlaybackEngine.start(
+        transportFactory: _ioTransport,
+        options: EngineOptions(
+          nodeMode:
+              CustomNodes([NodeAddress('127.0.0.1', port: first.port), NodeAddress('127.0.0.1', port: second.port)]),
+          policy: MediaURLPolicy.any,
+          config: const RipperConfig(fixedConcurrency: 8, pieceRounds: 2, firstByteTimeoutMs: 2000, primeStart: true),
+          statsInterval: const Duration(milliseconds: 200),
+        ),
+      );
+      // Headers pass; media requests wait until the test opens the gate.
+      first.mediaFrom = second.mediaFrom = video.index.end + 1;
+      gate = first.hold = second.hold = Completer<void>();
+    });
+
+    tearDown(() async {
+      if (!gate.isCompleted) gate.complete();
+      await primer.dispose();
+    });
+
+    PlaybackRequest at(double seconds, {PlaybackMode mode = PlaybackMode.btr}) {
+      final plain = request(mode);
+      return PlaybackRequest(choice: plain.choice, mode: mode, mediaHeaders: plain.mediaHeaders, startSeconds: seconds);
+    }
+
+    /// [future] is still waiting a moment from now.
+    Future<bool> pending(Future<void> future) async {
+      var ended = false;
+      unawaited(future.then((_) => ended = true, onError: (Object _) => ended = true));
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+      return !ended;
+    }
+
+    test('completes once both tracks\' start primes are in', () async {
+      final source = await primer.prepare(at(4.5));
+      final primed = primer.primed(source.token);
+      expect(await _eventually(() => first.mediaRequests + second.mediaRequests >= 2), isTrue);
+      expect(await pending(primed), isTrue, reason: 'the CDN holds both primes');
+      first.hold = second.hold = null;
+      gate.complete();
+      await primed.timeout(const Duration(seconds: 5));
+      bool done(LogEvent event) => event.msg == 'prime' && event.f['outcome'] == const LogString('done');
+      expect(await _eventually(() => log.events.where(done).length == 2), isTrue);
+    });
+
+    test('fails closed on a release before or during the wait, and for a token never prepared', () async {
+      await expectLater(primer.primed('unknown'), throwsA(closed));
+      final source = await primer.prepare(at(4.5));
+      final primed = primer.primed(source.token);
+      expect(await pending(primed), isTrue);
+      await primer.release(source.token);
+      await expectLater(primed.timeout(const Duration(seconds: 2)), throwsA(closed));
+      await expectLater(primer.primed(source.token), throwsA(closed));
+    });
+
+    test('completes at once with priming off, for 直连 and for a 离线缓存 part; released, they fail closed', () async {
+      final folder = Directory.systemTemp.createTempSync('primed_');
+      addTearDown(() => folder.deleteSync(recursive: true));
+      final videoPath = '${folder.path}${Platform.pathSeparator}v.m4s';
+      final audioPath = '${folder.path}${Platform.pathSeparator}a.m4s';
+      File(videoPath).writeAsBytesSync(video.bytes);
+      File(audioPath).writeAsBytesSync(audio.bytes);
+      final choice = request(PlaybackMode.btr).choice;
+
+      // The shared engine runs without primeStart; the gate holds every media request.
+      final sources = [
+        await engine.prepare(at(4.5)),
+        await engine.prepare(at(4.5, mode: PlaybackMode.direct)),
+        await engine.prepareLocal(LocalPlaybackRequest(
+          video: choice.video.withoutAddresses(),
+          audio: choice.audio.withoutAddresses(),
+          videoPath: videoPath,
+          audioPath: audioPath,
+        )),
+      ];
+      expect(sources.map((source) => source.mode), [PlaybackMode.btr, PlaybackMode.direct, PlaybackMode.local]);
+      for (final source in sources) {
+        await engine.primed(source.token).timeout(const Duration(seconds: 2));
+      }
+      for (final source in sources) {
+        await engine.release(source.token);
+        await expectLater(engine.primed(source.token), throwsA(closed), reason: source.mode.name);
+      }
     });
   });
 

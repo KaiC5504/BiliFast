@@ -293,6 +293,10 @@ final class RipperSession {
   /// Each track's latest hint, so a newer one can cancel it.
   final _hints = <TrackKind, _Key>{};
 
+  /// Each track's start from its latest [prime], until that download ends: what [primed] waits for. The download's
+  /// own end, not its bytes, so a segment the cache let go isn't held here.
+  final _primes = <TrackKind, Future<void>>{};
+
   /// Heads of seek reads still on their way, and the prefetch held back until they are in.
   int _bursting = 0;
   final _deferred = <TrackKind, MediaSegment>{};
@@ -468,7 +472,39 @@ final class RipperSession {
     // Playback starts here: deadlines and the look-ahead count from it until the player reports a position.
     _playhead = seconds;
     _start(track, segment, _FetchKind.prime);
+    _notePrime(track, (track, segment.range));
     if (_ctx.config.prefetchOnPrime) _schedulePrefetch(track, segment);
+  }
+
+  /// The download now fetching [key], the prime just started or one already under way (a warm prime its promotion
+  /// primes again), is [track]'s start; with none (cached, or a plain player read has it) there is nothing to wait for.
+  void _notePrime(TrackKind track, _Key key) {
+    final running = _inflight[key] ?? _owned[key];
+    if (running == null) {
+      _primes.remove(track);
+      return;
+    }
+    late final Future<void> ended;
+    ended = running.bytes.then<void>((_) {}, onError: (Object _) {}).whenComplete(() {
+      if (identical(_primes[track], ended)) _primes.remove(track);
+    });
+    _primes[track] = ended;
+  }
+
+  /// Completes once each track's start [prime] has ended: downloaded, failed, dropped (idle, covered, memory), or
+  /// downloaded under the read that took it over. At once with nothing primed. Throws [RipperError]
+  /// ([RipperErrorKind.closed]) once the session closes, also while it waits.
+  Future<void> primed() async {
+    if (_closed) throw const RipperError(RipperErrorKind.closed);
+    final waits = _primes.values.toList();
+    if (waits.isNotEmpty) {
+      try {
+        await _root.guard(Future.wait(waits));
+      } on CancelledException {
+        // The session closed.
+      }
+    }
+    if (_closed) throw const RipperError(RipperErrorKind.closed);
   }
 
   /// The user is about to seek to [seconds]: each track's segment there downloads as a seek read would, without
@@ -721,6 +757,7 @@ final class RipperSession {
     _cache.clear();
     _deferred.clear();
     _hints.clear();
+    _primes.clear();
     _owned.clear();
     final prefetches = _inflight.values.toList();
     _inflight.clear();

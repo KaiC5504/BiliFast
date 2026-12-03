@@ -912,7 +912,14 @@ final class _EngineHost {
     }
   }
 
-  Future<void> _primed(String token) async => throw UnimplementedError('primed');
+  /// 直连 and 离线缓存 prime nothing.
+  Future<void> _primed(String token) async {
+    if (_sessions[token] case final session?) {
+      await session.primed();
+    } else if (!_directTokens.contains(token) && !_localTokens.contains(token)) {
+      throw const RipperError(RipperErrorKind.closed);
+    }
+  }
 
   void _release(String token) {
     _router.unregister(token);
