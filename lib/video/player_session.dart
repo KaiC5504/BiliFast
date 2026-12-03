@@ -7,6 +7,7 @@ import '../player/bili_player.dart';
 import '../player/playback_clock.dart';
 import '../player_ui/player_notes.dart';
 import '../player_ui/player_readout.dart';
+import 'queue/play_queue.dart';
 
 enum LoopMode {
   single('单集循环'),
@@ -287,6 +288,12 @@ abstract interface class PlayerSession implements Listenable {
   Future<void> replay();
 
   void playEpisode(Episode episode);
+
+  /// The 收藏夹 or 稍后再看 the page plays through; null on a page opened from anywhere else.
+  PlayQueue? get queue;
+
+  /// Plays a video of the page's queue (a row of its sheet or of landscape's 选集, 296, 298).
+  void playQueued(QueueItem item);
 
   void playRelated(VideoCard card);
 

@@ -10756,3 +10756,6 @@ abstract final class ChapterPanelTheme {
   static const barsLead = 1.77;
   static const barsGap = 8.2;
 }
+
+/// The play queue's sheet, its folded bar and landscape's 选集 rows (296-298), measured in px / 3.
+abstract final class QueueTheme {}

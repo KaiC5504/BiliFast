@@ -23,6 +23,7 @@ import '../shared/image_disk_cache.dart';
 import '../shared/remote_image.dart' show secureImageUrl;
 import 'player_prefs.dart';
 import 'player_session.dart';
+import 'queue/play_queue.dart';
 
 /// Plays another part or video on the same playback: PagePlayback opens it, so its watch reports stay right.
 /// [followed] when it follows the one that just ended on its own, with nobody asking.
@@ -1143,6 +1144,15 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
     if (episode.current) return;
     _setEnded(false);
     _open(episode.bvid, cid: episode.cid);
+  }
+
+  @override
+  PlayQueue? get queue => null;
+
+  @override
+  void playQueued(QueueItem item) {
+    _setEnded(false);
+    _open(item.bvid, cid: item.cid);
   }
 
   @override

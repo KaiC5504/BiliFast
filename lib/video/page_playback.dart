@@ -13,6 +13,7 @@ import '../playback/playback_controller.dart';
 import 'page_session.dart';
 import 'pip_keeper.dart';
 import 'player_session.dart';
+import 'queue/play_queue.dart';
 import 'story/page_story_feed.dart';
 import 'story/story_feed.dart';
 import 'video_route.dart';
@@ -71,6 +72,7 @@ class PagePlayback extends ChangeNotifier implements KeptPlayback {
        _title = route.title,
        _source = route.source,
        _relatedStory = route.relatedStory,
+       queue = route.queue,
        offline = route.offline;
 
   /// How far ahead AVPlayer buffers: a page's playback as the player's default, a muted card less, a covered page
@@ -114,6 +116,9 @@ class PagePlayback extends ChangeNotifier implements KeptPlayback {
   /// The route's list from the 竖屏 sheet's 相关视频, which the page brought back by the small window opens on again
   /// ([_reopenStory]).
   final RelatedStory? _relatedStory;
+
+  /// The route's 收藏夹 or 稍后再看, which it plays on through; kept for the page the small window brings back.
+  final PlayQueue? queue;
 
   /// Its page left from 竖屏 ([detach]).
   bool _leftInStory = false;

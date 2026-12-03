@@ -160,7 +160,7 @@ void main() {
     expect(rig.visible(tester), isNotEmpty);
     expect(painter(), same(first), reason: 'frames only repaint');
 
-    rig.store.update(rig.store.value.copyWith(speed: 4, area: 1, scale: 1.2));
+    rig.store.update(rig.store.value.copyWith(speed: 4, area: 1, scale: 1.2, scaleLandscape: 1.2, scaleVertical: 1.2));
     await rig.run(tester, 0.5);
     expect(rig.state(tester).options, rig.store.value.display(presentation: Presentation.landscape));
     expect(painter(), same(first), reason: 'the scene takes these on its next step');
@@ -276,7 +276,7 @@ void main() {
     await rig.run(tester, 4);
     final before = rig.rects(tester);
 
-    rig.store.update(rig.store.value.copyWith(scale: 1.5));
+    rig.store.update(rig.store.value.copyWith(scale: 1.5, scaleLandscape: 1.5, scaleVertical: 1.5));
     await rig.run(tester, 1 / 120);
     final bigger = rig.rects(tester);
     expect(bigger, isNotEmpty, reason: 'not cleared');
@@ -316,7 +316,7 @@ void main() {
       final before = rig.visible(tester).map((shown) => shown.text).toSet();
       expect(before.length, greaterThan(15));
 
-      rig.store.update(rig.store.value.copyWith(scale: scale));
+      rig.store.update(rig.store.value.copyWith(scale: scale, scaleLandscape: scale, scaleVertical: scale));
       await rig.run(tester, 0.5);
       final after = rig.visible(tester);
       expect(after.map((shown) => shown.text).toSet(), before);
@@ -407,7 +407,7 @@ void main() {
     await show(Presentation.landscape);
     expect(options(), store.value.display(presentation: Presentation.landscape));
 
-    store.update(store.value.copyWith(scale: 1.3));
+    store.update(store.value.copyWith(scale: 1.3, scaleLandscape: 1.3, scaleVertical: 1.3));
     await tester.pump();
     expect(options().scale, 1.3);
   });

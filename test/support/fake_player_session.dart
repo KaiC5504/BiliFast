@@ -7,6 +7,7 @@ import 'package:bilifast/player_ui/player_notes.dart';
 import 'package:bilifast/player_ui/player_readout.dart';
 import 'package:bilifast/shared/theme.dart' show LivePlayerTheme;
 import 'package:bilifast/video/player_session.dart';
+import 'package:bilifast/video/queue/play_queue.dart';
 import 'package:flutter/foundation.dart';
 
 import 'fake_player.dart';
@@ -337,6 +338,12 @@ class FakePlayerSession extends ChangeNotifier implements PlayerSession {
 
   @override
   void playEpisode(Episode episode) => calls.add('playEpisode ${episode.bvid} ${episode.cid}');
+
+  @override
+  PlayQueue? queue;
+
+  @override
+  void playQueued(QueueItem item) => calls.add('playQueued ${item.bvid}');
 
   @override
   void playRelated(VideoCard card) => calls.add('playRelated ${card.bvid}');

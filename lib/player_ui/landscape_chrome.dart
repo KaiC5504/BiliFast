@@ -327,7 +327,7 @@ class LandscapeChrome extends StatelessWidget {
                     pauseGap: BiliMetrics.chromePauseGap,
                     pauseHeight: BiliMetrics.chromePauseShare,
                   ),
-                  if (next != null || session.episodes.isNotEmpty) ...[
+                  if (next != null || session.episodes.isNotEmpty || session.queue != null) ...[
                     const SizedBox(width: BiliMetrics.landscapeDanmakuLead),
                     _NextButton(
                       onTap: next == null ? null : _touch(() => session.playEpisode(next)),
@@ -362,7 +362,7 @@ class LandscapeChrome extends StatelessWidget {
                   ] else
                     const Expanded(child: SizedBox.shrink()),
                   const SizedBox(width: BiliMetrics.chromeSpeedGap),
-                  if (session.episodes.isNotEmpty) ...[
+                  if (session.episodes.isNotEmpty || session.queue != null) ...[
                     _TextButton(
                       key: const ValueKey('landscape-episodes'),
                       label: '选集',
