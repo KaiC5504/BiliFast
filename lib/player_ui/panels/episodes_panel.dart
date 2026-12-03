@@ -80,11 +80,7 @@ class _EpisodesPanelState extends State<EpisodesPanel> {
   Widget build(BuildContext context) {
     if (widget.light) return _light();
     return switch (widget.session.queue) {
-      final queue? => _QueueList(
-        queue: queue,
-        current: _current,
-        onChoose: (item) => _chooseQueued(queue, item),
-      ),
+      final queue? => _QueueList(queue: queue, current: _current, onChoose: (item) => _chooseQueued(queue, item)),
       null => _dark(),
     };
   }

@@ -77,11 +77,7 @@ class QueueRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final meta = TextStyle(
-      fontSize: BiliMetrics.sheetMetaText,
-      height: BiliMetrics.sheetLineHeight,
-      color: inks.meta,
-    );
+    final meta = TextStyle(fontSize: BiliMetrics.sheetMetaText, height: BiliMetrics.sheetLineHeight, color: inks.meta);
     final titleStyle = TextStyle(
       fontSize: BiliMetrics.sheetEpisodeTitleText,
       height: BiliMetrics.sheetEpisodeTitleLine / BiliMetrics.sheetEpisodeTitleText,
@@ -100,10 +96,7 @@ class QueueRow extends StatelessWidget {
           padding: const EdgeInsets.only(top: BiliMetrics.sheetRowPad),
           decoration: BoxDecoration(
             border: Border(
-              top: BorderSide(
-                color: divider ? inks.rule : const Color(0x00000000),
-                width: BiliMetrics.panelHairline,
-              ),
+              top: BorderSide(color: divider ? inks.rule : const Color(0x00000000), width: BiliMetrics.panelHairline),
             ),
           ),
           child: Stack(
@@ -275,10 +268,10 @@ class _QueueCover extends StatelessWidget {
               Positioned(
                 right: BiliMetrics.sheetBadgeInsetX,
                 bottom: BiliMetrics.sheetBadgeInsetY,
-                height: BiliMetrics.sheetBadgeHeight,
+                height: QueueTheme.badgeHeight,
                 child: Container(
                   alignment: Alignment.center,
-                  padding: const EdgeInsets.symmetric(horizontal: BiliMetrics.sheetBadgePad),
+                  padding: const EdgeInsets.symmetric(horizontal: QueueTheme.badgePad),
                   decoration: BoxDecoration(
                     color: BiliColors.coverShade,
                     borderRadius: BorderRadius.circular(BiliMetrics.sheetBadgeRadius),

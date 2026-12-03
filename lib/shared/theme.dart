@@ -10777,7 +10777,7 @@ abstract final class QueueTheme {
   static const buttonCentre = 41.0;
   static Color get buttonFill => BiliColors.sheetCloseFill;
   static const foldGlyph = Size(12, 19 / 3);
-  static const foldStroke = 1.3;
+  static const foldStroke = 1.1;
 
   /// A 收藏夹's count and 创建者 lines, which scroll away under the title row and float back on a scroll down (305):
   /// 48 tall, 12 pt #9499A0 lines centred 6 and 27 into it, 👍 (`ic_hand_thumbsup_line`, 14 pt wide) in a disc as ⌄'s,
@@ -10830,6 +10830,10 @@ abstract final class QueueTheme {
   static const barsHeight = IntroListTheme.barsHeight * (14 / 3) / IntroListTheme.barStep;
   static const barsGap = 3.7;
 
+  /// The duration's badge is taller and tighter than the other sheets' (296, 298: 47.5 px over 10 pt digits).
+  static const badgeHeight = 47.5 / 3;
+  static const badgePad = 1.75;
+
   /// What of the video has been watched, a 2 pt line along the cover's bottom over a half-black track (296).
   static const progressHeight = 2.0;
   static Color get progress => tone(0xFFFD6598, 0xFFD44E7D);
@@ -10857,13 +10861,15 @@ abstract final class QueueTheme {
   static const handOver = 0.12;
 
   /// The folded bar (297): a white card 12 in from each side, 48 tall over the home indicator, 12 pt corners, a soft
-  /// shadow; the name 16 pt 12 in, the moving bars, `N个视频` 12 pt #9499A0 and ⌃ (15.33 × 7.67) ending 14.33 in.
+  /// shadow; the name 15 pt 12 in (its caps 10.33 tall), the moving bars, `N个视频` 12 pt #9499A0 and ⌃ (15.33 × 7.67)
+  /// ending 14.33 in, the row centred a point above the card's middle.
   static const barHeight = 48.0;
   static const barInset = 12.0;
   static const barRadius = 12.0;
   static const barShadow = Color(0x14000000);
   static const barShadowBlur = 24.0;
-  static const barTitleText = 16.0;
+  static const barRise = 1.0;
+  static const barTitleText = 15.0;
   static const barTitleLead = 12.0;
   static const barCountText = 12.0;
   static const barBarsGap = 4.8;

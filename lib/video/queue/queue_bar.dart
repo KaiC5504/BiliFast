@@ -43,7 +43,6 @@ class QueueBar extends StatelessWidget {
           onVerticalDragStart: (_) => onDragStart(),
           onVerticalDragUpdate: (details) => onDrag(details.delta.dy),
           onVerticalDragEnd: (details) => onDragEnd(details.primaryVelocity ?? 0),
-          onVerticalDragCancel: () => onDragEnd(0),
           child: DecoratedBox(
             decoration: BoxDecoration(
               color: QueueTheme.fill,
@@ -51,16 +50,15 @@ class QueueBar extends StatelessWidget {
               boxShadow: const [BoxShadow(color: QueueTheme.barShadow, blurRadius: QueueTheme.barShadowBlur)],
             ),
             child: Padding(
-              padding: const EdgeInsets.only(left: QueueTheme.barTitleLead, right: QueueTheme.barChevronRight),
+              padding: const EdgeInsets.only(
+                left: QueueTheme.barTitleLead,
+                right: QueueTheme.barChevronRight,
+                bottom: 2 * QueueTheme.barRise,
+              ),
               child: Row(
                 children: [
                   Expanded(
-                    child: Text(
-                      queue.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: title,
-                    ),
+                    child: Text(queue.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: title),
                   ),
                   if (queue.playing != null) ...[
                     // The bars draw 30 frames a second, and the page under the bar none.

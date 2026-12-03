@@ -62,7 +62,13 @@ void main() {
         home: Material(
           child: Stack(
             children: [
-              const Positioned(left: 0, right: 0, top: 0, height: _top, child: ColoredBox(color: Colors.black)),
+              const Positioned(
+                left: 0,
+                right: 0,
+                top: 0,
+                height: _top,
+                child: ColoredBox(color: Colors.black),
+              ),
               Positioned.fill(
                 child: QueueSheetLayer(queue: queue, controller: sheet, top: _top, onPlay: played.add),
               ),
@@ -82,7 +88,8 @@ void main() {
   }
 
   double sheetTop(WidgetTester tester) => tester.getTopLeft(find.byKey(const ValueKey('queue-sheet'))).dy;
-  bool sheetShown(WidgetTester tester) => find.byKey(const ValueKey('queue-sheet-title')).hitTestable().evaluate().isNotEmpty;
+  bool sheetShown(WidgetTester tester) =>
+      find.byKey(const ValueKey('queue-sheet-title')).hitTestable().evaluate().isNotEmpty;
   bool barShown(WidgetTester tester) => find.byKey(const ValueKey('queue-bar')).hitTestable().evaluate().isNotEmpty;
 
   testWidgets('296: the sheet rises to the player\'s bottom with the folder, its count, 创建者, 选集 and the rows', (
@@ -220,9 +227,15 @@ void main() {
     final list = find.byKey(const ValueKey('queue-sheet-list'));
     await tester.drag(list, const Offset(0, -400));
     await tester.pumpAndSettle();
-    final scrolled = tester.state<ScrollableState>(find.descendant(of: list, matching: find.byType(Scrollable))).position;
+    final scrolled = tester
+        .state<ScrollableState>(find.descendant(of: list, matching: find.byType(Scrollable)))
+        .position;
     expect(scrolled.pixels, greaterThan(300));
-    expect(find.byKey(const ValueKey('queue-sheet-info')).hitTestable(), findsNothing, reason: 'the count scrolled away');
+    expect(
+      find.byKey(const ValueKey('queue-sheet-info')).hitTestable(),
+      findsNothing,
+      reason: 'the count scrolled away',
+    );
     expect(find.text('选集').hitTestable(), findsOneWidget, reason: '选集 stays');
 
     await tester.timedDrag(list, const Offset(0, 120), const Duration(milliseconds: 600));
@@ -367,13 +380,19 @@ void main() {
       playing: 'BV2',
     );
     await show(tester, queue);
-    Finder line(String bvid) =>
-        find.descendant(of: find.byKey(ValueKey('queue-row-$bvid')), matching: find.byKey(const ValueKey('queue-row-progress')));
+    Finder line(String bvid) => find.descendant(
+      of: find.byKey(ValueKey('queue-row-$bvid')),
+      matching: find.byKey(const ValueKey('queue-row-progress')),
+    );
     expect(line('BV1'), findsOneWidget);
     expect(line('BV2'), findsNothing);
-    final half = tester.widget<FractionallySizedBox>(find.descendant(of: line('BV1'), matching: find.byType(FractionallySizedBox)));
+    final half = tester.widget<FractionallySizedBox>(
+      find.descendant(of: line('BV1'), matching: find.byType(FractionallySizedBox)),
+    );
     expect(half.widthFactor, 0.5);
-    final whole = tester.widget<FractionallySizedBox>(find.descendant(of: line('BV3'), matching: find.byType(FractionallySizedBox)));
+    final whole = tester.widget<FractionallySizedBox>(
+      find.descendant(of: line('BV3'), matching: find.byType(FractionallySizedBox)),
+    );
     expect(whole.widthFactor, 1);
   });
 

@@ -222,7 +222,10 @@ class _QueueSheetLayerState extends State<QueueSheetLayer> with SingleTickerProv
                     top: top,
                     bottom: 0,
                     child: IgnorePointer(
-                      child: Opacity(opacity: dim, child: const ColoredBox(color: QueueTheme.dim)),
+                      child: Opacity(
+                        opacity: dim,
+                        child: const ColoredBox(color: QueueTheme.dim),
+                      ),
                     ),
                   ),
                 Positioned(
@@ -435,28 +438,27 @@ class _QueueSheetState extends State<_QueueSheet> {
                                 snapMode: FloatingHeaderSnapMode.scroll,
                                 child: _Info(queue: queue, onLike: _notYet),
                               ),
-                              PinnedHeaderSliver(child: _Section(order: queue.order, onOrder: _turnOrder)),
+                              PinnedHeaderSliver(
+                                child: _Section(order: queue.order, onOrder: _turnOrder),
+                              ),
                             ],
                             SliverFixedExtentList(
                               itemExtent: QueueTheme.rowExtent,
-                              delegate: SliverChildBuilderDelegate(
-                                (context, index) {
-                                  final item = items[index];
-                                  final now = item.bvid == playing;
-                                  return QueueRow(
-                                    key: ValueKey('queue-row-${item.bvid}'),
-                                    item: item,
-                                    playing: now,
-                                    divider: index > 0,
-                                    inks: inks,
-                                    onTap: () {
-                                      if (!now) widget.onPlay(item);
-                                    },
-                                    onMore: _notYet,
-                                  );
-                                },
-                                childCount: items.length,
-                              ),
+                              delegate: SliverChildBuilderDelegate((context, index) {
+                                final item = items[index];
+                                final now = item.bvid == playing;
+                                return QueueRow(
+                                  key: ValueKey('queue-row-${item.bvid}'),
+                                  item: item,
+                                  playing: now,
+                                  divider: index > 0,
+                                  inks: inks,
+                                  onTap: () {
+                                    if (!now) widget.onPlay(item);
+                                  },
+                                  onMore: _notYet,
+                                );
+                              }, childCount: items.length),
                             ),
                             SliverToBoxAdapter(
                               child: QueueFooter(
@@ -641,7 +643,10 @@ class _Info extends StatelessWidget {
       color: QueueTheme.fill,
       child: Stack(
         children: [
-          _centred(centre: QueueTheme.countCentre, child: Text('${queue.total}个视频', style: style)),
+          _centred(
+            centre: QueueTheme.countCentre,
+            child: Text('${queue.total}个视频', style: style),
+          ),
           if (creator != null && creator.isNotEmpty)
             _centred(
               centre: QueueTheme.creatorCentre,
