@@ -2,6 +2,7 @@ import 'package:bili_core/api.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../app/app_scope.dart';
+import '../../shared/sideways_pager.dart';
 import '../../shared/theme.dart';
 import '../../shared/toast.dart';
 import '../room/live_overlays.dart';
@@ -165,7 +166,7 @@ class _LiveRankSheetState extends State<LiveRankSheet> with SingleTickerProvider
             ],
           );
         },
-        child: PageView(
+        child: SidewaysPager(
           controller: _pages,
           children: [
             RankAudiencePage(

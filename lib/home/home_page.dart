@@ -21,6 +21,7 @@ import '../search/results/video_row.dart' show searchLogReason;
 import '../search/search_page.dart';
 import '../shared/loading_tv.dart';
 import '../shared/release_refresh.dart';
+import '../shared/sideways_pager.dart';
 import '../shared/theme.dart';
 import '../shared/toast.dart';
 import '../skin/skin.dart';
@@ -479,8 +480,8 @@ class _HomePageState extends State<HomePage> {
                       ? feed
                       : NotificationListener<ScrollNotification>(
                           onNotification: _headerReveal.onScroll,
-                          child: PageView(
-                          key: const ValueKey('home-pages'),
+                          child: SidewaysPager(
+                          viewKey: const ValueKey('home-pages'),
                           controller: _pages,
                           // Nothing lies left of 直播 or right of 热门 to bounce into.
                           physics: const ClampingScrollPhysics(),

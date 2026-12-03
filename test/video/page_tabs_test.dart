@@ -228,6 +228,119 @@ void main() {
       expect(underline(tester).left, closeTo(start.left, 0.01));
     });
 
+    testWidgets('an upward flick that starts on a slant scrolls 评论 and leaves the pager where it is', (tester) async {
+      await host(tester, page(comments: scrolling('评论')));
+      tabs.select(PageTab.comments, animate: false);
+      await settle(tester);
+      for (final lean in const [20.0, -20.0]) {
+        final before = tabs.offsetOf(PageTab.comments);
+        final gesture = await tester.startGesture(const Offset(220, 700));
+        // A thumb's arc: the first stretch runs more sideways than up.
+        await gesture.moveBy(Offset(lean, -12));
+        await tester.pump(const Duration(milliseconds: 16));
+        for (var i = 0; i < 8; i++) {
+          await gesture.moveBy(Offset(lean / 10, -25));
+          await tester.pump(const Duration(milliseconds: 16));
+          expect(tabs.position, 1, reason: 'lean $lean, step $i');
+        }
+        await gesture.up();
+        await settle(tester);
+        expect(tabs.selected, PageTab.comments);
+        expect(tabs.offsetOf(PageTab.comments), greaterThan(before + 150), reason: 'lean $lean');
+      }
+    });
+
+    testWidgets('a drag steeper than one up for two across is the list\'s; a flatter one turns the pager', (
+      tester,
+    ) async {
+      await host(tester, page(comments: scrolling('评论')));
+      tabs.select(PageTab.comments, animate: false);
+      await settle(tester);
+      var gesture = await tester.startGesture(const Offset(220, 700));
+      for (var i = 0; i < 10; i++) {
+        await gesture.moveBy(const Offset(10, -8));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(tabs.position, 1);
+      expect(tabs.offsetOf(PageTab.comments), greaterThan(40));
+      await gesture.up();
+      await settle(tester);
+
+      final offset = tabs.offsetOf(PageTab.comments);
+      gesture = await tester.startGesture(const Offset(220, 700));
+      for (var i = 0; i < 10; i++) {
+        await gesture.moveBy(const Offset(10, -4));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(tabs.position, lessThan(0.9));
+      expect(tabs.offsetOf(PageTab.comments), offset);
+      await gesture.up();
+      await settle(tester);
+    });
+
+    testWidgets('where nothing scrolls, an upright drag still doesn\'t turn the pager', (tester) async {
+      await host(tester, page());
+      tabs.select(PageTab.comments, animate: false);
+      await settle(tester);
+      final gesture = await tester.startGesture(const Offset(220, 700));
+      for (var i = 0; i < 10; i++) {
+        await gesture.moveBy(const Offset(8, -25));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(tabs.position, 1);
+      await gesture.up();
+      await settle(tester);
+      expect(tabs.selected, PageTab.comments);
+    });
+
+    testWidgets('an upward swipe while the pager is still sliding to 评论 scrolls 评论, and the slide lands', (
+      tester,
+    ) async {
+      await host(tester, page(comments: scrolling('评论')));
+      final swipe = await tester.startGesture(const Offset(400, 600));
+      for (var i = 0; i < 10; i++) {
+        await swipe.moveBy(const Offset(-30, 0));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await swipe.up();
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(tabs.position, inExclusiveRange(0.5, 0.95), reason: 'still on its way');
+
+      // 评论 has come in over the right of the screen by now.
+      final touched = tabs.position;
+      final scroll = await tester.startGesture(const Offset(400, 700));
+      for (var i = 0; i < 8; i++) {
+        await scroll.moveBy(const Offset(0, -25));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(tabs.offsetOf(PageTab.comments), greaterThan(100));
+      expect(tabs.position, greaterThan(touched + 0.05), reason: 'the slide went on under the finger');
+      await scroll.up();
+      await tester.pumpAndSettle();
+      expect(tabs.selected, PageTab.comments);
+      expect(tabs.position, 1);
+    });
+
+    testWidgets('a sideways drag while the pager slides takes the page from where it is', (tester) async {
+      await host(tester, page(comments: scrolling('评论')));
+      final swipe = await tester.startGesture(const Offset(400, 600));
+      for (var i = 0; i < 10; i++) {
+        await swipe.moveBy(const Offset(-30, 0));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await swipe.up();
+      await tester.pump(const Duration(milliseconds: 16));
+      final back = await tester.startGesture(const Offset(200, 600));
+      for (var i = 0; i < 12; i++) {
+        await back.moveBy(const Offset(30, 0));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(tabs.position, lessThan(0.3));
+      await back.up();
+      await tester.pumpAndSettle();
+      expect(tabs.selected, PageTab.intro);
+    });
+
     testWidgets('a kept tab out of sight stops its tickers; both run during a swipe', (tester) async {
       await host(tester, page(comments: scrolling('评论')));
       bool ticking(String text) => TickerMode.valuesOf(tester.element(find.text(text, skipOffstage: false))).enabled;

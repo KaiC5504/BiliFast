@@ -13,6 +13,7 @@ import '../app/app_scope.dart';
 import '../dynamic/following/following_glyphs.dart' show FollowingBackPainter;
 import '../dynamic/following/following_page.dart' show FollowingBarLook, followingStyle;
 import '../search/search_glyphs.dart';
+import '../shared/sideways_pager.dart';
 import '../shared/theme.dart';
 import '../shared/toast.dart';
 import '../skin/skin.dart';
@@ -371,8 +372,8 @@ class _FriendsPageState extends State<FriendsPage> {
     );
   }
 
-  Widget _tabs() => PageView(
-    key: const ValueKey('friends-pager'),
+  Widget _tabs() => SidewaysPager(
+    viewKey: const ValueKey('friends-pager'),
     controller: _pager,
     // No bounce past either tab, as the video page's pager.
     physics: const PageScrollPhysics(parent: ClampingScrollPhysics()),
