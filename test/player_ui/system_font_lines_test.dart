@@ -289,7 +289,8 @@ void main() {
       ),
     );
     final bar = tester.getRect(find.byType(SeekBar));
-    final gesture = await tester.startGesture(bar.centerLeft + const Offset(30, 0));
+    // On the TV at 0:00, which holds the bar at touch-down.
+    final gesture = await tester.startGesture(bar.centerLeft + const Offset(BiliMetrics.thumbWidth / 2, 0));
     await gesture.moveBy(const Offset(4, 0));
     await tester.pumpAndSettle();
     _expectChineseLines(tester, find.text('OP 开场 Part 1'));

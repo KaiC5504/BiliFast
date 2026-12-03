@@ -522,12 +522,30 @@ void main() {
     rig.session.duration.value = 100;
     await rig.mount(tester);
 
+    // The dot at 0:00 is in the edge swipe's strip: the finger lands away from it and jumps first.
     await tester.dragFrom(centre(tester, 'vertical-bar'), const Offset(-80, 0));
     await tester.pumpAndSettle();
-    expect(rig.session.calls.first, 'wantSeekFrames', reason: 'the hold asks for the preview\'s frames');
-    expect(rig.session.calls[1], startsWith('scrub'));
+    expect(rig.session.calls.first, startsWith('scrub'), reason: 'the jump');
+    expect(rig.session.calls[1], 'wantSeekFrames', reason: 'the drag\'s hold asks for the preview\'s frames');
+    expect(rig.session.calls[2], startsWith('scrub'));
     expect(rig.session.calls.last, startsWith('commitSeek'));
     expect(rig.chrome.shows, 1);
+  });
+
+  testWidgets('a tap on the bar away from the dot jumps there and seeks as it lifts, holding nothing (302)', (
+    tester,
+  ) async {
+    final rig = Rig();
+    rig.session.duration.value = 100;
+    await rig.mount(tester);
+
+    final bar = tester.getRect(find.byKey(const ValueKey('vertical-bar')));
+    final finger = await tester.startGesture(bar.centerLeft + Offset(bar.width * 0.4, 0));
+    await tester.pump();
+    expect(rig.session.calls.single, 'scrub 40.0');
+    await finger.up();
+    await tester.pumpAndSettle();
+    expect(rig.session.calls, ['scrub 40.0', 'commitSeek 40.0'], reason: 'no hold, so no preview');
   });
 
   group("the left edge's strip is the edge swipe's, under the top row", () {
