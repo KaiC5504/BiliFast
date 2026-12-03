@@ -126,10 +126,11 @@ void main() {
   /// The step's wait for the playhead; the URL refresh's is minutes away.
   FakeTimer? stepTimer() => timers.active.where((timer) => timer.delay < const Duration(minutes: 1)).singleOrNull;
 
-  /// The playhead at [seconds], and the step's wait checking it.
+  /// The playhead at [seconds]: a reading at or past the step's second switches by itself, an earlier one when the
+  /// step's wait fires.
   Future<void> reach(double seconds) async {
     at(seconds);
-    stepTimer()!.fire();
+    stepTimer()?.fire();
     await settle();
   }
 
@@ -215,7 +216,7 @@ void main() {
     expect(lines('fast cap step dropped'), isEmpty);
   });
 
-  test('back to 1.0X: the 1080P60 file plays on at 1.0 while 4K is readied 4 s ahead, then one held load of its '
+  test('back to 1.0X: the 1080P60 file plays on at 1.0 while 4K is readied 8 s ahead, then one held load of its '
       'playlists there', () async {
     final controller = await capped();
     final primed = engine.primeGates['tok3'] = Completer<void>();
@@ -225,19 +226,19 @@ void main() {
     expect(player.calls, ['rate 1.0'], reason: 'the file takes the rate; nothing goes back to its playlists');
     expect(controller.playerRate, 1.0);
     expect(preparedQualities(), [120, 116, 120]);
-    expect(engine.prepared.last.startSeconds, 54);
+    expect(engine.prepared.last.startSeconds, 58, reason: 'twice the lead going down');
     expect(engine.primedAsked.last, 'tok3');
     expect(controller.playing!.quality, 116);
 
     primed.complete();
     await settle();
     expect(player.calls, ['rate 1.0']);
-    expect(stepTimer()!.delay, const Duration(seconds: 4));
+    expect(stepTimer()!.delay, const Duration(seconds: 8));
 
-    await reach(54);
+    await reach(58);
     expect(player.calls, ['rate 1.0', master('tok3')]);
     expect(player.loaded!.holdFrame, isTrue);
-    expect(player.loaded!.startSeconds, closeTo(54, 1e-9));
+    expect(player.loaded!.startSeconds, closeTo(58, 1e-9));
     expect(player.loaded!.autoplay, isTrue);
     expect(engine.released, ['tok1', 'tok2']);
     expect(engine.fastAsked, ['tok2'], reason: 'the 4K token is never asked for a file');
@@ -247,7 +248,7 @@ void main() {
     expect(lines('fast cap step').last, {
       'from': 116,
       'to': 120,
-      'at': 54.0,
+      'at': 58.0,
       'prepareMs': 0,
       'primedMs': 0,
       'waitedMs': 3000,
@@ -261,8 +262,8 @@ void main() {
     await settle();
     expect(player.calls, ['rate 2.0']);
     expect(engine.prepared.last.choice.video.id, 120);
-    expect(engine.prepared.last.startSeconds, 58, reason: '4 s of the playhead at 2.0');
-    await reach(58);
+    expect(engine.prepared.last.startSeconds, 66, reason: 'twice 4 s of the playhead at 2.0 going down');
+    await reach(66);
     expect(player.loaded!.master, FakeEngine.masterOf('tok3'));
     expect(controller.playing!.quality, 120);
   });
@@ -315,7 +316,7 @@ void main() {
       playing();
       await controller.setRate(1.0);
       await settle();
-      await reach(54);
+      await reach(58);
       expect(player.loaded!.master, FakeEngine.masterOf('tok3'));
       expect(controller.playing!.quality, qn);
       expect(controller.selectedQuality, qn);
@@ -429,6 +430,39 @@ void main() {
       expect(stepTimer(), isNull);
     });
 
+    test('a reading at its second switches before its timer would: a held 2× moves the playhead faster', () async {
+      final controller = await capped();
+      await controller.setRate(1.0);
+      await settle();
+      expect(stepTimer()!.delay, const Duration(seconds: 8));
+      at(58);
+      await settle();
+      expect(player.loaded!.master, FakeEngine.masterOf('tok3'));
+      expect(stepTimer(), isNull);
+    });
+
+    test('its wait re-arms no sooner than 100 ms', () async {
+      final controller = await capped();
+      await controller.setRate(1.0);
+      await settle();
+      at(57.99);
+      stepTimer()!.fire();
+      await settle();
+      expect(stepTimer()!.delay, const Duration(milliseconds: 100));
+    });
+
+    test('a server restarted before the switch: dropped, and readied again on the new listener', () async {
+      final controller = await capped();
+      await controller.setRate(1.0);
+      await settle();
+      engine.serverGeneration++;
+      await reach(58);
+      expect(lines('fast cap step dropped').last['why'], 'restarted');
+      expect(engine.released, contains('tok3'));
+      expect(preparedQualities(), [120, 116, 120, 120]);
+      expect(player.loaded!.master, FakeEngine.fastOf('tok2'), reason: 'the file plays on');
+    });
+
     test('the rate back to 2.0 or below before the switch: dropped and released, 4K plays on at the new rate',
         () async {
       final controller = await playingAt();
@@ -486,14 +520,14 @@ void main() {
       final controller = await capped();
       await controller.setRate(1.5);
       await settle();
-      expect(engine.prepared.last.startSeconds, 56, reason: '4 s of the playhead at 1.5');
-      expect(stepTimer()!.delay, const Duration(seconds: 4));
+      expect(engine.prepared.last.startSeconds, 62, reason: 'twice 4 s of the playhead at 1.5 going down');
+      expect(stepTimer()!.delay, const Duration(seconds: 8));
       await controller.setRate(1.0);
       await settle();
-      expect(stepTimer()!.delay, const Duration(seconds: 6), reason: 'the 6 s left, at 1.0');
+      expect(stepTimer()!.delay, const Duration(seconds: 12), reason: 'the 12 s left, at 1.0');
       expect(player.calls, ['rate 1.5', 'rate 1.0']);
       expect(engine.prepared, hasLength(3));
-      await reach(56);
+      await reach(62);
       expect(player.loaded!.master, FakeEngine.masterOf('tok3'));
     });
 
@@ -752,7 +786,7 @@ void main() {
       await session.setRate(1.0);
       await settle();
       expect(session.playingQuality, 116);
-      await reach(52);
+      await reach(56);
       expect(session.playingQuality, 120);
       expect(prefs.quality, 120);
     });

@@ -588,6 +588,19 @@ void main() {
     newer.close();
   });
 
+  test('followAgain hands the shared count back to the playing session when a newer one closes first', () {
+    final auto = AutoConcurrency();
+    final playing = makeSession(SimCDN(size: 1024), config: automaticConfig(), auto: auto);
+    addTearDown(playing.close);
+    makeSession(SimCDN(size: 1024), config: automaticConfig(), auto: auto).close();
+    expect(auto.onChange, isNull);
+    playing.followAgain();
+    auto
+      ..pushback(status: 429)
+      ..pushback(status: 429);
+    expect(playing.stats().concurrency, auto.threads);
+  });
+
   test('segments near the playhead are in a hurry', () {
     final segments = [
       for (var index = 0; index < 5; index++)

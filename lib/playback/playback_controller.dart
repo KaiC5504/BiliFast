@@ -512,7 +512,8 @@ class PlaybackController extends ChangeNotifier {
   int get choiceCeiling => _local?.files.video.id ?? _ceilingFor(_selectedQuality);
 
   /// A step across [fastQualityCap] prepares its stream to start this many seconds of the playhead moving ahead of it,
-  /// never under 2 s of video. Phone logs: a 1080P prepare and its index in about 1 s, a 4K reload ready in about 4 s.
+  /// never under 2 s of video; twice that going down, where nothing waits on the switch and a 4K start is the slow one.
+  /// Phone logs: a 1080P prepare and its index in about 1 s, a 4K reload ready in about 4 s.
   static const capStepLeadSeconds = 4.0;
 
   /// The stream a pick would now take is on the other side of [fastQualityCap] from the one chosen: [_CapWay.up] when
@@ -529,6 +530,9 @@ class PlaybackController extends ChangeNotifier {
     if (!_fileWanted && chosen <= fastQualityCap && wanted > fastQualityCap) return _CapWay.down;
     return null;
   }
+
+  /// The epoch a step was last found too near the end for, so [_followFast] logs that once.
+  int? _stepEndNoted;
 
   /// The step across [fastQualityCap] under way in the background ([_startStep]); null when none is.
   _CapStep? _step;
@@ -2055,10 +2059,14 @@ class PlaybackController extends ChangeNotifier {
     final from = _choice;
     if (dash == null || choice == null || from == null) return;
     final now = currentSeconds;
-    final at = _playsOn ? now + max(2.0, playerRate * capStepLeadSeconds) * (retry + 1) : now;
+    final lead = max(2.0, playerRate * capStepLeadSeconds) * (way == _CapWay.down ? 2 : 1) * (retry + 1);
+    final at = _playsOn ? now + lead : now;
     final end = duration.value;
     if (end > 0 && at >= end) {
-      _logger.info(LogCategory.player, 'fast cap step dropped', {'why': 'end', 'to': choice.video.id, 'retry': retry});
+      if (_stepEndNoted != _epoch) {
+        _stepEndNoted = _epoch;
+        _logger.info(LogCategory.player, 'fast cap step dropped', {'why': 'end', 'to': choice.video.id, 'retry': retry});
+      }
       return;
     }
     final step = _CapStep(
@@ -2145,7 +2153,8 @@ class PlaybackController extends ChangeNotifier {
   }
 
   /// A timer for the gap to the step's second at the rate the playhead moves, checked against the playhead when it
-  /// fires; paused meanwhile, the step switches at once.
+  /// fires and on every position reading (a held 2× moves it faster than [playerRate]); paused meanwhile, the step
+  /// switches at once.
   void _waitFor(_CapStep step) {
     step.wait?.cancel();
     step.wait = null;
@@ -2154,7 +2163,9 @@ class PlaybackController extends ChangeNotifier {
       unawaited(_switchStep(step));
       return;
     }
-    step.wait = _startTimer(Duration(microseconds: (gap / playerRate * Duration.microsecondsPerSecond).ceil()), () {
+    // A clock held just short of the second would otherwise re-arm at once.
+    final micros = max(100000, (gap / playerRate * Duration.microsecondsPerSecond).ceil());
+    step.wait = _startTimer(Duration(microseconds: micros), () {
       step.wait = null;
       if (identical(_step, step)) _waitFor(step);
     });
@@ -2168,6 +2179,7 @@ class PlaybackController extends ChangeNotifier {
     // A server restarted since the prepare left the step's addresses naming the old listener.
     if (!identical(step.engine, _engine) || step.serverGeneration != _engine.serverGeneration) {
       _dropStep('restarted');
+      if (_capWay == step.way) _startStep(step.way);
       return;
     }
     _step = null;
@@ -2625,6 +2637,12 @@ class PlaybackController extends ChangeNotifier {
           if (ms != null) _seekResumed(ms, 'playhead');
           _feedEngine(seconds);
           _checkComfort(seconds);
+          // Outside the event's delivery: the switch's load makes the player report again.
+          if (_step case final step? when step.wait != null && seconds >= step.at) {
+            scheduleMicrotask(() {
+              if (identical(_step, step) && step.wait != null) _waitFor(step);
+            });
+          }
         }
         danmaku.update(positionMs: (seconds * 1000).round(), playing: playing);
       case DurationChanged(:final seconds):

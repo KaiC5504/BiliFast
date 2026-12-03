@@ -935,6 +935,9 @@ final class _EngineHost {
     if (_sessions.remove(token) case final session?) {
       session.close();
       _saveMemory();
+      if (_auto.onChange == null) {
+        _sessions.entries.where((entry) => !_warmTokens.contains(entry.key)).lastOrNull?.value.followAgain();
+      }
     }
     if (_sessions.isEmpty) _stopStats();
   }

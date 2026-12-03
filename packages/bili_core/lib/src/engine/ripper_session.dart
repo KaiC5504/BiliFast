@@ -329,7 +329,15 @@ final class RipperSession {
 
   bool get _retains => _ctx.config.keepBehindBytes > 0;
 
-  void _follow(AutoConcurrency follower) {
+  /// Takes the app-wide connection count back after a newer session that had it closed first (a quality switch
+  /// prepared beside this one and dropped), without starting its measurements over.
+  void followAgain() {
+    final follower = _ctx.auto;
+    if (_closed || _warm || follower == null || identical(follower.onChange, _followerHandler)) return;
+    _follow(follower, fresh: false);
+  }
+
+  void _follow(AutoConcurrency follower, {bool fresh = true}) {
     final pool = _ctx.pool;
     pool.onChange = (active, limit, queued) => follower.demand(active: active, limit: limit, queued: queued);
     // The connection count is app-wide with one handler slot: the newest session takes it. The limit is read
@@ -340,7 +348,7 @@ final class RipperSession {
       _ctx.logger.info(LogCategory.engine, 'threads', {'threads': threads, 'previous': previous, 'reason': reason});
     };
     follower.onChange = _followerHandler;
-    follower.newSession();
+    if (fresh) follower.newSession();
     pool.setLimit(follower.threads);
   }
 
