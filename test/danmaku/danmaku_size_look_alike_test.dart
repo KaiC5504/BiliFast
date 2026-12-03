@@ -13,7 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 import '../shared/text_lines.dart';
 
 /// Flutter draws PingFang 2% wider than its size on the phone (differences 33, 35 and 37: 67.3, 38.2 and 45.9 px at
-/// 22, 12.5 and 15 pt; 36's 14 pt 不透明度 against the official 293's), which the stand-in doesn't: an advance measured here
+/// 22, 12.5 and 15 pt; differences 36's 14 pt 不透明度 against the official 293's), which the stand-in doesn't: an advance measured here
 /// times this is the phone's.
 const phoneWidening = 1.02;
 
