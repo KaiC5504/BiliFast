@@ -1,6 +1,7 @@
-import 'package:bili_core/api.dart' show FavVideo, WatchLaterItem;
+import 'package:bili_core/api.dart' show FavVideo, WatchLaterFilter, WatchLaterItem;
 
 import '../../favourites/favourites_api.dart';
+import '../../watch_later/watch_later_api.dart';
 import 'play_queue.dart';
 
 /// A 收藏夹 as a queue (296). [loaded] is what its page already lists, pages 1 to [loadedPages] of the folder's
@@ -33,14 +34,36 @@ PlayQueue folderQueue({
         for (final video in answer.videos)
           if (!video.invalid) queueItemOfFav(video),
       ],
-      hasMore: answer.hasMore,
+      // A page with no videos at all ends the list, whatever has_more says.
+      hasMore: answer.hasMore && answer.videos.isNotEmpty,
     );
   },
 );
 
-/// 稍后再看 as a queue (304): the rows its page shows, in their order.
-PlayQueue watchLaterQueue({required List<QueueItem> items, required String playing}) =>
-    PlayQueue(kind: QueueKind.watchLater, title: '稍后再看', total: items.length, items: items, playing: playing);
+/// 稍后再看 as a queue (304): the rows its page shows, under its chip ([filter]) and sort, then the pages after them,
+/// pages 1 to [loadedPages] being the ones already shown.
+PlayQueue watchLaterQueue({
+  required WatchLaterApi api,
+  required WatchLaterFilter filter,
+  required bool oldestFirst,
+  required List<QueueItem> items,
+  required int total,
+  required bool hasMore,
+  required int loadedPages,
+  required String playing,
+}) => PlayQueue(
+  kind: QueueKind.watchLater,
+  title: '稍后再看',
+  total: total,
+  items: items,
+  hasMore: hasMore,
+  loadedPages: loadedPages,
+  playing: playing,
+  loader: (page) async {
+    final answer = await api.list(filter: filter, oldestFirst: oldestFirst, page: page);
+    return (items: [for (final item in answer.items) queueItemOfWatchLater(item)], hasMore: answer.hasMore);
+  },
+);
 
 QueueItem queueItemOfFav(FavVideo video) => QueueItem(
   bvid: video.bvid,

@@ -380,6 +380,74 @@ void main() {
       expect(session.ended, isFalse);
       expect(messages().where((message) => message == 'queue page failed'), hasLength(1));
     });
+
+    test('under 列表循环 a failed page stops the last loaded there: no going round, no replay, ▶▶ does nothing',
+        () async {
+      final queue = makeQueue(
+        [_item(a), _item(b)],
+        playing: b,
+        hasMore: true,
+        loader: (page) async => throw const BiliAPIError(code: -352, message: 'risk'),
+      );
+      final session = makeSession(queue)..setLoop(LoopMode.list);
+      await controller.openVideo(b);
+      await settle();
+      expect(queue.failed, isTrue);
+      expect(session.next, isNull, reason: 'a, the first, does not follow the last loaded');
+      playing();
+      player.calls.clear();
+      await ended();
+      expect(opened, isEmpty);
+      expect(player.calls, isNot(contains('seek 0.0 precise')));
+      player.emit(const RemoteCommand(RemoteCommandKind.next));
+      await settle();
+      expect(opened, isEmpty);
+      expect(messages().where((message) => message == 'queue page failed'), hasLength(1), reason: 'never asked again');
+    });
+
+    test('under 列表循环 ⏭ does not go round to the first while the next is on a later page; it is that page\'s',
+        () async {
+      final gate = Completer<void>();
+      final queue = makeQueue(
+        [_item(a), _item(b)],
+        playing: b,
+        hasMore: true,
+        loader: (page) async {
+          await gate.future;
+          return (items: [_item(c)], hasMore: false);
+        },
+      );
+      final session = makeSession(queue)..setLoop(LoopMode.list);
+      await controller.openVideo(b);
+      await settle();
+      expect(queue.nextOnLaterPage, isTrue);
+      expect(session.next, isNull);
+      gate.complete();
+      await settle();
+      expect(session.next?.bvid, c);
+    });
+
+    test('a session and queue let go while the next page loads open nothing and throw nothing', () async {
+      final gate = Completer<void>();
+      final queue = makeQueue(
+        [_item(a)],
+        playing: a,
+        hasMore: true,
+        loader: (page) async {
+          await gate.future;
+          return (items: [_item(b)], hasMore: false);
+        },
+      );
+      final session = makeSession(queue);
+      await controller.openVideo(a);
+      playing();
+      await ended();
+      sessions.remove(session..dispose());
+      queues.remove(queue..dispose());
+      gate.complete();
+      await settle();
+      expect(opened, isEmpty);
+    });
   });
 
   group('⏭, ◀◀ and ▶▶', () {
@@ -438,6 +506,45 @@ void main() {
       await press(RemoteCommandKind.previous);
       expect(player.calls, ['seek 0.0'], reason: 'nothing before the first');
       expect(followedOpens, everyElement(isFalse));
+    });
+
+    test("选集's other part of the queue's video playing opens that part", () async {
+      final session = makeSession(makeQueue([_item(bv, cid: p1), _item(a)], playing: bv));
+      await controller.openVideo(bv, cid: p2);
+      await settle();
+      session.playEpisode(session.episodes.firstWhere((episode) => episode.cid == p1));
+      expect(opened, ['$bv $p1']);
+    });
+
+    test('under 列表循环 ◀◀ on the first goes to the last over the whole list; with pages left it stays', () async {
+      makeSession(folderOf([a, b, c], playing: a)).setLoop(LoopMode.list);
+      await controller.openVideo(a);
+      playing();
+      await settle();
+      player.emit(const RemoteCommand(RemoteCommandKind.previous));
+      await settle();
+      expect(opened, ['$c -']);
+
+      opened.clear();
+      for (final session in sessions) {
+        session.dispose();
+      }
+      sessions.clear();
+      final queue = makeQueue(
+        [_item(a), _item(b)],
+        playing: a,
+        hasMore: true,
+        loader: (page) async => (items: [_item(c)], hasMore: false),
+      );
+      makeSession(queue).setLoop(LoopMode.list);
+      await controller.openVideo(a);
+      playing();
+      await settle();
+      player.calls.clear();
+      player.emit(const RemoteCommand(RemoteCommandKind.previous));
+      await settle();
+      expect(opened, isEmpty);
+      expect(player.calls, ['seek 0.0']);
     });
 
     test('◀◀ goes back through the parts first', () async {

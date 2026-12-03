@@ -400,14 +400,37 @@ void main() {
     await model.start();
     await idle();
     final queue = model.queueFrom(model.items[2]);
+    addTearDown(queue.dispose);
     expect(queue.kind, QueueKind.watchLater);
-    expect(queue.total, 20, reason: 'the rows shown, not the list’s whole count');
+    expect(queue.total, 23, reason: 'the list’s whole count, as the server says');
     expect([for (final item in queue.items) item.bvid], [for (final item in model.items) item.bvid]);
     expect(queue.playing, 'BV1test3');
     expect(queue.next()?.bvid, 'BV1test4');
+    expect(queue.hasMore, isTrue);
     final route = WatchLaterModel.route(model.items[2], queue: queue);
     expect(route.queue, same(queue));
     expect(route.start, 30);
+  });
+
+  test("the queue goes on past the rows shown with the list's own call, chip and sort", () async {
+    api.items[21] = laterItem(22, progress: -1);
+    await model.start();
+    await idle();
+    model.selectFilter(WatchLaterFilter.unfinished);
+    await idle();
+    model.toggleOrder();
+    await idle();
+    final shown = [for (final item in model.items) item.bvid];
+    expect(shown, hasLength(20));
+    final queue = model.queueFrom(model.items.last);
+    addTearDown(queue.dispose);
+    expect(queue.total, 22);
+    final calls = api.calls.length;
+    final next = await queue.fetchNext();
+    expect(api.calls.skip(calls), ['list unfinished oldest page=2']);
+    expect(next?.bvid, 'BV1test2', reason: 'oldest first, 22 left out as watched');
+    expect([for (final item in queue.items) item.bvid], [...shown, 'BV1test2', 'BV1test1']);
+    expect(queue.hasMore, isFalse);
   });
 
   test('the cover says watched / total, 已看完, or the length', () {

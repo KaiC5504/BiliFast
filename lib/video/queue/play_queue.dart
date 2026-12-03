@@ -70,12 +70,15 @@ typedef QueuePage = ({List<QueueItem> items, bool hasMore});
 /// Page [page] (from 1) of the queue's list.
 typedef QueueLoader = Future<QueuePage> Function(int page);
 
+/// A [PlayQueue]'s paging: one page, pages until one adds a row (the next video's), or the rest of the list.
+enum _Run { page, untilRow, rest }
+
 /// The list a video page plays through: a 收藏夹 or 稍后再看 (296-298, 303-305). The page opened from the list is
 /// handed one on its route; its session plays the next video when one ends and keeps [playing], its sheet, folded
 /// bar and landscape 选集 list [items] and turn [order]. It notifies on every change.
 ///
-/// Its pages come one at a time, each asked once: the first failure stops the paging for good, keeping what came
-/// (never retried, nothing looped against the account).
+/// Its pages come one at a time, each asked once: a failure stops the paging, keeping what came, until a tap asks
+/// that page again ([retry]); nothing is looped against the account.
 class PlayQueue extends ChangeNotifier {
   PlayQueue({
     required this.kind,
@@ -126,8 +129,9 @@ class PlayQueue extends ChangeNotifier {
   /// The paging on its way, which another ask joins.
   Future<void>? _paging;
 
-  /// A page failed: nothing is asked again.
-  bool _stopped = false;
+  /// A page failed: nothing is asked again until [retry].
+  bool _failed = false;
+  bool _stalled = false;
   bool _disposed = false;
   Completer<void>? _gap;
   Timer? _gapTimer;
@@ -188,66 +192,78 @@ class PlayQueue extends ChangeNotifier {
   /// The video [bvid], when the list loaded holds it.
   QueueItem? itemOf(String bvid) => _source.where((item) => item.bvid == bvid).firstOrNull;
 
-  /// False once a page failed, whatever the list had left.
-  bool get hasMore => _hasMore && !_stopped;
+  /// False while a page failed, whatever the list has left, so nothing asks by itself.
+  bool get hasMore => _hasMore && !_failed;
 
   bool get loading => _loading;
 
   /// A page failed, so the list may hold more than is loaded; [retry] asks for it again.
-  bool get failed => _stopped;
+  bool get failed => _failed;
 
   /// The last page added no row (all 已失效, or all known) while the list has more: paging that nobody asked for
   /// waits for the next [loadMore], so a run of such pages is never asked back to back.
-  bool get stalled => false;
+  bool get stalled => _stalled && hasMore;
 
   /// Asks the failed page once more. For a tap only: nothing here asks again by itself.
   Future<void> retry() {
-    if (!_stopped || _disposed) return Future.value();
-    _stopped = false;
+    if (!_failed || _disposed) return Future.value();
+    _failed = false;
     return loadMore();
   }
 
   /// The next page of the list, added in source order; in 倒序 and 随机 the rest of it, [restPagesPerRun] pages at most,
   /// [pageGap] apart. An ask while one is on its way joins it; nothing once none is left or a page failed.
-  Future<void> loadMore() => _startPaging(rest: _order != QueueOrder.forward);
+  Future<void> loadMore() => _startPaging(_order == QueueOrder.forward ? _Run.page : _Run.rest);
 
-  Future<void> _startPaging({required bool rest}) {
+  Future<void> _startPaging(_Run run, {bool gapFirst = false}) {
     if (_paging case final paging?) return paging;
     if (!hasMore || _disposed) return Future.value();
     _loading = true;
-    final paging = _paging = (rest ? _loadRest() : _loadPage()).whenComplete(() {
+    final paging = _paging = _run(run, gapFirst: gapFirst).whenComplete(() {
       _paging = null;
       _loading = false;
-      if (!_disposed) notifyListeners();
+      if (_disposed) return;
+      // 倒序 or 随机 picked while a page was on its way joined it; the rest is still to come.
+      if (run != _Run.rest && _wantsRest) {
+        unawaited(_startPaging(_Run.rest, gapFirst: true));
+      } else {
+        notifyListeners();
+      }
     });
     notifyListeners();
     return paging;
   }
 
-  /// Stops at the first failure, or when the order goes back to 正序 (nothing then needs the rest).
-  Future<void> _loadRest() async {
-    for (var count = 0; count < restPagesPerRun && _wantsRest; count++) {
-      if (count > 0) {
+  /// Stops at a failure, at the list's end, and when the run has done its job: a rest run when the order goes back to
+  /// 正序 (nothing then needs the rest), a run for the next video once a page added a row.
+  Future<void> _run(_Run run, {required bool gapFirst}) async {
+    final most = run == _Run.page ? 1 : restPagesPerRun;
+    for (var count = 0; count < most; count++) {
+      if (count > 0 || gapFirst) {
         await _wait(pageGap);
-        if (!_wantsRest) return;
+        if (!_goesOn(run)) return;
       }
-      if (!await _loadPage()) return;
-      notifyListeners();
+      final added = await _loadPage();
+      if (added == null || (run == _Run.untilRow && added > 0)) return;
+      if (run != _Run.page) notifyListeners();
+      if (!_goesOn(run)) return;
     }
   }
 
-  bool get _wantsRest => !_disposed && hasMore && _order != QueueOrder.forward;
+  bool _goesOn(_Run run) => !_disposed && hasMore && (run != _Run.rest || _order != QueueOrder.forward);
 
-  /// Whether the page came.
-  Future<bool> _loadPage() async {
+  bool get _wantsRest => _goesOn(_Run.rest);
+
+  /// The rows the page added; null when it failed.
+  Future<int?> _loadPage() async {
     final page = _pages + 1;
     final QueuePage answer;
     try {
       answer = await _loader!(page);
     } catch (error) {
-      if (_disposed) return false;
-      _stopped = true;
-      // A transport error's text carries the URL.
+      if (_disposed) return null;
+      _failed = true;
+      // A transport error's text carries the URL; any other error (a mapping's TypeError) is told by its type alone.
       final code = switch (error) {
         BiliAPIError(:final code) => code,
         BiliHTTPError(:final status) => status,
@@ -259,9 +275,9 @@ class PlayQueue extends ChangeNotifier {
         'error': '${error.runtimeType}',
         'code': ?code,
       });
-      return false;
+      return null;
     }
-    if (_disposed) return false;
+    if (_disposed) return null;
     _pages = page;
     final known = {for (final item in _source) item.bvid};
     final added = [
@@ -270,8 +286,9 @@ class PlayQueue extends ChangeNotifier {
     ];
     _source.addAll(added);
     _hasMore = answer.hasMore;
+    _stalled = added.isEmpty && _hasMore;
     _addShuffled(added);
-    return true;
+    return added.length;
   }
 
   Future<void> _wait(Duration delay) {
@@ -287,10 +304,15 @@ class PlayQueue extends ChangeNotifier {
   bool get nextOnLaterPage =>
       hasMore && _order != QueueOrder.reverse && _playing != null && items.lastOrNull?.bvid == _playing;
 
-  /// [next], once the page holding it is in: when [nextOnLaterPage], that page is loaded first (or the paging on its
-  /// way is waited for).
+  /// [next], once the page holding it is in: when [nextOnLaterPage], the paging on its way is waited for, then pages
+  /// are asked [pageGap] apart until one adds a row ([restPagesPerRun] at most), so a run of 已失效 pages doesn't end
+  /// the list early.
   Future<QueueItem?> fetchNext({bool loop = false}) async {
-    if (nextOnLaterPage) await (_paging ?? _startPaging(rest: false));
+    if (nextOnLaterPage) {
+      final joined = _paging;
+      if (joined != null) await joined;
+      if (nextOnLaterPage) await _startPaging(_Run.untilRow, gapFirst: joined != null);
+    }
     return next(loop: loop);
   }
 
@@ -303,7 +325,7 @@ class PlayQueue extends ChangeNotifier {
       creator: creator,
       total: _total,
       items: _source,
-      hasMore: hasMore,
+      hasMore: _hasMore,
       loader: _loader,
       loadedPages: _pages,
       playing: _playing,
@@ -311,15 +333,20 @@ class PlayQueue extends ChangeNotifier {
       logger: _logger,
       startTimer: _startTimer,
     );
-    copy._order = _order;
+    copy
+      .._order = _order
+      .._failed = _failed
+      .._stalled = _stalled;
     if (_shuffled case final shuffled?) copy._shuffled = List.of(shuffled);
     return copy;
   }
 
-  /// The video after the one playing in [order]; with [loop] the first follows the last. Null at the end, and when
+  /// The video after the one playing in [order]; with [loop] the first follows the last, once the whole list is
+  /// loaded (while pages are left, failed or not, the last loaded isn't the list's last). Null at the end, and when
   /// the one playing isn't in the list.
   QueueItem? next({bool loop = false}) => _step(1, loop: loop);
 
+  /// The video before, in the same way: with [loop] the last comes before the first only over the whole list.
   QueueItem? previous({bool loop = false}) => _step(-1, loop: loop);
 
   QueueItem? _step(int by, {required bool loop}) {
@@ -328,7 +355,7 @@ class PlayQueue extends ChangeNotifier {
     if (at < 0 || list.isEmpty) return null;
     final to = at + by;
     if (to >= 0 && to < list.length) return list[to];
-    if (!loop || list.length < 2) return null;
+    if (!loop || list.length < 2 || _hasMore) return null;
     return list[to % list.length];
   }
 
