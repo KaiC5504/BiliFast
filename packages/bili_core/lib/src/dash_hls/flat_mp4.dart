@@ -8,7 +8,8 @@ import 'fragment_index.dart';
 final class FlatTrack {
   const FlatTrack({required this.init, required this.segments, required this.fragments});
 
-  /// The track's `ftyp` and `moov`, as served (hev1 renamed to hvc1 where the playlists' copy was).
+  /// The track's file from its first byte through at least its `moov`, as served (hev1 renamed to hvc1 where the
+  /// playlists' copy was); a `sidx` after the `moov` is ignored.
   final Uint8List init;
 
   /// In time order, with their byte ranges in the track's own file.
