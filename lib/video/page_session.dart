@@ -1169,7 +1169,8 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
       _playOn(item.bvid, cid: item.cid, background: backgroundNext, queued: true);
       return;
     }
-    if (looping) {
+    // Pages left (a failed one, or ones that added no row) mean the list isn't through: it stops there.
+    if (looping && !queue.hasMore && !queue.failed) {
       // A queue of one video goes round its own parts.
       final first = logic.Autoplay.next(
         after: current,
@@ -1217,8 +1218,9 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
   @override
   void playEpisode(Episode episode) {
     if (episode.current) return;
-    // ⏭ hands back the queue's next as [next] made it, its cid 0 where the list names no part.
-    if (_queueItemOf(episode) case final item?) {
+    // ⏭ hands back the queue's next as [next] made it, its cid 0 where the list names no part. Another part of the
+    // video playing is the ordinary part change: playQueued leaves the queue's playing video as it is.
+    if (_queueItemOf(episode) case final item? when episode.bvid != _queue?.playing) {
       playQueued(item);
       return;
     }
@@ -1636,7 +1638,7 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
         if (_previous case final item?) {
           _setEnded(false);
           _open(item.bvid, cid: item.cid);
-        } else if (_queued?.previous() case final item?) {
+        } else if (_queued?.previous(loop: loop == LoopMode.list) case final item?) {
           playQueued(item);
         } else if (_ended) {
           unawaited(replay());

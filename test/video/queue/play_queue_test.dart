@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:math';
 
-import 'package:bili_core/api.dart' show BiliHTTPError;
+import 'package:bili_core/api.dart' show BiliHTTPError, FavFolderPage;
 import 'package:bili_core/devlog.dart';
+import 'package:bilifast/favourites/favourites_api.dart';
 import 'package:bilifast/video/queue/play_queue.dart';
+import 'package:bilifast/video/queue/queue_sources.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -31,6 +33,20 @@ PlayQueue _queue({
 );
 
 List<String> _bvids(PlayQueue queue) => [for (final item in queue.items) item.bvid];
+
+/// A folder whose every page answers no videos while saying it has more.
+class _EmptyFolderApi implements FavouritesApi {
+  final asked = <int>[];
+
+  @override
+  Future<FavFolderPage> folderVideos({required int folderId, required int page, int pageSize = 20}) async {
+    asked.add(page);
+    return const FavFolderPage(videos: [], hasMore: true);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 /// A folder of [pages] pages of [size] videos (BV1, BV2, ...), page 1 already loaded; [asked] records each page asked.
 ({PlayQueue queue, List<int> asked}) _folder({
@@ -127,13 +143,15 @@ void main() {
     expect(seen, hasLength(8));
   });
 
-  test('a failed page logs one line without its text, stops the paging for good and keeps what came', () async {
+  test('a failed page logs one line without its text, stops the paging until a tap and keeps what came', () async {
     final logs = MemorySink();
     final folder = _folder(failing: {2}, logger: Logger(session: 'test')..add(logs));
     final queue = folder.queue;
     await queue.loadMore();
     expect(folder.asked, [2]);
-    expect(queue.hasMore, isFalse, reason: 'the sheet shows its end rather than asking again');
+    expect(queue.failed, isTrue, reason: 'told apart from the end of the list');
+    expect(queue.hasMore, isFalse, reason: 'nothing asks by itself');
+    expect(queue.stalled, isFalse);
     expect(queue.loading, isFalse);
     expect(_bvids(queue), ['BV1', 'BV2']);
     final failed = logs.events.where((event) => event.msg == 'queue page failed').toList();
@@ -150,7 +168,57 @@ void main() {
     expect(await queue.fetchNext(), isNull);
     queue.setOrder(QueueOrder.reverse);
     await settle();
-    expect(folder.asked, [2], reason: 'never a retry');
+    expect(folder.asked, [2], reason: 'never a retry by itself');
+    queue.setOrder(QueueOrder.forward);
+    expect(await queue.fetchNext(loop: true), isNull, reason: 'the last loaded is not the list’s last: no going round');
+  });
+
+  test('retry asks the failed page once, then paging goes on; a copy keeps the failure', () async {
+    final failing = {2};
+    final folder = _folder(failing: failing, playing: 'BV2');
+    final queue = folder.queue;
+    await queue.loadMore();
+    final copy = queue.copy();
+    expect(copy.failed, isTrue);
+    expect(copy.hasMore, isFalse);
+    await copy.loadMore();
+    expect(folder.asked, [2], reason: 'the copy asks nothing by itself either');
+    copy.dispose();
+
+    var notified = 0;
+    queue.addListener(() => notified += 1);
+    final retried = queue.retry();
+    expect(queue.failed, isFalse);
+    expect(queue.loading, isTrue);
+    await retried;
+    expect(folder.asked, [2, 2], reason: 'failed again: asked once');
+    expect(queue.failed, isTrue);
+    expect(notified, greaterThan(0));
+
+    failing.clear();
+    await queue.retry();
+    expect(folder.asked, [2, 2, 2]);
+    expect(queue.failed, isFalse);
+    expect(queue.hasMore, isTrue);
+    expect(_bvids(queue), ['BV1', 'BV2', 'BV3', 'BV4']);
+    await queue.retry();
+    expect(folder.asked, [2, 2, 2], reason: 'nothing failed, nothing to retry');
+  });
+
+  test("a loader's mapping that throws (a TypeError) fails the page as any error, logged by its type", () async {
+    final logs = MemorySink();
+    final queue = _queue(
+      playing: 'BV3',
+      hasMore: true,
+      logger: Logger(session: 'test')..add(logs),
+      loader: (page) async => (items: [_item((<String, Object?>{'n': 'x'})['n']! as int)], hasMore: false),
+    );
+    expect(await queue.fetchNext(), isNull);
+    expect(queue.failed, isTrue);
+    expect(queue.hasMore, isFalse);
+    final line = logs.events.singleWhere((event) => event.msg == 'queue page failed');
+    expect(line.f['error']?.toJson(), contains('TypeError'));
+    expect(line.f.containsKey('code'), isFalse);
   });
 
   test('a load that throws something else logs its type alone', () async {
@@ -337,6 +405,227 @@ void main() {
       expect(asked, isEmpty);
       reversed.dispose();
     });
+
+    test('a page that adds no row (all 已失效) is passed over: the next is asked a second later', () async {
+      final timers = FakeTimers();
+      final asked = <int>[];
+      final queue = _queue(
+        count: 1,
+        playing: 'BV1',
+        hasMore: true,
+        timers: timers,
+        loader: (page) async {
+          asked.add(page);
+          return switch (page) {
+            2 => (items: <QueueItem>[], hasMore: true),
+            _ => (items: [_item(2)], hasMore: false),
+          };
+        },
+      );
+      QueueItem? answer;
+      unawaited(queue.fetchNext().then((item) => answer = item));
+      await settle();
+      expect(asked, [2]);
+      expect(answer, isNull);
+      expect(queue.stalled, isTrue);
+      timers.activeWith(PlayQueue.pageGap)!.fire();
+      await settle();
+      expect(asked, [2, 3]);
+      expect(answer?.bvid, 'BV2');
+      expect(queue.stalled, isFalse);
+      expect(queue.loading, isFalse);
+    });
+
+    test('passing over empty pages stops at ${PlayQueue.restPagesPerRun} a run', () async {
+      final timers = FakeTimers();
+      final asked = <int>[];
+      final queue = _queue(
+        count: 1,
+        playing: 'BV1',
+        hasMore: true,
+        timers: timers,
+        loader: (page) async {
+          asked.add(page);
+          return (items: <QueueItem>[], hasMore: true);
+        },
+      );
+      QueueItem? answer;
+      var answered = false;
+      unawaited(queue.fetchNext().then((item) {
+        answer = item;
+        answered = true;
+      }));
+      await settle();
+      for (var n = 1; n < PlayQueue.restPagesPerRun; n++) {
+        timers.activeWith(PlayQueue.pageGap)!.fire();
+        await settle();
+      }
+      expect(asked, hasLength(PlayQueue.restPagesPerRun));
+      expect(answered, isTrue);
+      expect(answer, isNull);
+      expect(timers.active, isEmpty);
+      expect(queue.stalled, isTrue);
+      expect(queue.hasMore, isTrue);
+    });
+
+    test('a page answer with every row already listed counts as no row', () async {
+      final timers = FakeTimers();
+      final asked = <int>[];
+      final queue = _queue(
+        count: 2,
+        playing: 'BV2',
+        hasMore: true,
+        timers: timers,
+        loader: (page) async {
+          asked.add(page);
+          return page == 2 ? (items: [_item(1), _item(2)], hasMore: true) : (items: [_item(3)], hasMore: false);
+        },
+      );
+      final next = queue.fetchNext();
+      await settle();
+      timers.activeWith(PlayQueue.pageGap)!.fire();
+      expect((await next)?.bvid, 'BV3');
+      expect(asked, [2, 3]);
+    });
+
+    test('joining a page on its way that adds no row, the next is asked a second after it', () async {
+      final timers = FakeTimers();
+      final asked = <int>[];
+      final gate = Completer<void>();
+      final queue = _queue(
+        count: 1,
+        playing: 'BV1',
+        hasMore: true,
+        timers: timers,
+        loader: (page) async {
+          asked.add(page);
+          if (page == 2) {
+            await gate.future;
+            return (items: <QueueItem>[], hasMore: true);
+          }
+          return (items: [_item(2)], hasMore: false);
+        },
+      );
+      unawaited(queue.loadMore());
+      final next = queue.fetchNext();
+      gate.complete();
+      await settle();
+      expect(asked, [2], reason: 'never back to back');
+      timers.activeWith(PlayQueue.pageGap)!.fire();
+      expect((await next)?.bvid, 'BV2');
+      expect(asked, [2, 3]);
+    });
+  });
+
+  group('a page that adds no row while the list has more', () {
+    ({PlayQueue queue, List<int> asked}) sparse() {
+      final asked = <int>[];
+      final queue = _queue(
+        count: 1,
+        playing: 'BV1',
+        hasMore: true,
+        loader: (page) async {
+          asked.add(page);
+          return switch (page) {
+            2 => (items: <QueueItem>[], hasMore: true),
+            _ => (items: [_item(page)], hasMore: page < 4),
+          };
+        },
+      );
+      return (queue: queue, asked: asked);
+    }
+
+    test('stalls a single page asked; the next ask still asks one, and rows coming clear it', () async {
+      final (:queue, :asked) = sparse();
+      await queue.loadMore();
+      expect(asked, [2]);
+      expect(queue.stalled, isTrue);
+      expect(queue.hasMore, isTrue);
+      await queue.loadMore();
+      expect(asked, [2, 3], reason: 'a user’s scroll asks on');
+      expect(queue.stalled, isFalse);
+      expect(_bvids(queue), ['BV1', 'BV3']);
+    });
+
+    test('a copy keeps the stall', () async {
+      final queue = sparse().queue;
+      await queue.loadMore();
+      final copy = queue.copy();
+      expect(copy.stalled, isTrue);
+      copy.dispose();
+    });
+  });
+
+  test('a 收藏夹 page with no videos at all ends the list, whatever has_more says', () async {
+    final api = _EmptyFolderApi();
+    final queue = folderQueue(
+      api: api,
+      folderId: 2,
+      title: 'Test',
+      total: 40,
+      loaded: [_item(1)],
+      hasMore: true,
+      playing: 'BV1',
+    );
+    expect(await queue.fetchNext(), isNull);
+    expect(api.asked, [2]);
+    expect(queue.hasMore, isFalse);
+    expect(queue.stalled, isFalse);
+    expect(queue.failed, isFalse);
+    queue.dispose();
+  });
+
+  group('列表循环 goes round only over the whole list', () {
+    test('with pages left the last loaded has nothing after it, the first nothing before it', () {
+      final queue = _queue(playing: 'BV3', hasMore: true, loader: (page) async => (items: [_item(4)], hasMore: false));
+      expect(queue.next(loop: true), isNull);
+      queue.setPlaying('BV1');
+      expect(queue.previous(loop: true), isNull);
+    });
+
+    test('over the whole list the first follows the last, and the last comes before the first', () {
+      final queue = _queue(playing: 'BV1');
+      expect(queue.previous(loop: true)?.bvid, 'BV3');
+      expect(queue.previous(), isNull);
+      queue.setPlaying('BV3');
+      expect(queue.next(loop: true)?.bvid, 'BV1');
+    });
+  });
+
+  test('倒序 picked while a page is on its way loads the rest once that page lands', () async {
+    final timers = FakeTimers();
+    final gate = Completer<void>();
+    final asked = <int>[];
+    final queue = PlayQueue(
+      kind: QueueKind.folder,
+      title: 'Test',
+      items: [_item(1)],
+      hasMore: true,
+      playing: 'BV1',
+      startTimer: timers.start,
+      loader: (page) async {
+        asked.add(page);
+        if (page == 2) await gate.future;
+        return (items: [_item(page)], hasMore: page < 4);
+      },
+    );
+    unawaited(queue.loadMore());
+    await settle();
+    queue.setOrder(QueueOrder.reverse);
+    gate.complete();
+    await settle();
+    expect(asked, [2]);
+    expect(queue.loading, isTrue, reason: 'the rest is on its way, a second after the page');
+    timers.activeWith(PlayQueue.pageGap)!.fire();
+    await settle();
+    expect(asked, [2, 3]);
+    timers.activeWith(PlayQueue.pageGap)!.fire();
+    await settle();
+    expect(asked, [2, 3, 4]);
+    expect(queue.hasMore, isFalse);
+    expect(queue.loading, isFalse);
+    expect(_bvids(queue), ['BV4', 'BV3', 'BV2', 'BV1']);
+    expect(timers.active, isEmpty);
   });
 
   test('a copy keeps the videos, the order, the paging and the one playing, and goes on its own', () async {

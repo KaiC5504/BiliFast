@@ -43,6 +43,9 @@ class WatchLaterModel extends ChangeNotifier {
   /// whether the server cut it before or after.
   int _removing = 0;
   int _removedRows = 0;
+
+  /// The server's count under the chip, as its last page said, less the rows removed since.
+  int? _total;
   bool _hasMore = true;
   bool _loading = false;
   bool _refreshing = false;
@@ -136,6 +139,7 @@ class WatchLaterModel extends ChangeNotifier {
       _items = const [];
       _refreshing = false;
       _covered = 0;
+      _total = null;
       _hasMore = true;
       _loaded = false;
     }
@@ -190,6 +194,7 @@ class WatchLaterModel extends ChangeNotifier {
       }
       kept.addAll(ahead);
       _items = kept;
+      _total = answer.total;
       _fromTop = false;
       const size = WatchLaterListPage.size;
       final shifted = _removedRows - removedAtAsk;
@@ -264,6 +269,7 @@ class WatchLaterModel extends ChangeNotifier {
     _items = const [];
     _fromTop = true;
     _covered = 0;
+    _total = null;
     _hasMore = true;
     _loaded = false;
     _error = null;
@@ -359,6 +365,7 @@ class WatchLaterModel extends ChangeNotifier {
   void _removedOnServer(int rows) {
     _removedRows += rows;
     _covered = math.max(0, _covered - rows);
+    if (_total case final total?) _total = math.max(0, total - rows);
   }
 
   /// 一键清除: the server clears, then the list starts over. Returns the words for a toast on failure.
@@ -430,9 +437,19 @@ class WatchLaterModel extends ChangeNotifier {
     super.dispose();
   }
 
-  /// 播放全部's queue (304): the rows shown, under the chip and in the order shown, [playing] among them.
-  PlayQueue queueFrom(WatchLaterItem playing) =>
-      watchLaterQueue(items: [for (final item in _items) queueItemOfWatchLater(item)], playing: playing.bvid);
+  /// 播放全部's queue (304): the rows shown, under the chip and in the order shown, [playing] among them, then the
+  /// list's pages after them, asked as this list's own.
+  PlayQueue queueFrom(WatchLaterItem playing) => watchLaterQueue(
+    api: api,
+    filter: _filter,
+    oldestFirst: _oldestFirst,
+    items: [for (final item in _items) queueItemOfWatchLater(item)],
+    total: math.max(_total ?? 0, _items.length),
+    hasMore: _hasMore && _loaded,
+    // The page this list would ask next; rows it repeats after a removal drop out as already listed.
+    loadedPages: _covered ~/ WatchLaterListPage.size,
+    playing: playing.bvid,
+  );
 
   /// Opens at the progress, as 历史记录's rows do; a finished video (-1) starts from the beginning. With a [queue] the
   /// page plays on through it.

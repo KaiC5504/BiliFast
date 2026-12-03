@@ -292,9 +292,11 @@ abstract interface class PlayerSession implements Listenable {
 
   /// The 收藏夹 or 稍后再看 the page plays through; null on a page opened from anywhere else. A queue is a playlist:
   /// while the video playing is one of its own, its end plays the video's next part, else the queue's next, whatever
-  /// 自动连播 says (列表循环 goes round the queue, 单集循环 replays), and ⏭ and the lock screen's ▶▶ and ◀◀ go the same
-  /// way; the queue's last stops on its last frame with no end screen. Away from the screen without picture in picture
-  /// the next plays only with 后台听视频 and 后台连播 on. [episodes] stay the video's own parts or 合集.
+  /// 自动连播 says (单集循环 replays), and ⏭ ([next]) and the lock screen's ▶▶ go the same way (the end and ▶▶ wait for
+  /// the page that holds the next); the lock screen's ◀◀ goes to the part before, else the queue's video before. 列表循环 goes round (the last to the first,
+  /// and ◀◀ from the first to the last) only once the whole list is loaded: while pages are left, or one failed, the
+  /// last loaded stops there. The queue's last stops on its last frame with no end screen. Away from the screen without
+  /// picture in picture the next plays only with 后台听视频 and 后台连播 on. [episodes] stay the video's own parts or 合集.
   PlayQueue? get queue;
 
   /// Plays a video of the page's queue (a row of its sheet or of landscape's 选集, 296, 298); the row playing does
