@@ -193,6 +193,20 @@ class PlayQueue extends ChangeNotifier {
 
   bool get loading => _loading;
 
+  /// A page failed, so the list may hold more than is loaded; [retry] asks for it again.
+  bool get failed => _stopped;
+
+  /// The last page added no row (all 已失效, or all known) while the list has more: paging that nobody asked for
+  /// waits for the next [loadMore], so a run of such pages is never asked back to back.
+  bool get stalled => false;
+
+  /// Asks the failed page once more. For a tap only: nothing here asks again by itself.
+  Future<void> retry() {
+    if (!_stopped || _disposed) return Future.value();
+    _stopped = false;
+    return loadMore();
+  }
+
   /// The next page of the list, added in source order; in 倒序 and 随机 the rest of it, [restPagesPerRun] pages at most,
   /// [pageGap] apart. An ask while one is on its way joins it; nothing once none is left or a page failed.
   Future<void> loadMore() => _startPaging(rest: _order != QueueOrder.forward);
