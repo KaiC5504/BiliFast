@@ -11,6 +11,7 @@ import 'package:bilifast/playback/playback_controller.dart';
 import 'package:bilifast/playback/shared_engine.dart';
 import 'package:bilifast/player/bili_player.dart';
 import 'package:bilifast/player/playback_clock.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/fake_player.dart';
@@ -26,6 +27,88 @@ const iosCapabilities = PlayerCapabilities(pictureInPicture: true, frameCapture:
 
 String master(String token) => 'load ${FakeEngine.masterOf(token)}';
 String fast(String token) => 'load ${FakeEngine.fastOf(token)}';
+
+/// [inner], whose loads hold until [gate] (as it stood when the load was sent) completes: natively the item is in the
+/// player at once, and the call returns later.
+final class GatedPlayer implements BiliPlayer {
+  GatedPlayer(this.inner);
+
+  final FakePlayer inner;
+  Completer<void>? gate;
+
+  @override
+  PlayerCapabilities get capabilities => inner.capabilities;
+
+  @override
+  Stream<PlayerEvent> get events => inner.events;
+
+  @override
+  Widget buildView() => inner.buildView();
+
+  @override
+  Future<void> load(PlayerSource source) async {
+    final held = gate;
+    await inner.load(source);
+    if (held != null) await held.future;
+  }
+
+  @override
+  Future<void> unload() => inner.unload();
+
+  @override
+  Future<void> play() => inner.play();
+
+  @override
+  Future<void> pause() => inner.pause();
+
+  @override
+  Future<void> seek(double seconds, {bool precise = false}) => inner.seek(seconds, precise: precise);
+
+  @override
+  Future<void> setRate(double rate) => inner.setRate(rate);
+
+  @override
+  Future<void> setMuted(bool muted) => inner.setMuted(muted);
+
+  @override
+  bool get muted => inner.muted;
+
+  @override
+  Future<void> setKeepAwake(bool on) => inner.setKeepAwake(on);
+
+  @override
+  Future<void> setFit(FitMode fit) => inner.setFit(fit);
+
+  @override
+  Future<void> setMirrored(bool mirrored) => inner.setMirrored(mirrored);
+
+  @override
+  Future<void> setForwardBuffer(Duration ahead) => inner.setForwardBuffer(ahead);
+
+  @override
+  Future<void> startPictureInPicture() => inner.startPictureInPicture();
+
+  @override
+  Future<void> stopPictureInPicture() => inner.stopPictureInPicture();
+
+  @override
+  Future<void> setAutoPictureInPicture(bool enabled) => inner.setAutoPictureInPicture(enabled);
+
+  @override
+  Future<void> setRestorable(bool restorable) => inner.setRestorable(restorable);
+
+  @override
+  Future<void> setBackgroundPlayback(bool enabled) => inner.setBackgroundPlayback(enabled);
+
+  @override
+  Future<void> setNowPlaying(NowPlayingInfo? info) => inner.setNowPlaying(info);
+
+  @override
+  Future<bool> captureFrame() => inner.captureFrame();
+
+  @override
+  Future<void> dispose() => inner.dispose();
+}
 
 VideoDetail nextDetail() => VideoDetail.fromJson({
   'bvid': next,
@@ -43,6 +126,7 @@ void main() {
   late CannedHttp http;
   late FakeEngine engine;
   late FakePlayer player;
+  late GatedPlayer gated;
   late ManualClock time;
   late CodecMemory memory;
   late MemorySink logs;
@@ -66,14 +150,20 @@ void main() {
     }
   });
 
-  PlaybackController make({PlaybackEngine? on, Future<PlaybackEngine> Function()? startEngine}) {
+  PlaybackController make({
+    PlaybackEngine? on,
+    Future<PlaybackEngine> Function()? startEngine,
+    PlaybackMode mode = PlaybackMode.btr,
+  }) {
     final logger = Logger(session: 'test')..add(logs);
     final client = BiliClient(transport: http, cookies: CookieJar(Canned.cookies), now: () => now, logger: logger);
+    gated = GatedPlayer(player);
     final controller = PlaybackController(
       client: client,
       engine: on ?? engine,
       startEngine: startEngine,
-      player: player,
+      player: gated,
+      mode: mode,
       codecMemory: memory,
       clock: time.clock,
       now: () => now,
@@ -202,9 +292,95 @@ void main() {
       expect(controller.clock.seconds, closeTo(42, 1e-9));
       playing();
       expect(controller.hasPlayed, isTrue);
-      expect(lines('first frame'), hasLength(1));
+      expect(lines('first frame').single['timed'], isTrue);
       expect(marks.whereType<FirstFrame>(), hasLength(1));
       expect(controller.phase, PlaybackPhase.playing);
+    });
+
+    test('the file landing before the first frame: that first frame is not timed', () async {
+      final marks = <PlaybackMark>[];
+      final controller = make();
+      controller.marks.listen(marks.add);
+      await controller.setRate(3.0);
+      await controller.openVideo(bv, cid: p1);
+      await settle();
+      expect(player.loaded!.master, FakeEngine.fastOf('tok1'));
+      playing();
+      await settle();
+      expect(lines('first frame').single['timed'], isFalse, reason: 'it would cover two loads and the index');
+      expect(controller.stats.value.firstFrameMs, isNull);
+      expect(marks.whereType<FirstFrame>().single.timed, isFalse);
+    });
+
+    test('a pause while the switch loads is kept: the next loads start paused, and its start is no stall', () async {
+      final controller = make();
+      await controller.openVideo(bv, cid: p1);
+      playing();
+      at(42);
+      await controller.setRate(3.0);
+      await settle();
+      expect(player.loaded!.master, FakeEngine.fastOf('tok1'));
+      expect(player.loaded!.autoplay, isTrue);
+      player.emit(const StatusChanged(PlayerStatus.buffering));
+      player.emit(const StatusChanged(PlayerStatus.paused));
+      expect(engine.stalls, isEmpty);
+
+      await controller.setRate(1.0);
+      await settle();
+      expect(player.loaded!.master, FakeEngine.masterOf('tok1'));
+      expect(player.loaded!.autoplay, isFalse);
+      await controller.setQuality(80);
+      await settle();
+      expect(player.loaded!.master, FakeEngine.masterOf('tok2'));
+      expect(player.loaded!.autoplay, isFalse);
+      expect(player.calls, isNot(contains('play')));
+    });
+
+    test('a pause on the way back to the playlists is kept too', () async {
+      final controller = await onFile();
+      final loading = gated.gate = Completer<void>();
+      unawaited(controller.setRate(1.0));
+      await settle();
+      unawaited(controller.setRate(3.0));
+      await settle();
+      gated.gate = null;
+      loading.complete();
+      await settle();
+      expect(player.loaded!.master, FakeEngine.fastOf('tok1'));
+      player.emit(const StatusChanged(PlayerStatus.paused));
+      await controller.setQuality(80);
+      await settle();
+      expect(player.loaded!.autoplay, isFalse);
+    });
+
+    test('once the switched item plays, a later reload starts as any other', () async {
+      final controller = await onFile();
+      await controller.setRate(1.0);
+      await settle();
+      playing();
+      player.emit(const StatusChanged(PlayerStatus.buffering));
+      expect(engine.stalls, ['tok1'], reason: 'played, so a wait is a stall');
+      playing();
+      await controller.setMode(PlaybackMode.direct);
+      await settle();
+      expect(player.loaded!.master, FakeEngine.masterOf('tok2'));
+      player.emit(const StatusChanged(PlayerStatus.paused));
+      await controller.setMode(PlaybackMode.btr);
+      await settle();
+      expect(player.loaded!.master, FakeEngine.masterOf('tok3'));
+      expect(player.loaded!.autoplay, isTrue);
+    });
+
+    test('before anything played, the paused a start seek reports leaves the load to play', () async {
+      final controller = make();
+      await controller.setRate(3.0);
+      await controller.openVideo(bv, cid: p1, start: 42);
+      await settle();
+      expect(player.loaded!.master, FakeEngine.fastOf('tok1'));
+      player.emit(const StatusChanged(PlayerStatus.paused));
+      await controller.setQuality(80);
+      await settle();
+      expect(player.loaded!.autoplay, isTrue);
     });
 
     test('a known address loads the file directly, asked once for the token', () async {
@@ -220,8 +396,9 @@ void main() {
   });
 
   group('the file not to be had', () {
-    test('a failed ask: one warn line, the playlists stay at 2.0 for the token and it is not asked again', () async {
-      engine.fastErrors.add(const PlaybackError(PlaybackErrorKind.noSource));
+    test('an index it cannot make: one warn line, 2.0 for the token, never asked again, and each pick above 2.0 '
+        'says why', () async {
+      engine.fastErrors.add(const PlaybackError(PlaybackErrorKind.noSidx));
       final controller = make();
       await controller.openVideo(bv, cid: p1);
       playing();
@@ -229,16 +406,47 @@ void main() {
       await controller.setRate(3.0);
       await settle();
       expect(player.calls, ['rate 2.0']);
-      expect(lines('fast file failed, staying at 2x'), hasLength(1));
+      expect(lines('fast file failed, staying at 2x').single['retry'], isFalse);
+      expect(lines('fast file unavailable'), isEmpty, reason: 'the first pick only learns it now');
       expect(controller.playerRate, 2.0);
       expect(controller.rate, 3.0);
 
       await controller.setRate(1.0);
+      expect(lines('fast file unavailable'), isEmpty, reason: '1.0 needs no file');
       await controller.setRate(3.0);
+      await controller.setRate(2.5);
       await settle();
-      expect(player.calls, ['rate 2.0', 'rate 1.0', 'rate 2.0']);
+      expect(player.calls, ['rate 2.0', 'rate 1.0', 'rate 2.0', 'rate 2.0']);
       expect(engine.fastAsked, ['tok1']);
       expect(lines('fast file failed, staying at 2x'), hasLength(1));
+      expect(lines('fast file unavailable'), [
+        {'why': 'noSidx'},
+        {'why': 'noSidx'},
+      ]);
+      expect(logs.events.where((event) => event.msg == 'fast file unavailable').map((event) => event.level).toSet(),
+          {LogLevel.info});
+    });
+
+    test('a failed read: the next pick above 2.0 asks once more, and the file plays when it comes', () async {
+      engine.fastErrors.add(const PlaybackError(PlaybackErrorKind.noSource));
+      final controller = make();
+      await controller.openVideo(bv, cid: p1);
+      playing();
+      at(42);
+      player.calls.clear();
+      await controller.setRate(3.0);
+      await settle();
+      expect(player.calls, ['rate 2.0']);
+      expect(lines('fast file failed, staying at 2x').single['retry'], isTrue);
+      expect(engine.fastAsked, ['tok1'], reason: 'nothing asks again by itself');
+
+      await controller.setRate(1.0);
+      await controller.setRate(3.0);
+      await settle();
+      expect(engine.fastAsked, ['tok1', 'tok1']);
+      expect(player.loaded!.master, FakeEngine.fastOf('tok1'));
+      expect(player.calls.last, 'rate 3.0');
+      expect(lines('fast file unavailable'), isEmpty);
     });
 
     test('the file failing in the player: back to the playlists at 2.0, no codec blamed, not asked again', () async {
@@ -257,6 +465,22 @@ void main() {
       await settle();
       expect(player.calls.last, 'rate 2.0');
       expect(engine.fastAsked, ['tok1']);
+      expect(lines('fast file unavailable'), [
+        {'why': 'player'},
+      ]);
+    });
+
+    test('a new token asks again whatever the last one could not have', () async {
+      engine.fastErrors.add(const PlaybackError(PlaybackErrorKind.noSidx));
+      final controller = make();
+      await controller.openVideo(bv, cid: p1);
+      playing();
+      await controller.setRate(3.0);
+      await settle();
+      await controller.setQuality(80);
+      await settle();
+      expect(engine.fastAsked, ['tok1', 'tok2']);
+      expect(player.loaded!.master, FakeEngine.fastOf('tok2'));
     });
   });
 
@@ -291,6 +515,135 @@ void main() {
       await controller.setRate(3.0);
       await settle();
       expect(player.calls, [fast('tok1'), 'rate 3.0']);
+    });
+  });
+
+  group('a load still on its way: the player holds its item from the moment it is sent', () {
+    test('a rate above 2.0 while the switch to the file loads is only a setRate: one load of the file', () async {
+      final controller = make();
+      await controller.openVideo(bv, cid: p1);
+      playing();
+      at(42);
+      final asked = engine.fastGate = Completer<void>();
+      await controller.setRate(3.0);
+      player.calls.clear();
+      final loading = gated.gate = Completer<void>();
+      asked.complete();
+      await settle();
+      unawaited(controller.setRate(2.5));
+      await settle();
+      gated.gate = null;
+      loading.complete();
+      await settle();
+      expect(player.calls.where((call) => call == fast('tok1')), hasLength(1));
+      expect(player.calls.last, 'rate 2.5');
+    });
+
+    test('2.0 or below while a reload from the file loads is only a setRate: one load of the playlists', () async {
+      final controller = await onFile();
+      final loading = gated.gate = Completer<void>();
+      unawaited(controller.setMode(PlaybackMode.direct));
+      await settle();
+      unawaited(controller.setRate(1.0));
+      await settle();
+      gated.gate = null;
+      loading.complete();
+      await settle();
+      expect(player.calls.where((call) => call == master('tok2')), hasLength(1));
+      expect(player.calls, isNot(contains(master('tok1'))));
+      expect(player.calls.last, 'rate 1.0');
+    });
+
+    test('back above 2.0 while the switch to the playlists loads: the file again, never 3.0 on the playlists',
+        () async {
+      final controller = await onFile();
+      final loading = gated.gate = Completer<void>();
+      unawaited(controller.setRate(1.0));
+      await settle();
+      unawaited(controller.setRate(3.0));
+      await settle();
+      gated.gate = null;
+      loading.complete();
+      await settle();
+      final from = player.calls.indexOf(master('tok1'));
+      final to = player.calls.indexOf(fast('tok1'), from);
+      expect(to, greaterThan(from));
+      expect(player.calls.sublist(from, to), isNot(contains('rate 3.0')));
+      expect(player.loaded!.master, FakeEngine.fastOf('tok1'));
+      expect(player.calls.last, 'rate 3.0');
+    });
+
+    test('3.0X while a fallback to direct prepares: the failing source is never switched, the new one asks its own',
+        () async {
+      final controller = make();
+      await controller.openVideo(bv, cid: p1);
+      playing();
+      at(42);
+      await controller.setRate(3.0);
+      await settle();
+      await controller.setRate(1.0);
+      await settle();
+      expect(player.loaded!.master, FakeEngine.masterOf('tok1'));
+      playing();
+      final preparing = engine.prepareGate = Completer<void>();
+      player.calls.clear();
+      player.emit(const PlayerFailed('网络连接失败', domain: 'NSURLErrorDomain', code: -1005));
+      await settle();
+      await controller.setRate(3.0);
+      await settle();
+      expect(player.calls, ['rate 2.0'], reason: 'the address known for the failing token is not used');
+      expect(engine.fastAsked, ['tok1']);
+
+      engine.prepareGate = null;
+      preparing.complete();
+      await settle();
+      expect(controller.fellBack, isTrue);
+      expect(player.calls, ['rate 2.0', master('tok2'), 'rate 2.0', fast('tok2'), 'rate 3.0']);
+      expect(engine.fastAsked, ['tok1', 'tok2']);
+      expect(engine.prepared, hasLength(2));
+    });
+
+    test('2.0 or below while a reload from the file prepares: the source being replaced is left as it is', () async {
+      final controller = await onFile();
+      final preparing = engine.prepareGate = Completer<void>();
+      unawaited(controller.setMode(PlaybackMode.direct));
+      await settle();
+      await controller.setRate(1.0);
+      await settle();
+      expect(player.calls, ['rate 1.0']);
+      engine.prepareGate = null;
+      preparing.complete();
+      await settle();
+      expect(player.calls, ['rate 1.0', master('tok2')]);
+      expect(engine.fastAsked, ['tok1']);
+    });
+
+    test('the file failing while a reload prepares: the reload replaces it, nothing goes back to its playlists',
+        () async {
+      final controller = await onFile();
+      final preparing = engine.prepareGate = Completer<void>();
+      unawaited(controller.setMode(PlaybackMode.direct));
+      await settle();
+      player.emit(const PlayerFailed('解码失败', formatRejected: true));
+      await settle();
+      expect(player.calls, isEmpty);
+      engine.prepareGate = null;
+      preparing.complete();
+      await settle();
+      expect(player.calls, isNot(contains(master('tok1'))));
+      expect(player.calls, [master('tok2'), 'rate 2.0', fast('tok2'), 'rate 3.0']);
+    });
+
+    test('direct mode: the load onto the file tells the engine its second', () async {
+      final controller = make(mode: PlaybackMode.direct);
+      await controller.openVideo(bv, cid: p1);
+      playing();
+      at(42);
+      engine.playheads.clear();
+      await controller.setRate(3.0);
+      await settle();
+      expect(player.loaded!.master, FakeEngine.fastOf('tok1'));
+      expect(engine.playheads.map((reading) => (reading.token, reading.seconds)), contains(('tok1', 42.0)));
     });
   });
 

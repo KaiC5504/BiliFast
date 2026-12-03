@@ -54,7 +54,8 @@ final class FirstFrame extends PlaybackMark {
 
   final double ms;
 
-  /// False when the load waited on the user (loaded paused), so [ms] means nothing.
+  /// False when the load waited on the user (loaded paused), or a switch between the playlists and the file for a rate
+  /// above 2× came first, so [ms] means nothing.
   final bool timed;
 }
 
@@ -344,7 +345,8 @@ class PlaybackController extends ChangeNotifier {
   bool _itemPlayed = false;
   bool _sawFirstFrame = false;
 
-  /// False when this playback's first frame waited on the user (loaded paused), so its time means nothing.
+  /// False when this playback's first frame waited on the user (loaded paused), or came after a switch between the
+  /// playlists and the file, so its time means nothing.
   bool _firstFrameTimed = true;
   bool _loggedPlayUrl = false;
   bool _autoPipSet = false;
@@ -366,10 +368,18 @@ class PlaybackController extends ChangeNotifier {
   /// switch from the file at 3× must put 1× back.
   double _putRate = 1;
 
-  /// The item in the player is the current token's file, not its playlists; set once its load returns.
+  /// The item in the player is the current token's file, not its playlists. Set as its load is sent: the player swaps
+  /// its item there and then, before the call returns.
   bool _onFile = false;
 
-  /// The file asked for the current token, once per token; any new token forgets it.
+  /// The epoch of the item in the player, from the moment its load is sent; older than [_epoch] while a reload, a
+  /// restart or a fallback is still on its way to a load of its own.
+  int _loadEpoch = 0;
+
+  /// A switch ([_switchItem]) away from an item that played, until the new item plays: a pause meanwhile is the user's.
+  bool _switchLoad = false;
+
+  /// The file asked for the current token; any new token forgets it.
   _FastFile? _fast;
   FitMode _fit = FitMode.fit;
   bool _mirrored = false;
@@ -496,10 +506,17 @@ class PlaybackController extends ChangeNotifier {
     return fast != null && fast.token == _token ? fast.uri : null;
   }
 
+  /// Why the current token has no file for good; null while it may still come.
+  String? get _fastUnavailable {
+    final fast = _fast;
+    return fast != null && fast.token == _token ? fast.unavailable : null;
+  }
+
   /// The item in the player isn't the one [rate] wants: the file is known for a rate above [playlistMaxRate], or the
-  /// file plays at a rate the playlists can take.
+  /// file plays at a rate the playlists can take. Never while a newer load is on its way: it replaces the source, and
+  /// follows the rate once sent.
   bool get _switchDue {
-    if (_token == null || _source == null) return false;
+    if (_token == null || _source == null || _loadEpoch != _epoch) return false;
     return _onFile ? !_fileWanted : _fileWanted && _fastUri != null;
   }
 
@@ -535,6 +552,9 @@ class PlaybackController extends ChangeNotifier {
     final old = _wantedRate;
     _wantedRate = rate;
     _notify();
+    if (_fastUnavailable case final why? when _fileWanted) {
+      _logger.info(LogCategory.player, 'fast file unavailable', {'why': why});
+    }
     if (_switchDue) return _switchItem();
     final put = playerRate;
     await _orRestore(() => player.setRate(put), () {
@@ -1810,6 +1830,8 @@ class PlaybackController extends ChangeNotifier {
     final file = _fileWanted && _fast?.token == source.token ? _fast?.uri : null;
     clock.reset(time);
     _buffered = const [];
+    _onFile = file != null;
+    _loadEpoch = current;
     _jumpedTo(time);
     _awaitingLoad = true;
     await player.load(PlayerSource(
@@ -1821,7 +1843,6 @@ class PlaybackController extends ChangeNotifier {
       autoplay: autoplay,
     ));
     _ensureCurrent(current);
-    _onFile = file != null;
     _applyLook();
     if (!autoplay) _phase = PlaybackPhase.playing;
     _updateModeStats();
@@ -1853,8 +1874,9 @@ class PlaybackController extends ChangeNotifier {
   }
 
   /// Moves the player to the item [rate] wants: the file once its address is known, asked for the first time here,
-  /// else the playlists.
+  /// else the playlists. A newer load on its way does this itself once sent.
   void _followFast() {
+    if (_loadEpoch != _epoch) return;
     if (_switchDue) {
       unawaited(_switchItem());
       return;
@@ -1863,32 +1885,44 @@ class PlaybackController extends ChangeNotifier {
     if (token != null && _fileWanted && !_onFile) _askFast(token);
   }
 
+  /// Once per token; a failed read ([PlaybackErrorKind.noSource]) is forgotten, so the user's next pick above
+  /// [playlistMaxRate] asks again. Nothing else asks again for the same token, so it can't loop.
   void _askFast(String token) {
     if (_fast?.token == token) return;
     final asked = _FastFile(token);
     _fast = asked;
-    final epoch = _epoch;
     final askedAt = _nowMs();
     unawaited(_engine.prepareFast(token).then((uri) {
       if (_disposed || !identical(_fast, asked)) return;
       asked.uri = uri;
-      // An answer after the part, the source or the rate moved on is only kept for this token's next 3×.
-      final switching = epoch == _epoch && token == _token && _switchDue;
+      // The rate may have dropped to 2× or below meanwhile: the address waits for this token's next 3×.
+      final switching = _switchDue;
       _logger.info(LogCategory.player, 'fast file', {'ms': (_nowMs() - askedAt).round(), 'switch': switching});
       if (switching) unawaited(_switchItem());
     }, onError: (Object error) {
       if (_disposed || !identical(_fast, asked)) return;
-      _logger.warn(LogCategory.player, 'fast file failed, staying at 2x', {'error': _logged(error)});
+      final retry = error is PlaybackError && error.kind == PlaybackErrorKind.noSource;
+      if (retry) {
+        _fast = null;
+      } else {
+        asked.unavailable = error is PlaybackError ? error.kind.name : 'engine';
+      }
+      _logger.warn(LogCategory.player, 'fast file failed, staying at 2x', {'error': _logged(error), 'retry': retry});
     }));
   }
 
   /// The same source again at the same second, on its file or its playlists as [rate] wants: a reload, not a new
-  /// start, so nothing is prepared, the play state is kept and the first frame isn't timed again.
+  /// start, so nothing is prepared, the play state is kept and the first frame isn't timed again (nor at all when the
+  /// switch comes before it: that time would cover two loads and the file's index).
   Future<void> _switchItem() async {
     final source = _source;
-    if (source == null || _token == null) return;
+    if (source == null || _token == null || _loadEpoch != _epoch) return;
     final current = _epoch;
     final time = currentSeconds;
+    if (!_sawFirstFrame) _firstFrameTimed = false;
+    // With nothing played yet, AVPlayer reports paused while the start seek runs; an item that played left its rate on
+    // the player, so a pause after it is the user's.
+    if (_itemPlayed) _switchLoad = true;
     try {
       await _load(source, time, current);
     } catch (error, stack) {
@@ -2067,7 +2101,10 @@ class PlaybackController extends ChangeNotifier {
     final time = currentSeconds;
     if (_onFile) {
       // The file is ours, not the stream: its failure blames no codec, and the playlists carry on at 2× for this token.
-      _fast?.uri = null;
+      if (_fast case final fast?) {
+        fast.uri = null;
+        fast.unavailable = 'player';
+      }
       _logger.warn(LogCategory.player, 'fast file failed, back to the playlists', {'at': time.round()});
       // Out of the failure's own event first: a player that reports synchronously would fire the load's inside it.
       await Future<void>.value();
@@ -2342,6 +2379,7 @@ class PlaybackController extends ChangeNotifier {
       case PlayerStatus.playing:
         _playWhenLoaded = true;
         _itemPlayed = true;
+        _switchLoad = false;
         if (_refusedAs != null && !_choseFlac) {
           _refusedAs = null;
           if (!_hiResRefusals.isClosed) _hiResRefusals.add(null);
@@ -2385,7 +2423,8 @@ class PlaybackController extends ChangeNotifier {
         }
       case PlayerStatus.paused:
         _seekTimer.paused();
-        if (_itemPlayed) _playWhenLoaded = false;
+        // A switch's item counts as not played, so its start waits aren't stalls; a pause before it plays still holds.
+        if (_itemPlayed || _switchLoad) _playWhenLoaded = false;
       case PlayerStatus.ended:
         _playWhenLoaded = false;
         _logger.info(LogCategory.player, 'ended', {'mode': modeLabel});
@@ -2576,6 +2615,7 @@ class PlaybackController extends ChangeNotifier {
     _source = null;
     _fast = null;
     _onFile = false;
+    _switchLoad = false;
     if (token != null) _release(token);
     if (!_disposed) _quietly(player.pause, 'pause');
   }
@@ -2693,6 +2733,10 @@ final class _FastFile {
 
   final String token;
   Uri? uri;
+
+  /// Why the token plays no file for good: the ask's [PlaybackError] kind (`noSidx`: the index can't be made), `engine`
+  /// for any other failure of the ask, or `player` when the file failed there.
+  String? unavailable;
 }
 
 /// Work of an older epoch; dropped without a word.
