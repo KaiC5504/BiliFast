@@ -7987,7 +7987,7 @@ abstract final class PadPanelTheme {
 /// The iPad's danmaku, on the page's player and in full screen (ipad/09, 25).
 abstract final class PadDanmakuTheme {
   /// Full screen's text at an elem's fontSize of 25: 09's CJK advances are 43.4 px (9 of them over 391 px) and 25's
-  /// lanes 62.6 px apart, which the phone's 1.44 lane spacing and 1 pt outline give at 21.75 pt. Lanes run from the
+  /// lanes 62.6 px apart, which a 1.44 lane spacing and a 1 pt outline give at 21.75 pt. Lanes run from the
   /// screen's top edge, 25's six of them filling 25% of the whole 834 pt height, pillarbox included.
   static const fontFullScreen = 21.75;
 
