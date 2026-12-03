@@ -54,7 +54,9 @@ String playUrlOf(List<int> ids) {
 }
 
 /// On iOS a part above 1080P60 plays at it above 2.0× (the file at 4K is past the phone's decoder at 3×), and at the
-/// user's quality again at 2.0× and below; Windows and cached parts play what they play.
+/// user's quality again at 2.0× and below. Each way is one step: what plays goes on while the other stream is readied
+/// ahead of the playhead, then one load with the frame held switches to it there. Windows and cached parts play what
+/// they play.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -62,6 +64,7 @@ void main() {
   late FakeEngine engine;
   late FakePlayer player;
   late ManualClock time;
+  late FakeTimers timers;
   late MemorySink logs;
   late DateTime now;
   late List<PlaybackController> made;
@@ -71,6 +74,7 @@ void main() {
     engine = FakeEngine();
     player = FakePlayer(capabilities: iosCapabilities);
     time = ManualClock(10000);
+    timers = FakeTimers();
     logs = MemorySink();
     now = DateTime.fromMillisecondsSinceEpoch((Canned.deadline - 1000) * 1000);
     made = [];
@@ -96,7 +100,7 @@ void main() {
       codecMemory: CodecMemory(),
       clock: time.clock,
       now: () => now,
-      startTimer: FakeTimers().start,
+      startTimer: timers.start,
       logger: logger(),
     );
     made.add(controller);
@@ -115,7 +119,19 @@ void main() {
 
   void playing() => player.emit(const StatusChanged(PlayerStatus.playing));
 
+  void paused() => player.emit(const StatusChanged(PlayerStatus.paused));
+
   List<int> preparedQualities() => [for (final request in engine.prepared) request.choice.video.id];
+
+  /// The step's wait for the playhead; the URL refresh's is minutes away.
+  FakeTimer? stepTimer() => timers.active.where((timer) => timer.delay < const Duration(minutes: 1)).singleOrNull;
+
+  /// The playhead at [seconds], and the step's wait checking it.
+  Future<void> reach(double seconds) async {
+    at(seconds);
+    stepTimer()!.fire();
+    await settle();
+  }
 
   /// Part 1 playing at [seconds] at the controller's quality, 1.0X.
   Future<PlaybackController> playingAt({int quality = 120, double seconds = 42}) async {
@@ -127,64 +143,127 @@ void main() {
     return controller;
   }
 
-  /// Part 1 from 4K at 1.0X to 3.0X, settled on the 1080P60 file.
-  Future<PlaybackController> capped({double seconds = 42}) async {
-    final controller = await playingAt(seconds: seconds);
+  /// Part 1 from 4K at 1.0X at 42 s to 3.0X, switched to the 1080P60 file at 50 s and playing there.
+  Future<PlaybackController> capped() async {
+    final controller = await playingAt();
     await controller.setRate(3.0);
     await settle();
+    await reach(50);
     expect(player.loaded!.master, FakeEngine.fastOf('tok2'));
     playing();
-    at(seconds);
+    at(50);
     player.calls.clear();
     return controller;
   }
 
-  test('4K at 1.0X to 3.0X: one reload at 1080P60 on the playlists at 2.0, then its file; nothing of 4K asked',
-      () async {
+  test('4K at 1.0X to 3.0X: 4K plays on at 2.0 while 1080P60 is readied 8 s ahead, then one held load of its file '
+      'there; nothing of 4K asked', () async {
     final controller = await playingAt();
-    expect(controller.playing!.quality, 120);
-    final gate = engine.fastGate = Completer<void>();
+    final primed = engine.primeGates['tok2'] = Completer<void>();
 
     await controller.setRate(3.0);
     await settle();
-    expect(player.calls, [master('tok2'), 'rate 2.0']);
-    expect(player.loaded!.startSeconds, closeTo(42, 1e-9));
-    expect(player.loaded!.autoplay, isTrue);
-    expect(controller.playing!.quality, 116, reason: 'the label names what plays from the pick on');
+    expect(player.calls, ['rate 2.0']);
     expect(controller.playerRate, 2.0);
-
-    gate.complete();
-    await settle();
-    expect(player.calls, [master('tok2'), 'rate 2.0', fast('tok2'), 'rate 3.0']);
-    expect(engine.fastAsked, ['tok2'], reason: 'never a file of the 4K token');
+    expect(controller.playing!.quality, 120, reason: 'the label names what plays until the switch');
     expect(preparedQualities(), [120, 116]);
+    expect(engine.prepared.last.startSeconds, 50, reason: '4 s of the playhead at 2.0');
+    expect(engine.primedAsked, ['tok2']);
+    expect(engine.fastAsked, ['tok2'], reason: 'never a file of the 4K token');
+    expect(stepTimer(), isNull);
+    expect(lines('fast cap'), isEmpty);
+
+    primed.complete();
+    await settle();
+    expect(player.calls, ['rate 2.0'], reason: 'no load before the playhead reaches its second');
+    expect(stepTimer()!.delay, const Duration(seconds: 4));
+
+    at(49);
+    stepTimer()!.fire();
+    await settle();
+    expect(player.calls, ['rate 2.0'], reason: 'the wait checks the playhead when it fires');
+    expect(stepTimer()!.delay, const Duration(milliseconds: 500));
+
+    await reach(50);
+    expect(player.calls, ['rate 2.0', fast('tok2'), 'rate 3.0']);
+    final load = player.loaded!;
+    expect(load.holdFrame, isTrue);
+    expect(load.startSeconds, closeTo(50, 1e-9));
+    expect(load.autoplay, isTrue);
     expect(engine.released, ['tok1']);
-    expect(http.to(Canned.playUrlPath), hasLength(1), reason: 'chosen from the answer in hand');
+    expect(engine.fastAsked, ['tok2']);
+    expect(controller.playing!.quality, 116);
     expect(controller.selectedQuality, 120);
-    expect(controller.phase, PlaybackPhase.playing, reason: 'a reload: the picture plays on');
+    expect(controller.playerRate, 3.0);
+    expect(controller.phase, PlaybackPhase.playing, reason: 'a switch: the picture plays on');
+    expect(http.to(Canned.playUrlPath), hasLength(1), reason: 'chosen from the answer in hand');
     expect(lines('fast cap'), [
       {'on': true, 'from': 120, 'to': 116},
     ]);
+    expect(lines('fast cap step'), [
+      {
+        'from': 120,
+        'to': 116,
+        'at': 50.0,
+        'prepareMs': 0,
+        'fastMs': 0,
+        'primedMs': 0,
+        'waitedMs': 6000,
+        'retry': 0,
+      },
+    ]);
+    expect(lines('fast cap step dropped'), isEmpty);
   });
 
-  test('back to 1.0X: the same second at 4K again, at 1.0', () async {
-    final controller = await capped(seconds: 50);
+  test('back to 1.0X: the 1080P60 file plays on at 1.0 while 4K is readied 4 s ahead, then one held load of its '
+      'playlists there', () async {
+    final controller = await capped();
+    final primed = engine.primeGates['tok3'] = Completer<void>();
+
     await controller.setRate(1.0);
     await settle();
-    expect(player.calls, [master('tok3'), 'rate 1.0']);
-    expect(player.loaded!.startSeconds, closeTo(50, 1e-9));
+    expect(player.calls, ['rate 1.0'], reason: 'the file takes the rate; nothing goes back to its playlists');
+    expect(controller.playerRate, 1.0);
     expect(preparedQualities(), [120, 116, 120]);
+    expect(engine.prepared.last.startSeconds, 54);
+    expect(engine.primedAsked.last, 'tok3');
+    expect(controller.playing!.quality, 116);
+
+    primed.complete();
+    await settle();
+    expect(player.calls, ['rate 1.0']);
+    expect(stepTimer()!.delay, const Duration(seconds: 4));
+
+    await reach(54);
+    expect(player.calls, ['rate 1.0', master('tok3')]);
+    expect(player.loaded!.holdFrame, isTrue);
+    expect(player.loaded!.startSeconds, closeTo(54, 1e-9));
+    expect(player.loaded!.autoplay, isTrue);
+    expect(engine.released, ['tok1', 'tok2']);
+    expect(engine.fastAsked, ['tok2'], reason: 'the 4K token is never asked for a file');
     expect(controller.playing!.quality, 120);
-    expect(engine.fastAsked, ['tok2']);
     expect(http.to(Canned.playUrlPath), hasLength(1));
     expect(lines('fast cap').last, {'on': false, 'from': 116, 'to': 120});
+    expect(lines('fast cap step').last, {
+      'from': 116,
+      'to': 120,
+      'at': 54.0,
+      'prepareMs': 0,
+      'primedMs': 0,
+      'waitedMs': 3000,
+      'retry': 0,
+    });
   });
 
   test('2.0X from the cap is the user\'s quality too', () async {
     final controller = await capped();
     await controller.setRate(2.0);
     await settle();
-    expect(player.calls, [master('tok3'), 'rate 2.0']);
+    expect(player.calls, ['rate 2.0']);
+    expect(engine.prepared.last.choice.video.id, 120);
+    expect(engine.prepared.last.startSeconds, 58, reason: '4 s of the playhead at 2.0');
+    await reach(58);
+    expect(player.loaded!.master, FakeEngine.masterOf('tok3'));
     expect(controller.playing!.quality, 120);
   });
 
@@ -196,9 +275,10 @@ void main() {
     expect(player.calls, ['rate 2.5', 'rate 3.0']);
     expect(engine.prepared, hasLength(2));
     expect(lines('fast cap'), hasLength(1));
+    expect(lines('fast cap step'), hasLength(1));
   });
 
-  test('1080P60 at 3.0X: no reload, the file of the token playing', () async {
+  test('1080P60 at 3.0X: no step, the file of the token playing', () async {
     http.routes[Canned.playUrlPath] = (200, playUrlOf([116, 80]));
     final controller = await playingAt();
     await controller.setRate(3.0);
@@ -208,7 +288,9 @@ void main() {
     await settle();
     expect(player.calls, ['rate 2.0', fast('tok1'), 'rate 3.0', master('tok1'), 'rate 1.0']);
     expect(engine.prepared, hasLength(1));
+    expect(engine.primedAsked, isEmpty);
     expect(lines('fast cap'), isEmpty);
+    expect(lines('fast cap step'), isEmpty);
   });
 
   test('a quality chosen under 1080P60 is never touched', () async {
@@ -220,17 +302,21 @@ void main() {
   });
 
   for (final (qn, name) in [(127, '8K'), (126, '杜比视界'), (125, '真彩 HDR')]) {
-    test('$name is capped to 1080P60 and comes back', () async {
+    test('$name steps to 1080P60 and back', () async {
       http.routes[Canned.playUrlPath] = (200, playUrlOf([qn, 120, 116, 80]));
       final controller = await playingAt(quality: qn);
       expect(controller.playing!.quality, qn);
       await controller.setRate(3.0);
       await settle();
+      await reach(50);
       expect(player.loaded!.master, FakeEngine.fastOf('tok2'));
       expect(preparedQualities(), [qn, 116]);
       expect(lines('fast cap').single, {'on': true, 'from': qn, 'to': 116});
+      playing();
       await controller.setRate(1.0);
       await settle();
+      await reach(54);
+      expect(player.loaded!.master, FakeEngine.masterOf('tok3'));
       expect(controller.playing!.quality, qn);
       expect(controller.selectedQuality, qn);
     });
@@ -240,12 +326,13 @@ void main() {
     ([120, 112, 80], 112),
     ([120, 80, 64], 80),
   ]) {
-    test('a part offering ${ids.join('/')} caps to $expected, the next one down', () async {
+    test('a part offering ${ids.join('/')} steps to $expected, the next one down', () async {
       http.routes[Canned.playUrlPath] = (200, playUrlOf(ids));
       final controller = await playingAt();
       await controller.setRate(3.0);
       await settle();
       expect(preparedQualities(), [120, expected]);
+      await reach(50);
       expect(player.loaded!.master, FakeEngine.fastOf('tok2'));
       expect(lines('fast cap').single, {'on': true, 'from': 120, 'to': expected});
     });
@@ -261,6 +348,7 @@ void main() {
     expect(player.calls, containsAllInOrder([master('tok3'), 'rate 2.0', fast('tok3'), 'rate 3.0']));
     expect(http.to(Canned.playUrlPath).last.url.queryParameters['qn'], '120');
     expect(lines('fast cap'), hasLength(2), reason: 'one line for each part it holds down');
+    expect(lines('fast cap step'), hasLength(1), reason: 'a part that opens at 3.0X picks under the cap: no step');
 
     final other = make();
     await other.setRate(3.0);
@@ -279,56 +367,276 @@ void main() {
     expect(preparedQualities().last, 116);
   });
 
-  group('a rate change while the capped reload prepares ends on the latest rate', () {
-    test('back to 1.0X: 4K at 1.0, no file asked', () async {
+  test('3.0X while the initial 4K prepare is out: nothing plays yet, so the cap\'s pick is prepared instead', () async {
+    final controller = make();
+    final preparing = engine.prepareGate = Completer<void>();
+    unawaited(controller.openVideo(bv, cid: p1));
+    await settle();
+    expect(preparedQualities(), [120]);
+    await controller.setRate(3.0);
+    await settle();
+    engine.prepareGate = null;
+    preparing.complete();
+    await settle();
+    expect(preparedQualities(), [120, 116]);
+    expect(engine.released, ['tok1']);
+    expect(engine.fastAsked, ['tok2']);
+    expect(player.loaded!.master, FakeEngine.fastOf('tok2'));
+    expect(lines('fast cap step'), isEmpty);
+  });
+
+  test('URLs about to expire: a fresh start at the cap, as before', () async {
+    final controller = await playingAt();
+    now = DateTime.fromMillisecondsSinceEpoch((Canned.deadline - 200) * 1000);
+    await controller.setRate(3.0);
+    await settle();
+    expect(http.to(Canned.playUrlPath), hasLength(2));
+    expect(preparedQualities(), [120, 116]);
+    expect(engine.primedAsked, isEmpty);
+    expect(player.loaded!.master, FakeEngine.fastOf('tok2'));
+    expect(lines('fast cap step'), isEmpty);
+  });
+
+  group('the step', () {
+    test('paused: once ready it switches at the second it stands at, loaded paused, without waiting', () async {
       final controller = await playingAt();
-      final preparing = engine.prepareGate = Completer<void>();
-      unawaited(controller.setRate(3.0));
+      paused();
+      await controller.setRate(3.0);
       await settle();
-      unawaited(controller.setRate(1.0));
-      await settle();
-      expect(controller.playing!.quality, 120);
-      engine.prepareGate = null;
-      preparing.complete();
-      await settle();
-      expect(preparedQualities(), [120, 116, 120]);
-      expect(engine.released, containsAll(['tok1', 'tok2']));
-      expect(player.calls, [master('tok3')], reason: 'the player never left 1.0');
-      expect(controller.playerRate, 1.0);
-      expect(engine.fastAsked, isEmpty);
+      expect(engine.prepared.last.startSeconds, 42, reason: 'nothing moves: readied where it stands');
+      expect(player.loaded!.master, FakeEngine.fastOf('tok2'));
+      expect(player.loaded!.autoplay, isFalse);
+      expect(player.loaded!.holdFrame, isTrue);
+      expect(player.loaded!.startSeconds, closeTo(42, 1e-9));
+      expect(player.calls, isNot(contains('play')));
+      expect(stepTimer(), isNull);
+      expect(engine.released, ['tok1']);
+      expect(controller.playing!.quality, 116);
+      expect(lines('fast cap step').single['paused'], isTrue);
     });
 
-    test('2.5X: the capped reload goes on to its file at 2.5', () async {
+    test('paused while it waits for its second: it switches at once', () async {
       final controller = await playingAt();
-      final preparing = engine.prepareGate = Completer<void>();
-      unawaited(controller.setRate(3.0));
+      await controller.setRate(3.0);
+      await settle();
+      expect(stepTimer(), isNotNull);
+      at(45);
+      paused();
+      await settle();
+      expect(player.loaded!.master, FakeEngine.fastOf('tok2'));
+      expect(player.loaded!.autoplay, isFalse);
+      expect(player.loaded!.startSeconds, closeTo(45, 1e-9));
+      expect(stepTimer(), isNull);
+    });
+
+    test('the rate back to 2.0 or below before the switch: dropped and released, 4K plays on at the new rate',
+        () async {
+      final controller = await playingAt();
+      await controller.setRate(3.0);
+      await settle();
+      expect(stepTimer(), isNotNull);
+      await controller.setRate(1.0);
+      await settle();
+      expect(engine.released, ['tok2']);
+      expect(stepTimer(), isNull);
+      expect(player.calls, ['rate 2.0', 'rate 1.0']);
+      expect(player.sources, hasLength(1), reason: 'only the open loaded');
+      expect(controller.playing!.quality, 120);
+      expect(controller.playerRate, 1.0);
+      expect(lines('fast cap step dropped'), [
+        {'why': 'rate', 'to': 116, 'retry': 0},
+      ]);
+      expect(lines('fast cap'), isEmpty);
+    });
+
+    test('the rate back above 2.0 before the switch down: dropped and released, the file plays on at the new rate',
+        () async {
+      final controller = await capped();
+      final primed = engine.primeGates['tok3'] = Completer<void>();
+      await controller.setRate(1.0);
+      await settle();
+      await controller.setRate(3.0);
+      await settle();
+      expect(engine.released, ['tok1', 'tok3']);
+      expect(player.calls, ['rate 1.0', 'rate 3.0']);
+      primed.complete();
+      await settle();
+      expect(player.loaded!.master, FakeEngine.fastOf('tok2'));
+      expect(player.calls, ['rate 1.0', 'rate 3.0']);
+      expect(controller.playing!.quality, 116);
+      expect(lines('fast cap step dropped').single['why'], 'rate');
+    });
+
+    test('a rate on the same side keeps the step: only the rate changes', () async {
+      final controller = await playingAt();
+      await controller.setRate(3.0);
       await settle();
       await controller.setRate(2.5);
       await settle();
-      engine.prepareGate = null;
-      preparing.complete();
-      await settle();
+      expect(engine.released, isEmpty);
+      expect(player.calls, ['rate 2.0', 'rate 2.0']);
       expect(preparedQualities(), [120, 116]);
-      expect(engine.fastAsked, ['tok2']);
+      await reach(50);
       expect(player.loaded!.master, FakeEngine.fastOf('tok2'));
       expect(player.calls.last, 'rate 2.5');
+      expect(lines('fast cap step dropped'), isEmpty);
     });
 
-    test('3.0X while the initial 4K prepare is out: that prepare is dropped, never switched to a file', () async {
-      final controller = make();
-      final preparing = engine.prepareGate = Completer<void>();
-      unawaited(controller.openVideo(bv, cid: p1));
+    test('a rate on the same side going down: its wait follows the new rate', () async {
+      final controller = await capped();
+      await controller.setRate(1.5);
       await settle();
-      expect(preparedQualities(), [120]);
+      expect(engine.prepared.last.startSeconds, 56, reason: '4 s of the playhead at 1.5');
+      expect(stepTimer()!.delay, const Duration(seconds: 4));
+      await controller.setRate(1.0);
+      await settle();
+      expect(stepTimer()!.delay, const Duration(seconds: 6), reason: 'the 6 s left, at 1.0');
+      expect(player.calls, ['rate 1.5', 'rate 1.0']);
+      expect(engine.prepared, hasLength(3));
+      await reach(56);
+      expect(player.loaded!.master, FakeEngine.masterOf('tok3'));
+    });
+
+    test('a seek readies the step again from the new second', () async {
+      final controller = await playingAt();
+      engine.primeGates['tok2'] = Completer<void>();
       await controller.setRate(3.0);
       await settle();
-      engine.prepareGate = null;
-      preparing.complete();
+      controller.userSeeked(100);
       await settle();
-      expect(preparedQualities(), [120, 116]);
-      expect(engine.released, ['tok1']);
-      expect(engine.fastAsked, ['tok2']);
+      expect(engine.released, ['tok2']);
+      expect(preparedQualities(), [120, 116, 116]);
+      expect(engine.prepared.last.startSeconds, 108);
+      expect(lines('fast cap step dropped').single['why'], 'seek');
+      await reach(108);
+      expect(player.loaded!.master, FakeEngine.fastOf('tok3'));
+      expect(player.loaded!.startSeconds, closeTo(108, 1e-9));
+      expect(engine.released, ['tok2', 'tok1']);
+    });
+
+    test('a part change drops it and releases its token; the new part opens capped', () async {
+      final controller = await playingAt();
+      final primed = engine.primeGates['tok2'] = Completer<void>();
+      await controller.setRate(3.0);
+      await settle();
+      await controller.openVideo(bv, cid: p2);
+      await settle();
+      expect(engine.released, containsAll(['tok1', 'tok2']));
+      expect(lines('fast cap step dropped').single['why'], 'video');
+      primed.complete();
+      await settle();
+      expect(player.calls, isNot(contains(fast('tok2'))));
+      expect(preparedQualities(), [120, 116, 116]);
+      expect(player.loaded!.master, FakeEngine.fastOf('tok3'));
+    });
+
+    test('a reload under it (a mode change) drops it, and the reload readies a new one from where it loads', () async {
+      final controller = await playingAt();
+      engine.primeGates['tok2'] = Completer<void>();
+      await controller.setRate(3.0);
+      await settle();
+      await controller.setMode(PlaybackMode.direct);
+      await settle();
+      expect(engine.released, containsAll(['tok1', 'tok2']));
+      expect(lines('fast cap step dropped').single['why'], 'reload');
+      expect(player.loaded!.master, FakeEngine.masterOf('tok3'), reason: '4K again, direct, at 2.0');
+      expect(preparedQualities(), [120, 116, 120, 116]);
+      expect(engine.prepared.last.mode, PlaybackMode.direct);
+      expect(engine.prepared.last.startSeconds, 50);
+      await reach(50);
+      expect(player.loaded!.master, FakeEngine.fastOf('tok4'));
+      expect(engine.fastAsked, ['tok2', 'tok4'], reason: 'only the 1080P60 tokens');
+    });
+
+    test('dispose drops it and releases its token', () async {
+      final controller = await playingAt();
+      final primed = engine.primeGates['tok2'] = Completer<void>();
+      await controller.setRate(3.0);
+      await settle();
+      made.remove(controller);
+      controller.dispose();
+      await settle();
+      expect(engine.released, containsAll(['tok1', 'tok2']));
+      primed.complete();
+      await settle();
+      expect(player.sources, hasLength(1));
+      expect(lines('fast cap step dropped').single['why'], 'disposed');
+      expect(lines('fast cap step dropped').single.containsKey('error'), isFalse);
+    });
+
+    test('a failure going up stays on 4K at 2.0; the next rate pick tries again', () async {
+      final controller = await playingAt();
+      engine.primedErrors.add(const PlaybackError(PlaybackErrorKind.noSource));
+      await controller.setRate(3.0);
+      await settle();
+      expect(engine.released, ['tok2']);
+      expect(player.calls, ['rate 2.0']);
+      expect(player.sources, hasLength(1));
+      expect(controller.playing!.quality, 120);
+      expect(controller.playerRate, 2.0);
+      expect(controller.phase, PlaybackPhase.playing);
+      expect(stepTimer(), isNull);
+      final dropped = lines('fast cap step dropped').single;
+      expect(dropped['why'], 'failed');
+      expect(dropped['stage'], 'primed');
+      expect(logs.events.where((event) => event.msg == 'fast cap step dropped').single.level, LogLevel.warn);
+
+      await controller.setRate(3.0);
+      await settle();
+      expect(preparedQualities(), [120, 116, 116]);
+      await reach(50);
+      expect(player.loaded!.master, FakeEngine.fastOf('tok3'));
+    });
+
+    test('a failure going down stays on the file at the new rate', () async {
+      final controller = await capped();
+      engine.prepareErrors.add(const PlaybackError(PlaybackErrorKind.noSource));
+      await controller.setRate(1.0);
+      await settle();
+      expect(player.calls, ['rate 1.0']);
       expect(player.loaded!.master, FakeEngine.fastOf('tok2'));
+      expect(controller.playing!.quality, 116);
+      expect(controller.playerRate, 1.0);
+      expect(engine.released, ['tok1']);
+      expect(lines('fast cap step dropped').single['stage'], 'prepare');
+    });
+
+    test('an engine that is gone fails the playback as any load would', () async {
+      final controller = await playingAt();
+      engine.primedErrors.add(const RipperError(RipperErrorKind.closed));
+      await controller.setRate(3.0);
+      await settle();
+      expect(controller.phase, PlaybackPhase.failed);
+      expect(lines('engine closed, a new one starts on the next open'), hasLength(1));
+      expect(lines('fast cap step dropped').single['why'], 'engine');
+    });
+
+    test('the playhead past its second before it is ready: once more with twice the lead, then the switch anyway',
+        () async {
+      final controller = await playingAt();
+      final first = engine.primeGates['tok2'] = Completer<void>();
+      final second = engine.primeGates['tok3'] = Completer<void>();
+      await controller.setRate(3.0);
+      await settle();
+      at(51);
+      first.complete();
+      await settle();
+      expect(engine.released, ['tok2']);
+      expect(engine.prepared.last.startSeconds, 67, reason: 'from 51, twice the 8 s lead');
+      expect(lines('fast cap step dropped'), [
+        {'why': 'overshot', 'to': 116, 'retry': 0},
+      ]);
+      expect(player.sources, hasLength(1));
+
+      at(70);
+      second.complete();
+      await settle();
+      expect(player.loaded!.master, FakeEngine.fastOf('tok3'));
+      expect(player.loaded!.startSeconds, closeTo(70, 1e-9));
+      expect(player.loaded!.holdFrame, isTrue);
+      expect(engine.prepared, hasLength(3), reason: 'one retry only');
+      expect(lines('fast cap step').single['retry'], 1);
+      expect(controller.playing!.quality, 116);
     });
   });
 
@@ -340,8 +648,11 @@ void main() {
     await settle();
     expect(preparedQualities(), [120, 120]);
     expect(engine.fastAsked, isEmpty);
+    expect(engine.primedAsked, isEmpty);
     expect(controller.playing!.quality, 120);
     expect(lines('fast cap'), isEmpty);
+    expect(lines('fast cap step'), isEmpty);
+    expect(timers.active.where((timer) => timer.delay < const Duration(minutes: 1)), isEmpty);
   });
 
   test('a 离线缓存 part at 4K is never capped: its one stream, to its file', () async {
@@ -389,9 +700,11 @@ void main() {
     expect(player.calls, containsAllInOrder([master('local1'), 'rate 2.0', fast('local1'), 'rate 3.0']));
     expect(engine.localPrepared, hasLength(1));
     expect(engine.prepared, isEmpty);
+    expect(engine.primedAsked, isEmpty);
     expect(controller.playing!.quality, 120);
     expect(controller.choiceCeiling, 120);
     expect(lines('fast cap'), isEmpty);
+    expect(lines('fast cap step'), isEmpty);
   });
 
   group('the page', () {
@@ -422,18 +735,24 @@ void main() {
 
     tearDown(() => session.dispose());
 
-    test('the label names 1080P60 while capped and 4K after; the saved quality stays 4K', () async {
+    test('the label names 4K until the switch, 1080P60 while capped and 4K after; the saved quality stays 4K',
+        () async {
       await controller.openVideo(bv, cid: p1);
       playing();
       at(40);
       expect(session.playingQuality, 120);
       await session.setRate(3.0);
       await settle();
+      expect(session.playingQuality, 120, reason: '4K plays on at 2.0 until the step switches');
+      await reach(48);
       expect(session.playingQuality, 116);
       expect(session.quality, 120);
       expect(prefs.quality, 120);
+      playing();
       await session.setRate(1.0);
       await settle();
+      expect(session.playingQuality, 116);
+      await reach(52);
       expect(session.playingQuality, 120);
       expect(prefs.quality, 120);
     });
