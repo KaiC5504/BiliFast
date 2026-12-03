@@ -12,8 +12,8 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../shared/text_lines.dart';
 
-/// Flutter draws PingFang 2% wider than its size on the phone (33, 35 and 37: 67.3, 38.2 and 45.9 px at 22, 12.5
-/// and 15 pt; 36's 14 pt 不透明度 against the official 293's), which the stand-in doesn't: an advance measured here
+/// Flutter draws PingFang 2% wider than its size on the phone (differences 33, 35 and 37: 67.3, 38.2 and 45.9 px at
+/// 22, 12.5 and 15 pt; 36's 14 pt 不透明度 against the official 293's), which the stand-in doesn't: an advance measured here
 /// times this is the phone's.
 const phoneWidening = 1.02;
 
@@ -35,7 +35,7 @@ final class _Pair {
 const _pairs = [
   _Pair('289 landscape', Presentation.landscape, Size(956, 440), 65.1, 96.4, 3, 2.9),
   _Pair('290 small player', Presentation.inline, Size(440, 247.5), 45.0, 72.3, 2, 1.9),
-  // 291's lanes run on over the black, past what 25% of our band holds; its outline is black on black.
+  // 291's 8 lanes are a share of more than this box (danmaku_options_test's 竖屏 group); its outline is black on black.
   _Pair('291 竖屏', Presentation.vertical, Size(440, 425), 45.35, 69.0, null, null),
 ];
 

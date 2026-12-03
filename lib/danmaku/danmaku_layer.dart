@@ -36,6 +36,7 @@ class DanmakuLayer extends StatefulWidget {
     this.mask,
     this.picture,
     this.mirrored = false,
+    this.shareOf,
   });
 
   final PlaybackClock clock;
@@ -64,12 +65,15 @@ class DanmakuLayer extends StatefulWidget {
   /// 镜像: the picture is drawn flipped, so the mask is too.
   final bool mirrored;
 
+  /// The height 显示区域's share is taken of, when it isn't the layer's own ([DanmakuScene.shareOf]).
+  final double? shareOf;
+
   @override
   State<DanmakuLayer> createState() => DanmakuLayerState();
 }
 
 class DanmakuLayerState extends State<DanmakuLayer> with SingleTickerProviderStateMixin {
-  late final DanmakuScene _scene = DanmakuScene(sprites: widget.sprites);
+  late final DanmakuScene _scene = DanmakuScene(sprites: widget.sprites)..shareOf = widget.shareOf;
   late final Ticker _ticker = createTicker(_tick);
   final _pace = DanmakuPace();
   final _clip = _MaskClip();
@@ -133,8 +137,9 @@ class DanmakuLayerState extends State<DanmakuLayer> with SingleTickerProviderSta
       _maskChanged();
     }
     _clip.place(widget.picture, mirrored: widget.mirrored);
+    _scene.shareOf = widget.shareOf;
     final options = _resolve();
-    final changed = options != _options;
+    final changed = options != _options || oldWidget.shareOf != widget.shareOf;
     _options = options;
     if (!_active) {
       _ticker.stop();
