@@ -6,6 +6,8 @@ import 'package:bili_core/devlog.dart';
 import 'package:flutter/foundation.dart';
 
 import '../home/feed_model.dart' show requestFailureMessage;
+import '../video/queue/play_queue.dart';
+import '../video/queue/queue_sources.dart';
 import '../video/video_route.dart';
 import 'watch_later_api.dart';
 
@@ -428,13 +430,19 @@ class WatchLaterModel extends ChangeNotifier {
     super.dispose();
   }
 
-  /// Opens at the progress, as 历史记录's rows do; a finished video (-1) starts from the beginning.
-  static VideoRoute route(WatchLaterItem item) => VideoRoute(
+  /// 播放全部's queue (304): the rows shown, under the chip and in the order shown, [playing] among them.
+  PlayQueue queueFrom(WatchLaterItem playing) =>
+      watchLaterQueue(items: [for (final item in _items) queueItemOfWatchLater(item)], playing: playing.bvid);
+
+  /// Opens at the progress, as 历史记录's rows do; a finished video (-1) starts from the beginning. With a [queue] the
+  /// page plays on through it.
+  static VideoRoute route(WatchLaterItem item, {PlayQueue? queue}) => VideoRoute(
     bvid: item.bvid,
     cid: item.cid == 0 ? null : item.cid,
     start: item.progress < 0 ? 0 : item.progress.toDouble(),
     title: item.title,
     cover: item.cover.isEmpty ? null : item.cover,
+    queue: queue,
   );
 
   /// `00:01 / 06:52` once started, 已看完 at the end, else the length.
