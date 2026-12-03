@@ -2943,8 +2943,8 @@ abstract final class RotationTheme {
   static const takeoverWait = Duration(milliseconds: 250);
 }
 
-/// 弹幕设置 (07, 08, 24, 29, 33, 40, 41). Landscape is a hard-edged dark strip at the right, portrait the light
-/// sheet; both lay out the same, measured from the top of the scrolling content and the left of the cards.
+/// 弹幕设置 (07, 08, 24, 29, 33, 40, 41, 292-295). Landscape is a hard-edged dark strip at the right, portrait the
+/// light sheet; both lay out the same, measured from the top of the scrolling content and the left of the cards.
 abstract final class DanmakuPanelTheme {
   /// The strip's share of the screen's width (382 of 956 pt) and the portrait sheet's height when it isn't hung
   /// from the small player (497 of 956).
@@ -2970,15 +2970,15 @@ abstract final class DanmakuPanelTheme {
   static const moreTrailing = 2.0;
 
   /// A slider row: label and value centred [sliderLabelCentre] down, the track centred [sliderTrackCentre] down,
-  /// [sliderTrackInset] in from the card, the thumb's centre travelling to [sliderThumbInset] from the track's
-  /// ends and the stop dots [sliderDotInset].
+  /// [sliderTrackInset] in from the card, the thumb's edge travelling to the track's ends and the stop dots
+  /// [sliderDotInset] in. 292-295 moved the track from 07's and 40's 14 in and the thumb from 4, and up from 46.3.
   static const sliderRow = 68.0;
   static const sliderLabelCentre = 22.0;
-  static const sliderTrackCentre = 46.3;
-  static const sliderTrackInset = 14.0;
+  static const sliderTrackCentre = 46.0;
+  static const sliderTrackInset = 16.0;
   static const sliderTrack = 6.0;
   static const sliderThumb = 14.0;
-  static const sliderThumbInset = 4.0;
+  static const sliderThumbInset = sliderThumb / 2;
   static const sliderDot = 3.7;
   static const sliderDotInset = 5.6;
 
@@ -3078,6 +3078,9 @@ abstract final class DanmakuPanelTheme {
   static Color get lightHairline => tone(0xFFE3E5E7, 0xFF2F3134);
   static Color get lightText => BiliColors.text;
   static Color get lightSecondary => BiliColors.secondaryText;
+
+  /// 查看更多 ⌄ on the sheet (293): Ga7, darker than the subtitles.
+  static Color get lightMore => tone(0xFF61666D, 0xFFA2A7AE);
   static Color get lightReset => tone(0xFF61666D, 0xFFA2A7AE);
   static Color get lightSwitchOff => tone(0xFFE9E9EA, 0xFF5F6065);
   static const lightKnobShadow = Color(0x29000000);
