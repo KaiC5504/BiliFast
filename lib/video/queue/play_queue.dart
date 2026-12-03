@@ -77,8 +77,9 @@ enum _Run { page, untilRow, rest }
 /// handed one on its route; its session plays the next video when one ends and keeps [playing], its sheet, folded
 /// bar and landscape 选集 list [items] and turn [order]. It notifies on every change.
 ///
-/// Its pages come one at a time, each asked once: a failure stops the paging, keeping what came, until a tap asks
-/// that page again ([retry]); nothing is looped against the account.
+/// Its pages come one at a time, each asked once and never sooner than [pageGap] after the last page's answer,
+/// whoever asks: a failure stops the paging, keeping what came, until a tap asks that page again ([retry]); nothing is
+/// looped against the account.
 class PlayQueue extends ChangeNotifier {
   PlayQueue({
     required this.kind,
@@ -133,8 +134,10 @@ class PlayQueue extends ChangeNotifier {
   bool _failed = false;
   bool _stalled = false;
   bool _disposed = false;
-  Completer<void>? _gap;
-  Timer? _gapTimer;
+
+  /// Runs for [pageGap] from a page's answer: the next page waits it out.
+  Completer<void>? _cooling;
+  Timer? _coolingTimer;
 
   /// The list's count as its source says, else what is loaded.
   int get total => _total ?? _source.length;
@@ -215,17 +218,17 @@ class PlayQueue extends ChangeNotifier {
   /// [pageGap] apart. An ask while one is on its way joins it; nothing once none is left or a page failed.
   Future<void> loadMore() => _startPaging(_order == QueueOrder.forward ? _Run.page : _Run.rest);
 
-  Future<void> _startPaging(_Run run, {bool gapFirst = false}) {
+  Future<void> _startPaging(_Run run) {
     if (_paging case final paging?) return paging;
     if (!hasMore || _disposed) return Future.value();
     _loading = true;
-    final paging = _paging = _run(run, gapFirst: gapFirst).whenComplete(() {
+    final paging = _paging = _run(run).whenComplete(() {
       _paging = null;
       _loading = false;
       if (_disposed) return;
       // 倒序 or 随机 picked while a page was on its way joined it; the rest is still to come.
       if (run != _Run.rest && _wantsRest) {
-        unawaited(_startPaging(_Run.rest, gapFirst: true));
+        unawaited(_startPaging(_Run.rest));
       } else {
         notifyListeners();
       }
@@ -236,11 +239,11 @@ class PlayQueue extends ChangeNotifier {
 
   /// Stops at a failure, at the list's end, and when the run has done its job: a rest run when the order goes back to
   /// 正序 (nothing then needs the rest), a run for the next video once a page added a row.
-  Future<void> _run(_Run run, {required bool gapFirst}) async {
+  Future<void> _run(_Run run) async {
     final most = run == _Run.page ? 1 : restPagesPerRun;
     for (var count = 0; count < most; count++) {
-      if (count > 0 || gapFirst) {
-        await _wait(pageGap);
+      if (_cooling case final cooling? when !cooling.isCompleted) {
+        await cooling.future;
         if (!_goesOn(run)) return;
       }
       final added = await _loadPage();
@@ -262,6 +265,7 @@ class PlayQueue extends ChangeNotifier {
       answer = await _loader!(page);
     } catch (error) {
       if (_disposed) return null;
+      _cool();
       _failed = true;
       // A transport error's text carries the URL; any other error (a mapping's TypeError) is told by its type alone.
       final code = switch (error) {
@@ -278,6 +282,8 @@ class PlayQueue extends ChangeNotifier {
       return null;
     }
     if (_disposed) return null;
+    // The list's end needs no wait: nothing can be asked after it.
+    if (answer.hasMore) _cool();
     _pages = page;
     final known = {for (final item in _source) item.bvid};
     final added = [
@@ -291,12 +297,11 @@ class PlayQueue extends ChangeNotifier {
     return added.length;
   }
 
-  Future<void> _wait(Duration delay) {
-    final gap = _gap = Completer<void>();
-    _gapTimer = _startTimer(delay, () {
-      if (!gap.isCompleted) gap.complete();
+  void _cool() {
+    final cooling = _cooling = Completer<void>();
+    _coolingTimer = _startTimer(pageGap, () {
+      if (!cooling.isCompleted) cooling.complete();
     });
-    return gap.future;
   }
 
   /// The video after the one playing is on a page not loaded yet: the one playing is the last loaded, in an order that
@@ -305,13 +310,11 @@ class PlayQueue extends ChangeNotifier {
       hasMore && _order != QueueOrder.reverse && _playing != null && items.lastOrNull?.bvid == _playing;
 
   /// [next], once the page holding it is in: when [nextOnLaterPage], the paging on its way is waited for, then pages
-  /// are asked [pageGap] apart until one adds a row ([restPagesPerRun] at most), so a run of 已失效 pages doesn't end
-  /// the list early.
+  /// are asked until one adds a row ([restPagesPerRun] at most), so a run of 已失效 pages doesn't end the list early.
   Future<QueueItem?> fetchNext({bool loop = false}) async {
     if (nextOnLaterPage) {
-      final joined = _paging;
-      if (joined != null) await joined;
-      if (nextOnLaterPage) await _startPaging(_Run.untilRow, gapFirst: joined != null);
+      if (_paging case final joined?) await joined;
+      if (nextOnLaterPage) await _startPaging(_Run.untilRow);
     }
     return next(loop: loop);
   }
@@ -338,6 +341,8 @@ class PlayQueue extends ChangeNotifier {
       .._failed = _failed
       .._stalled = _stalled;
     if (_shuffled case final shuffled?) copy._shuffled = List.of(shuffled);
+    // This one's wait ends with its dispose; the copy waits a whole gap of its own, never less than what was left.
+    if (_cooling case final cooling? when !cooling.isCompleted) copy._cool();
     return copy;
   }
 
@@ -363,8 +368,8 @@ class PlayQueue extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
-    _gapTimer?.cancel();
-    if (_gap case final gap? when !gap.isCompleted) gap.complete();
+    _coolingTimer?.cancel();
+    if (_cooling case final cooling? when !cooling.isCompleted) cooling.complete();
     super.dispose();
   }
 }

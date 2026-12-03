@@ -6,6 +6,7 @@ import 'package:bilifast/video/intro/collection_row.dart' show PlayingBars;
 import 'package:bilifast/video/player_session.dart' show Episode;
 import 'package:bilifast/video/queue/play_queue.dart';
 import 'package:bilifast/video/queue/queue_row.dart' show QueueRow;
+import 'package:flutter/cupertino.dart' show CupertinoActivityIndicator;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -217,6 +218,49 @@ void main() {
     await gesture.up();
     await tester.pump(const Duration(seconds: 1));
     expect(asked, [2, 3], reason: 'one page for the scroll');
+  });
+
+  testWidgets('倒序 over 300 videos: the one playing stays put as pages land above it, one run of ten pages a second '
+      'apart, then a scroll asks the next', (tester) async {
+    final start = tester.binding.clock.now();
+    final asked = <(int, Duration)>[];
+    final reversed = PlayQueue(
+      kind: QueueKind.folder,
+      title: 'Test',
+      total: 300,
+      items: [for (var n = 1; n <= 20; n++) _item(n)],
+      playing: 'BV1',
+      hasMore: true,
+      loader: (page) async {
+        asked.add((page, tester.binding.clock.now().difference(start)));
+        return (items: [for (var n = 20 * (page - 1) + 1; n <= 20 * page; n++) _item(n)], hasMore: page < 15);
+      },
+    )..setOrder(QueueOrder.reverse);
+    await show(tester, reversed, settle: false);
+    final row = find.byKey(const ValueKey('queue-panel-row-BV1'));
+    final first = tester.getRect(row);
+    expect(first.bottom, lessThanOrEqualTo(440));
+    Future<void> wait(Duration time) async {
+      for (var spent = Duration.zero; spent < time; spent += const Duration(milliseconds: 50)) {
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(tester.getRect(row).top, closeTo(first.top, 0.01), reason: 'at ${asked.length} pages');
+      }
+    }
+
+    await wait(const Duration(seconds: 30));
+    List<int> pages() => [for (final (page, _) in asked) page];
+    expect(pages(), [for (var page = 2; page <= 11; page++) page]);
+    for (var i = 1; i < asked.length; i++) {
+      expect(asked[i].$2 - asked[i - 1].$2, greaterThanOrEqualTo(PlayQueue.pageGap));
+    }
+    expect(find.byKey(const ValueKey('queue-load-more')), findsOneWidget);
+    expect(find.byType(CupertinoActivityIndicator), findsNothing);
+
+    await tester.drag(find.byKey(const ValueKey('queue-panel-list')), const Offset(0, -100));
+    for (var i = 0; i < 100; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(pages(), [for (var page = 2; page <= 15; page++) page]);
   });
 
   testWidgets('the iPad keeps a multi-part video\'s parts in its full screen\'s 选集', (tester) async {

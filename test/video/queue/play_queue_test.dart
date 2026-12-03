@@ -173,9 +173,11 @@ void main() {
     expect(await queue.fetchNext(loop: true), isNull, reason: 'the last loaded is not the list’s last: no going round');
   });
 
-  test('retry asks the failed page once, then paging goes on; a copy keeps the failure', () async {
+  test('retry asks the failed page once, a second after the failure, then paging goes on; a copy keeps the '
+      'failure', () async {
+    final timers = FakeTimers();
     final failing = {2};
-    final folder = _folder(failing: failing, playing: 'BV2');
+    final folder = _folder(failing: failing, playing: 'BV2', timers: timers);
     final queue = folder.queue;
     await queue.loadMore();
     final copy = queue.copy();
@@ -190,13 +192,18 @@ void main() {
     final retried = queue.retry();
     expect(queue.failed, isFalse);
     expect(queue.loading, isTrue);
+    await settle();
+    expect(folder.asked, [2], reason: 'a tap straight after the failure waits out the gap');
+    timers.activeWith(PlayQueue.pageGap)!.fire();
     await retried;
     expect(folder.asked, [2, 2], reason: 'failed again: asked once');
     expect(queue.failed, isTrue);
     expect(notified, greaterThan(0));
 
     failing.clear();
-    await queue.retry();
+    final again = queue.retry();
+    timers.activeWith(PlayQueue.pageGap)!.fire();
+    await again;
     expect(folder.asked, [2, 2, 2]);
     expect(queue.failed, isFalse);
     expect(queue.hasMore, isTrue);
@@ -270,12 +277,13 @@ void main() {
       expect(folder.asked, [for (var page = 2; page <= 11; page++) page]);
       expect(queue.loading, isFalse);
       expect(queue.hasMore, isTrue);
-      expect(timers.active, isEmpty, reason: 'the run is over');
 
       unawaited(queue.loadMore());
       await settle();
-      expect(folder.asked.last, 12);
+      expect(folder.asked.last, 11, reason: 'a second after the last answer, even for a new run');
       expect(queue.loading, isTrue);
+      await gap();
+      expect(folder.asked.last, 12);
       queue.dispose();
     });
 
@@ -287,8 +295,9 @@ void main() {
       expect(folder.asked, [2, 3]);
       expect(queue.loading, isFalse);
       expect(queue.hasMore, isFalse);
-      expect(timers.active, isEmpty);
       expect(queue.items.map((item) => item.bvid).toSet(), {'BV1', 'BV2', 'BV3', 'BV4'});
+      await gap();
+      expect(folder.asked, [2, 3], reason: 'the gap after the failure asks nothing by itself');
     });
 
     test('back to 正序, the run stops', () async {
@@ -463,7 +472,9 @@ void main() {
       expect(asked, hasLength(PlayQueue.restPagesPerRun));
       expect(answered, isTrue);
       expect(answer, isNull);
-      expect(timers.active, isEmpty);
+      timers.activeWith(PlayQueue.pageGap)?.fire();
+      await settle();
+      expect(asked, hasLength(PlayQueue.restPagesPerRun), reason: 'the run is over');
       expect(queue.stalled, isTrue);
       expect(queue.hasMore, isTrue);
     });
@@ -518,12 +529,17 @@ void main() {
   });
 
   group('a page that adds no row while the list has more', () {
+    late FakeTimers timers;
+
+    setUp(() => timers = FakeTimers());
+
     ({PlayQueue queue, List<int> asked}) sparse() {
       final asked = <int>[];
       final queue = _queue(
         count: 1,
         playing: 'BV1',
         hasMore: true,
+        timers: timers,
         loader: (page) async {
           asked.add(page);
           return switch (page) {
@@ -541,7 +557,9 @@ void main() {
       expect(asked, [2]);
       expect(queue.stalled, isTrue);
       expect(queue.hasMore, isTrue);
-      await queue.loadMore();
+      final next = queue.loadMore();
+      timers.activeWith(PlayQueue.pageGap)!.fire();
+      await next;
       expect(asked, [2, 3], reason: 'a user’s scroll asks on');
       expect(queue.stalled, isFalse);
       expect(_bvids(queue), ['BV1', 'BV3']);
@@ -629,7 +647,8 @@ void main() {
   });
 
   test('a copy keeps the videos, the order, the paging and the one playing, and goes on its own', () async {
-    final folder = _folder(pages: 3, playing: 'BV2', timers: FakeTimers());
+    final timers = FakeTimers();
+    final folder = _folder(pages: 3, playing: 'BV2', timers: timers);
     final queue = folder.queue..setOrder(QueueOrder.shuffle);
     await settle();
     final copy = queue.copy();
@@ -641,9 +660,91 @@ void main() {
     queue.dispose();
     expect(() => ChangeNotifier.debugAssertNotDisposed(queue), throwsFlutterError);
     copy.setOrder(QueueOrder.forward);
-    await copy.loadMore();
+    final loading = copy.loadMore();
+    await settle();
+    expect(folder.asked, [2], reason: 'the copy keeps the gap after the last answer');
+    timers.activeWith(PlayQueue.pageGap)!.fire();
+    await loading;
     expect(folder.asked, [2, 3], reason: 'the copy asks the page after the ones it was handed');
     expect(_bvids(copy), ['BV1', 'BV2', 'BV3', 'BV4', 'BV5', 'BV6']);
     copy.dispose();
+  });
+
+  group('a page is asked no sooner than a second after the last answer, whoever asks', () {
+    late FakeTimers timers;
+
+    setUp(() => timers = FakeTimers());
+
+    /// One row a page, BV1 and BV2 loaded, [pages] pages in all.
+    ({PlayQueue queue, List<int> asked}) single({int pages = 6, String playing = 'BV1'}) {
+      final asked = <int>[];
+      final queue = _queue(
+        count: 2,
+        playing: playing,
+        hasMore: true,
+        timers: timers,
+        loader: (page) async {
+          asked.add(page);
+          return (items: [_item(page + 1)], hasMore: page < pages);
+        },
+      );
+      return (queue: queue, asked: asked);
+    }
+
+    test('正序: the first page goes at once, the next waits out the gap however soon it is asked', () async {
+      final (:queue, :asked) = single();
+      unawaited(queue.loadMore());
+      await settle();
+      expect(asked, [2], reason: 'the first page a queue asks has no wait');
+      expect(queue.stalled, isFalse, reason: 'it added a row');
+
+      final second = queue.loadMore();
+      await settle();
+      expect(asked, [2]);
+      expect(queue.loading, isTrue);
+      timers.activeWith(PlayQueue.pageGap)!.fire();
+      await second;
+      expect(asked, [2, 3]);
+      queue.dispose();
+    });
+
+    test("fetchNext then loadMore at once: the second page waits a second after the first's answer", () async {
+      final (:queue, :asked) = single(playing: 'BV2');
+      expect(queue.nextOnLaterPage, isTrue);
+      expect((await queue.fetchNext())?.bvid, 'BV3');
+      expect(asked, [2]);
+      queue.setPlaying('BV3');
+      expect(queue.nextOnLaterPage, isTrue);
+
+      unawaited(queue.loadMore());
+      unawaited(queue.fetchNext());
+      await settle();
+      expect(asked, [2]);
+      timers.activeWith(PlayQueue.pageGap)!.fire();
+      await settle();
+      expect(asked, [2, 3], reason: 'one page for both asks');
+      queue.dispose();
+    });
+
+    test("the list's end leaves no wait behind", () async {
+      final (:queue, :asked) = single(pages: 2);
+      await queue.loadMore();
+      expect(asked, [2]);
+      expect(queue.hasMore, isFalse);
+      expect(timers.active, isEmpty);
+    });
+
+    test('a queue let go while a page waits out the gap asks nothing, and the wait ends', () async {
+      final (:queue, :asked) = single();
+      await queue.loadMore();
+      var done = false;
+      unawaited(queue.loadMore().whenComplete(() => done = true));
+      await settle();
+      queue.dispose();
+      await settle();
+      expect(done, isTrue);
+      expect(asked, [2]);
+      expect(timers.active, isEmpty);
+    });
   });
 }

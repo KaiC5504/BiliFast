@@ -343,8 +343,9 @@ class _MorePainter extends CustomPainter {
   bool shouldRepaint(_MorePainter oldDelegate) => oldDelegate.color != color;
 }
 
-/// The end of the list: 内容到底啦 under the last row (296, 298), the small spinner while more may come, or after a
-/// failed page the app's 加载失败，点击重试, a tap asking for that page once.
+/// The end of the list: 内容到底啦 under the last row (296, 298), the small spinner while a page is on its way, after
+/// a failed page the app's 加载失败，点击重试, a tap asking for that page once, and 搜索's 加载更多 where only the user
+/// asks on (past a page that added nothing, or before 倒序's or 随机's next run).
 class QueueFooter extends StatelessWidget {
   const QueueFooter({super.key, required this.queue, required this.ink, required this.link, this.spinner});
 
@@ -352,7 +353,7 @@ class QueueFooter extends StatelessWidget {
   final Color ink;
   final Color link;
 
-  /// What shows while the list has more to load.
+  /// What shows while a page is on its way.
   final Widget? spinner;
 
   @override
@@ -386,13 +387,32 @@ class QueueFooter extends StatelessWidget {
                 ),
               ),
             )
-          : Center(
-              child: queue.hasMore ? spinner : Text('内容到底啦', key: const ValueKey('queue-end'), style: style),
-            ),
+          : queue.loading
+          ? Center(child: spinner)
+          : !queue.hasMore
+          ? Center(child: Text('内容到底啦', key: const ValueKey('queue-end'), style: style))
+          : queue.stalled || queue.order != QueueOrder.forward
+          ? Semantics(
+              button: true,
+              label: '加载更多',
+              onTap: _loadMore,
+              excludeSemantics: true,
+              child: GestureDetector(
+                key: const ValueKey('queue-load-more'),
+                behavior: HitTestBehavior.opaque,
+                onTap: _loadMore,
+                child: Center(
+                  child: Text('加载更多', style: style.copyWith(color: link)),
+                ),
+              ),
+            )
+          : null,
     );
   }
 
   void _retry() => unawaited(queue.retry());
+
+  void _loadMore() => unawaited(queue.loadMore());
 }
 
 /// The order control's glyph: 正序 and 倒序 share the sort lines, their arrow pointing down (296) or up (304); 随机
