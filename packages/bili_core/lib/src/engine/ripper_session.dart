@@ -251,6 +251,10 @@ final class RipperSession {
 
   static const _prefetchPriority = 10.0;
 
+  /// The 3× index's few-KB head reads: behind the player's reads, but ahead of prefetch, whose multi-MB segments held
+  /// a ten-minute index to 4-7 s on the phone (1.5 s before).
+  static const _asidePriority = 30.0;
+
   /// A warm session's connections: its headers and primes leave the rest of the transport's per-host connections to
   /// the playback on screen.
   static const warmConcurrency = 3;
@@ -399,7 +403,7 @@ final class RipperSession {
       final output = await _downloader.single(
         range,
         resolver,
-        priority: _prefetchPriority,
+        priority: _asidePriority,
         cancel: token,
         lane: _lane(track, player: false),
       );

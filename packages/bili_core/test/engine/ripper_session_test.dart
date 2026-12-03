@@ -1100,7 +1100,7 @@ void main() {
       expect(transport.requestedBytes(all[3].range), asked, reason: 'nothing of it asked for again');
     });
 
-    test('readAside waits its turn at prefetch priority in the ordinary class', () async {
+    test('readAside waits its turn in the ordinary class: behind the player\'s reads, ahead of prefetch', () async {
       final transport = ScriptedTransport(SimCDN(size: size), open: false);
       final session = makeSession(transport, config: TestEngine.config.copyWith(fixedConcurrency: 1));
       addTearDown(session.close);
@@ -1109,9 +1109,9 @@ void main() {
       final held = await pool.acquire(priority: 0, queueClass: QueueClass.ordinary);
       final head = headOf(segments()[3]);
       final aside = session.readAside(TrackKind.video, head);
-      final above = pool.acquire(priority: 11, queueClass: QueueClass.ordinary);
+      final above = pool.acquire(priority: TestEngine.config.priority, queueClass: QueueClass.ordinary);
       var belowGranted = false;
-      final below = pool.acquire(priority: 9, queueClass: QueueClass.ordinary).then((permit) {
+      final below = pool.acquire(priority: 10, queueClass: QueueClass.ordinary).then((permit) {
         belowGranted = true;
         return permit;
       });
