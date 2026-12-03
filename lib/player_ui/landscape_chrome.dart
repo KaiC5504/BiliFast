@@ -330,7 +330,11 @@ class LandscapeChrome extends StatelessWidget {
                   if (next != null || session.episodes.isNotEmpty || session.queue != null) ...[
                     const SizedBox(width: BiliMetrics.landscapeDanmakuLead),
                     _NextButton(
-                      onTap: next == null ? null : _touch(() => session.playEpisode(next)),
+                      onTap: next != null
+                          ? _touch(() => session.playEpisode(next))
+                          : session.nextOnLaterPage
+                          ? _touch(session.playNextQueued)
+                          : null,
                       keepUp: ui.chrome.show,
                     ),
                   ],

@@ -28,6 +28,7 @@ import 'package:bilifast/player_ui/status_bar_view.dart';
 import 'package:bilifast/shared/action_glyphs.dart';
 import 'package:bilifast/shared/remote_image.dart';
 import 'package:bilifast/shared/theme.dart';
+import 'package:bilifast/video/queue/play_queue.dart';
 import 'package:bilifast/video/fake_page_api.dart';
 import 'package:bilifast/video/player_prefs.dart';
 import 'package:bilifast/video/player_session.dart';
@@ -514,6 +515,26 @@ void main() {
     expect(rig.chrome.shows, 1);
     tester.semantics.tap(find.semantics.byLabel('下一集'));
     expect(rig.session.calls, ['playEpisode BV1 2', 'playEpisode BV1 2']);
+  });
+
+  testWidgets("⏭ on a queue's last loaded video asks for the page that holds the next", (tester) async {
+    final rig = Rig();
+    rig.session
+      ..queue = PlayQueue(kind: QueueKind.folder, title: '收藏夹', playing: 'BV1')
+      ..nextOnLaterPage = true;
+    await rig.mount(tester);
+
+    final next = find.byKey(const ValueKey('landscape-next'));
+    expect(find.descendant(of: next, matching: find.byType(Opacity)), findsNothing, reason: 'not greyed');
+    await tester.tap(next);
+    expect(rig.session.calls, ['playNextQueued']);
+
+    rig.session
+      ..nextOnLaterPage = false
+      ..changed();
+    await tester.pump();
+    await tester.tap(next);
+    expect(rig.session.calls, ['playNextQueued'], reason: "the queue's end: greyed again");
   });
 
   testWidgets('with episodes but nothing next ⏭ stays greyed, as on 34, and a tap only keeps the controls up', (

@@ -346,6 +346,12 @@ class FakePlayerSession extends ChangeNotifier implements PlayerSession {
   void playQueued(QueueItem item) => calls.add('playQueued ${item.bvid}');
 
   @override
+  bool nextOnLaterPage = false;
+
+  @override
+  void playNextQueued() => calls.add('playNextQueued');
+
+  @override
   void playRelated(VideoCard card) => calls.add('playRelated ${card.bvid}');
 
   ActionResult watchLaterResult = const ActionResult('已添加至稍后再看', ok: true);

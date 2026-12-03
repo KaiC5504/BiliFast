@@ -303,6 +303,12 @@ abstract interface class PlayerSession implements Listenable {
   /// nothing.
   void playQueued(QueueItem item);
 
+  /// The queue's next video is on a page not loaded yet: [next] is null, yet ⏭ has somewhere to go.
+  bool get nextOnLaterPage;
+
+  /// ⏭ while [nextOnLaterPage]: the queue's next, once its page is in.
+  void playNextQueued();
+
   void playRelated(VideoCard card);
 
   /// 稍后再看.

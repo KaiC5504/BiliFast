@@ -1294,7 +1294,15 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
     _open(item.bvid, cid: item.cid);
   }
 
-  /// ▶▶ on the last video loaded: the queue's next once its page is in.
+  @override
+  bool get nextOnLaterPage => _queued?.nextOnLaterPage ?? false;
+
+  @override
+  void playNextQueued() {
+    if (_queued case final queue?) unawaited(_skipInQueue(queue));
+  }
+
+  /// ⏭ and ▶▶ on the last video loaded: the queue's next once its page is in.
   Future<void> _skipInQueue(PlayQueue queue) async {
     final playing = queue.playing;
     final item = await queue.fetchNext(loop: loop == LoopMode.list);
