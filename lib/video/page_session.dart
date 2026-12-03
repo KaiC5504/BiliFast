@@ -254,6 +254,7 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
   String? _relatedWaiting;
   logic.PlayItem? _current;
   PlaybackPhase? _phaseSeen;
+  double? _playerRateSeen;
   bool _disposed = false;
   bool _active = true;
 
@@ -561,7 +562,11 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
     // Another open began: the end screen gives way to its spinner rather than waiting for the new part.
     if (phase == PlaybackPhase.loading && _phaseSeen != PlaybackPhase.loading) _ended = false;
     // A part change or reload under a held finger: the load put the chosen rate back, and the hold's end restores it.
-    if (_speedingUp && phase == PlaybackPhase.playing && _phaseSeen == PlaybackPhase.loading) {
+    // A switch between the playlists and the file above 2× keeps the phase, so it shows as the player's rate moving.
+    final playerRate = _controller.playerRate;
+    final switched = playerRate != _playerRateSeen;
+    _playerRateSeen = playerRate;
+    if (_speedingUp && (switched || (phase == PlaybackPhase.playing && _phaseSeen == PlaybackPhase.loading))) {
       _quietly(() => player.setRate(speedUpRate), 'speed up');
     }
     _phaseSeen = phase;
@@ -758,7 +763,8 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
   void speedUp(bool on) {
     if (on == _speedingUp) return;
     _speedingUp = on;
-    _quietly(() => player.setRate(on ? speedUpRate : _controller.rate), 'speed up');
+    // Let go, the item takes back its own rate: 2× on the playlists while the file for 3× is still being made.
+    _quietly(() => player.setRate(on ? speedUpRate : _controller.playerRate), 'speed up');
     notifyListeners();
   }
 
@@ -1541,7 +1547,7 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
     unawaited(_flacRefusals.cancel());
     _sleepTicker?.cancel();
     _stopBackgroundChecks();
-    if (_speedingUp) _quietly(() => player.setRate(_controller.rate), 'speed up');
+    if (_speedingUp) _quietly(() => player.setRate(_controller.playerRate), 'speed up');
     if (_nowPlaying != null) {
       _nowPlaying = null;
       _quietly(() => _controller.setNowPlaying(null), 'now playing');
