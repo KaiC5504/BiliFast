@@ -219,14 +219,15 @@ class _DanmakuSettingsPanelState extends State<DanmakuSettingsPanel> {
       );
     }
     final insets = MediaQuery.paddingOf(context);
+    // 293, 295: the cards are cut flat above the home indicator, the sheet's plain fill below, so the scroll view
+    // ends there rather than scrolling them into the band.
     return Padding(
-      padding: const EdgeInsets.only(top: DanmakuPanelTheme.sheetTop),
+      padding: EdgeInsets.only(top: DanmakuPanelTheme.sheetTop, bottom: insets.bottom),
       child: SingleChildScrollView(
         key: const ValueKey('danmaku-settings-scroll'),
         padding: EdgeInsets.only(
           left: insets.left + DanmakuPanelTheme.inset,
           right: insets.right + DanmakuPanelTheme.inset,
-          bottom: insets.bottom,
         ),
         child: body,
       ),

@@ -106,4 +106,15 @@ void main() {
     expect(find.text('50%'), findsOneWidget);
     expect(find.text('适中'), findsOneWidget);
   });
+
+  testWidgets('293, 295: the cards are cut flat at 922, the home indicator band left to the sheet', (tester) async {
+    await show(tester);
+    final scroll = find.byKey(const ValueKey('danmaku-settings-scroll'));
+    expect(tester.getRect(scroll).bottom, closeTo(922, 0.01));
+    expect(tester.getRect(find.byKey(const ValueKey('panel-frame'))).bottom, 956);
+
+    await tester.tap(find.byKey(const ValueKey('danmaku-more')));
+    await tester.pumpAndSettle();
+    expect(tester.getRect(scroll).bottom, closeTo(922, 0.01));
+  });
 }

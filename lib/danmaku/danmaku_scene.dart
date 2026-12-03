@@ -171,6 +171,11 @@ final class DanmakuScene extends ChangeNotifier {
   /// The area the danmaku are laid out in; the layer sets it from its constraints.
   Size size = Size.zero;
 
+  /// The height 显示区域's share is taken of, when it isn't [size]'s; the lanes still never run past [size]'s bottom.
+  /// 竖屏 takes it of the room from under the top row to the safe area's bottom, as 291 shows 8 lanes at 25%. What the
+  /// official app draws past 25% is in no reference: larger shares here fill down to [size]'s bottom and stop.
+  double? shareOf;
+
   final LaneLayout _layout = LaneLayout(lanes: 0, width: 0, scrollDuration: 7);
   final List<_Item> _items = [];
   final _Travel _travel = _Travel();
@@ -186,7 +191,7 @@ final class DanmakuScene extends ChangeNotifier {
   Set<DisplayDanmaku> _waiting = const {};
   double _shownUntil = 0;
 
-  (Size, Presentation, double, double, FormFactor)? _geometry;
+  (Size, Presentation, double, double, FormFactor, double?)? _geometry;
   int _lanes = 0;
   double _laneHeight = 0;
   double _basePointSize = BiliMetrics.danmakuFont;
@@ -252,10 +257,16 @@ final class DanmakuScene extends ChangeNotifier {
     }
     var relay = jumped;
     var scaled = false;
-    final geometry = (size, options.presentation, options.area, options.scale, options.formFactor);
+    final geometry = (size, options.presentation, options.area, options.scale, options.formFactor, shareOf);
     if (geometry != _geometry) {
       final old = _geometry;
-      scaled = !jumped && old != null && old.$1 == size && old.$2 == options.presentation && old.$3 == options.area;
+      scaled =
+          !jumped &&
+          old != null &&
+          old.$1 == size &&
+          old.$2 == options.presentation &&
+          old.$3 == options.area &&
+          old.$6 == shareOf;
       _geometry = geometry;
       _configure(options);
       relay = true;
@@ -340,7 +351,8 @@ final class DanmakuScene extends ChangeNotifier {
     // Tiny fonts: the outline and own box padding must still fit, or neighbouring lanes would touch. The lanes are
     // tighter than PingFang's line everywhere (289-291, the iPad's 25), so only the em has to fit, not the line.
     _laneHeight = math.max(pitch, _basePointSize + (_outline(_basePointSize) + BiliMetrics.danmakuOwnPadY) * 2);
-    _lanes = _laneHeight > 0 ? math.max((size.height * options.area / _laneHeight).floor(), 0) : 0;
+    final span = math.min((shareOf ?? size.height) * options.area, size.height);
+    _lanes = _laneHeight > 0 ? math.max((span / _laneHeight).floor(), 0) : 0;
   }
 
   double _outline(double pointSize) =>

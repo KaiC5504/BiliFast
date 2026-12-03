@@ -220,7 +220,7 @@ class VideoPlayerArea extends StatelessWidget {
                               (:final width, :final height) => Size(width.toDouble(), height.toDouble()),
                               null => null,
                             },
-                            builder: (picture, area) => ClipRect(
+                            builder: (picture, area, shareOf) => ClipRect(
                               // A playing upright box held at 16:9 by the scroll isn't shrunk, but its danmaku still
                               // run the full height.
                               clipBehavior: shrunk || danmakuHeight != null ? Clip.hardEdge : Clip.none,
@@ -243,6 +243,7 @@ class VideoPlayerArea extends StatelessWidget {
                                     mask: ui?.danmaku?.mask,
                                     picture: _Pinned.unscale(picture, area: area, pinned: pin?.value),
                                     mirrored: session.mirrored,
+                                    shareOf: shareOf,
                                   ),
                                 ),
                               ),
@@ -513,11 +514,15 @@ class _DanmakuArea extends StatelessWidget {
 
   /// The video's shape, null until known.
   final Size? video;
-  final Widget Function(Rect? picture, Size area) builder;
+
+  /// [shareOf] is the layer's [DanmakuLayer.shareOf], set only in 竖屏's band.
+  final Widget Function(Rect? picture, Size area, double? shareOf) builder;
 
   @override
   Widget build(BuildContext context) {
-    final inset = pad ? 0.0 : MediaQuery.paddingOf(context).top;
+    final insets = MediaQuery.paddingOf(context);
+    final inset = pad ? 0.0 : insets.top;
+    final screen = MediaQuery.sizeOf(context).height;
     // One shape in every presentation, so the danmaku keep their state through a turn.
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -525,7 +530,9 @@ class _DanmakuArea extends StatelessWidget {
         final padding = _padding(box, inset);
         final area = Size(math.max(box.width - padding.horizontal, 0), math.max(box.height - padding.vertical, 0));
         final picture = videoPicture(box, fit: fit, video: video)?.shift(-padding.topLeft);
-        return Padding(padding: padding, child: builder(picture, area));
+        // 291: from under the top row to the safe area's bottom, whatever the video's shape.
+        final shareOf = vertical && !pad && !room ? math.max(screen - padding.top - insets.bottom, 0.0) : null;
+        return Padding(padding: padding, child: builder(picture, area, shareOf));
       },
     );
   }

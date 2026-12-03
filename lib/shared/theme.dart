@@ -854,12 +854,12 @@ abstract final class BiliMetrics {
 
   /// Danmaku text at an elem's normal fontSize of 25, which other sizes scale, so each presentation's CJK advance at
   /// 字体大小 100% is the official one: the small player's 45.0 px (290; 推荐's big card on 126 the same), 竖屏's 45.35
-  /// (291) and landscape's 65.1 (289). Flutter draws PingFang 2% wider than its size on the phone (33, 35 and 37:
-  /// 67.3, 38.2 and 45.9 px at 22, 12.5 and 15 pt), so each is its advance over 3.06 px a point.
+  /// (291) and landscape's 65.1 (289). Flutter draws PingFang 2% wider than its size on the phone (differences 33, 35
+  /// and 37: 67.3, 38.2 and 45.9 px at 22, 12.5 and 15 pt), so each is its advance over 3.06 px a point.
   static const danmakuFont = 14.7;
   static const danmakuFontFullScreen = 21.3;
 
-  /// 竖屏's run from under the top row over the black above the video, down to the video's bottom.
+  /// 291's 45.35 px advance over 3.06, a hair larger than the small player's.
   static const danmakuFontVertical = 14.8;
 
   /// Lane pitch at 字体大小 100%, which scales it, tighter than PingFang's line: 290's lanes are 72 px apart, 291's
@@ -2978,7 +2978,7 @@ abstract final class DanmakuPanelTheme {
 
   /// A slider row: label and value centred [sliderLabelCentre] down, the track centred [sliderTrackCentre] down,
   /// [sliderTrackInset] in from the card, the thumb's edge travelling to the track's ends and the stop dots
-  /// [sliderDotInset] in. 292-295 moved the track from 07's and 40's 14 in and the thumb from 4, and up from 46.3.
+  /// [sliderDotInset] in (292-295).
   static const sliderRow = 68.0;
   static const sliderLabelCentre = 22.0;
   static const sliderTrackCentre = 46.0;
