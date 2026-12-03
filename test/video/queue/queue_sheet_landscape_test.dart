@@ -1,8 +1,11 @@
 import 'package:bilifast/player_ui/panels/episodes_panel.dart';
+import 'package:bilifast/player_ui/panels/panel_controller.dart' show PlayerPanel;
+import 'package:bilifast/player_ui/panels/panel_layer.dart' show PanelFrame;
 import 'package:bilifast/shared/theme.dart';
 import 'package:bilifast/video/intro/collection_row.dart' show PlayingBars;
 import 'package:bilifast/video/player_session.dart' show Episode;
 import 'package:bilifast/video/queue/play_queue.dart';
+import 'package:bilifast/video/queue/queue_row.dart' show QueueRow;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -10,6 +13,32 @@ import '../../support/fake_player_session.dart';
 
 QueueItem _item(int n) =>
     QueueItem(bvid: 'BV$n', title: '视频 $n', ownerName: 'UP $n', duration: 60, views: 1000 * n, danmaku: n);
+
+/// Says it stalled after a page that added no row, as [PlayQueue.stalled] does.
+class _StallingQueue extends PlayQueue {
+  _StallingQueue({required int count, required QueueLoader loader})
+    : super(
+        kind: QueueKind.folder,
+        title: 'Test',
+        items: [for (var n = 1; n <= count; n++) _item(n)],
+        playing: 'BV2',
+        hasMore: true,
+        loader: loader,
+      );
+
+  bool _stalled = false;
+
+  @override
+  bool get stalled => _stalled;
+
+  @override
+  Future<void> loadMore() async {
+    final before = items.length;
+    await super.loadMore();
+    _stalled = hasMore && items.length == before;
+    notifyListeners();
+  }
+}
 
 /// Landscape's 选集 on a page with a queue (298), in a frame of its own height as 298's strip, and in today's panel
 /// scroll.
@@ -115,25 +144,117 @@ void main() {
     expect(find.byKey(const ValueKey('queue-panel-row-BV11')), findsOneWidget);
   });
 
-  testWidgets('in the panel\'s scroll the rows go with it, and its end asks for more too', (tester) async {
+  testWidgets('a long list builds only the rows in sight, and opens on the one playing', (tester) async {
+    final long = PlayQueue(
+      kind: QueueKind.folder,
+      title: 'Test',
+      items: [for (var n = 1; n <= 220; n++) _item(n)],
+      playing: 'BV150',
+    );
+    await show(tester, long);
+    expect(find.byType(QueueRow, skipOffstage: false).evaluate().length, lessThan(12));
+    final playing = tester.getRect(find.byKey(const ValueKey('queue-panel-row-BV150')));
+    expect(playing.top, greaterThanOrEqualTo(QueueTheme.panelHeaderHeight));
+    expect(playing.bottom, lessThanOrEqualTo(440));
+  });
+
+  testWidgets('a failed page says so under the rows, and a tap asks for it once more', (tester) async {
     final asked = <int>[];
+    var fail = true;
     await show(
       tester,
       queue(
-        count: 10,
+        count: 2,
         hasMore: true,
         loader: (page) async {
           asked.add(page);
-          return (items: [_item(11)], hasMore: false);
+          if (fail) throw StateError('offline');
+          return (items: [_item(3)], hasMore: false);
         },
       ),
-      bounded: false,
-      settle: false,
     );
-    await tester.drag(find.byKey(const ValueKey('queue-panel-row-BV3')), const Offset(0, -900));
+    expect(asked, [2], reason: 'a short list asks at once');
+    expect(find.text('内容到底啦'), findsNothing);
+    final retry = find.byKey(const ValueKey('queue-retry'));
+    expect(retry, findsOneWidget);
+    expect(find.text('加载失败，点击重试', findRichText: true), findsOneWidget);
+    await tester.pump(const Duration(seconds: 2));
+    expect(asked, [2], reason: 'nothing asks again by itself');
+
+    fail = false;
+    await tester.tap(retry);
+    await tester.pumpAndSettle();
+    expect(asked, [2, 2]);
+    expect(find.byKey(const ValueKey('queue-panel-row-BV3')), findsOneWidget);
+    expect(find.text('内容到底啦'), findsOneWidget);
+  });
+
+  testWidgets('past a page that added nothing, only a scroll asks, once a gesture', (tester) async {
+    final asked = <int>[];
+    final stalling = _StallingQueue(
+      count: 10,
+      loader: (page) async {
+        asked.add(page);
+        return (items: const <QueueItem>[], hasMore: true);
+      },
+    );
+    await show(tester, stalling, settle: false);
+    expect(asked, isEmpty);
+    await tester.drag(find.byKey(const ValueKey('queue-panel-list')), const Offset(0, -900));
     await tester.pump(const Duration(seconds: 1));
     expect(asked, [2]);
+    expect(stalling.stalled, isTrue);
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(asked, [2], reason: 'the empty page asks nothing on');
+
+    final gesture = await tester.startGesture(tester.getCenter(find.byKey(const ValueKey('queue-panel-list'))));
+    for (var i = 0; i < 6; i++) {
+      await gesture.moveBy(const Offset(0, -40));
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    await gesture.up();
+    await tester.pump(const Duration(seconds: 1));
+    expect(asked, [2, 3], reason: 'one page for the scroll');
+  });
+
+  testWidgets('the iPad keeps a multi-part video\'s parts in its full screen\'s 选集', (tester) async {
+    tester.view
+      ..physicalSize = const Size(1194, 834)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    session = FakePlayerSession()
+      ..queue = queue()
+      ..episodes = const [
+        Episode(bvid: 'BV9', cid: 1, title: 'P1 开场', current: true),
+        Episode(bvid: 'BV9', cid: 2, title: 'P2 正片', current: false),
+      ];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Material(
+          child: SingleChildScrollView(
+            child: EpisodesPanel(session: session, close: () {}),
+          ),
+        ),
+      ),
+    );
     await tester.pumpAndSettle();
+    expect(find.text('P2 正片'), findsOneWidget);
+    expect(find.byKey(const ValueKey('queue-panel-row-BV1')), findsNothing);
+  });
+
+  test('298\'s frame: with a queue the phone\'s 选集 is an opaque strip scrolling itself; without one, or on the iPad, '
+      'as before', () {
+    final strip = PanelFrame.of(PlayerPanel.episodes, queue: true);
+    expect(strip.width, QueueTheme.panelWidth);
+    expect(strip.shade, QueueTheme.panelFill);
+    expect(strip.ownScroll, isTrue);
+    expect(strip.edge, isTrue);
+    expect(strip.lead, 0);
+    expect(PanelFrame.of(PlayerPanel.episodes), isNot(strip));
+    expect(PanelFrame.of(PlayerPanel.episodes).width, BiliMetrics.panelWidth);
+    expect(PanelFrame.of(PlayerPanel.episodes, pad: true, queue: true), PanelFrame.of(PlayerPanel.episodes, pad: true));
   });
 
   testWidgets('without a queue it lists the parts as before', (tester) async {

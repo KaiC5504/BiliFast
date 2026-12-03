@@ -10802,8 +10802,9 @@ abstract final class QueueTheme {
   static const thumbAsset = 'assets/images/live/tab_thumb.png';
   static Color get thumbInk => BiliColors.text;
 
-  /// 选集 and the order control, pinned under the title row (296: 选集 14 pt centred 21 into the 42; 正序 12 pt #9499A0
-  /// ending 13.33 from the right, its glyph's ink 4.33 before it).
+  /// 选集 and the order control, pinned under the title row (296: 选集 14 pt centred 21 into the 42; 正序 12 pt #9499A0,
+  /// its box ending 12.67 from the right and 4 after the glyph's, which puts its ink 13.33 from the right and 4.33
+  /// after the glyph's).
   static const sectionHeight = 42.0;
   static const sectionText = BiliMetrics.sheetSectionText;
   static const orderText = 12.0;
@@ -10814,9 +10815,12 @@ abstract final class QueueTheme {
   /// 随机's glyph: the icon font's `arrow-shuffleplay-line@500`, as wide as 正序's.
   static const shuffleAsset = 'assets/images/player/queue_shuffle.png';
 
-  /// 稍后再看's header (304): `稍后再看 (5个视频)` on the title row, the count 12 pt #9499A0, and the order control
-  /// before ⌄, its text ending 17.33 before the disc. Its rows start 61 under the sheet's top.
-  static const watchLaterCountGap = 8.0;
+  /// 稍后再看's header (304): `稍后再看 (5个视频)` on the title row, the name 16 pt medium (its glyphs 16 apart, heavier
+  /// than a folder's name), the count 12 pt #9499A0 with its ( from 88.33, and the order control before ⌄, its text
+  /// ending 17.33 before the disc. Its rows start 61 under the sheet's top.
+  static const watchLaterTitleText = 16.0;
+  static const watchLaterTitleWeight = FontWeight.w500;
+  static const watchLaterCountGap = 11.0;
   static const watchLaterOrderGap = 17.33;
   static const watchLaterListTop = 61.0;
 
@@ -10834,11 +10838,17 @@ abstract final class QueueTheme {
   static const moreRight = 20.0;
   static Color get moreInk => BiliColors.sheetHint;
 
-  /// The playing row's title in pink after the moving bars, 4.67 apart (12 pt of ink, 296), the title 3.7 after them.
+  /// The playing row's title in pink after the moving bars (296): three 2 pt bars 4.67 apart standing on one bottom 2
+  /// above the title's baseline, 8.33 tall at full stretch, their ink from 1.33 into the text box and 4 before the
+  /// first glyph's (whose own side bearing is about 0.97 of it).
   static Color get playing => BiliColors.pink;
-  static const barsInk = BiliColors.verticalPink;
-  static const barsHeight = IntroListTheme.barsHeight * (14 / 3) / IntroListTheme.barStep;
-  static const barsGap = 3.7;
+  static Color get barsInk => tone(0xFFFB7299, 0xFFD44E7D);
+  static const barsHeight = 25 / 3;
+  static const barWidth = 2.0;
+  static const barPitch = 14 / 3;
+  static const barsLead = 4 / 3;
+  static const barsLift = 2.0;
+  static const barsGap = 3.03;
 
   /// The duration's badge is taller and tighter than the other sheets' (296, 298: 47.5 px over 10 pt digits).
   static const badgeHeight = 47.5 / 3;
@@ -10857,8 +10867,8 @@ abstract final class QueueTheme {
   static const loadMoreReach = 3 * rowExtent;
 
   /// Folding and unfolding (303): a tap folds over 250 ms ease-in-out, the sheet sliding whole until its top is the
-  /// bar's; unfolding rises 230 ms, decelerating, as the page opening does. A let-go springs as 竖屏's sheet does, at
-  /// the finger's speed, with a little bounce at its stop.
+  /// bar's; unfolding rises 230 ms, decelerating, as the page opening does. A let-go springs at the finger's speed, at
+  /// 竖屏's sheet's frequency but damped 0.75 (its 0.69), so the bounce at its stop is a little smaller.
   static const fold = Duration(milliseconds: 250);
   static const foldCurve = Curves.easeInOut;
   static const unfold = Duration(milliseconds: 230);
@@ -10882,6 +10892,10 @@ abstract final class QueueTheme {
   static const barTitleText = 15.0;
   static const barTitleLead = 12.0;
   static const barCountText = 12.0;
+
+  /// The bar's moving bars (297): 2 pt, 4 apart, standing 1 below the count's baseline.
+  static const barBarsPitch = 4.0;
+  static const barBarsDrop = 1.0;
   static const barBarsGap = 4.8;
   static const barChevronGap = 11.33;
   static const barChevronRight = 14.33;
@@ -10906,4 +10920,7 @@ abstract final class QueueTheme {
   static const panelRule = Color(0xFF2F3134);
   static const panelFooter = Color(0xFF46494D);
   static const panelProgress = Color(0xFFD44E7D);
+
+  /// 点击重试 under a failed page, in the night palette's link blue.
+  static const panelLink = Color(0xFF58B1D4);
 }

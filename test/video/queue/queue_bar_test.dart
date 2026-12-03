@@ -3,6 +3,7 @@ import 'package:bilifast/video/intro/collection_row.dart' show PlayingBars;
 import 'package:bilifast/video/queue/play_queue.dart';
 import 'package:bilifast/video/queue/queue_bar.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderObject, RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -49,12 +50,23 @@ void main() {
   testWidgets('297: the name, the moving bars, the count and ⌃', (tester) async {
     await show(tester, queue());
     expect(find.text('Test'), findsOneWidget);
-    expect(find.text('3个视频'), findsOneWidget);
+    final count = find.textContaining('3个视频', findRichText: true);
+    expect(count, findsOneWidget);
     expect(find.byType(PlayingBars), findsOneWidget);
     expect(find.byType(QueueChevron), findsOneWidget);
     final bars = tester.getRect(find.byType(PlayingBars));
-    final count = tester.getRect(find.text('3个视频'));
-    expect(count.left - bars.right, closeTo(QueueTheme.barBarsGap, 0.01));
+    expect(bars.width, closeTo(2 * QueueTheme.barBarsPitch + QueueTheme.barWidth, 0.01));
+    expect(bars.height, closeTo(QueueTheme.barsHeight, 0.01));
+    final text = tester.renderObject<RenderParagraph>(count);
+    RenderObject.debugCheckingIntrinsics = true;
+    final double baseline;
+    try {
+      baseline = tester.getTopLeft(count).dy + text.getDistanceToBaseline(TextBaseline.alphabetic)!;
+    } finally {
+      RenderObject.debugCheckingIntrinsics = false;
+    }
+    expect(bars.bottom, closeTo(baseline + QueueTheme.barBarsDrop, 0.25), reason: '297: standing 1 below the count');
+    expect(text.size.width - bars.width, greaterThan(QueueTheme.barBarsGap), reason: 'the count after them');
   });
 
   testWidgets('no bars while none of its videos plays', (tester) async {
@@ -92,9 +104,9 @@ void main() {
       loader: (page) async => (items: const [QueueItem(bvid: 'BV2', title: 'b')], hasMore: false),
     );
     await show(tester, list);
-    expect(find.text('1个视频'), findsOneWidget);
+    expect(find.text('1个视频', findRichText: true), findsOneWidget);
     await list.loadMore();
     await tester.pump();
-    expect(find.text('2个视频'), findsOneWidget);
+    expect(find.text('2个视频', findRichText: true), findsOneWidget);
   });
 }

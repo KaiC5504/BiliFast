@@ -6,6 +6,7 @@ import 'package:bilifast/video/intro/collection_row.dart' show PlayingBars;
 import 'package:bilifast/video/queue/play_queue.dart';
 import 'package:bilifast/video/queue/queue_sheet.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderObject, RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 
 /// The player's bottom on KaiC's iPhone: the status bar's 62 and a 16:9 box 440 wide.
@@ -33,6 +34,43 @@ PlayQueue folder({int count = 3, String? playing = 'BV2', QueueLoader? loader, b
       hasMore: hasMore,
       random: Random(1),
     );
+
+/// A laid-out paragraph's baseline, read outside a layout.
+double _baseline(RenderParagraph paragraph) {
+  RenderObject.debugCheckingIntrinsics = true;
+  try {
+    return paragraph.getDistanceToBaseline(TextBaseline.alphabetic)!;
+  } finally {
+    RenderObject.debugCheckingIntrinsics = false;
+  }
+}
+
+/// Says it stalled after a page that added no row, as [PlayQueue.stalled] does.
+class _StallingQueue extends PlayQueue {
+  _StallingQueue({required int count, required QueueLoader loader})
+    : super(
+        kind: QueueKind.folder,
+        title: 'Test',
+        total: 40,
+        items: [for (var n = 1; n <= count; n++) item(n)],
+        playing: 'BV1',
+        hasMore: true,
+        loader: loader,
+      );
+
+  bool _stalled = false;
+
+  @override
+  bool get stalled => _stalled;
+
+  @override
+  Future<void> loadMore() async {
+    final before = items.length;
+    await super.loadMore();
+    _stalled = hasMore && items.length == before;
+    notifyListeners();
+  }
+}
 
 void main() {
   setUp(() {
@@ -155,7 +193,7 @@ void main() {
     final bar = tester.getRect(find.byKey(const ValueKey('queue-bar')));
     expect(bar, const Rect.fromLTRB(12, 956 - 34 - 48, 428, 956 - 34));
     expect(find.byKey(const ValueKey('queue-sheet-dim')), findsNothing);
-    expect(find.text('3个视频'), findsOneWidget, reason: 'the bar\'s count');
+    expect(find.textContaining('3个视频', findRichText: true), findsOneWidget, reason: 'the bar\'s count');
 
     await tester.tap(find.byKey(const ValueKey('queue-bar')));
     await tester.pumpAndSettle();
@@ -394,6 +432,211 @@ void main() {
       find.descendant(of: line('BV3'), matching: find.byType(FractionallySizedBox)),
     );
     expect(whole.widthFactor, 1);
+  });
+
+  testWidgets('a long drag up from the bar ends open or folded, never between, and ⌄ works after', (tester) async {
+    final controller = QueueSheetController()..fold();
+    await show(tester, folder(), controller: controller);
+    expect(barShown(tester), isTrue);
+    final gesture = await tester.startGesture(tester.getCenter(find.byKey(const ValueKey('queue-bar'))));
+    for (var i = 0; i < 12; i++) {
+      await gesture.moveBy(const Offset(0, -30));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(sheetTop(tester), lessThan(956 - 34 - 48 - 300), reason: 'the sheet follows the finger past the hand-over');
+    await tester.pump(const Duration(milliseconds: 300));
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(controller.isOpen, isTrue);
+    expect(sheetTop(tester), _top);
+    expect(sheetShown(tester), isTrue);
+
+    await tester.tap(find.byKey(const ValueKey('queue-sheet-fold')));
+    await tester.pumpAndSettle();
+    expect(controller.isOpen, isFalse);
+    expect(barShown(tester), isTrue);
+  });
+
+  testWidgets('the page rebuilding the layer as the player moves leaves the rows alone', (tester) async {
+    final queue = folder(count: 5);
+    final sheet = QueueSheetController();
+    addTearDown(sheet.dispose);
+    tester.view
+      ..physicalSize = const Size(440, 956)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    Widget page(double top) => MaterialApp(
+      home: Material(
+        child: QueueSheetLayer(queue: queue, controller: sheet, top: top, onPlay: (_) {}),
+      ),
+    );
+    await tester.pumpWidget(page(_top));
+    await tester.pumpAndSettle();
+    final row = find.byKey(const ValueKey('queue-row-BV1'));
+    final before = tester.widget(row);
+    for (var i = 1; i <= 10; i++) {
+      await tester.pumpWidget(page(_top - 8.0 * i));
+      expect(identical(tester.widget(row), before), isTrue, reason: 'frame $i built the rows again');
+    }
+    queue.setPlaying('BV1');
+    await tester.pump();
+    expect(identical(tester.widget(row), before), isFalse, reason: 'the queue\'s change does');
+  });
+
+  testWidgets('倒序\'s pages landing above the one playing leave it where it is', (tester) async {
+    final queue = folder(
+      count: 12,
+      total: 36,
+      playing: 'BV1',
+      hasMore: true,
+      loader: (page) async => (
+        items: [for (var n = 12 * (page - 1) + 1; n <= 12 * page; n++) item(n)],
+        hasMore: page < 3,
+      ),
+    );
+    await show(tester, queue, settle: false);
+    await tester.tap(find.byKey(const ValueKey('queue-sheet-order')));
+    for (var i = 0; i < 4; i++) {
+      await tester.pump();
+    }
+    final row = find.byKey(const ValueKey('queue-row-BV1'));
+    expect(queue.items.length, 24, reason: 'the second page is in');
+    final first = tester.getRect(row);
+    expect(first.top, greaterThanOrEqualTo(_top + QueueTheme.titleRowHeight));
+    expect(first.bottom, lessThanOrEqualTo(956));
+    await tester.pump(PlayQueue.pageGap);
+    for (var i = 0; i < 4; i++) {
+      await tester.pump();
+    }
+    expect(queue.items.length, 36, reason: 'the third');
+    expect(tester.getRect(row), first);
+  });
+
+  testWidgets('a row picked elsewhere is brought into sight', (tester) async {
+    final queue = folder(count: 20, playing: 'BV1');
+    await show(tester, queue);
+    expect(find.byKey(const ValueKey('queue-row-BV18')).hitTestable(), findsNothing);
+    queue.setPlaying('BV18');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('queue-row-BV18')).hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('back to an order with the one playing near the top, the list is at its top again', (tester) async {
+    final queue = folder(count: 8, playing: 'BV2');
+    await show(tester, queue);
+    final list = find.byKey(const ValueKey('queue-sheet-list'));
+    final position = tester
+        .state<ScrollableState>(find.descendant(of: list, matching: find.byType(Scrollable)))
+        .position;
+    final order = find.byKey(const ValueKey('queue-sheet-order'));
+    await tester.tap(order);
+    await tester.pumpAndSettle();
+    expect(position.pixels, greaterThan(0), reason: '倒序 puts BV2 near the end');
+    await tester.tap(order);
+    await tester.pumpAndSettle();
+    expect(queue.order, QueueOrder.shuffle);
+    expect(position.pixels, 0, reason: '随机 starts from the one playing');
+    await tester.tap(order);
+    await tester.pumpAndSettle();
+    expect(queue.order, QueueOrder.forward);
+    expect(position.pixels, 0);
+    expect(find.byKey(const ValueKey('queue-sheet-info')).hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('pages that add nothing are never asked back to back: one ask, then one a scroll', (tester) async {
+    final asked = <int>[];
+    final queue = _StallingQueue(
+      count: 2,
+      loader: (page) async {
+        asked.add(page);
+        return (items: const <QueueItem>[], hasMore: true);
+      },
+    );
+    await show(tester, queue, settle: false);
+    for (var i = 0; i < 40; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(asked, [2], reason: 'a short list asks once, then waits');
+    expect(queue.stalled, isTrue);
+
+    final gesture = await tester.startGesture(tester.getCenter(find.byKey(const ValueKey('queue-row-BV1'))));
+    for (var i = 0; i < 6; i++) {
+      await gesture.moveBy(const Offset(0, -20));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await gesture.up();
+    for (var i = 0; i < 40; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(asked, [2, 3], reason: 'the scroll asks one more');
+  });
+
+  testWidgets('a failed page says so in place of 内容到底啦; a tap asks for it once more', (tester) async {
+    final asked = <int>[];
+    var fail = true;
+    final queue = folder(
+      count: 2,
+      total: 3,
+      hasMore: true,
+      loader: (page) async {
+        asked.add(page);
+        if (fail) throw StateError('offline');
+        return (items: [item(3)], hasMore: false);
+      },
+    );
+    await show(tester, queue);
+    expect(asked, [2]);
+    expect(queue.failed, isTrue);
+    expect(find.text('内容到底啦'), findsNothing);
+    expect(find.text('加载失败，点击重试', findRichText: true), findsOneWidget);
+    await tester.pump(const Duration(seconds: 2));
+    expect(asked, [2], reason: 'nothing asks again by itself');
+
+    fail = false;
+    await tester.tap(find.byKey(const ValueKey('queue-retry')));
+    await tester.pumpAndSettle();
+    expect(asked, [2, 2]);
+    expect(find.byKey(const ValueKey('queue-row-BV3')), findsOneWidget);
+    expect(find.text('内容到底啦'), findsOneWidget);
+  });
+
+  testWidgets('304: 倒序 turns the order glyph\'s arrow up; 稍后再看\'s name is 16 pt medium', (tester) async {
+    final queue = PlayQueue(
+      kind: QueueKind.watchLater,
+      title: '稍后再看',
+      total: 3,
+      items: [for (var n = 1; n <= 3; n++) item(n)],
+      playing: 'BV1',
+    );
+    await show(tester, queue);
+    expect(find.byKey(const ValueKey('queue-order-forward')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('queue-sheet-order')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('queue-order-reverse')), findsOneWidget);
+    final title = tester.widget<Text>(find.byKey(const ValueKey('queue-sheet-title')));
+    expect(title.style?.fontSize, QueueTheme.watchLaterTitleText);
+    expect(title.style?.fontWeight, FontWeight.w500);
+  });
+
+  testWidgets('a folder\'s name stays 17 pt regular', (tester) async {
+    await show(tester, folder());
+    final title = tester.widget<Text>(find.byKey(const ValueKey('queue-sheet-title')));
+    expect(title.style?.fontSize, QueueTheme.titleText);
+    expect(title.style?.fontWeight, isNull);
+  });
+
+  testWidgets('296: the playing bars stand on one bottom, 2 above the title\'s baseline', (tester) async {
+    await show(tester, folder());
+    final bars = tester.getRect(
+      find.descendant(of: find.byKey(const ValueKey('queue-row-BV2')), matching: find.byType(PlayingBars)),
+    );
+    expect(bars.width, closeTo(2 * QueueTheme.barPitch + QueueTheme.barWidth, 0.01));
+    expect(bars.height, closeTo(QueueTheme.barsHeight, 0.01));
+    final title = find.textContaining('视频 2 的标题', findRichText: true);
+    final paragraph = tester.renderObject<RenderParagraph>(title);
+    final baseline = tester.getTopLeft(title).dy + _baseline(paragraph);
+    expect(bars.bottom, closeTo(baseline - QueueTheme.barsLift, 0.25));
+    expect(bars.left - tester.getTopLeft(title).dx, closeTo(QueueTheme.barsLead, 0.25));
   });
 
   testWidgets('Reduce Motion folds and opens at once', (tester) async {

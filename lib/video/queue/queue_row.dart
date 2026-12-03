@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:bili_core/logic.dart' show CountFormat, TimeFormat;
 import 'package:flutter/widgets.dart';
 
@@ -17,6 +19,8 @@ final class QueueRowInks {
     required this.rule,
     required this.progress,
     required this.footer,
+    required this.bars,
+    required this.link,
   });
 
   QueueRowInks.sheet()
@@ -25,7 +29,9 @@ final class QueueRowInks {
       playing = QueueTheme.playing,
       rule = BiliColors.divider,
       progress = QueueTheme.progress,
-      footer = QueueTheme.footerInk;
+      footer = QueueTheme.footerInk,
+      bars = QueueTheme.barsInk,
+      link = BiliColors.link;
 
   static const panel = QueueRowInks(
     text: QueueTheme.panelText,
@@ -34,6 +40,8 @@ final class QueueRowInks {
     rule: QueueTheme.panelRule,
     progress: QueueTheme.panelProgress,
     footer: QueueTheme.panelFooter,
+    bars: QueueTheme.panelPlaying,
+    link: QueueTheme.panelLink,
   );
 
   final Color text;
@@ -42,6 +50,10 @@ final class QueueRowInks {
   final Color rule;
   final Color progress;
   final Color footer;
+  final Color bars;
+
+  /// 点击重试's.
+  final Color link;
 }
 
 /// A video of the queue as 296 and 298 draw it, [QueueTheme.rowExtent] tall: the cover with its duration and watched
@@ -122,15 +134,22 @@ class QueueRow extends StatelessWidget {
                                   children: [
                                     if (playing)
                                       WidgetSpan(
-                                        alignment: PlaceholderAlignment.middle,
+                                        alignment: PlaceholderAlignment.aboveBaseline,
+                                        baseline: TextBaseline.alphabetic,
                                         child: Padding(
-                                          padding: const EdgeInsets.only(right: QueueTheme.barsGap),
+                                          padding: const EdgeInsets.only(
+                                            left: QueueTheme.barsLead,
+                                            right: QueueTheme.barsGap,
+                                            bottom: QueueTheme.barsLift,
+                                          ),
                                           // The bars draw 30 frames a second; the rest of the list draws none.
                                           child: RepaintBoundary(
                                             key: const ValueKey('queue-row-bars'),
-                                            child: PlayingBars(
-                                              color: QueueTheme.barsInk,
+                                            child: PlayingBars.standing(
+                                              color: inks.bars,
                                               height: QueueTheme.barsHeight,
+                                              pitch: QueueTheme.barPitch,
+                                              barWidth: QueueTheme.barWidth,
                                             ),
                                           ),
                                         ),
@@ -324,32 +343,60 @@ class _MorePainter extends CustomPainter {
   bool shouldRepaint(_MorePainter oldDelegate) => oldDelegate.color != color;
 }
 
-/// The end of the list: 内容到底啦 under the last row (296, 298), or the small spinner while more may come.
+/// The end of the list: 内容到底啦 under the last row (296, 298), the small spinner while more may come, or after a
+/// failed page the app's 加载失败，点击重试, a tap asking for that page once.
 class QueueFooter extends StatelessWidget {
-  const QueueFooter({super.key, required this.queue, required this.ink, this.spinner});
+  const QueueFooter({super.key, required this.queue, required this.ink, required this.link, this.spinner});
 
   final PlayQueue queue;
   final Color ink;
+  final Color link;
 
   /// What shows while the list has more to load.
   final Widget? spinner;
 
   @override
-  Widget build(BuildContext context) => SizedBox(
-    height: 2 * (QueueTheme.footerCentre - BiliMetrics.sheetRowPad),
-    child: Center(
-      child: queue.hasMore
-          ? spinner
-          : Text(
-              '内容到底啦',
-              key: const ValueKey('queue-end'),
-              style: TextStyle(fontSize: BiliMetrics.sheetFooterText, height: BiliMetrics.sheetLineHeight, color: ink),
+  Widget build(BuildContext context) {
+    final style = TextStyle(fontSize: BiliMetrics.sheetFooterText, height: BiliMetrics.sheetLineHeight, color: ink);
+    return SizedBox(
+      height: 2 * (QueueTheme.footerCentre - BiliMetrics.sheetRowPad),
+      child: queue.failed && !queue.loading
+          ? Semantics(
+              button: true,
+              label: '加载失败，点击重试',
+              onTap: _retry,
+              excludeSemantics: true,
+              child: GestureDetector(
+                key: const ValueKey('queue-retry'),
+                behavior: HitTestBehavior.opaque,
+                onTap: _retry,
+                child: Center(
+                  child: Text.rich(
+                    TextSpan(
+                      children: [
+                        const TextSpan(text: '加载失败，'),
+                        TextSpan(
+                          text: '点击重试',
+                          style: TextStyle(color: link),
+                        ),
+                      ],
+                    ),
+                    style: style,
+                  ),
+                ),
+              ),
+            )
+          : Center(
+              child: queue.hasMore ? spinner : Text('内容到底啦', key: const ValueKey('queue-end'), style: style),
             ),
-    ),
-  );
+    );
+  }
+
+  void _retry() => unawaited(queue.retry());
 }
 
-/// The order control's glyph: 正序 and 倒序 share the sort lines (296), 随机 has the icon font's shuffle.
+/// The order control's glyph: 正序 and 倒序 share the sort lines, their arrow pointing down (296) or up (304); 随机
+/// has the icon font's shuffle.
 class QueueOrderGlyph extends StatelessWidget {
   const QueueOrderGlyph({super.key, required this.order, required this.color});
 
@@ -357,16 +404,22 @@ class QueueOrderGlyph extends StatelessWidget {
   final Color color;
 
   @override
-  Widget build(BuildContext context) => order == QueueOrder.shuffle
-      ? Image.asset(
-          QueueTheme.shuffleAsset,
-          key: const ValueKey('queue-order-shuffle'),
-          width: BiliMetrics.sheetOrderGlyphWidth,
-          color: color,
-          colorBlendMode: BlendMode.srcIn,
-          excludeFromSemantics: true,
-        )
-      : PanelGlyph(PanelGlyphKind.order, color: color);
+  Widget build(BuildContext context) => switch (order) {
+    QueueOrder.forward => PanelGlyph(PanelGlyphKind.order, key: const ValueKey('queue-order-forward'), color: color),
+    QueueOrder.reverse => PanelGlyph(
+      PanelGlyphKind.reverseOrder,
+      key: const ValueKey('queue-order-reverse'),
+      color: color,
+    ),
+    QueueOrder.shuffle => Image.asset(
+      QueueTheme.shuffleAsset,
+      key: const ValueKey('queue-order-shuffle'),
+      width: BiliMetrics.sheetOrderGlyphWidth,
+      color: color,
+      colorBlendMode: BlendMode.srcIn,
+      excludeFromSemantics: true,
+    ),
+  };
 }
 
 /// The next order a tap on the control turns to: 正序, 倒序, 随机, then 正序 again.
