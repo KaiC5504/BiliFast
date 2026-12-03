@@ -3843,6 +3843,39 @@ abstract final class HomeTabBarTheme {
   static const skinIconRise = 20.0;
 }
 
+/// 液态玻璃底栏 (界面设置), BiliFast's own look with no official reference: the bar shaped as iOS 27's own tab bar
+/// measures on the iPhone 17 Pro Max, a capsule of the system's glass with the official row inside it.
+abstract final class GlassBarTheme {
+  /// The capsule: this tall, this far from the screen's sides, the row's places sharing its width.
+  static const height = 62.0;
+  static const side = 21.0;
+
+  /// The capsule's bottom above the screen's: 21 pt over a 34 pt home indicator, and never under [minBottom] on a
+  /// phone without one.
+  static const bottomUnderSafe = 13.0;
+  static const minBottom = 8.0;
+  static double bottom(double safeBottom) =>
+      safeBottom - bottomUnderSafe > minBottom ? safeBottom - bottomUnderSafe : minBottom;
+
+  /// What the bar takes off the screen's bottom: the lists end above it and scroll on behind it.
+  static double extent(double safeBottom) => height + bottom(safeBottom);
+
+  /// The official row's 49 pt start this far under the capsule's top, so a glyph and its label sit centred in it.
+  static const rowTop = 5.0;
+
+  /// The clear room the native view keeps round the capsule, for the rim UIKit draws outside it.
+  static const room = 12.0;
+
+  /// The selected place's pill, this far inside the capsule and its own place.
+  static const pillInset = 4.0;
+  static Color get pill => tone(0x14000000, 0x1FFFFFFF);
+
+  /// Where the system's glass isn't drawn (Windows, tests, and while Flutter blurs over the bar): a plain capsule.
+  static Color get plainFill => tone(0xF2FFFFFF, 0xF217181A);
+  static Color get plainRim => BiliColors.divider;
+  static const plainRimWidth = 1 / 3;
+}
+
 /// A 推荐 cover still loading (14): the official grey with its faint 小电视, centred on the cover. The asset is cut to
 /// its ink, 117 × 109 px at 3× (the clip's is 117 × 110 px of #CDCDCD); it is drawn white and tinted.
 abstract final class CoverPlaceholderTheme {
