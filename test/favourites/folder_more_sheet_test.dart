@@ -172,6 +172,48 @@ void main() {
     expect(api.calls, ['folderVideos folder=3 page=1 size=20'], reason: 'the page’s own call, not another');
   });
 
+  testWidgets('a second 播放全部 while the first waits does nothing more', (tester) async {
+    final api = demo();
+    final hold = api.holds['folderVideos'] = Completer<void>();
+    await show(tester, api: api);
+    for (var tap = 0; tap < 2; tap++) {
+      await openMore(tester);
+      await tester.tap(find.byKey(const ValueKey('fav-more-play')));
+      await settle(tester);
+    }
+    hold.complete();
+    await settle(tester);
+    expect(opened, hasLength(1));
+    expect(api.calls, ['folderVideos folder=3 page=1 size=20']);
+  });
+
+  testWidgets('播放全部 answered under another page opens nothing over it', (tester) async {
+    final api = demo();
+    final hold = api.holds['folderVideos'] = Completer<void>();
+    final services = await show(tester, api: api, pushed: true);
+    await openMore(tester);
+    await tester.tap(find.byKey(const ValueKey('fav-more-play')));
+    await settle(tester);
+    unawaited(
+      services.navigator.currentState!.push(
+        MaterialPageRoute<void>(builder: (_) => const ColoredBox(key: ValueKey('over'), color: Colors.black)),
+      ),
+    );
+    await settle(tester, 20);
+    expect(find.byKey(const ValueKey('over')), findsOneWidget);
+    hold.complete();
+    await settle(tester);
+    expect(opened, isEmpty);
+    expect(find.text('没有可播放的视频'), findsNothing);
+
+    await tester.binding.handlePopRoute();
+    await settle(tester, 20);
+    await openMore(tester);
+    await tester.tap(find.byKey(const ValueKey('fav-more-play')));
+    await settle(tester);
+    expect(opened.single.bvid, bvidOf(7100), reason: 'shown again, 播放全部 works again');
+  });
+
   for (final folder in [favFolder(1, '默认收藏夹', isDefault: true), favFolder(5, '都失效了', count: 2)]) {
     testWidgets('${folder.title}: nothing that plays, so it says so and opens nothing', (tester) async {
       await show(tester, folder: folder);

@@ -72,6 +72,7 @@ class _FolderPageState extends State<FolderPage> {
   final _more = ValueNotifier(false);
   late final _sheets = Listenable.merge([_sheet, _more]);
   late final _paging = NearEndPaging(canAsk: () => _model?.canLoadMore ?? false, ask: () => _model!.loadMore());
+  bool _playingAll = false;
 
   @override
   void didChangeDependencies() {
@@ -238,13 +239,20 @@ class _FolderPageState extends State<FolderPage> {
   /// Ours (GitHub issue 7): the folder's first video that plays, with the folder as its queue.
   Future<void> _playAll() async {
     final model = _model;
-    if (model == null) return;
+    if (model == null || _playingAll) return;
     if (model.needsLogin) {
       await _login();
       return;
     }
-    final row = await model.firstPlayable();
-    if (!mounted) return;
+    _playingAll = true;
+    final FavouriteRow? row;
+    try {
+      row = await model.firstPlayable();
+    } finally {
+      _playingAll = false;
+    }
+    // A row tapped while the page was on its way has opened a video over this one: a second must not follow it.
+    if (!mounted || ModalRoute.isCurrentOf(context) == false) return;
     if (row != null) {
       _open(row);
     } else if (model.needsLogin) {

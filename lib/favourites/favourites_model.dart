@@ -341,15 +341,17 @@ class FolderVideosModel extends FavouriteRowsModel<FolderCursor> {
     return _startOf(cursor) ~/ pageSize;
   }
 
-  /// The first row a queue plays, waiting for a page on its way and asking up to [pages] more while none is
-  /// listed. Null when the folder has none, or the pages can't be asked (logged out, a failure: see [error]).
-  Future<FavouriteRow?> firstPlayable({int pages = 3}) async {
-    for (var asked = 0; ; asked++) {
-      await _settled();
-      final row = rows.where((row) => row.queueItem != null).firstOrNull;
-      if (row != null || asked == pages || !canLoadMore) return row;
-      await loadMore();
-    }
+  /// The first row a queue plays, waiting for a page on its way and asking one more while none is listed: one tap
+  /// never pages on through a folder of 已失效 rows. Null when none turned up, or the pages can't be asked (logged
+  /// out, a failure: see [error]).
+  Future<FavouriteRow?> firstPlayable() async {
+    FavouriteRow? playable() => rows.where((row) => row.queueItem != null).firstOrNull;
+    await _settled();
+    final row = playable();
+    if (row != null || !canLoadMore) return row;
+    await loadMore();
+    await _settled();
+    return playable();
   }
 
   Future<void> _settled() {

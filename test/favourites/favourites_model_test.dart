@@ -306,7 +306,7 @@ void main() {
       expect(api.calls, ['folderVideos folder=2 page=1 size=20', 'folderVideos folder=2 page=2 size=20']);
     });
 
-    test('no row that plays: null, after at most the pages it may ask', () async {
+    test('no row that plays: null, after at most one more page', () async {
       final empty = FakeFavouritesApi(contents: {2: const []});
       final none = model(empty);
       await none.start();
@@ -320,8 +320,8 @@ void main() {
       );
       final folder = model(gone);
       await folder.start();
-      expect(await folder.firstPlayable(pages: 2), isNull);
-      expect(gone.calls, hasLength(3), reason: 'the first page, then two more');
+      expect(await folder.firstPlayable(), isNull);
+      expect(gone.calls, hasLength(2), reason: 'the first page, then one more');
       expect(folder.isEnd, isFalse);
     });
 
