@@ -852,24 +852,31 @@ abstract final class BiliMetrics {
   static const glassShadowBlur = 24.0;
   static const glassShadowDrop = 8.0;
 
-  /// Danmaku text at an elem's normal fontSize of 25, which other sizes scale. 44's full screen is 22 pt, as in Swift;
-  /// the small player's, read off 10 (CJK advances of 37–38 px), is 12.5 pt where Swift had 17: the official app
-  /// sizes them about by the player's height (22 × 247.5 / 440).
-  static const danmakuFont = 12.5;
-  static const danmakuFontFullScreen = 22.0;
+  /// Danmaku text at an elem's normal fontSize of 25, which other sizes scale, so each presentation's CJK advance at
+  /// 字体大小 100% is the official one: the small player's 45.0 px (290; 推荐's big card on 126 the same), 竖屏's 45.35
+  /// (291) and landscape's 65.1 (289). Flutter draws PingFang 2% wider than its size on the phone (33, 35 and 37:
+  /// 67.3, 38.2 and 45.9 px at 22, 12.5 and 15 pt), so each is its advance over 3.06 px a point.
+  static const danmakuFont = 14.7;
+  static const danmakuFontFullScreen = 21.3;
 
-  /// 竖屏's danmaku are smaller than landscape's (118: CJK advances of 45.25 px, identical lines 69 px apart), and
-  /// run from under the top row over the black above the video, down to the video's bottom.
-  static const danmakuFontVertical = 15.0;
+  /// 竖屏's run from under the top row over the black above the video, down to the video's bottom.
+  static const danmakuFontVertical = 14.8;
+
+  /// Lane pitch at 字体大小 100%, which scales it, tighter than PingFang's line: 290's lanes are 72 px apart, 291's
+  /// 69, and 289's 94 then 99 (192 over the two).
+  static const danmakuLane = 24.0;
+  static const danmakuLaneFullScreen = 32.0;
   static const danmakuLaneVertical = 23.0;
-  static const danmakuOutline = 1.0;
+
+  /// The outline past the glyph edges grows with the text: 2.9 px around 289's 65 px characters, 1.9 around 290's 45.
+  static const danmakuOutlineShare = 0.044;
   static const danmakuPad = 1.0;
   static const danmakuOwnPadX = 5.0;
   static const danmakuOwnPadY = 1.5;
   static const danmakuOwnRadius = 3.0;
 
-  /// Lane spacing per point of the font size: 44's lanes are about 95 px apart at 22 pt, as Swift's 1.2 line
-  /// heights of the system font are.
+  /// The iPad's outline, whatever the size, and its lane spacing per point of the font size (`PadDanmakuTheme`).
+  static const danmakuOutline = 1.0;
   static const danmakuLaneHeight = 1.44;
 }
 

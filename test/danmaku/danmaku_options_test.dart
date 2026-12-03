@@ -122,28 +122,58 @@ void main() {
     expect(settings.display(presentation: Presentation.vertical).presentation, Presentation.vertical);
   });
 
-  test('竖屏 draws them at the size 118 shows, 15 pt a character and lanes 23 apart; landscape keeps 22 pt, the '
-      'small player 12.5', () {
-    DanmakuScene laidOut(Presentation presentation) {
+  test('each presentation has its own size and lane pitch: 竖屏 lanes 23 apart from the top of the area, landscape 32, '
+      'the small player 24', () {
+    // A Han character is as wide as the font is big; a sprite's width is rounded up to a point, so a hundred of them
+    // measure it.
+    final ruler = '弹' * 100;
+    Map<String, Rect> laidOut(Presentation presentation, {required double lane}) {
       final timeline = DanmakuTimeline()
-        ..add([for (final text in ['今夕是何年', '快带上耳机', '首页通知书', '一二三四']) item(text, 4500, mode: 5)]);
+        ..add([for (final text in ['今夕是何年', '快带上耳机', '首页通知书', ruler]) item(text, 4500, mode: 5)]);
       final scene = DanmakuScene()..size = const Size(440, 422.5);
       addTearDown(scene.dispose);
       scene.step(5, timeline: timeline, options: DanmakuOptions(presentation: presentation));
+      expect(scene.laneHeight, lane);
+      return {for (final danmaku in scene.visible) danmaku.text: danmaku.rect};
+    }
+
+    double fontOf(Map<String, Rect> shown) => (shown[ruler]!.width - BiliMetrics.danmakuPad * 2) / 100;
+
+    final vertical = laidOut(Presentation.vertical, lane: BiliMetrics.danmakuLaneVertical);
+    expect(vertical, hasLength(4));
+    expect(fontOf(vertical), closeTo(BiliMetrics.danmakuFontVertical, 0.011));
+    final centres = [for (final text in ['今夕是何年', '快带上耳机', '首页通知书']) vertical[text]!.center.dy]..sort();
+    expect(centres, [11.5, 34.5, 57.5], reason: '23 apart from the top of the area');
+
+    final landscape = laidOut(Presentation.landscape, lane: BiliMetrics.danmakuLaneFullScreen);
+    expect(fontOf(landscape), closeTo(BiliMetrics.danmakuFontFullScreen, 0.011));
+    final inline = laidOut(Presentation.inline, lane: BiliMetrics.danmakuLane);
+    expect(fontOf(inline), closeTo(BiliMetrics.danmakuFont, 0.011));
+  });
+
+  test('lanes keep their pitch at a bigger 字体大小, and a tiny one still holds the em, outline and own box', () {
+    DanmakuScene laidOut(Presentation presentation, double scale) {
+      final scene = DanmakuScene()..size = const Size(956, 440);
+      addTearDown(scene.dispose);
+      scene.step(5, timeline: DanmakuTimeline(), options: DanmakuOptions(presentation: presentation, scale: scale));
       return scene;
     }
 
-    final vertical = laidOut(Presentation.vertical);
-    expect(vertical.laneHeight, BiliMetrics.danmakuLaneVertical);
-    final shown = {for (final danmaku in vertical.visible) danmaku.text: danmaku.rect};
-    expect(shown, hasLength(4));
-    expect(shown['今夕是何年']!.width - shown['一二三四']!.width, closeTo(BiliMetrics.danmakuFontVertical, 0.01));
-    final centres = [for (final text in ['今夕是何年', '快带上耳机', '首页通知书']) shown[text]!.center.dy]..sort();
-    expect(centres, [11.5, 34.5, 57.5], reason: '23 apart from the top of the area');
-
-    // PingFang's line, 31 at 22 pt in whole points, and an own danmaku's box outgrow 1.44 of the size.
-    expect(laidOut(Presentation.landscape).laneHeight, 31 + BiliMetrics.danmakuOwnPadY * 2);
-    expect(laidOut(Presentation.inline).laneHeight, greaterThanOrEqualTo(12.5 * BiliMetrics.danmakuLaneHeight));
+    expect(laidOut(Presentation.landscape, 2).laneHeight, 2 * BiliMetrics.danmakuLaneFullScreen);
+    expect(laidOut(Presentation.inline, 0.5).laneHeight, 0.5 * BiliMetrics.danmakuLane);
+    for (final presentation in Presentation.values) {
+      for (final scale in [0.5, 1.0, 2.0]) {
+        final scene = laidOut(presentation, scale);
+        final font = scale *
+            switch (presentation) {
+              Presentation.inline => BiliMetrics.danmakuFont,
+              Presentation.landscape => BiliMetrics.danmakuFontFullScreen,
+              Presentation.vertical => BiliMetrics.danmakuFontVertical,
+            };
+        final outline = font * BiliMetrics.danmakuOutlineShare;
+        expect(scene.laneHeight, greaterThanOrEqualTo(font + (outline + BiliMetrics.danmakuOwnPadY) * 2));
+      }
+    }
   });
 
   testWidgets('the layer follows the store, and nothing rebuilds per frame or for a change but 不透明度', (
@@ -251,7 +281,7 @@ void main() {
     final before = rig.rects(tester);
     expect(before.values.any((rect) => rect.top >= laneHeight), isTrue);
 
-    // 10% of 440 is one lane of 22 pt text.
+    // 10% of 440 is one lane of landscape's text.
     rig.store.update(rig.store.value.copyWith(area: 0.1));
     await tester.pump();
     await tester.pump();
@@ -291,7 +321,7 @@ void main() {
         expect(progressAfter, closeTo(progressBefore, 0.01));
       }
     }
-    expect(rig.state(tester).scene.laneHeight, closeTo(22 * 1.5 * BiliMetrics.danmakuLaneHeight, 2));
+    expect(rig.state(tester).scene.laneHeight, 1.5 * BiliMetrics.danmakuLaneFullScreen);
   });
 
   group('a bigger 字体大小 keeps everything that was showing', () {

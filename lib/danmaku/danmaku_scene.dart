@@ -190,6 +190,7 @@ final class DanmakuScene extends ChangeNotifier {
   int _lanes = 0;
   double _laneHeight = 0;
   double _basePointSize = BiliMetrics.danmakuFont;
+  bool _pad = false;
   double? _lastTime;
   DanmakuTimeline? _timeline;
 
@@ -316,31 +317,34 @@ final class DanmakuScene extends ChangeNotifier {
   }
 
   void _configure(DanmakuOptions options) {
-    final vertical = options.presentation == Presentation.vertical;
-    final pad = options.formFactor.isPad;
+    _pad = options.formFactor.isPad;
     _basePointSize =
         options.scale *
         switch (options.presentation) {
-          Presentation.inline when pad =>
+          Presentation.inline when _pad =>
             PadDanmakuTheme.fontFullScreen * math.min(size.width / PadDanmakuTheme.fullScreenWidth, 1.0),
-          Presentation.landscape when pad => PadDanmakuTheme.fontFullScreen,
+          Presentation.landscape when _pad => PadDanmakuTheme.fontFullScreen,
           Presentation.inline => BiliMetrics.danmakuFont,
           Presentation.landscape => BiliMetrics.danmakuFontFullScreen,
           // The iPad has no 竖屏.
           Presentation.vertical => BiliMetrics.danmakuFontVertical,
         };
-    // Tiny fonts: the outline and own box padding must still fit, or neighbouring lanes would touch. 竖屏's lanes are
-    // tighter than PingFang's line (118), as the iPad's are (25), so for those only the em plus outline and padding
-    // has to fit.
-    final fits = vertical || pad
-        ? _basePointSize + (BiliMetrics.danmakuOutline + BiliMetrics.danmakuOwnPadY) * 2
-        : sprites.lineHeight(_basePointSize).ceilToDouble() + BiliMetrics.danmakuOwnPadY * 2;
-    _laneHeight = math.max(
-      vertical ? options.scale * BiliMetrics.danmakuLaneVertical : _basePointSize * BiliMetrics.danmakuLaneHeight,
-      fits,
-    );
+    final pitch = _pad
+        ? _basePointSize * BiliMetrics.danmakuLaneHeight
+        : options.scale *
+              switch (options.presentation) {
+                Presentation.inline => BiliMetrics.danmakuLane,
+                Presentation.landscape => BiliMetrics.danmakuLaneFullScreen,
+                Presentation.vertical => BiliMetrics.danmakuLaneVertical,
+              };
+    // Tiny fonts: the outline and own box padding must still fit, or neighbouring lanes would touch. The lanes are
+    // tighter than PingFang's line everywhere (289-291, the iPad's 25), so only the em has to fit, not the line.
+    _laneHeight = math.max(pitch, _basePointSize + (_outline(_basePointSize) + BiliMetrics.danmakuOwnPadY) * 2);
     _lanes = _laneHeight > 0 ? math.max((size.height * options.area / _laneHeight).floor(), 0) : 0;
   }
+
+  double _outline(double pointSize) =>
+      _pad ? BiliMetrics.danmakuOutline : pointSize * BiliMetrics.danmakuOutlineShare;
 
   void _clear() {
     _items.clear();
@@ -391,7 +395,8 @@ final class DanmakuScene extends ChangeNotifier {
 
   DanmakuSprite _spriteOf(DisplayDanmaku danmaku) {
     final fontSize = danmaku.elem.fontSize > 0 ? danmaku.elem.fontSize : 25;
-    return sprites.of(danmaku, pointSize: _basePointSize * fontSize / 25);
+    final pointSize = _basePointSize * fontSize / 25;
+    return sprites.of(danmaku, pointSize: pointSize, outline: _outline(pointSize));
   }
 
   bool _goneBy(double time, {required LaneKind kind, required double start, required double travel}) =>
