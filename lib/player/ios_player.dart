@@ -68,7 +68,8 @@ final class IosPlayer implements BiliPlayer {
     _events.add(const StatusChanged(PlayerStatus.loading));
     _loadsInFlight++;
     try {
-      await _host.load(nativeId, source.master.toString(), source.headers, source.startSeconds, source.autoplay);
+      await _host.load(
+          nativeId, source.master.toString(), source.headers, source.startSeconds, source.autoplay, source.holdFrame);
     } finally {
       _loadsInFlight--;
     }

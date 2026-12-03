@@ -35,6 +35,7 @@ final class PlayerSource {
     this.headers = const {},
     this.startSeconds = 0,
     this.autoplay = true,
+    this.holdFrame = false,
   });
 
   /// The HLS master playlist on the local server; above 2.0× where [PlayerCapabilities.fastNeedsFile], the plain file
@@ -49,6 +50,10 @@ final class PlayerSource {
   final Map<String, String> headers;
   final double startSeconds;
   final bool autoplay;
+
+  /// The same video again on its other item (the playlists or the 3× file): the frame on screen stays up until the
+  /// new item draws, where AVPlayer would show black for about 0.3 s. Players that show no gap ignore it.
+  final bool holdFrame;
 }
 
 sealed class PlayerEvent {

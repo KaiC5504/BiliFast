@@ -13,6 +13,9 @@ final class FakePlayer implements BiliPlayer {
 
   final calls = <String>[];
   PlayerSource? loaded;
+
+  /// Every load's source, oldest first.
+  final sources = <PlayerSource>[];
   bool disposed = false;
 
   @override
@@ -31,6 +34,7 @@ final class FakePlayer implements BiliPlayer {
   Future<void> load(PlayerSource source) async {
     _record('load ${source.master}');
     loaded = source;
+    sources.add(source);
     emit(const StatusChanged(PlayerStatus.loading));
   }
 

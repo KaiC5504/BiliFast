@@ -81,6 +81,13 @@ void main() {
       expect(host.headers, {'User-Agent': 'Safari', 'Referer': 'https://www.bilibili.com/'});
     });
 
+    test('load hands holdFrame over as asked, off unless set', () async {
+      await player.load(PlayerSource(master: Uri.parse('http://127.0.0.1:8080/tok/master.m3u8')));
+      await player.load(PlayerSource(master: Uri.parse('http://127.0.0.1:8080/tok/fast.mp4'), holdFrame: true));
+      await player.load(PlayerSource(master: Uri.parse('http://127.0.0.1:8080/tok/master.m3u8'), holdFrame: true));
+      expect(host.holdFrames, [false, true, true]);
+    });
+
     test('playback commands go to the same native player', () async {
       await player.play();
       await player.pause();

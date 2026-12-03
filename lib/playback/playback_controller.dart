@@ -1820,7 +1820,7 @@ class PlaybackController extends ChangeNotifier {
         {'entry': source.sourceEntry ?? 'none', 'rewritten': source.rewroteHEV1, 'mode': source.mode.label});
   }
 
-  Future<void> _load(PreparedSource source, double time, int current) async {
+  Future<void> _load(PreparedSource source, double time, int current, {bool holdFrame = false}) async {
     _seekTimer.reloadBegan();
     _itemPlayed = false;
     _comfortable = false;
@@ -1841,6 +1841,7 @@ class PlaybackController extends ChangeNotifier {
       headers: source.mode == PlaybackMode.direct ? source.mediaHeaders : const {},
       startSeconds: time,
       autoplay: autoplay,
+      holdFrame: holdFrame,
     ));
     _ensureCurrent(current);
     _applyLook();
@@ -1912,8 +1913,9 @@ class PlaybackController extends ChangeNotifier {
   }
 
   /// The same source again at the same second, on its file or its playlists as [rate] wants: a reload, not a new
-  /// start, so nothing is prepared, the play state is kept and the first frame isn't timed again (nor at all when the
-  /// switch comes before it: that time would cover two loads and the file's index).
+  /// start, so nothing is prepared, the play state is kept, the frame on screen is held until the new item draws, and
+  /// the first frame isn't timed again (nor at all when the switch comes before it: that time would cover two loads
+  /// and the file's index).
   Future<void> _switchItem() async {
     final source = _source;
     if (source == null || _token == null || _loadEpoch != _epoch) return;
@@ -1924,7 +1926,7 @@ class PlaybackController extends ChangeNotifier {
     // the player, so a pause after it is the user's.
     if (_itemPlayed) _switchLoad = true;
     try {
-      await _load(source, time, current);
+      await _load(source, time, current, holdFrame: true);
     } catch (error, stack) {
       await _handle(error, stack, time, current);
     }

@@ -35,13 +35,15 @@ final class PlayerHostApiImpl: PlayerHostApi {
     MainActor.assumeIsolated { AVPictureInPictureController.isPictureInPictureSupported() }
   }
 
-  func load(playerId: Int64, url: String, headers: [String: String], startSeconds: Double, autoplay: Bool) throws {
+  func load(playerId: Int64, url: String, headers: [String: String], startSeconds: Double, autoplay: Bool,
+            holdFrame: Bool) throws {
     guard let parsed = URL(string: url) else {
       throw PlayerApiError(code: "bad-url", message: "the master playlist URL does not parse", details: nil)
     }
     let registry = self.registry
     try MainActor.assumeIsolated {
-      try registry.player(playerId).load(url: parsed, headers: headers, startSeconds: startSeconds, autoplay: autoplay)
+      try registry.player(playerId).load(url: parsed, headers: headers, startSeconds: startSeconds, autoplay: autoplay,
+                                         holdFrame: holdFrame)
     }
   }
 

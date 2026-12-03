@@ -361,14 +361,16 @@ class PlayerHostApi {
     return pigeonVar_replyValue! as bool;
   }
 
-  Future<void> load(int playerId, String url, Map<String, String> headers, double startSeconds, bool autoplay) async {
+  /// [holdFrame]: the frame on screen stays over the video until the new item draws its first one (a switch between
+  /// the playlists and the 3× file).
+  Future<void> load(int playerId, String url, Map<String, String> headers, double startSeconds, bool autoplay, bool holdFrame) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.bilifast.PlayerHostApi.load$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
       binaryMessenger: pigeonVar_binaryMessenger,
     );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[playerId, url, headers, startSeconds, autoplay]);
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[playerId, url, headers, startSeconds, autoplay, holdFrame]);
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
 
     _extractReplyValueOrThrow(

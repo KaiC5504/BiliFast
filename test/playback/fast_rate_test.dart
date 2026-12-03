@@ -395,6 +395,69 @@ void main() {
     });
   });
 
+  group('the held frame: only a switch keeps the picture up while its item loads', () {
+    List<(Uri, bool)> loads() => [for (final source in player.sources) (source.master, source.holdFrame)];
+
+    test('onto the file and back to the playlists', () async {
+      final controller = make();
+      await controller.openVideo(bv, cid: p1);
+      playing();
+      at(42);
+      await controller.setRate(3.0);
+      await settle();
+      playing();
+      at(50);
+      await controller.setRate(1.0);
+      await settle();
+      expect(loads(), [
+        (FakeEngine.masterOf('tok1'), false),
+        (FakeEngine.fastOf('tok1'), true),
+        (FakeEngine.masterOf('tok1'), true),
+      ]);
+    });
+
+    test('the file failing in the player: the way back to the playlists is a switch too', () async {
+      await onFile(seconds: 60);
+      player.emit(const PlayerFailed('解码失败', formatRejected: true));
+      await settle();
+      expect(loads().last, (FakeEngine.masterOf('tok1'), true));
+    });
+
+    test('the open, a quality change, a new part, a mode change, a reload and a fallback hold nothing', () async {
+      final controller = make();
+      await controller.openVideo(bv, cid: p1);
+      playing();
+      await controller.setQuality(80);
+      await settle();
+      await controller.openVideo(bv, cid: p2);
+      await settle();
+      await controller.setMode(PlaybackMode.direct);
+      await settle();
+      engine.restartOnEnsure = true;
+      await controller.appResumed();
+      await settle();
+      await controller.setMode(PlaybackMode.btr);
+      await settle();
+      playing();
+      player.emit(const PlayerFailed('网络连接失败', domain: 'NSURLErrorDomain', code: -1005));
+      await settle();
+      expect(controller.fellBack, isTrue);
+      expect(player.sources, hasLength(7));
+      expect(loads().map((load) => load.$2), everyElement(isFalse));
+    });
+
+    test('at 3.0X a quality change loads the playlists as it always did; only the switch after it holds', () async {
+      final controller = await onFile();
+      player.sources.clear();
+      await controller.setQuality(80);
+      await settle();
+      expect(loads(), [
+        (FakeEngine.masterOf('tok2'), false),
+        (FakeEngine.fastOf('tok2'), true),
+      ]);
+    });
+  });
+
   group('the file not to be had', () {
     test('an index it cannot make: one warn line, 2.0 for the token, never asked again, and each pick above 2.0 '
         'says why', () async {

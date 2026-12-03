@@ -22,7 +22,8 @@ final class _Host extends PlayerHostApi {
   Future<bool> pictureInPictureSupported() async => true;
 
   @override
-  Future<void> load(int playerId, String url, Map<String, String> headers, double startSeconds, bool autoplay) async {
+  Future<void> load(int playerId, String url, Map<String, String> headers, double startSeconds, bool autoplay,
+      bool holdFrame) async {
     calls.add('load $playerId');
     await holdLoad?.future;
   }

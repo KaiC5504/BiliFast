@@ -392,7 +392,9 @@ class PlayerApiPigeonCodec: FlutterStandardMessageCodec, @unchecked Sendable {
 protocol PlayerHostApi {
   func create() throws -> Int64
   func pictureInPictureSupported() throws -> Bool
-  func load(playerId: Int64, url: String, headers: [String: String], startSeconds: Double, autoplay: Bool) throws
+  /// [holdFrame]: the frame on screen stays over the video until the new item draws its first one (a switch between
+  /// the playlists and the 3× file).
+  func load(playerId: Int64, url: String, headers: [String: String], startSeconds: Double, autoplay: Bool, holdFrame: Bool) throws
   /// Drops the item, so AVPlayer stops buffering it; the player and its view stay for the next load.
   func unload(playerId: Int64) throws
   func play(playerId: Int64) throws
@@ -457,6 +459,8 @@ class PlayerHostApiSetup {
     } else {
       pictureInPictureSupportedChannel.setMessageHandler(nil)
     }
+    /// [holdFrame]: the frame on screen stays over the video until the new item draws its first one (a switch between
+    /// the playlists and the 3× file).
     let loadChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.bilifast.PlayerHostApi.load\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {
       loadChannel.setMessageHandler { message, reply in
@@ -466,8 +470,9 @@ class PlayerHostApiSetup {
         let headersArg = args[2] as! [String: String]
         let startSecondsArg = args[3] as! Double
         let autoplayArg = args[4] as! Bool
+        let holdFrameArg = args[5] as! Bool
         do {
-          try api.load(playerId: playerIdArg, url: urlArg, headers: headersArg, startSeconds: startSecondsArg, autoplay: autoplayArg)
+          try api.load(playerId: playerIdArg, url: urlArg, headers: headersArg, startSeconds: startSecondsArg, autoplay: autoplayArg, holdFrame: holdFrameArg)
           reply(wrapResult(nil))
         } catch {
           reply(wrapError(error))

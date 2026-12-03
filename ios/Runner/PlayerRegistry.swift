@@ -157,7 +157,13 @@ final class NativePlayer {
     observePlayer()
   }
 
-  func load(url: URL, headers: [String: String], startSeconds: Double, autoplay: Bool) {
+  func load(url: URL, headers: [String: String], startSeconds: Double, autoplay: Bool, holdFrame: Bool) {
+    // Taken while the old item is still the player's: its frame is the one on screen.
+    if holdFrame, let item, player.currentItem === item {
+      host.holdFrame(from: item)
+    } else {
+      host.releaseHeldFrame("load")
+    }
     generation += 1
     let current = generation
     detachItem()
@@ -203,6 +209,7 @@ final class NativePlayer {
   func unload() -> Int? {
     // An emptied player under a live picture in picture would leave a black window to close by hand.
     host.stopPiP()
+    host.releaseHeldFrame("unload")
     generation += 1
     pendingSeeks = 0
     wantsPlay = false

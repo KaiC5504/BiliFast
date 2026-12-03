@@ -57,7 +57,9 @@ abstract class PlayerHostApi {
 
   bool pictureInPictureSupported();
 
-  void load(int playerId, String url, Map<String, String> headers, double startSeconds, bool autoplay);
+  /// [holdFrame]: the frame on screen stays over the video until the new item draws its first one (a switch between
+  /// the playlists and the 3× file).
+  void load(int playerId, String url, Map<String, String> headers, double startSeconds, bool autoplay, bool holdFrame);
 
   /// Drops the item, so AVPlayer stops buffering it; the player and its view stay for the next load.
   void unload(int playerId);
