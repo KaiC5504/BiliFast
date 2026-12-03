@@ -4,6 +4,8 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:bili_core/devlog.dart';
+import 'package:bili_core/engine.dart';
 import 'package:bili_core/local_http.dart';
 import 'package:bili_core/shared.dart';
 import 'package:test/test.dart';
@@ -367,6 +369,36 @@ void main() {
       final split = text.indexOf('\r\n\r\n') + 4;
       expect(text.substring(0, split), contains('Content-Length: 100\r\n'));
       expect(text.length - split, 30);
+    });
+
+    test('a body that fails is logged with the error\'s type alone, unless the error is the engine\'s own', () async {
+      final router = PlaybackRouter();
+      final server = await LocalServer.start(router);
+      addTearDown(server.close);
+      final log = MemorySink();
+      Logger.shared.add(log);
+      addTearDown(() => Logger.shared.remove(log));
+
+      Future<LogValue?> logged(Object? error) async {
+        final media = MediaResource(
+          totalSize: 1000,
+          prefix: Uint8List(0),
+          read: (_) async* {
+            yield List.filled(30, 5);
+            if (error != null) throw error;
+          },
+        );
+        final token = router.register(PlaybackAssets(playlists: {}, media: {'v.mp4': media}));
+        await exchange(server.port, latin1.encode('GET /$token/v.mp4 HTTP/1.1\r\nRange: bytes=200-299\r\n\r\n'));
+        return log.events.lastWhere((event) => event.msg == 'body failed').f['error'];
+      }
+
+      // cupertino_http's error text carries the signed URL.
+      expect(await logged(StateError('https://upos.invalid/v.m4s?upsig=secret')), const LogString('StateError'));
+      expect(await logged(const RipperError.badResponse(403)), const LogString('badResponse(403)'));
+      expect(await logged(const PlaybackError(PlaybackErrorKind.noSource, 'SocketException')),
+          const LogString('PlaybackError(noSource: SocketException)'));
+      expect(await logged(null), const LogString('shorter(expected: 100, received: 30)'));
     });
 
     test('a client that stops reading pauses the media read', () async {

@@ -56,7 +56,7 @@ enum _FetchKind {
   /// Where a finger rests on the seek bar ([RipperSession.hint]).
   hint,
 
-  /// A `handBack` [RipperSession.read] its reader let go of mid-segment.
+  /// The whole-segment download of a `handBack` [RipperSession.read], which its readers follow.
   read,
 }
 
@@ -77,6 +77,11 @@ final class _Prefetch {
 
   /// A player read took it over at least once.
   bool adopted = false;
+
+  /// The `handBack` reads following it while it is in [RipperSession._owned], and the seek generation it was taken
+  /// at: a seek since then means nobody wants it handed back.
+  int readers = 0;
+  int generation = 0;
   final _chunks = <Uint8List>[];
   final _listeners = <int, void Function(Uint8List chunk)>{};
   int _nextListener = 0;
@@ -128,7 +133,15 @@ final class _Hold {
 }
 
 final class _Request {
-  _Request({this.memory, this.segment, this.number = 0, this.seek = false, this.firstOfTrack = false, this.total});
+  _Request({
+    this.memory,
+    this.segment,
+    this.number = 0,
+    this.seek = false,
+    this.firstOfTrack = false,
+    this.total,
+    this.aside = false,
+  });
 
   /// Served from the headers or the cache.
   Uint8List? memory;
@@ -144,6 +157,10 @@ final class _Request {
   final bool seek;
   final bool firstOfTrack;
   final int? total;
+
+  /// A `handBack` read of a segment away from the playhead ([RipperSession._aroundPlayhead]): no seek, fetched as
+  /// prefetch.
+  final bool aside;
   int generation = 0;
 }
 
@@ -232,6 +249,8 @@ final class RipperSession {
   static const _audioReadBoost = 100.0;
   static const _audioPrefetchBoost = 5.0;
 
+  static const _prefetchPriority = 10.0;
+
   /// A warm session's connections: its headers and primes leave the rest of the transport's per-host connections to
   /// the playback on screen.
   static const warmConcurrency = 3;
@@ -262,6 +281,10 @@ final class RipperSession {
   final _byteRate = <TrackKind, double>{};
   final _cache = <_Key, _CacheEntry>{};
   final _inflight = <_Key, _Prefetch>{};
+
+  /// Segments `handBack` reads are downloading, or took over from prefetch: a later such read of one follows its
+  /// download, so AVPlayer's overlapping reads of `fast.mp4` fetch each segment once.
+  final _owned = <_Key, _Prefetch>{};
 
   /// Each track's latest hint, so a newer one can cancel it.
   final _hints = <TrackKind, _Key>{};
@@ -362,8 +385,9 @@ final class RipperSession {
   }
 
   /// [range] of [track]'s file beside the player's reads, for `fast.mp4`'s index ([PlaybackEngine.prepareFast]): from
-  /// the segment holding it when that is cached or already downloading past it, else fetched as the headers are
-  /// ([loadHeaders]). It counts no seek and moves no playhead, prefetch or hint. [close] cancels it, as [cancel] does.
+  /// the segment holding it when that is cached or already downloading past it, else fetched in one request at a
+  /// time at prefetch's priority, so the playback's own reads go first. It counts no seek and moves no playhead,
+  /// prefetch or hint. [close] cancels it, as [cancel] does.
   Future<({Uint8List bytes, bool fetched})> readAside(TrackKind track, ByteRange range, {CancelToken? cancel}) async {
     if (_closed) throw const RipperError(RipperErrorKind.closed);
     final resolver = _resolvers[track];
@@ -372,7 +396,13 @@ final class RipperSession {
     final token = CancelToken(_root);
     final unlink = cancel?.onCancel(token.cancel);
     try {
-      final output = await _downloader.meta(range, resolver, cancel: token);
+      final output = await _downloader.single(
+        range,
+        resolver,
+        priority: _prefetchPriority,
+        cancel: token,
+        lane: _lane(track, player: false),
+      );
       return (bytes: output.bytes, fetched: true);
     } on CancelledException {
       if (_closed) throw const RipperError(RipperErrorKind.closed);
@@ -396,7 +426,7 @@ final class RipperSession {
     final from = range.start - segment.range.start;
     final to = range.end - segment.range.start + 1;
     if (_cache[key] case final entry?) return Uint8List.sublistView(entry.bytes, from, to);
-    final running = _inflight[key];
+    final running = _inflight[key] ?? _owned[key];
     if (running == null || running.received < to) return null;
     final builder = BytesBuilder(copy: false);
     var offset = 0;
@@ -459,9 +489,11 @@ final class RipperSession {
   }
 
   /// Single subscription. Cancelling the subscription cancels every piece of the read at once; a prefetch the read
-  /// took over goes on downloading. With [handBack], a whole segment's download goes on too when the segment is
-  /// within the prefetch look-ahead, so the next read of it takes it over or finds it cached: AVPlayer cancels its
-  /// `fast.mp4` reads once it has enough and asks for the rest a moment later.
+  /// took over goes on downloading. [handBack] is for `fast.mp4`'s reads of whole segments, which AVPlayer cancels
+  /// once it has enough, asks for again a moment later, and sometimes asks for twice at once: reads of one segment
+  /// follow one download, which the last to be cancelled hands back as prefetch when the segment is within the
+  /// look-ahead. A segment away from the playhead (the file's opening read, one far behind it) is read as prefetch
+  /// and counts as no seek.
   Stream<List<int>> read(TrackKind track, ByteRange range, {bool handBack = false}) {
     if (_closed) return Stream.error(const RipperError(RipperErrorKind.closed));
     final token = CancelToken(_root);
@@ -497,12 +529,12 @@ final class RipperSession {
     _signalMoved();
   }
 
-  /// Whether a segment starting at [seconds] is within the prefetch look-ahead of the playhead: as far as
-  /// `fast.mp4`'s reads may run ahead of the player, which reads a plain file to its end as fast as it is served.
-  /// Closed, the session holds nothing back, so a read waiting on it goes on to fail.
-  bool reaches(double seconds) => _closed || seconds - _playhead <= _ahead();
+  /// Whether a segment starting at [seconds] is within the prefetch look-ahead of the playhead, or of [from] in its
+  /// place: as far as `fast.mp4`'s reads may run ahead of the player, which reads a plain file to its end as fast as
+  /// it is served. Closed, the session holds nothing back, so a read waiting on it goes on to fail.
+  bool reaches(double seconds, {double? from}) => _closed || seconds - (from ?? _playhead) <= _ahead();
 
-  /// Completes when [updatePlayhead] next moves the playhead, or the session closes.
+  /// Completes when [updatePlayhead] next moves the playhead, the session leaves [idle], or it closes.
   Future<void> get playheadMoved => (_moved ??= Completer<void>()).future;
   Completer<void>? _moved;
 
@@ -589,12 +621,15 @@ final class RipperSession {
 
   /// [PlaybackEngine.setIdle] for this session. Idle, it keeps [_trimBehindSeconds] behind and [_idleAheadSeconds]
   /// ahead of the playhead, at once and after every read, and prefetches nothing past that; back in use, the next
-  /// prefetch reaches as far as before.
+  /// prefetch reaches as far as before, and `fast.mp4`'s reads held by [reaches] go on.
   void setIdle(bool idle) {
     if (_closed || idle == _idle) return;
     _idle = idle;
     _lastPlayed = ++_playOrder;
-    if (!idle) return;
+    if (!idle) {
+      _signalMoved();
+      return;
+    }
     final (:kept, :dropped) = _trimAround(_idleAheadSeconds);
     _ctx.logger.info(LogCategory.engine, 'idle trimmed', {'keptBytes': kept, 'droppedBytes': dropped});
   }
@@ -682,6 +717,7 @@ final class RipperSession {
     _cache.clear();
     _deferred.clear();
     _hints.clear();
+    _owned.clear();
     final prefetches = _inflight.values.toList();
     _inflight.clear();
     _ctx.pool.onChange = null;
@@ -708,7 +744,7 @@ final class RipperSession {
     final config = _ctx.config;
     final began = _ctx.clock.nowMs();
     final key = (track, range);
-    final request = _plan(track, range, key);
+    final request = _plan(track, range, key, handBack: handBack);
     final pending = request.memory == null;
     final segment = request.segment;
     // A whole segment the player reads is kept as back buffer.
@@ -724,7 +760,7 @@ final class RipperSession {
       hold?.landed(sent);
     }
 
-    final audioWait = pending && track == TrackKind.audio && config.audioFirst;
+    final audioWait = pending && !request.aside && track == TrackKind.audio && config.audioFirst;
     if (audioWait) _ctx.audioReadBegan();
     try {
       var served = false;
@@ -735,6 +771,9 @@ final class RipperSession {
         out(bytes);
         served = true;
         source = 'memory';
+      } else if (handBack && segment != null && segment.range == range) {
+        source = await _serveShared(track, segment, resolver, request, out, token);
+        served = true;
       } else if (adopted != null) {
         final bytes = await _takeOver(adopted, out, token);
         if (token.isCancelled) {
@@ -769,31 +808,20 @@ final class RipperSession {
         // A streamed prefetch that broke off has already sent the front of the range.
         final rest = sent == 0 ? range : ByteRange(range.start + sent, range.end);
         try {
-          if (handBack && segment != null && sent == 0) {
-            await _downloadOwned(track, segment, resolver, request, out, token);
-          } else {
-            await _download(
-              track,
-              rest,
-              resolver,
-              startup: request.seek,
-              player: true,
-              segment: segment,
-              total: request.total,
-              emit: out,
-              cancel: token,
-            );
-          }
+          await _download(
+            track,
+            rest,
+            resolver,
+            startup: request.seek,
+            player: true,
+            segment: segment,
+            total: request.total,
+            emit: out,
+            cancel: token,
+          );
           token.throwIfCancelled();
         } catch (error) {
-          if (!token.isCancelled && error is! CancelledException) {
-            _ctx.logger.error(LogCategory.engine, 'range failed', {
-              'track': track.name,
-              'range': '$range',
-              'error': '$error',
-            });
-            if (_claimFatal(request.number)) onFatal?.call(error);
-          }
+          _readFailed(track, range, request, error, token);
           rethrow;
         }
       }
@@ -819,7 +847,8 @@ final class RipperSession {
           'bytes': range.length,
         });
       }
-      _schedulePrefetch(track, segment);
+      // From a segment far behind the playhead, prefetch would fetch what the player has passed.
+      if (!request.aside || (segment != null && _aroundPlayhead(segment))) _schedulePrefetch(track, segment);
     } finally {
       hold?.end();
       if (audioWait) _ctx.audioReadEnded();
@@ -834,7 +863,7 @@ final class RipperSession {
     }
   }
 
-  _Request _plan(TrackKind track, ByteRange range, _Key key) {
+  _Request _plan(TrackKind track, ByteRange range, _Key key, {bool handBack = false}) {
     if (_closed) throw const RipperError(RipperErrorKind.closed);
     final headers = _headers[track];
     if (headers != null && range.end < headers.bytes.length) {
@@ -842,21 +871,30 @@ final class RipperSession {
     }
     final positions = _segmentAt[track];
     final position = positions?[range.start];
+    final segment = position == null ? null : _segments[track]?[position];
+    // AVPlayer opens `fast.mp4` with a read from its start, wherever the playhead is, and sometimes reads from behind
+    // it: taken for seeks, they would throw the prefetch ahead of the playhead away.
+    final aside = handBack && segment != null && !_aroundPlayhead(segment);
     final previous = _lastRequest[track];
-    _lastRequest[track] = range;
+    if (!aside) _lastRequest[track] = range;
     _requests += 1;
     final request = _Request(
-      segment: position == null ? null : _segments[track]?[position],
+      segment: segment,
       number: _requests,
-      seek: _isSeek(range, previous, positions),
+      seek: !aside && _isSeek(range, previous, positions),
       firstOfTrack: previous == null,
       total: headers?.totalSize,
+      aside: aside,
     );
     final entry = _retains ? _cache[key] : _cache.remove(key);
-    final prefetch = entry == null ? _inflight.remove(key) : null;
+    final shared = entry == null && handBack ? _owned[key] : null;
+    final prefetch = entry == null && shared == null ? _inflight.remove(key) : null;
     final hinted = _hints[track] == key;
     if (hinted) _hints.remove(track);
-    if (entry != null) {
+    if (shared != null) {
+      shared.readers += 1;
+      request.adopted = shared;
+    } else if (entry != null) {
       request.memory = entry.bytes;
       if (_retains) {
         _cache[key] = _CacheEntry(entry.bytes, entry.endTime, startTime: entry.startTime, served: true);
@@ -885,6 +923,11 @@ final class RipperSession {
         _ctx.auto?.newSession();
       }
       request.generation = _seekGeneration[track] ?? 0;
+      if (handBack) {
+        _owned[key] = prefetch
+          ..readers = 1
+          ..generation = request.generation;
+      }
     } else if (request.seek) {
       _seeks += 1;
     }
@@ -962,7 +1005,7 @@ final class RipperSession {
       range,
       resolver,
       startup: startup,
-      priority: player ? config.priority : 10,
+      priority: player ? config.priority : _prefetchPriority,
       emit: emit,
       deadline: _deadline(segment),
       expectedTotal: total,
@@ -974,9 +1017,10 @@ final class RipperSession {
     );
   }
 
-  /// A `handBack` read's download of its whole [segment], as [_download] for the player, under a prefetch of its own
-  /// that the reader streams from: when the reader is cancelled the prefetch is handed back at once ([_handBack]).
-  Future<void> _downloadOwned(
+  /// A `handBack` read of its whole [segment]: it follows the segment's one download that such reads share
+  /// ([_owned]), the one [_plan] found under way or took over from prefetch, else one started here. Returns where its
+  /// bytes came from, for the log.
+  Future<String> _serveShared(
     TrackKind track,
     MediaSegment segment,
     Resolver resolver,
@@ -984,40 +1028,157 @@ final class RipperSession {
     void Function(Uint8List bytes) out,
     CancelToken token,
   ) async {
-    final generation = _seekGeneration[track] ?? 0;
-    final own = _Prefetch(CancelToken(_root), kind: _FetchKind.read, startedAt: _ctx.clock.nowMs());
+    final key = (track, segment.range);
+    var sent = 0;
+    void pass(Uint8List bytes) {
+      sent += bytes.length;
+      out(bytes);
+    }
+
+    var shared = request.adopted;
+    var source = shared?.kind.name ?? 'fetch';
+    if (shared == null) {
+      _ctx.stats.cache(hit: false);
+      var prefix = const <Uint8List>[];
+      if (request.superseded case final old?) {
+        prefix = old.chunks;
+        old.token.cancel();
+        _ctx.logger.info(LogCategory.engine, 'seek hurried prefetch', {
+          'track': track.name,
+          'segment': segment.index,
+          'kept': old.received,
+          'bytes': segment.range.length,
+        });
+      } else if (request.seek && !request.firstOfTrack) {
+        _dropPrefetch(track);
+        _ctx.auto?.newSession();
+      }
+      shared = _startOwned(track, segment, resolver, request, prefix: prefix);
+    }
+    while (true) {
+      final following = shared!;
+      Object? failure;
+      StackTrace? failureStack;
+      try {
+        await _relay(following, pass, token, from: sent);
+      } catch (error, stack) {
+        failure = error;
+        failureStack = stack;
+      }
+      final cancelled = token.isCancelled;
+      _leave(key, following, segment, handBack: cancelled);
+      if (cancelled) throw const CancelledException();
+      if (failure == null) {
+        if (source != 'fetch') _ctx.stats.cache(hit: true);
+        return source;
+      }
+      if (following.kind == _FetchKind.read) {
+        _readFailed(track, segment.range, request, failure, token);
+        Error.throwWithStackTrace(failure, failureStack!);
+      }
+      // A prefetch that failed: the segment is fetched again from where it broke off, once for all its readers.
+      if (identical(_owned[key], following)) _owned.remove(key);
+      source = 'fetch';
+      if (_owned[key] case final again?) {
+        again.readers += 1;
+        shared = again;
+      } else {
+        _ctx.stats.cache(hit: false);
+        shared = _startOwned(track, segment, resolver, request, prefix: following.chunks);
+      }
+    }
+  }
+
+  /// The whole [segment]'s download for `handBack` reads, past [prefix] (what a prefetch of it brought), in [_owned]
+  /// for later reads of it to follow: as the player's read would fetch it, or as prefetch for a read aside.
+  _Prefetch _startOwned(
+    TrackKind track,
+    MediaSegment segment,
+    Resolver resolver,
+    _Request request, {
+    List<Uint8List> prefix = const [],
+  }) {
+    final key = (track, segment.range);
+    final own = _Prefetch(CancelToken(_root), kind: _FetchKind.read, startedAt: _ctx.clock.nowMs())
+      ..readers = 1
+      ..generation = _seekGeneration[track] ?? 0;
+    for (final chunk in prefix) {
+      own.add(chunk, at: own.startedAt);
+    }
+    final rest = ByteRange.of(segment.range.start + own.received, segment.range.end);
+    _owned[key] = own;
     own.bytes = () async {
       try {
-        await _download(
-          track,
-          segment.range,
-          resolver,
-          startup: request.seek,
-          player: true,
-          segment: segment,
-          total: request.total,
-          emit: (bytes) => own.add(bytes, at: _ctx.clock.nowMs()),
-          cancel: own.token,
-        );
+        if (rest != null) {
+          await _download(
+            track,
+            rest,
+            resolver,
+            startup: request.seek,
+            player: !request.aside,
+            // Untimed: behind the playhead, a segment would count as overdue and hurry.
+            segment: request.aside ? null : segment,
+            total: request.total,
+            emit: (bytes) => own.add(bytes, at: _ctx.clock.nowMs()),
+            cancel: own.token,
+          );
+        }
         own.token.throwIfCancelled();
         return own.takeBytes();
       } finally {
+        if (identical(_owned[key], own)) _owned.remove(key);
         own.token.dispose();
       }
     }();
-    final stop = own.listen(out);
-    final unhook = token.onCancel(() => _handBack(own, (track, segment.range), segment, generation));
+    own.bytes.ignore();
+    return own;
+  }
+
+  /// Passes [shared]'s segment on from its byte [from]: the bytes it has, then the rest as they come. Throws as the
+  /// download fails, or [CancelledException] once [token] is cancelled.
+  Future<void> _relay(
+    _Prefetch shared,
+    void Function(Uint8List bytes) out,
+    CancelToken token, {
+    required int from,
+  }) async {
+    shared.adopted = true;
+    var position = 0;
+    void pass(Uint8List chunk) {
+      final end = position + chunk.length;
+      if (end > from) out(position >= from ? chunk : Uint8List.sublistView(chunk, from - position));
+      position = end;
+    }
+
+    shared.chunks.forEach(pass);
+    final stop = shared.listen(pass);
     try {
-      await token.guard(own.bytes);
+      final bytes = await token.guard(shared.bytes);
+      // A download that had ended gave its chunks up to its result.
+      final done = max(position, from);
+      if (bytes.length > done) out(Uint8List.sublistView(bytes, done));
     } finally {
       stop();
-      unhook();
+    }
+  }
+
+  /// A `handBack` read stops following [shared]. With [handBack], the last to leave hands the download on: its own
+  /// through [_handBack], a prefetch it took over back to `_inflight`.
+  void _leave(_Key key, _Prefetch shared, MediaSegment segment, {required bool handBack}) {
+    shared.readers -= 1;
+    if (shared.readers > 0) return;
+    if (identical(_owned[key], shared)) _owned.remove(key);
+    if (!handBack) return;
+    if (shared.kind == _FetchKind.read) {
+      _handBack(shared, key, segment);
+    } else {
+      _returnPrefetch(shared, key, endTime: segment.endTime, generation: shared.generation);
     }
   }
 
   /// Within the look-ahead the download goes on as prefetch would have fetched it; past it, or behind the playhead,
   /// nobody is about to ask again.
-  void _handBack(_Prefetch own, _Key key, MediaSegment segment, int generation) {
+  void _handBack(_Prefetch own, _Key key, MediaSegment segment) {
     final kept = !_closed && _near(segment.startTime, segment.endTime, _ahead());
     _ctx.logger.debug(LogCategory.engine, 'read handed back', {
       'track': key.$1.name,
@@ -1026,11 +1187,24 @@ final class RipperSession {
       'kept': kept,
     });
     if (kept) {
-      _returnPrefetch(own, key, endTime: segment.endTime, generation: generation);
+      _returnPrefetch(own, key, endTime: segment.endTime, generation: own.generation);
     } else {
       own.token.cancel();
     }
   }
+
+  /// A read failed after every retry, unless its reader cancelled it: logged, and reported with the requests that
+  /// fail with it ([onFatal]).
+  void _readFailed(TrackKind track, ByteRange range, _Request request, Object error, CancelToken token) {
+    if (token.isCancelled || error is CancelledException) return;
+    _ctx.logger.error(LogCategory.engine, 'range failed', {'track': track.name, 'range': '$range', 'error': '$error'});
+    if (_claimFatal(request.number)) onFatal?.call(error);
+  }
+
+  /// Whether [segment] is where the player reads as it plays: from [RipperConfig.keepBehindSeconds] behind the
+  /// playhead to the look-ahead past it.
+  bool _aroundPlayhead(MediaSegment segment) =>
+      segment.endTime >= _playhead - _ctx.config.keepBehindSeconds && segment.startTime - _playhead <= _ahead();
 
   RequestLane _lane(TrackKind track, {required bool player}) {
     if (!_ctx.config.audioFirst) return RequestLane.any;
@@ -1080,7 +1254,6 @@ final class RipperSession {
     return segments[low];
   }
 
-  /// The segment holding byte [offset] of [track]'s file.
   MediaSegment? _segmentAtOffset(TrackKind track, int offset) {
     final segments = _segments[track];
     if (segments == null || segments.isEmpty || offset < segments.first.range.start) return null;
@@ -1151,7 +1324,7 @@ final class RipperSession {
   /// [_lookAhead], held to [_idleAheadSeconds] while idle.
   double _ahead() => _idle ? min(_lookAhead(), _idleAheadSeconds) : _lookAhead();
 
-  /// How far ahead of the playhead prefetch reaches under [config] at [rate], in seconds of the video.
+  /// [_lookAhead] under any [config] and [rate]; 直连's fast.mp4 window uses it too.
   static double lookAheadOf(RipperConfig config, double rate) {
     if (!config.prefetchFollowsRate) return config.prefetchAheadSeconds;
     return config.prefetchAheadSeconds * rate.clamp(1.0, RipperConfig.maxPrefetchRate);

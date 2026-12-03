@@ -6,9 +6,9 @@ import 'package:bili_core/dash_hls.dart';
 import 'package:bili_core/engine.dart';
 import 'package:bili_core/shared.dart';
 
-/// Stand-ins for [FragmentIndex] and [FlatMp4] while those are stubs: every segment's "moof" is its first
-/// [fakeMoofBytes] bytes, and the file is a marker head and the segments of both tracks taken in turn. Top-level, so
-/// an engine isolate can be given them ([EngineOptions.flatFormat]).
+/// Stand-ins for [FragmentIndex] and [FlatMp4], so engine tests need no real `moof`: every segment's "moof" is its
+/// first [fakeMoofBytes] bytes, and the file is a marker head and the segments of both tracks taken in turn.
+/// Top-level, so an engine isolate can be given them ([EngineOptions.flatFormat]).
 const fakeFlatFormat = FlatFormat(
   defaultsOf: fakeDefaultsOf,
   moofEnd: fakeMoofEnd,

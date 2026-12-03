@@ -221,16 +221,11 @@ abstract interface class PlaybackEngine {
   /// Stops the playback's reads and forgets its playlists.
   Future<void> release(String token);
 
-  /// The address of a plain MP4 over [token]'s own segments (`fast.mp4` on the local server), for a player that plays
-  /// every frame above 2.0× only from a file (AVPlayer: from the playlists it shows keyframes only). Its index is built
-  /// from each segment's `moof`, fetched beside the playback (cached segments and 离线缓存 files need no fetch); the
-  /// media is read segment by segment as the playlists' would be, so the cache, prefetch and hints serve both (直连
-  /// reads from the address that answered, 离线缓存 from the files). Asked again for the same token, the same address,
-  /// and one build for asks that overlap. Throws [PlaybackError] ([PlaybackErrorKind.noSidx] for a `moof` it can't
-  /// use, [PlaybackErrorKind.noSource] when the fetches fail; a later ask tries again), or [RipperError] once [token]
-  /// is released, or for a token it never prepared. AVPlayer reads a plain file to its end as fast as it is served, so
-  /// the file's reads open no segment past the prefetch look-ahead of the playhead [updatePlayhead] reports (直连 too,
-  /// from its first report; 离线缓存 reads at once), save the first of a read that jumps past everything read so far.
+  /// `fast.mp4` on the local server: a plain MP4 over [token]'s own segments, since AVPlayer plays every frame above
+  /// 2.0× only from a file. Its reads share the playlists' cache and prefetch, and open no segment past the prefetch
+  /// look-ahead of [updatePlayhead]'s playhead, as AVPlayer reads a plain file to its end. Throws [PlaybackError]
+  /// (noSidx: a `moof` it can't use; noSource: the fetches failed, a later ask tries again), or [RipperError] once
+  /// [token] is released.
   Future<Uri> prepareFast(String token);
 
   /// Signed media URLs expire: the caller refreshes them before their deadline.

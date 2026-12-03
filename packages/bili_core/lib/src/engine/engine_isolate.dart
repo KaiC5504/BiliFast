@@ -884,11 +884,16 @@ final class _EngineHost {
       });
       return _server.url(token, 'fast.mp4');
     } catch (error) {
-      Logger.shared.warn(LogCategory.engine, 'fast index failed', {
-        'mode': input.mode.name,
-        'error': '$error',
-        'ms': ms(),
-      });
+      // No failure: the playback was released (the part changed) while it was being built.
+      if (error == const RipperError(RipperErrorKind.closed)) {
+        Logger.shared.debug(LogCategory.engine, 'fast index dropped', {'mode': input.mode.name, 'ms': ms()});
+      } else {
+        Logger.shared.warn(LogCategory.engine, 'fast index failed', {
+          'mode': input.mode.name,
+          'error': '$error',
+          'ms': ms(),
+        });
+      }
       rethrow;
     } finally {
       if (identical(_fastBuilds[token], cancel)) _fastBuilds.remove(token);

@@ -615,7 +615,8 @@ void main() {
   group('prepareFast', () {
     late IsolatePlaybackEngine fast;
 
-    Future<IsolatePlaybackEngine> start({double aheadSeconds = 45}) => IsolatePlaybackEngine.start(
+    Future<IsolatePlaybackEngine> start({double aheadSeconds = 45, bool debugLogs = false}) =>
+        IsolatePlaybackEngine.start(
           transportFactory: _ioTransport,
           options: EngineOptions(
             nodeMode:
@@ -628,6 +629,7 @@ void main() {
               prefetchAheadSeconds: aheadSeconds,
             ),
             statsInterval: const Duration(milliseconds: 200),
+            forwardDebugLogs: debugLogs,
             flatFormat: fakeFlatFormat,
           ),
         );
@@ -695,7 +697,10 @@ void main() {
       expect(named('fast index'), hasLength(1));
     });
 
-    test('a release during the build fails it as closed, as does a token never prepared', () async {
+    test('a release during the build fails it as closed, as does a token never prepared; no warning for it',
+        () async {
+      await fast.dispose();
+      fast = await start(debugLogs: true);
       await expectLater(fast.prepareFast('unknown'), throwsA(const RipperError(RipperErrorKind.closed)));
       final source = await fast.prepare(request(PlaybackMode.btr));
       final gate = first.hold = second.hold = Completer<void>();
@@ -709,7 +714,9 @@ void main() {
       first.hold = second.hold = null;
       gate.complete();
       await expectLater(fast.prepareFast(source.token), throwsA(const RipperError(RipperErrorKind.closed)));
-      expect(await _eventually(() => named('fast index failed').isNotEmpty), isTrue);
+      expect(await _eventually(() => named('fast index dropped').isNotEmpty), isTrue);
+      expect(named('fast index dropped').single.level, LogLevel.debug);
+      expect(named('fast index failed'), isEmpty);
     });
 
     test('a moof it can\'t use fails as noSidx, and a later ask builds again', () async {

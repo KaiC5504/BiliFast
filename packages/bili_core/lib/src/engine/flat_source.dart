@@ -58,25 +58,41 @@ abstract interface class FlatWindow {
   /// Whether a segment starting at [seconds] may be read now.
   bool reaches(double seconds);
 
+  /// A read jumped past everything read so far, to a segment starting at [seconds]: a seek, which the app's report of
+  /// the playhead may not have reached yet.
+  void jumped(double seconds);
+
   /// Completes when the playhead next moves.
   Future<void> get moved;
 }
 
-/// BTR: the session's prefetch look-ahead.
+/// BTR: the session's prefetch look-ahead, from a read's jump too until the session's playhead next moves.
 final class SessionFlatWindow implements FlatWindow {
-  const SessionFlatWindow(this.session);
+  SessionFlatWindow(this.session);
 
   final RipperSession session;
+  double? _jump;
 
   @override
-  bool reaches(double seconds) => session.reaches(seconds);
+  bool reaches(double seconds) {
+    final jump = _jump;
+    return session.reaches(seconds) || (jump != null && session.reaches(seconds, from: jump));
+  }
+
+  @override
+  void jumped(double seconds) {
+    _jump = seconds;
+    session.playheadMoved.then<void>((_) {
+      if (_jump == seconds) _jump = null;
+    });
+  }
 
   @override
   Future<void> get moved => session.playheadMoved;
 }
 
 /// 直连 has no session: the engine passes the playhead on ([PlaybackEngine.updatePlayhead]), and the window is the
-/// look-ahead a session would prefetch under [config]. Until the first report it holds nothing back.
+/// look-ahead a session would prefetch under [config]. Until the first report or jump it holds nothing back.
 final class PlayheadWindow implements FlatWindow {
   PlayheadWindow(this.config);
 
@@ -88,6 +104,12 @@ final class PlayheadWindow implements FlatWindow {
   void update({required double seconds, required double rate}) {
     _playhead = seconds;
     _rate = rate > 0 ? rate : 1;
+    _signal();
+  }
+
+  @override
+  void jumped(double seconds) {
+    _playhead = seconds;
     _signal();
   }
 
@@ -167,7 +189,7 @@ final class DirectFlatReader implements FlatReader {
     StreamSubscription<List<int>>? body;
     late final StreamController<List<int>> controller;
     void fail(Object error, [StackTrace? stack]) {
-      controller.addError(cancel.isCancelled ? const CancelledException() : error, stack);
+      controller.addError(cancel.isCancelled ? const CancelledException() : _ownError(error), stack);
       controller.close();
       cancel.dispose();
     }
@@ -209,6 +231,12 @@ final class DirectFlatReader implements FlatReader {
     );
     return controller.stream;
   }
+
+  /// cupertino_http's error text carries the signed URL, and the local server logs a body's error.
+  static Object _ownError(Object error) => switch (error) {
+    CancelledException() || RipperError() || PlaybackError() => error,
+    _ => PlaybackError(PlaybackErrorKind.noSource, '${error.runtimeType}'),
+  };
 }
 
 /// 离线缓存: from the part's files.
@@ -270,9 +298,9 @@ final class FlatSource {
   MediaResource get media => MediaResource(totalSize: layout.totalSize, prefix: layout.head, read: read);
 
   /// Reads each segment's `moof` through [reader] and lays the file out; its reads then keep within [window]. Throws
-  /// [PlaybackError] ([PlaybackErrorKind.noSidx] for a `moof` or init segment the format can't use,
-  /// [PlaybackErrorKind.noSource] when a read fails), or [RipperError] ([RipperErrorKind.closed]) once [cancel] is
-  /// cancelled or the playback closed.
+  /// [PlaybackError] ([PlaybackErrorKind.noSidx] for a `moof` or init segment the format can't use, or segments it
+  /// can't lay out, [PlaybackErrorKind.noSource] when a read fails), or [RipperError] ([RipperErrorKind.closed]) once
+  /// [cancel] is cancelled or the playback closed.
   static Future<FlatSource> build(
     PreparedPlayback prepared,
     FlatReader reader, {
@@ -335,7 +363,14 @@ final class FlatSource {
         segments: tracks[kind]!.segments,
         fragments: [for (final fragment in fragments[kind]!) fragment!],
       );
-      final layout = format.build(video: track(TrackKind.video), audio: track(TrackKind.audio));
+      final FlatLayout layout;
+      try {
+        layout = format.build(video: track(TrackKind.video), audio: track(TrackKind.audio));
+      } on ArgumentError catch (error) {
+        throw PlaybackError(PlaybackErrorKind.noSidx, '$error');
+      } on StateError catch (error) {
+        throw PlaybackError(PlaybackErrorKind.noSidx, '$error');
+      }
       return FlatSource._(
         layout,
         reader,
@@ -355,10 +390,11 @@ final class FlatSource {
   /// [range] past the layout's head, as the local server asks for it: one segment's read open at a time, the next
   /// opened only once the consumer has taken the last one's bytes, so a read the player cancels early opens nothing
   /// it won't use, and only once the window reaches it. A read that starts past every slice opened so far is a seek
-  /// the playhead may not have caught up with: its first slice opens at once.
+  /// the playhead may not have caught up with: the window moves to its first slice's segment, which AVPlayer's
+  /// 64 KiB-aligned starts make the tail of the piece before the one it wants.
   Stream<List<int>> read(ByteRange range) {
     final slices = _slices(layout, range);
-    final jump = range.start > _reached;
+    if (range.start > _reached && slices.isNotEmpty) _window?.jumped(slices.first.piece.segment.startTime);
     late final StreamController<List<int>> controller;
     StreamSubscription<List<int>>? upstream;
     var next = 0;
@@ -374,7 +410,7 @@ final class FlatSource {
       }
       final (:piece, :source) = slices[next];
       final window = _window;
-      if (window != null && !(jump && next == 0) && !window.reaches(piece.segment.startTime)) {
+      if (window != null && !window.reaches(piece.segment.startTime)) {
         window.moved.then<void>((_) => open());
         return;
       }
