@@ -224,6 +224,17 @@ final class EngineLease implements PlaybackEngine {
   }
 
   @override
+  Future<void> primed(String token) async {
+    if (_released) throw const RipperError(RipperErrorKind.closed);
+    try {
+      await engine.primed(token);
+    } on RipperError catch (error) {
+      if (error.kind == RipperErrorKind.closed && !_released && _tokens.contains(token)) _shared._gone(engine);
+      rethrow;
+    }
+  }
+
+  @override
   Future<void> replaceUrls(String token, TrackKind track, {required String primary, required List<String> backups}) =>
       _call(() => engine.replaceUrls(token, track, primary: primary, backups: backups));
 

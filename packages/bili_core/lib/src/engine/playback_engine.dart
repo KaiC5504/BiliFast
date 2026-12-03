@@ -228,6 +228,11 @@ abstract interface class PlaybackEngine {
   /// [token] is released.
   Future<Uri> prepareFast(String token);
 
+  /// Completes once [token]'s start (the segments [PlaybackRequest.startSeconds] primed, both tracks) is downloaded,
+  /// so a load there shows its first frame at once; at once for a playback with nothing primed (直连, 离线缓存, priming
+  /// off). Fails with [RipperError] once [token] is released.
+  Future<void> primed(String token);
+
   /// Signed media URLs expire: the caller refreshes them before their deadline.
   Future<void> replaceUrls(String token, TrackKind track, {required String primary, required List<String> backups});
 

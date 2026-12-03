@@ -114,6 +114,9 @@ final class IsolatePlaybackEngine implements PlaybackEngine {
   Future<Uri> prepareFast(String token) async => await _call((id) => _PrepareFast(id, token)) as Uri;
 
   @override
+  Future<void> primed(String token) => _call((id) => _Primed(id, token));
+
+  @override
   Future<void> replaceUrls(String token, TrackKind track, {required String primary, required List<String> backups}) =>
       _call((id) => _ReplaceUrls(id, token, track, primary, backups));
 
@@ -281,6 +284,12 @@ final class _Prepare extends _Command {
   const _Prepare(super.id, this.request);
 
   final PlaybackRequest request;
+}
+
+final class _Primed extends _Command {
+  const _Primed(super.id, this.token);
+
+  final String token;
 }
 
 final class _PrepareFast extends _Command {
@@ -674,6 +683,8 @@ final class _EngineHost {
         return request.mode == PlaybackMode.btr ? _prepareRipper(request) : _prepareDirect(request);
       case _PrepareFast(:final token):
         return _prepareFast(token);
+      case _Primed(:final token):
+        await _primed(token);
       case _Release(:final token):
         _release(token);
       case _ReplaceUrls(:final token, :final track, :final primary, :final backups):
@@ -900,6 +911,8 @@ final class _EngineHost {
       cancel.dispose();
     }
   }
+
+  Future<void> _primed(String token) async => throw UnimplementedError('primed');
 
   void _release(String token) {
     _router.unregister(token);

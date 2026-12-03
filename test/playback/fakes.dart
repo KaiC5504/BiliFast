@@ -150,6 +150,24 @@ final class FakeEngine implements PlaybackEngine {
     return fastOf(token);
   }
 
+  /// The tokens [primed] was asked for, in order.
+  final primedAsked = <String>[];
+
+  /// Holds [primed] per token until the test completes it; tokens without one are primed at once.
+  final primeGates = <String, Completer<void>>{};
+
+  /// Thrown by the next primed calls, in order.
+  final primedErrors = <Object>[];
+
+  @override
+  Future<void> primed(String token) async {
+    primedAsked.add(token);
+    await primeGates[token]?.future;
+    if (closed) throw const RipperError(RipperErrorKind.closed);
+    if (primedErrors.isNotEmpty) throw primedErrors.removeAt(0);
+    if (released.contains(token)) throw const RipperError(RipperErrorKind.closed);
+  }
+
   @override
   Future<void> replaceUrls(String token, TrackKind track, {required String primary, required List<String> backups}) async =>
       replaced.add((token: token, track: track, primary: primary, backups: backups));
