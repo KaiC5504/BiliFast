@@ -6,6 +6,7 @@ import 'package:flutter/cupertino.dart' show CupertinoActivityIndicator;
 import 'package:flutter/material.dart' show Icons;
 import 'package:flutter/widgets.dart';
 
+import '../../app/form_factor.dart';
 import '../../shared/action_glyphs.dart';
 import '../../shared/remote_image.dart';
 import '../../shared/theme.dart';
@@ -79,9 +80,13 @@ class _EpisodesPanelState extends State<EpisodesPanel> {
   @override
   Widget build(BuildContext context) {
     if (widget.light) return _light();
+    // The iPad keeps its parts and 合集 here: 298 is the phone's.
     return switch (widget.session.queue) {
-      final queue? => _QueueList(queue: queue, current: _current, onChoose: (item) => _chooseQueued(queue, item)),
-      null => _dark(),
+      final queue? when !FormFactor.of(context).isPad => _QueueList(
+        queue: queue,
+        onChoose: (item) => _chooseQueued(queue, item),
+      ),
+      _ => _dark(),
     };
   }
 
@@ -286,16 +291,13 @@ class _EpisodesPanelState extends State<EpisodesPanel> {
 }
 
 /// Landscape's 选集 on a page playing through a 收藏夹 or 稍后再看 (298): the black header, then the queue's rows in
-/// the night palette, the one playing pink after the moving bars, and 内容到底啦. In a frame of its own height
-/// ([PanelFrame.ownScroll]) the rows scroll under the header; in the panel's own scroll they go with it. Either way
-/// the list's end asks for the queue's next page.
+/// the night palette, the one playing pink after the moving bars, and 内容到底啦, in a strip of its own height
+/// ([PanelFrame.ownScroll]) where the rows scroll under the header, built as they come into sight. It opens on the one
+/// playing; the list's end asks for the queue's next page.
 class _QueueList extends StatefulWidget {
-  const _QueueList({required this.queue, required this.current, required this.onChoose});
+  const _QueueList({required this.queue, required this.onChoose});
 
   final PlayQueue queue;
-
-  /// On the playing row, which the panel brings into sight as it opens.
-  final GlobalKey current;
   final ValueChanged<QueueItem> onChoose;
 
   @override
@@ -303,103 +305,154 @@ class _QueueList extends StatefulWidget {
 }
 
 class _QueueListState extends State<_QueueList> {
-  final _own = ScrollController();
-  ScrollPosition? _outer;
+  final _scroll = ScrollController();
+
+  /// A finger's scroll is under way, and whether it has asked past a page that added nothing.
+  bool _scrolling = false;
+  bool _askedPastStall = false;
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final outer = Scrollable.maybeOf(context)?.position;
-    if (outer == _outer) return;
-    _outer?.removeListener(_moved);
-    _outer = outer?..addListener(_moved);
+  void initState() {
+    super.initState();
+    widget.queue.addListener(_queueChanged);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _revealPlaying();
+      _nearEnd();
+    });
+  }
+
+  @override
+  void didUpdateWidget(_QueueList oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (identical(oldWidget.queue, widget.queue)) return;
+    oldWidget.queue.removeListener(_queueChanged);
+    widget.queue.addListener(_queueChanged);
   }
 
   @override
   void dispose() {
-    _outer?.removeListener(_moved);
-    _own.dispose();
+    widget.queue.removeListener(_queueChanged);
+    _scroll.dispose();
     super.dispose();
   }
 
-  void _moved() {
-    final position = _own.hasClients ? _own.position : _outer;
+  /// A page that leaves the list short has the next asked for, unless it added nothing.
+  void _queueChanged() {
+    if (!widget.queue.stalled) WidgetsBinding.instance.addPostFrameCallback((_) => _nearEnd());
+  }
+
+  /// The one playing about a third of the way down, as [Scrollable.ensureVisible] at 0.3 would put it.
+  void _revealPlaying() {
+    if (!mounted || !_scroll.hasClients) return;
     final queue = widget.queue;
-    if (position == null || !position.hasContentDimensions || !queue.hasMore || queue.loading) return;
-    if (position.extentAfter < QueueTheme.loadMoreReach) unawaited(queue.loadMore());
+    final index = queue.items.indexWhere((item) => item.bvid == queue.playing);
+    if (index < 0) return;
+    final position = _scroll.position;
+    final target = index * QueueTheme.rowExtent - 0.3 * (position.viewportDimension - QueueTheme.rowExtent);
+    position.jumpTo(target.clamp(0.0, position.maxScrollExtent));
+  }
+
+  /// Near the end, the next page. Past a page that added no row, only a finger's scroll asks, once a gesture.
+  void _nearEnd({bool scrolled = false}) {
+    if (!mounted || !_scroll.hasClients) return;
+    final queue = widget.queue;
+    final position = _scroll.position;
+    if (!position.hasContentDimensions || !queue.hasMore || queue.loading) return;
+    if (position.extentAfter >= QueueTheme.loadMoreReach) return;
+    if (queue.stalled) {
+      if (!scrolled || _askedPastStall) return;
+      _askedPastStall = true;
+    }
+    unawaited(queue.loadMore());
+  }
+
+  bool _scrolled(ScrollNotification notification) {
+    if (notification.depth != 0) return false;
+    switch (notification) {
+      case ScrollStartNotification(dragDetails: _?):
+        _scrolling = true;
+        _askedPastStall = false;
+      case ScrollEndNotification():
+        _scrolling = false;
+      // Pushed on past the end, a list that can't scroll further still asks.
+      case ScrollUpdateNotification() || OverscrollNotification():
+        _nearEnd(scrolled: _scrolling);
+      default:
+        break;
+    }
+    return false;
   }
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) {
-      final header = Container(
-        height: QueueTheme.panelHeaderHeight,
-        color: QueueTheme.panelHeader,
-        padding: const EdgeInsets.only(left: QueueTheme.panelTitleLead),
-        alignment: Alignment.centerLeft,
-        child: Transform.translate(
-          offset: const Offset(0, QueueTheme.panelTitleCentre - QueueTheme.panelHeaderHeight / 2),
-          child: const Text(
-            '选集',
-            style: TextStyle(fontSize: QueueTheme.panelTitleText, color: QueueTheme.panelTitleInk),
-          ),
+  Widget build(BuildContext context) {
+    final header = Container(
+      height: QueueTheme.panelHeaderHeight,
+      color: QueueTheme.panelHeader,
+      padding: const EdgeInsets.only(left: QueueTheme.panelTitleLead),
+      alignment: Alignment.centerLeft,
+      child: Transform.translate(
+        offset: const Offset(0, QueueTheme.panelTitleCentre - QueueTheme.panelHeaderHeight / 2),
+        child: const Text(
+          '选集',
+          style: TextStyle(fontSize: QueueTheme.panelTitleText, color: QueueTheme.panelTitleInk),
         ),
-      );
-      final rows = ListenableBuilder(
-        listenable: widget.queue,
-        builder: (context, _) {
-          final queue = widget.queue;
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (final (index, item) in queue.items.indexed)
-                PanelReveal(
-                  key: item.bvid == queue.playing ? widget.current : null,
-                  order: index,
-                  child: QueueRow(
-                    key: ValueKey('queue-panel-row-${item.bvid}'),
-                    item: item,
-                    playing: item.bvid == queue.playing,
-                    divider: index > 0,
-                    inks: QueueRowInks.panel,
-                    danmaku: false,
-                    textRight: QueueTheme.panelTextRight,
-                    onTap: () => widget.onChoose(item),
-                  ),
-                ),
-              QueueFooter(
-                queue: queue,
-                ink: QueueTheme.panelFooter,
-                spinner: const CupertinoActivityIndicator(color: QueueTheme.panelTitleInk),
-              ),
-            ],
-          );
-        },
-      );
-      if (!constraints.hasBoundedHeight) {
-        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [header, rows]);
-      }
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          header,
-          Expanded(
-            child: NotificationListener<ScrollUpdateNotification>(
-              onNotification: (_) {
-                _moved();
-                return false;
+      ),
+    );
+    final bottom = MediaQuery.paddingOf(context).bottom;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        header,
+        Expanded(
+          child: NotificationListener<ScrollNotification>(
+            onNotification: _scrolled,
+            child: ListenableBuilder(
+              listenable: widget.queue,
+              builder: (context, _) {
+                final queue = widget.queue;
+                final items = queue.items;
+                return CustomScrollView(
+                  key: const ValueKey('queue-panel-list'),
+                  controller: _scroll,
+                  slivers: [
+                    SliverFixedExtentList(
+                      itemExtent: QueueTheme.rowExtent,
+                      delegate: SliverChildBuilderDelegate((context, index) {
+                        final item = items[index];
+                        final playing = item.bvid == queue.playing;
+                        return PanelReveal(
+                          order: index,
+                          child: QueueRow(
+                            key: ValueKey('queue-panel-row-${item.bvid}'),
+                            item: item,
+                            playing: playing,
+                            divider: index > 0,
+                            inks: QueueRowInks.panel,
+                            danmaku: false,
+                            textRight: QueueTheme.panelTextRight,
+                            onTap: () => widget.onChoose(item),
+                          ),
+                        );
+                      }, childCount: items.length),
+                    ),
+                    SliverToBoxAdapter(
+                      child: QueueFooter(
+                        queue: queue,
+                        ink: QueueRowInks.panel.footer,
+                        link: QueueRowInks.panel.link,
+                        spinner: const CupertinoActivityIndicator(color: QueueTheme.panelTitleInk),
+                      ),
+                    ),
+                    SliverPadding(padding: EdgeInsets.only(bottom: bottom)),
+                  ],
+                );
               },
-              child: SingleChildScrollView(
-                controller: _own,
-                padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
-                child: rows,
-              ),
             ),
           ),
-        ],
-      );
-    },
-  );
+        ),
+      ],
+    );
+  }
 }
 
 /// 19's grey share circle and pink 收藏 (★ 已收藏 once subscribed), once the actions exist. Until the relation says

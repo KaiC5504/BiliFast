@@ -60,16 +60,33 @@ class QueueBar extends StatelessWidget {
                   Expanded(
                     child: Text(queue.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: title),
                   ),
-                  if (queue.playing != null) ...[
-                    // The bars draw 30 frames a second, and the page under the bar none.
-                    const RepaintBoundary(
-                      key: ValueKey('queue-bar-bars'),
-                      child: PlayingBars(color: QueueTheme.barsInk),
+                  Text.rich(
+                    TextSpan(
+                      children: [
+                        if (queue.playing != null)
+                          WidgetSpan(
+                            alignment: PlaceholderAlignment.aboveBaseline,
+                            baseline: TextBaseline.alphabetic,
+                            child: Transform.translate(
+                              offset: const Offset(0, QueueTheme.barBarsDrop),
+                              child: Padding(
+                                padding: const EdgeInsets.only(right: QueueTheme.barBarsGap),
+                                // The bars draw 30 frames a second, and the page under the bar none.
+                                child: RepaintBoundary(
+                                  key: const ValueKey('queue-bar-bars'),
+                                  child: PlayingBars.standing(
+                                    color: QueueTheme.barsInk,
+                                    height: QueueTheme.barsHeight,
+                                    pitch: QueueTheme.barBarsPitch,
+                                    barWidth: QueueTheme.barWidth,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        TextSpan(text: count),
+                      ],
                     ),
-                    const SizedBox(width: QueueTheme.barBarsGap),
-                  ],
-                  Text(
-                    count,
                     style: TextStyle(fontSize: QueueTheme.barCountText, color: QueueTheme.infoInk),
                   ),
                   const SizedBox(width: QueueTheme.barChevronGap),

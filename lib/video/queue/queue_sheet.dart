@@ -75,8 +75,13 @@ class QueueSheetLayer extends StatefulWidget {
 }
 
 class _QueueSheetLayerState extends State<QueueSheetLayer> with SingleTickerProviderStateMixin implements _SheetDrag {
-  /// 0 with the sheet up, 1 folded into the bar; a let-go's spring carries it a little past 1.
+  /// 0 with the sheet up, 1 folded into the bar; a let-go's spring carries it a little past either end.
   late final AnimationController _fold = AnimationController.unbounded(vsync: this, value: 1);
+
+  /// Built once per queue: the page rebuilds this layer every frame the player shrinks, grows or turns, and only the
+  /// queue changes what the rows show.
+  late Widget _sheet;
+  late Widget _bar;
 
   /// How far the sheet's top travels between up and folded.
   double _travel = 0;
@@ -89,12 +94,25 @@ class _QueueSheetLayerState extends State<QueueSheetLayer> with SingleTickerProv
   void initState() {
     super.initState();
     widget.controller.addListener(_wanted);
+    _build();
     if (widget.controller.isOpen) WidgetsBinding.instance.addPostFrameCallback((_) => _settle());
   }
+
+  void _build() {
+    _sheet = _QueueSheet(queue: widget.queue, drag: this, onFold: _foldWanted, onPlay: _play);
+    _bar = QueueBar(queue: widget.queue, onOpen: _openWanted, onDragStart: start, onDrag: update, onDragEnd: end);
+  }
+
+  void _foldWanted() => widget.controller.fold();
+
+  void _openWanted() => widget.controller.open();
+
+  void _play(QueueItem item) => widget.onPlay(item);
 
   @override
   void didUpdateWidget(QueueSheetLayer oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.queue, widget.queue)) _build();
     if (identical(oldWidget.controller, widget.controller)) return;
     oldWidget.controller.removeListener(_wanted);
     widget.controller.addListener(_wanted);
@@ -190,19 +208,8 @@ class _QueueSheetLayerState extends State<QueueSheetLayer> with SingleTickerProv
         final height = constraints.maxHeight;
         final top = widget.top;
         _travel = math.max(0, height - bottom - QueueTheme.barHeight - top);
-        final sheet = _QueueSheet(
-          queue: widget.queue,
-          drag: this,
-          onFold: widget.controller.fold,
-          onPlay: widget.onPlay,
-        );
-        final bar = QueueBar(
-          queue: widget.queue,
-          onOpen: widget.controller.open,
-          onDragStart: start,
-          onDrag: update,
-          onDragEnd: end,
-        );
+        final sheet = _sheet;
+        final bar = _bar;
         return AnimatedBuilder(
           animation: _fold,
           builder: (context, _) {
@@ -245,7 +252,9 @@ class _QueueSheetLayerState extends State<QueueSheetLayer> with SingleTickerProv
                     ),
                   ),
                 ),
-                if (shown < 1)
+                // A drag that started on the bar keeps it, invisible, to its end: taken away, its recognizer would go
+                // with it and the sheet would stop where the finger left it.
+                if (shown < 1 || _dragging)
                   Positioned(
                     left: QueueTheme.barInset,
                     right: QueueTheme.barInset,
@@ -295,6 +304,8 @@ class _QueueSheetState extends State<_QueueSheet> {
     super.initState();
     widget.queue.addListener(_queueChanged);
     _order = widget.queue.order;
+    _playing = widget.queue.playing;
+    _playingAt = _indexOfPlaying();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _revealPlaying();
       _nearEnd();
@@ -327,24 +338,66 @@ class _QueueSheetState extends State<_QueueSheet> {
   }
 
   QueueOrder? _order;
+  String? _playing;
 
-  void _queueChanged() {
-    final order = widget.queue.order;
-    // A new order keeps the offset, which would leave the one playing anywhere.
-    if (_order != null && order != _order) WidgetsBinding.instance.addPostFrameCallback((_) => _revealPlaying());
-    _order = order;
-    // A page that leaves the list short still has the next asked for.
-    WidgetsBinding.instance.addPostFrameCallback((_) => _nearEnd());
+  /// The playing row's place when the queue last changed.
+  int _playingAt = -1;
+
+  /// A finger has moved the list since the order last changed: rows coming in above the one playing then move it.
+  bool _userScrolled = false;
+
+  /// A scroll gesture is under way, and whether it has asked past a page that added nothing.
+  bool _scrolling = false;
+  bool _askedPastStall = false;
+
+  int _indexOfPlaying() {
+    final queue = widget.queue;
+    return queue.items.indexWhere((item) => item.bvid == queue.playing);
   }
 
-  /// The row playing in sight, just under the pinned rows, if it's below the list's first screen.
-  void _revealPlaying() {
-    if (!mounted || !_scroll.hasClients) return;
+  void _queueChanged() {
     final queue = widget.queue;
-    final index = queue.items.indexWhere((item) => item.bvid == queue.playing);
+    final order = queue.order;
+    final playing = queue.playing;
+    final at = _indexOfPlaying();
+    if (order != _order) {
+      // A new order keeps the offset, which would leave the one playing anywhere.
+      _userScrolled = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _revealPlaying(fromTop: true));
+    } else if (playing != _playing) {
+      // Picked elsewhere (landscape's 选集, the next one ending): bring it in if it isn't.
+      WidgetsBinding.instance.addPostFrameCallback((_) => _revealPlaying());
+    } else if (at >= 0 && _playingAt >= 0 && at != _playingAt && !_userScrolled) {
+      // 倒序's pages land above the one playing: it stays where it is.
+      _keepPlaying(at - _playingAt);
+    }
+    _order = order;
+    _playing = playing;
+    _playingAt = at;
+    // A page that leaves the list short still has the next asked for, unless it added nothing: then only a scroll
+    // asks on, so a run of empty pages is never asked back to back.
+    if (!queue.stalled) WidgetsBinding.instance.addPostFrameCallback((_) => _nearEnd());
+  }
+
+  /// Before the rows are laid out: a jump would be judged against the old, shorter list and spring back.
+  void _keepPlaying(int rows) {
+    if (!_scroll.hasClients) return;
+    final position = _scroll.position;
+    position.correctPixels(math.max(0, position.pixels + rows * QueueTheme.rowExtent));
+  }
+
+  /// The row playing in sight, just under the pinned rows, if it's below the list's first screen. [fromTop]: a row
+  /// that fits the first screen takes the list back to its top, 收藏夹's count and 创建者 with it.
+  void _revealPlaying({bool fromTop = false}) {
+    if (!mounted || !_scroll.hasClients) return;
+    final index = _indexOfPlaying();
     if (index < 0) return;
     final position = _scroll.position;
     final rowTop = _rowsStart + index * QueueTheme.rowExtent;
+    if (fromTop && rowTop + QueueTheme.rowExtent <= position.viewportDimension) {
+      if (position.pixels != 0) position.jumpTo(0);
+      return;
+    }
     final inSight =
         rowTop - _pinned >= position.pixels &&
         rowTop + QueueTheme.rowExtent <= position.pixels + position.viewportDimension;
@@ -352,12 +405,16 @@ class _QueueSheetState extends State<_QueueSheet> {
     position.jumpTo(math.min(rowTop - _pinned, position.maxScrollExtent));
   }
 
-  void _nearEnd() {
+  /// Near the list's end, the next page. Past a page that added no row, only a finger's scroll asks, once a gesture.
+  void _nearEnd({bool scrolled = false}) {
     if (!mounted || !_scroll.hasClients) return;
     final queue = widget.queue;
-    if (queue.hasMore && !queue.loading && _scroll.position.extentAfter < QueueTheme.loadMoreReach) {
-      unawaited(queue.loadMore());
+    if (!queue.hasMore || queue.loading || _scroll.position.extentAfter >= QueueTheme.loadMoreReach) return;
+    if (queue.stalled) {
+      if (!scrolled || _askedPastStall) return;
+      _askedPastStall = true;
     }
+    unawaited(queue.loadMore());
   }
 
   /// A list's drag: pulled down from its top, the sheet follows, and the list holds still until the sheet is back up.
@@ -365,6 +422,13 @@ class _QueueSheetState extends State<_QueueSheet> {
     if (notification.depth != 0 || notification.metrics.axis != Axis.vertical) return false;
     final drag = widget.drag;
     switch (notification) {
+      case ScrollStartNotification(dragDetails: _?):
+        _scrolling = true;
+        _userScrolled = true;
+        _askedPastStall = false;
+      // Pushed on past the end, a list that can't scroll further still asks.
+      case OverscrollNotification(:final overscroll, dragDetails: _?) when overscroll > 0 && !_pull.holding:
+        _nearEnd(scrolled: _scrolling);
       case OverscrollNotification(:final overscroll, dragDetails: _?):
         if (!_pull.holding) {
           if (overscroll >= 0) break;
@@ -381,8 +445,9 @@ class _QueueSheetState extends State<_QueueSheet> {
         _pull
           ..pulled = false
           ..holding = false;
+        _scrolling = false;
       case ScrollUpdateNotification():
-        _nearEnd();
+        _nearEnd(scrolled: _scrolling);
       default:
         break;
     }
@@ -464,6 +529,7 @@ class _QueueSheetState extends State<_QueueSheet> {
                               child: QueueFooter(
                                 queue: queue,
                                 ink: inks.footer,
+                                link: inks.link,
                                 spinner: const CupertinoActivityIndicator(),
                               ),
                             ),
@@ -523,7 +589,13 @@ class _TitleRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final watchLater = queue.kind == QueueKind.watchLater;
-    final title = TextStyle(fontSize: QueueTheme.titleText, color: QueueTheme.titleInk);
+    final title = watchLater
+        ? TextStyle(
+            fontSize: QueueTheme.watchLaterTitleText,
+            fontWeight: QueueTheme.watchLaterTitleWeight,
+            color: QueueTheme.titleInk,
+          )
+        : TextStyle(fontSize: QueueTheme.titleText, color: QueueTheme.titleInk);
     const disc = QueueTheme.buttonRight + QueueTheme.button;
     return Stack(
       children: [

@@ -164,18 +164,23 @@ void main() {
   final sheet = find.byKey(const ValueKey('queue-sheet-title'));
   final bar = find.byKey(const ValueKey('queue-bar'));
 
-  testWidgets('a page with a queue opens with its sheet under the player; back folds it, then leaves', (tester) async {
+  testWidgets('a page with a queue opens with its sheet under the player; ‹ folds it, then leaves', (tester) async {
     await open(tester, queue: folder());
     expect(tester.getRect(find.byKey(const ValueKey('queue-sheet'))).top, closeTo(62 + 440 * 9 / 16, 0.5));
     expect(bar, findsNothing);
 
-    await back(tester);
-    expect(find.byType(VideoPage), findsOneWidget, reason: 'back folds the sheet first');
+    Future<void> chevron() async {
+      await tester.tap(find.byKey(const ValueKey('video-back')));
+      await frames(tester, 20);
+    }
+
+    await chevron();
+    expect(find.byType(VideoPage), findsOneWidget, reason: '‹ folds the sheet first');
     expect(sheet, findsNothing);
     expect(tester.getRect(bar).bottom, 956 - 34);
 
-    await back(tester);
-    expect(find.byType(VideoPage), findsNothing, reason: 'the folded bar is not closed by back');
+    await chevron();
+    expect(find.byType(VideoPage), findsNothing, reason: 'the folded bar is not closed by ‹');
   });
 
   testWidgets('a row plays through the page\'s session and the sheet stays', (tester) async {
@@ -220,6 +225,35 @@ void main() {
     await frames(tester);
     expect(sheet, findsOneWidget);
     await back(tester);
+    await back(tester);
+  });
+
+  testWidgets('with the sheet up, a swipe from the left edge leaves the page', (tester) async {
+    await open(tester, queue: folder());
+    expect(sheet, findsOneWidget);
+    await tester.timedDragFrom(const Offset(4, 700), const Offset(380, 0), const Duration(milliseconds: 400));
+    await frames(tester, 20);
+    expect(find.byType(VideoPage), findsNothing);
+  });
+
+  testWidgets('the sheet up covers the tab row and the list, for VoiceOver and their tickers; folded, it doesn\'t', (
+    tester,
+  ) async {
+    await open(tester, queue: folder());
+    bool covered() {
+      final row = find.byKey(const ValueKey('page-tab-row'));
+      final excluded = tester.widget<ExcludeSemantics>(
+        find.descendant(of: row, matching: find.byType(ExcludeSemantics)).first,
+      );
+      final ticking = tester.widget<TickerMode>(find.descendant(of: row, matching: find.byType(TickerMode)).at(1));
+      expect(ticking.enabled, !excluded.excluding);
+      return excluded.excluding;
+    }
+
+    expect(covered(), isTrue);
+    await tester.tap(find.byKey(const ValueKey('queue-sheet-fold')));
+    await frames(tester);
+    expect(covered(), isFalse);
     await back(tester);
   });
 

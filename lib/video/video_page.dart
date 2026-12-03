@@ -2063,8 +2063,9 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
           _commentOverlays.value == null &&
           !_threadOpen &&
           !_uploaderSheet.isOpen &&
-          _offlineSheet.value == null &&
-          !_queueSheetUp,
+          // Not the queue's sheet, up for most of a queue page's life: the route's edge swipe reads this too, and it
+          // leaves the page. ‹ folds the sheet first.
+          _offlineSheet.value == null,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) {
           setState(_leave);
@@ -2136,10 +2137,11 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
                   final upright = pad
                       ? (size: constraints.biggest, top: top)
                       : _uprightFrame ?? (size: constraints.biggest, top: top);
-                  // 评论详情 and the uploader sheet cover the tab row and the list, for VoiceOver too, and stop what
-                  // ticks there: each frame of 简介's playing mark is a frame of the whole page.
+                  // 评论详情, the uploader sheet and the queue's sheet up cover the tab row and the list, for
+                  // VoiceOver too, and stop what ticks there: each frame of 简介's playing mark is a frame of the whole
+                  // page.
                   Widget belowPlayer(Widget child) {
-                    final covered = _threadOpen || _uploaderSheet.isOpen;
+                    final covered = _threadOpen || _uploaderSheet.isOpen || _queueSheetUp;
                     return ExcludeSemantics(
                       excluding: covered,
                       child: TickerMode(enabled: !covered, child: _WithoutPadding(top: true, child: child)),
