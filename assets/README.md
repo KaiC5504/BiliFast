@@ -91,6 +91,7 @@ Glyphs of the app's icon font (`composeResources/.../font/iconfont.ttf`), drawn 
 | `images/message/chat_emote_star.png` | `star-favorite-fill@500` |
 | `images/player/story_sheet_expand.png`, `story_sheet_collapse.png` | `arrow-expand-vertical-double-line@700`, `arrow-collapse-vertical-double-line@700` |
 | `images/player/more_play_settings.png` | `playsetting-line@500` |
+| `images/player/queue_shuffle.png` | `arrow-shuffleplay-line@500` |
 | `images/favourites/folder_more_top.png`, `folder_more_clear.png` | `arrow_to_top_up_line_500`, `brush_clear_line_500` |
 | `images/favourites/folder_more_edit.png`, `folder_more_delete.png` | `pen_write_square_line_500`, `trash_delete_line_500` |
 

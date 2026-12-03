@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:bili_core/api.dart' show UgcSeason;
 import 'package:bili_core/logic.dart' show CountFormat, TimeFormat;
+import 'package:flutter/cupertino.dart' show CupertinoActivityIndicator;
 import 'package:flutter/material.dart' show Icons;
 import 'package:flutter/widgets.dart';
 
@@ -9,12 +12,15 @@ import '../../shared/theme.dart';
 import '../../video/actions/video_actions.dart';
 import '../../video/page_details.dart';
 import '../../video/player_session.dart';
+import '../../video/queue/play_queue.dart';
+import '../../video/queue/queue_row.dart';
 import 'panel_glyphs.dart';
 import 'panel_parts.dart';
 
 /// 选集: the parts of a video in parts, or else the 合集 section holding it (port of BiliNative `EpisodesPanel.swift`).
-/// Dark cards at the right in landscape; in portrait the official app's light sheet (19), which this fills below its
-/// grabber, with the 合集's share circle and 收藏 once the page's actions exist.
+/// Dark cards at the right in landscape, or the page's queue there when it plays through one (298); in portrait the
+/// official app's light sheet (19), which this fills below its grabber, with the 合集's share circle and 收藏 once the
+/// page's actions exist.
 class EpisodesPanel extends StatefulWidget {
   const EpisodesPanel({super.key, required this.session, required this.close, this.details, this.light = false});
 
@@ -65,8 +71,23 @@ class _EpisodesPanelState extends State<EpisodesPanel> {
     widget.close();
   }
 
+  void _chooseQueued(PlayQueue queue, QueueItem item) {
+    if (item.bvid != queue.playing) widget.session.playQueued(item);
+    widget.close();
+  }
+
   @override
-  Widget build(BuildContext context) => widget.light ? _light() : _dark();
+  Widget build(BuildContext context) {
+    if (widget.light) return _light();
+    return switch (widget.session.queue) {
+      final queue? => _QueueList(
+        queue: queue,
+        current: _current,
+        onChoose: (item) => _chooseQueued(queue, item),
+      ),
+      null => _dark(),
+    };
+  }
 
   Widget _dark() => Padding(
     padding: const EdgeInsets.only(top: BiliMetrics.panelHeaderTop),
@@ -265,6 +286,123 @@ class _EpisodesPanelState extends State<EpisodesPanel> {
         ],
       ),
     ),
+  );
+}
+
+/// Landscape's 选集 on a page playing through a 收藏夹 or 稍后再看 (298): the black header, then the queue's rows in
+/// the night palette, the one playing pink after the moving bars, and 内容到底啦. In a frame of its own height
+/// ([PanelFrame.ownScroll]) the rows scroll under the header; in the panel's own scroll they go with it. Either way
+/// the list's end asks for the queue's next page.
+class _QueueList extends StatefulWidget {
+  const _QueueList({required this.queue, required this.current, required this.onChoose});
+
+  final PlayQueue queue;
+
+  /// On the playing row, which the panel brings into sight as it opens.
+  final GlobalKey current;
+  final ValueChanged<QueueItem> onChoose;
+
+  @override
+  State<_QueueList> createState() => _QueueListState();
+}
+
+class _QueueListState extends State<_QueueList> {
+  final _own = ScrollController();
+  ScrollPosition? _outer;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final outer = Scrollable.maybeOf(context)?.position;
+    if (outer == _outer) return;
+    _outer?.removeListener(_moved);
+    _outer = outer?..addListener(_moved);
+  }
+
+  @override
+  void dispose() {
+    _outer?.removeListener(_moved);
+    _own.dispose();
+    super.dispose();
+  }
+
+  void _moved() {
+    final position = _own.hasClients ? _own.position : _outer;
+    final queue = widget.queue;
+    if (position == null || !position.hasContentDimensions || !queue.hasMore || queue.loading) return;
+    if (position.extentAfter < QueueTheme.loadMoreReach) unawaited(queue.loadMore());
+  }
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final header = Container(
+        height: QueueTheme.panelHeaderHeight,
+        color: QueueTheme.panelHeader,
+        padding: const EdgeInsets.only(left: QueueTheme.panelTitleLead),
+        alignment: Alignment.centerLeft,
+        child: Transform.translate(
+          offset: const Offset(0, QueueTheme.panelTitleCentre - QueueTheme.panelHeaderHeight / 2),
+          child: const Text(
+            '选集',
+            style: TextStyle(fontSize: QueueTheme.panelTitleText, color: QueueTheme.panelTitleInk),
+          ),
+        ),
+      );
+      final rows = ListenableBuilder(
+        listenable: widget.queue,
+        builder: (context, _) {
+          final queue = widget.queue;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final (index, item) in queue.items.indexed)
+                PanelReveal(
+                  key: item.bvid == queue.playing ? widget.current : null,
+                  order: index,
+                  child: QueueRow(
+                    key: ValueKey('queue-panel-row-${item.bvid}'),
+                    item: item,
+                    playing: item.bvid == queue.playing,
+                    divider: index > 0,
+                    inks: QueueRowInks.panel,
+                    danmaku: false,
+                    textRight: QueueTheme.panelTextRight,
+                    onTap: () => widget.onChoose(item),
+                  ),
+                ),
+              QueueFooter(
+                queue: queue,
+                ink: QueueTheme.panelFooter,
+                spinner: const CupertinoActivityIndicator(color: QueueTheme.panelTitleInk),
+              ),
+            ],
+          );
+        },
+      );
+      if (!constraints.hasBoundedHeight) {
+        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [header, rows]);
+      }
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          header,
+          Expanded(
+            child: NotificationListener<ScrollUpdateNotification>(
+              onNotification: (_) {
+                _moved();
+                return false;
+              },
+              child: SingleChildScrollView(
+                controller: _own,
+                padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
+                child: rows,
+              ),
+            ),
+          ),
+        ],
+      );
+    },
   );
 }
 

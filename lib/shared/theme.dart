@@ -10758,4 +10758,136 @@ abstract final class ChapterPanelTheme {
 }
 
 /// The play queue's sheet, its folded bar and landscape's 选集 rows (296-298), measured in px / 3.
-abstract final class QueueTheme {}
+abstract final class QueueTheme {
+  /// The sheet (296): white, its 12 pt corners at the player's bottom, over the body dimmed as 19 dims it (its corners
+  /// show the body at 127 of 255).
+  static Color get fill => BiliColors.sheetFill;
+  static const radius = 12.0;
+  static const dim = BiliColors.sheetDim;
+
+  /// The title row, pinned (296, 305): the name 17 pt black, its caps' middle 40.33 under the sheet's top, and ⌄ in a
+  /// 24 pt #F1F2F3 disc 12 from the right, centred 41 down; its glyph 12 × 6.33, #9499A0.
+  static const titleRowHeight = 63.0;
+  static const titleCentre = 40.33;
+  static const titleText = 17.0;
+  static Color get titleInk => tone(0xFF000000, 0xFFE7E9EB);
+  static const button = 24.0;
+  static const buttonTouch = 44.0;
+  static const buttonRight = 12.0;
+  static const buttonCentre = 41.0;
+  static Color get buttonFill => BiliColors.sheetCloseFill;
+  static const foldGlyph = Size(12, 19 / 3);
+  static const foldStroke = 1.3;
+
+  /// A 收藏夹's count and 创建者 lines, which scroll away under the title row and float back on a scroll down (305):
+  /// 48 tall, 12 pt #9499A0 lines centred 6 and 27 into it, 👍 (`ic_hand_thumbsup_line`, 14 pt wide) in a disc as ⌄'s,
+  /// centred 24 in.
+  static const infoHeight = 48.0;
+  static const countCentre = 6.0;
+  static const creatorCentre = 27.0;
+  static const infoText = 12.0;
+  static Color get infoInk => BiliColors.secondaryText;
+  static const thumbCentre = 24.0;
+  static const thumbWidth = 14.0;
+  static const thumbAsset = 'assets/images/live/tab_thumb.png';
+  static Color get thumbInk => BiliColors.text;
+
+  /// 选集 and the order control, pinned under the title row (296: 选集 14 pt centred 21 into the 42; 正序 12 pt #9499A0
+  /// ending 13.33 from the right, its glyph's ink 4.33 before it).
+  static const sectionHeight = 42.0;
+  static const sectionText = BiliMetrics.sheetSectionText;
+  static const orderText = 12.0;
+  static const orderGap = 4.0;
+  static const orderRight = 12.67;
+  static Color get orderInk => BiliColors.secondaryText;
+
+  /// 随机's glyph: the icon font's `arrow-shuffleplay-line@500`, as wide as 正序's.
+  static const shuffleAsset = 'assets/images/player/queue_shuffle.png';
+
+  /// 稍后再看's header (304): `稍后再看 (5个视频)` on the title row, the count 12 pt #9499A0, and the order control
+  /// before ⌄, its text ending 17.33 before the disc. Its rows start 61 under the sheet's top.
+  static const watchLaterCountGap = 8.0;
+  static const watchLaterOrderGap = 17.33;
+  static const watchLaterListTop = 61.0;
+
+  /// The rows, as 19's: 12 above and below a 134.7 × 76 cover, a hairline between rows from the cover's left to the
+  /// edge. The uploader line takes 19's date line's place, its `UP` icon 13.33 × 11.33 and 4 before the name; ⋮ is three
+  /// 2.67 pt #C9CCD0 dots 4.33 apart, centred 20 from the right on the counts' line.
+  static const rowExtent = 2 * BiliMetrics.sheetRowPad + BiliMetrics.sheetCoverHeight + BiliMetrics.panelHairline;
+  static const upCentre = BiliMetrics.sheetDateCentre;
+  static const upWidth = 40 / 3;
+  static const upHeight = 34 / 3;
+  static const upGap = 4.0;
+  static const upAsset = 'assets/images/card/up_badge.png';
+  static const moreDot = 8 / 3;
+  static const morePitch = 13 / 3;
+  static const moreRight = 20.0;
+  static Color get moreInk => BiliColors.sheetHint;
+
+  /// The playing row's title in pink after the moving bars, 4.67 apart (12 pt of ink, 296), the title 3.7 after them.
+  static Color get playing => BiliColors.pink;
+  static const barsInk = BiliColors.verticalPink;
+  static const barsHeight = IntroListTheme.barsHeight * (14 / 3) / IntroListTheme.barStep;
+  static const barsGap = 3.7;
+
+  /// What of the video has been watched, a 2 pt line along the cover's bottom over a half-black track (296).
+  static const progressHeight = 2.0;
+  static Color get progress => tone(0xFFFD6598, 0xFFD44E7D);
+  static const progressTrack = Color(0x80000000);
+
+  /// 内容到底啦, 12 pt #C9CCD0, centred 40.33 under the last cover's bottom (296, 298).
+  static const footerCentre = 40.33;
+  static Color get footerInk => BiliColors.sheetHint;
+
+  /// Near the end, the next page: a scroll this close to the end asks for it.
+  static const loadMoreReach = 3 * rowExtent;
+
+  /// Folding and unfolding (303): a tap folds over 250 ms ease-in-out, the sheet sliding whole until its top is the
+  /// bar's; unfolding rises 230 ms, decelerating, as the page opening does. A let-go springs as 竖屏's sheet does, at
+  /// the finger's speed, with a little bounce at its stop.
+  static const fold = Duration(milliseconds: 250);
+  static const foldCurve = Curves.easeInOut;
+  static const unfold = Duration(milliseconds: 230);
+  static const unfoldCurve = Curves.decelerate;
+  static const snapFrequency = StorySheetTheme.snapFrequency;
+  static const snapDampingRatio = 0.75;
+  static const flingVelocity = StorySheetTheme.flingVelocity;
+
+  /// The share of the way left to fold over which the sheet gives way to the bar.
+  static const handOver = 0.12;
+
+  /// The folded bar (297): a white card 12 in from each side, 48 tall over the home indicator, 12 pt corners, a soft
+  /// shadow; the name 16 pt 12 in, the moving bars, `N个视频` 12 pt #9499A0 and ⌃ (15.33 × 7.67) ending 14.33 in.
+  static const barHeight = 48.0;
+  static const barInset = 12.0;
+  static const barRadius = 12.0;
+  static const barShadow = Color(0x14000000);
+  static const barShadowBlur = 24.0;
+  static const barTitleText = 16.0;
+  static const barTitleLead = 12.0;
+  static const barCountText = 12.0;
+  static const barBarsGap = 4.8;
+  static const barChevronGap = 11.33;
+  static const barChevronRight = 14.33;
+  static const barChevron = Size(46 / 3, 23 / 3);
+  static const barChevronStroke = 1.4;
+
+  /// Landscape's 选集 with a queue (298): an opaque #17181A strip 444 of 956 pt wide under a black 40 pt header
+  /// (选集 14 pt white 16.67 in, centred 19 down); the rows as the sheet's in the night palette, from 12 in, without
+  /// the danmaku count or ⋮, their text ending 16 before the screen's edge and the hairline at it.
+  static const panelWidth = 444 / 956;
+  static const panelFill = Color(0xFF17181A);
+  static const panelHeader = Color(0xFF000000);
+  static const panelHeaderHeight = 40.0;
+  static const panelTitleLead = 50 / 3;
+  static const panelTitleCentre = 19.0;
+  static const panelTitleText = 14.0;
+  static const panelTitleInk = Color(0xFFFFFFFF);
+  static const panelTextRight = 16.0;
+  static const panelText = Color(0xFFE7E9EB);
+  static const panelMeta = Color(0xFF757A81);
+  static const panelPlaying = Color(0xFFD44E7D);
+  static const panelRule = Color(0xFF2F3134);
+  static const panelFooter = Color(0xFF46494D);
+  static const panelProgress = Color(0xFFD44E7D);
+}

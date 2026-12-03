@@ -58,6 +58,7 @@ import 'page_session.dart';
 import 'page_tabs.dart';
 import 'player_prefs.dart';
 import 'player_session.dart';
+import 'queue/queue_sheet.dart';
 import 'story/page_story_feed.dart';
 import 'story/story_drag.dart';
 import 'story/story_feed.dart';
@@ -353,6 +354,9 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
   /// 竖屏's 简介/评论 sheet (264-271), and whether it was up (open, moving or under the finger) when last followed.
   late final _storySheet = StorySheetController(vsync: this);
   bool _storyOpen = false;
+
+  /// The 收藏夹 or 稍后再看's sheet under the small player, up or folded (296, 297).
+  final _queueSheet = QueueSheetController();
 
   /// With the sheet up, the video's box in the room above it, followed every frame the sheet moves, and the screen it
   /// was worked out for.
@@ -799,6 +803,7 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
     _holdVertical = widget.route.relatedStory != null && !_offline;
     _storySheet.addListener(_storySheetChanged);
     _storySheet.position.addListener(_storySheetMoved);
+    _queueSheet.addListener(_queueSheetMoved);
     _listCount.addListener(_syncReplies);
   }
 
@@ -1480,6 +1485,8 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
       return;
     } else if (_closeStorySheet()) {
       return;
+    } else if (_queueSheetUp && _queueSheet.back()) {
+      return;
     } else if (_popsFromStory) {
       Navigator.of(context).pop();
     } else if (_presentation.fullScreen) {
@@ -1487,6 +1494,16 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
     } else if (!_laidOut.value.fullScreen) {
       unawaited(Navigator.of(context).maybePop());
     }
+  }
+
+  /// The queue's sheet shows only under the phone's small player, never on a cached video's page.
+  bool get _queueShown => _playback?.queue != null && !_pad && !_offline && !_laidOut.value.fullScreen;
+
+  /// Back folds it while it is up.
+  bool get _queueSheetUp => _queueShown && _queueSheet.isOpen;
+
+  void _queueSheetMoved() {
+    if (mounted) setState(() {});
   }
 
   void _toast(String message) {
@@ -1982,6 +1999,9 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
     _storySheet
       ..removeListener(_storySheetChanged)
       ..dispose();
+    _queueSheet
+      ..removeListener(_queueSheetMoved)
+      ..dispose();
     _sheetEdge.dispose();
     _room.dispose();
     _sheetReplies.dispose();
@@ -2043,7 +2063,8 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
           _commentOverlays.value == null &&
           !_threadOpen &&
           !_uploaderSheet.isOpen &&
-          _offlineSheet.value == null,
+          _offlineSheet.value == null &&
+          !_queueSheetUp,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) {
           setState(_leave);
@@ -2060,6 +2081,8 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
         } else if (_uploaderSheet.back()) {
           return;
         } else if (_closeStorySheet()) {
+          return;
+        } else if (_queueSheetUp && _queueSheet.back()) {
           return;
         } else if (_popsFromStory) {
           Navigator.of(context).pop();
@@ -2335,6 +2358,26 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
                                   onResume: _resume,
                                   onBack: _back,
                                   onMore: () => _panels.open(PlayerPanel.more),
+                                ),
+                              ),
+                            ),
+                          if (_playback?.queue case final queue? when !_offline)
+                            Positioned(
+                              key: const ValueKey('queue-sheet-layer'),
+                              left: body.dx,
+                              top: body.dy,
+                              width: upright.size.width,
+                              height: upright.size.height,
+                              child: windowed(
+                                body,
+                                hideable(
+                                  hidden,
+                                  QueueSheetLayer(
+                                    queue: queue,
+                                    controller: _queueSheet,
+                                    top: uprightBox,
+                                    onPlay: (item) => _session?.playQueued(item),
+                                  ),
                                 ),
                               ),
                             ),
