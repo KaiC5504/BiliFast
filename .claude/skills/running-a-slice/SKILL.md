@@ -110,7 +110,8 @@ slice.
 - The Mac mini (KaiC's own Apple machine, `ssh mac`; CLAUDE.md "How to test"): `python scripts/mac.py sim` builds the
   committed HEAD for the iOS simulator with the real SF and PingFang, fake account and muted, launches it and saves a
   screenshot. Use it on every slice: it compiles the real Swift (the PC only parses it) and catches what Windows and
-  the stand-in fonts can't. It can't be touched, so anything behind a tap waits for the phone.
+  the stand-in fonts can't. It can't be touched, so anything behind a tap waits for the phone. A Mac that runs no
+  simulator refuses it (the global mac-mini skill's "Now"): skip it and say so; the phone build compiles the Swift.
 - Windows run, as a general agent bound by the ghosthand rules:
   - load the ghosthand skill first; no other screen tool; never `keys` with allow_focus;
   - always `--mute`; at most 3 live video opens; nothing on the clipboard (use `--play=` for links);
