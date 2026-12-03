@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:bili_core/api.dart';
 import 'package:bili_core/devlog.dart';
 import 'package:bilifast/home/feed_model.dart' show requestFailureMessage;
+import 'package:bilifast/video/queue/play_queue.dart';
 import 'package:bilifast/watch_later/fake_watch_later_api.dart';
 import 'package:bilifast/watch_later/watch_later_model.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -392,6 +393,21 @@ void main() {
     expect(route.cid, 142000001);
     expect(route.start, 95);
     expect(WatchLaterModel.route(laterItem(2, progress: -1)).start, 0);
+    expect(WatchLaterModel.route(laterItem(1)).queue, isNull);
+  });
+
+  test('the queue holds the rows loaded so far, in the order shown, with the one opened playing', () async {
+    await model.start();
+    await idle();
+    final queue = model.queueFrom(model.items[2]);
+    expect(queue.kind, QueueKind.watchLater);
+    expect(queue.total, 20, reason: 'the rows shown, not the list’s whole count');
+    expect([for (final item in queue.items) item.bvid], [for (final item in model.items) item.bvid]);
+    expect(queue.playing, 'BV1test3');
+    expect(queue.next()?.bvid, 'BV1test4');
+    final route = WatchLaterModel.route(model.items[2], queue: queue);
+    expect(route.queue, same(queue));
+    expect(route.start, 30);
   });
 
   test('the cover says watched / total, 已看完, or the length', () {

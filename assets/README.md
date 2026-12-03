@@ -93,6 +93,7 @@ Glyphs of the app's icon font (`composeResources/.../font/iconfont.ttf`), drawn 
 | `images/player/more_play_settings.png` | `playsetting-line@500` |
 | `images/favourites/folder_more_top.png`, `folder_more_clear.png` | `arrow_to_top_up_line_500`, `brush_clear_line_500` |
 | `images/favourites/folder_more_edit.png`, `folder_more_delete.png` | `pen_write_square_line_500`, `trash_delete_line_500` |
+| `images/favourites/folder_more_play.png` | `video-circle-line@500` |
 
 直播's art (`images/live/`), from the same APK: bitmaps taken unchanged, vectors and icon-font glyphs drawn white as
 PNGs by `tools/apk_asset.py` and cut to their ink:

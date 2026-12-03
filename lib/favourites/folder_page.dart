@@ -19,6 +19,8 @@ import '../shared/bili_alert.dart';
 import '../shared/release_refresh.dart';
 import '../shared/theme.dart';
 import '../shared/toast.dart';
+import '../video/queue/play_queue.dart';
+import '../video/queue/queue_sources.dart';
 import '../video/video_route.dart';
 import 'favourite_rows.dart';
 import 'favourites_api.dart';
@@ -30,9 +32,9 @@ import 'unfavourite_sheet.dart';
 /// Opens a row's video.
 typedef OpenFavourite = void Function(BuildContext context, VideoRoute route);
 
-/// A folder (81), from its card: the bar with 🔍 and multi-select (暂未开放) and ⋮ (275's sheet, where only 缓存全部
-/// works), the title, 创建者 and the count, 点赞 and 收藏 (暂未开放) and 分享, then its videos 20 at a time. A row
-/// opens its video; its ⋮ opens 82's sheet.
+/// A folder (81), from its card: the bar with 🔍 and multi-select (暂未开放) and ⋮ (275's sheet, where only our
+/// 播放全部 and 缓存全部 work), the title, 创建者 and the count, 点赞 and 收藏 (暂未开放) and 分享, then its videos 20
+/// at a time. A row opens its video with the folder as the page's queue (303); its ⋮ opens 82's sheet.
 class FolderPage extends StatefulWidget {
   const FolderPage({
     super.key,
@@ -138,12 +140,15 @@ class _FolderPageState extends State<FolderPage> {
     );
     if (!confirmed || !mounted) return;
     showToast(context, '正在加入缓存…');
-    final title = model.info.title.isEmpty ? widget.folder.title : model.info.title;
+    final title = _title(model);
     FolderCacheOutcome? outcome;
     try {
       outcome = await cache.cacheAll(OfflineFavFolder(id: folderId, title: title));
     } catch (error) {
-      Logger.shared.warn(LogCategory.ui, 'favourites cache all failed', {'folder': folderId, 'error': '${error.runtimeType}'});
+      Logger.shared.warn(LogCategory.ui, 'favourites cache all failed', {
+        'folder': folderId,
+        'error': '${error.runtimeType}',
+      });
     }
     // The run outlives the page: once it is gone the answer goes up on the app's navigator.
     final where = mounted ? context : _inAppOverlay(services);
@@ -200,12 +205,51 @@ class _FolderPageState extends State<FolderPage> {
     if (message != null && mounted) showToast(context, message);
   }
 
+  String _title(FolderVideosModel model) => model.info.title.isEmpty ? widget.folder.title : model.info.title;
+
+  /// A 已失效 row opens alone, as it isn't in the queue.
   void _open(FavouriteRow row) {
+    final model = _model;
+    final route = model == null || row.queueItem == null ? row.route : row.routeIn(_queue(model, row));
     final open = widget.open;
     if (open != null) {
-      open(context, row.route);
+      open(context, route);
     } else {
-      unawaited(openVideoPage(context, row.route));
+      unawaited(openVideoPage(context, route));
+    }
+  }
+
+  PlayQueue _queue(FolderVideosModel model, FavouriteRow playing) {
+    final owner = _owner;
+    return folderQueue(
+      api: widget.api,
+      folderId: widget.folder.id,
+      title: _title(model),
+      creator: owner.isEmpty ? null : owner,
+      total: model.info.count,
+      loaded: model.queueItems,
+      hasMore: !model.isEnd,
+      loadedPages: model.loadedPages,
+      playing: playing.bvid,
+    );
+  }
+
+  /// Ours (GitHub issue 7): the folder's first video that plays, with the folder as its queue.
+  Future<void> _playAll() async {
+    final model = _model;
+    if (model == null) return;
+    if (model.needsLogin) {
+      await _login();
+      return;
+    }
+    final row = await model.firstPlayable();
+    if (!mounted) return;
+    if (row != null) {
+      _open(row);
+    } else if (model.needsLogin) {
+      await _login();
+    } else {
+      showToast(context, model.error ?? '没有可播放的视频');
     }
   }
 
@@ -299,7 +343,12 @@ class _FolderPageState extends State<FolderPage> {
                   child: UnfavouriteSheet(row: _sheet, onRemove: (row) => unawaited(_remove(row))),
                 ),
                 Positioned.fill(
-                  child: FolderMoreSheet(open: _more, onCacheAll: () => unawaited(_cacheAll()), onSoon: _soon),
+                  child: FolderMoreSheet(
+                    open: _more,
+                    onPlayAll: () => unawaited(_playAll()),
+                    onCacheAll: () => unawaited(_cacheAll()),
+                    onSoon: _soon,
+                  ),
                 ),
               ],
             ),
