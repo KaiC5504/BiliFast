@@ -346,9 +346,9 @@ class _QueueSheetState extends State<_QueueSheet> {
   /// A finger has moved the list since the order last changed: rows coming in above the one playing then move it.
   bool _userScrolled = false;
 
-  /// A scroll gesture is under way, and whether it has asked past a page that added nothing.
+  /// A scroll gesture is under way, and whether it has asked what only a gesture asks.
   bool _scrolling = false;
-  bool _askedPastStall = false;
+  bool _askedThisGesture = false;
 
   int _indexOfPlaying() {
     final queue = widget.queue;
@@ -374,9 +374,11 @@ class _QueueSheetState extends State<_QueueSheet> {
     _order = order;
     _playing = playing;
     _playingAt = at;
-    // A page that leaves the list short still has the next asked for, unless it added nothing: then only a scroll
-    // asks on, so a run of empty pages is never asked back to back.
-    if (!queue.stalled) WidgetsBinding.instance.addPostFrameCallback((_) => _nearEnd());
+    // A 正序 page that leaves the list short still has the next asked for, unless it added nothing or failed: then only
+    // a scroll asks on. 倒序 and 随机 ask whole runs, so one run never starts the next by itself.
+    if (order == QueueOrder.forward && !queue.stalled && !queue.failed) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _nearEnd());
+    }
   }
 
   /// Before the rows are laid out: a jump would be judged against the old, shorter list and spring back.
@@ -405,14 +407,15 @@ class _QueueSheetState extends State<_QueueSheet> {
     position.jumpTo(math.min(rowTop - _pinned, position.maxScrollExtent));
   }
 
-  /// Near the list's end, the next page. Past a page that added no row, only a finger's scroll asks, once a gesture.
+  /// Near the list's end, the next page. Past a page that added no row, and for 倒序's and 随机's next run, only a
+  /// finger's scroll asks, once a gesture.
   void _nearEnd({bool scrolled = false}) {
     if (!mounted || !_scroll.hasClients) return;
     final queue = widget.queue;
     if (!queue.hasMore || queue.loading || _scroll.position.extentAfter >= QueueTheme.loadMoreReach) return;
-    if (queue.stalled) {
-      if (!scrolled || _askedPastStall) return;
-      _askedPastStall = true;
+    if (queue.stalled || queue.order != QueueOrder.forward) {
+      if (!scrolled || _askedThisGesture) return;
+      _askedThisGesture = true;
     }
     unawaited(queue.loadMore());
   }
@@ -425,7 +428,7 @@ class _QueueSheetState extends State<_QueueSheet> {
       case ScrollStartNotification(dragDetails: _?):
         _scrolling = true;
         _userScrolled = true;
-        _askedPastStall = false;
+        _askedThisGesture = false;
       // Pushed on past the end, a list that can't scroll further still asks.
       case OverscrollNotification(:final overscroll, dragDetails: _?) when overscroll > 0 && !_pull.holding:
         _nearEnd(scrolled: _scrolling);

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:bili_core/api.dart' show UgcSeason;
 import 'package:bili_core/logic.dart' show CountFormat, TimeFormat;
@@ -307,14 +308,30 @@ class _QueueList extends StatefulWidget {
 class _QueueListState extends State<_QueueList> {
   final _scroll = ScrollController();
 
-  /// A finger's scroll is under way, and whether it has asked past a page that added nothing.
+  /// A finger's scroll is under way, and whether it has asked what only a gesture asks.
   bool _scrolling = false;
-  bool _askedPastStall = false;
+  bool _askedThisGesture = false;
+
+  /// A finger has moved the list since the order last changed: rows coming in above the one playing then move it.
+  bool _userScrolled = false;
+
+  /// The order, the one playing and its place when the queue last changed.
+  QueueOrder? _order;
+  String? _playing;
+  int _playingAt = -1;
+
+  int _indexOfPlaying() {
+    final queue = widget.queue;
+    return queue.items.indexWhere((item) => item.bvid == queue.playing);
+  }
 
   @override
   void initState() {
     super.initState();
     widget.queue.addListener(_queueChanged);
+    _order = widget.queue.order;
+    _playing = widget.queue.playing;
+    _playingAt = _indexOfPlaying();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _revealPlaying();
       _nearEnd();
@@ -327,6 +344,9 @@ class _QueueListState extends State<_QueueList> {
     if (identical(oldWidget.queue, widget.queue)) return;
     oldWidget.queue.removeListener(_queueChanged);
     widget.queue.addListener(_queueChanged);
+    _order = widget.queue.order;
+    _playing = widget.queue.playing;
+    _playingAt = _indexOfPlaying();
   }
 
   @override
@@ -336,9 +356,32 @@ class _QueueListState extends State<_QueueList> {
     super.dispose();
   }
 
-  /// A page that leaves the list short has the next asked for, unless it added nothing.
+  /// A 正序 page that leaves the list short has the next asked for, unless it added nothing or failed; 倒序 and 随机 ask
+  /// whole runs, so one run never starts the next by itself.
   void _queueChanged() {
-    if (!widget.queue.stalled) WidgetsBinding.instance.addPostFrameCallback((_) => _nearEnd());
+    final queue = widget.queue;
+    final order = queue.order;
+    final playing = queue.playing;
+    final at = _indexOfPlaying();
+    if (order != _order) {
+      _userScrolled = false;
+    } else if (playing == _playing && at >= 0 && _playingAt >= 0 && at != _playingAt && !_userScrolled) {
+      // 倒序's pages land above the one playing: it stays where it is.
+      _keepPlaying(at - _playingAt);
+    }
+    _order = order;
+    _playing = playing;
+    _playingAt = at;
+    if (order == QueueOrder.forward && !queue.stalled && !queue.failed) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _nearEnd());
+    }
+  }
+
+  /// Before the rows are laid out: a jump would be judged against the old, shorter list and spring back.
+  void _keepPlaying(int rows) {
+    if (!_scroll.hasClients) return;
+    final position = _scroll.position;
+    position.correctPixels(math.max(0, position.pixels + rows * QueueTheme.rowExtent));
   }
 
   /// The one playing about a third of the way down, as [Scrollable.ensureVisible] at 0.3 would put it.
@@ -352,16 +395,17 @@ class _QueueListState extends State<_QueueList> {
     position.jumpTo(target.clamp(0.0, position.maxScrollExtent));
   }
 
-  /// Near the end, the next page. Past a page that added no row, only a finger's scroll asks, once a gesture.
+  /// Near the end, the next page. Past a page that added no row, and for 倒序's and 随机's next run, only a finger's
+  /// scroll asks, once a gesture.
   void _nearEnd({bool scrolled = false}) {
     if (!mounted || !_scroll.hasClients) return;
     final queue = widget.queue;
     final position = _scroll.position;
     if (!position.hasContentDimensions || !queue.hasMore || queue.loading) return;
     if (position.extentAfter >= QueueTheme.loadMoreReach) return;
-    if (queue.stalled) {
-      if (!scrolled || _askedPastStall) return;
-      _askedPastStall = true;
+    if (queue.stalled || queue.order != QueueOrder.forward) {
+      if (!scrolled || _askedThisGesture) return;
+      _askedThisGesture = true;
     }
     unawaited(queue.loadMore());
   }
@@ -371,7 +415,8 @@ class _QueueListState extends State<_QueueList> {
     switch (notification) {
       case ScrollStartNotification(dragDetails: _?):
         _scrolling = true;
-        _askedPastStall = false;
+        _userScrolled = true;
+        _askedThisGesture = false;
       case ScrollEndNotification():
         _scrolling = false;
       // Pushed on past the end, a list that can't scroll further still asks.

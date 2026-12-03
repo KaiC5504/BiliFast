@@ -5,6 +5,7 @@ import 'package:bilifast/shared/theme.dart';
 import 'package:bilifast/video/intro/collection_row.dart' show PlayingBars;
 import 'package:bilifast/video/queue/play_queue.dart';
 import 'package:bilifast/video/queue/queue_sheet.dart';
+import 'package:flutter/cupertino.dart' show CupertinoActivityIndicator;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderObject, RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
@@ -569,6 +570,82 @@ void main() {
       await tester.pump(const Duration(milliseconds: 16));
     }
     expect(asked, [2, 3], reason: 'the scroll asks one more');
+    expect(find.byKey(const ValueKey('queue-load-more')), findsOneWidget, reason: 'no spinner while nothing is asked');
+    expect(find.byType(CupertinoActivityIndicator), findsNothing);
+
+    await tester.pump(PlayQueue.pageGap);
+    await tester.tap(find.byKey(const ValueKey('queue-load-more')));
+    await tester.pump();
+    expect(asked, [2, 3, 4], reason: '加载更多 asks once a tap');
+    await tester.pump(PlayQueue.pageGap);
+  });
+
+  group('never two pages within a second', () {
+    /// A folder of [pages] pages of [size], BV1 playing, page 1 loaded; [asked] keeps each page with when it was asked.
+    ({PlayQueue queue, List<(int, Duration)> asked}) timed(
+      WidgetTester tester, {
+      required int pages,
+      required int size,
+    }) {
+      final start = tester.binding.clock.now();
+      final asked = <(int, Duration)>[];
+      final queue = folder(
+        count: size,
+        total: pages * size,
+        playing: 'BV1',
+        hasMore: true,
+        loader: (page) async {
+          asked.add((page, tester.binding.clock.now().difference(start)));
+          return (
+            items: [for (var n = (page - 1) * size + 1; n <= page * size; n++) item(n)],
+            hasMore: page < pages,
+          );
+        },
+      );
+      return (queue: queue, asked: asked);
+    }
+
+    void expectApart(List<(int, Duration)> asked) {
+      for (var i = 1; i < asked.length; i++) {
+        expect(asked[i].$2 - asked[i - 1].$2, greaterThanOrEqualTo(PlayQueue.pageGap), reason: 'page ${asked[i].$1}');
+      }
+    }
+
+    Future<void> wait(WidgetTester tester, Duration time) async {
+      for (var spent = Duration.zero; spent < time; spent += const Duration(milliseconds: 50)) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+    }
+
+    testWidgets('倒序 over 300 videos, the one playing held at the end, asks one run of ten pages, then waits for a '
+        'scroll', (tester) async {
+      final (:queue, :asked) = timed(tester, pages: 15, size: 20);
+      await show(tester, queue, settle: false);
+      expect(asked, isEmpty);
+      await tester.tap(find.byKey(const ValueKey('queue-sheet-order')));
+      await wait(tester, const Duration(seconds: 30));
+      expect([for (final (page, _) in asked) page], [for (var page = 2; page <= 11; page++) page]);
+      expectApart(asked);
+      expect(queue.loading, isFalse);
+      expect(queue.hasMore, isTrue);
+      expect(find.byKey(const ValueKey('queue-load-more')), findsOneWidget);
+
+      final list = find.byKey(const ValueKey('queue-sheet-list'));
+      await tester.drag(list, const Offset(0, -200));
+      await wait(tester, const Duration(seconds: 10));
+      expect([for (final (page, _) in asked) page], [for (var page = 2; page <= 15; page++) page]);
+      expectApart(asked);
+      expect(queue.hasMore, isFalse);
+    });
+
+    testWidgets('正序 pages that each add a row are asked a second apart', (tester) async {
+      final (:queue, :asked) = timed(tester, pages: 6, size: 1);
+      await show(tester, queue, settle: false);
+      await wait(tester, const Duration(seconds: 8));
+      expect([for (final (page, _) in asked) page], [2, 3, 4, 5, 6]);
+      expectApart(asked);
+      expect(queue.hasMore, isFalse);
+    });
   });
 
   testWidgets('a failed page says so in place of 内容到底啦; a tap asks for it once more', (tester) async {
