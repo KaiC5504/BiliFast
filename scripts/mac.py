@@ -9,8 +9,10 @@
                                                     # run a tools/phone_drive UI test on the iPhone
 
 Everything runs headless: nothing opens on the Mac's screen. HEAD is pushed to the Mac's own repo
-(the `mac` remote), never through GitHub, so uncommitted changes are left out. A Mac with ~/.mac-dev/NO_SIMULATOR
-refuses `sim` and `stop`; on battery below 30% nothing builds.
+(the `mac` remote), never through GitHub, so uncommitted changes are left out. Each script goes through the Mac's
+own `~/.mac-dev/bin/mac-run`, which every project shares: it sets up that Mac's tools and signing values
+(`~/.mac-dev/env.sh`), refuses `sim` and `stop` where ~/.mac-dev/NO_SIMULATOR is and any build on battery below 30%,
+and keeps the Mac awake for the run. Only BiliFast's own steps are here.
 
 The phone build is development-signed, release mode, with DEV_INSTALL so its profile doesn't count as a
 sideload; it replaces the TestFlight install and keeps its login and data. The simulator build is debug
@@ -43,20 +45,7 @@ SIMULATORS = {
 
 PREPARE = r"""
 set -euo pipefail
-TOOLS=$HOME/.mac-dev/tools
-export LANG=en_US.UTF-8 PATH="$TOOLS/flutter-3.47.7/bin:$TOOLS/ruby/bin:$TOOLS/gems/bin:/opt/homebrew/bin:$PATH"
-export PUB_CACHE="$TOOLS/pub-cache" GEM_HOME="$TOOLS/gems" GEM_PATH="$TOOLS/gems"
-# An Xcode kept in the hidden folder (a borrowed Mac) wins over the system one. Dart's build hooks drop
-# DEVELOPER_DIR but keep PATH, so wrappers in xcode-shims carry it to their xcrun and clang.
-if [ -d ~/.mac-dev/Xcode.app ]; then
-  export DEVELOPER_DIR=~/.mac-dev/Xcode.app/Contents/Developer PATH="$TOOLS/xcode-shims:$PATH"
-fi
-# A laptop someone else uses: never drain it.
-if pmset -g batt | grep -q "Battery Power"; then
-  pct=$(pmset -g batt | grep -oE "[0-9]+%" | head -1 | tr -d %)
-  if [ "${pct:-0}" -lt 30 ]; then echo "the Mac is on battery at $pct%: not building"; exit 1; fi
-fi
-set -a; . ~/.mac-dev/signing/signing.env; set +a
+export PATH="$TOOLS/flutter-3.47.7/bin:$PATH"
 HERE=~/.mac-dev/bilifast
 LOGS=$HERE/logs
 mkdir -p "$LOGS"
@@ -81,7 +70,6 @@ fi
 echo "built"
 app=build/ios/iphoneos/Runner.app
 profile=$(ls "$HERE"/profiles/*.mobileprovision | head -1)
-security unlock-keychain -p "$(cat ~/.mac-dev/signing/keychain.pw)" "$KEYCHAIN"
 cp "$profile" "$app/embedded.mobileprovision"
 security cms -D -i "$profile" > build/profile.plist
 plutil -extract Entitlements xml1 -o build/entitlements.plist build/profile.plist
@@ -89,7 +77,7 @@ rm build/profile.plist
 # Xcode signed these builds without the profile's wildcard keychain-access-groups; keeping it out keeps the app's
 # keychain group (and the login stored in it) as before.
 plutil -remove keychain-access-groups build/entitlements.plist
-sign() { codesign --force --timestamp=none --keychain "$KEYCHAIN" --sign "$SIGN_SHA1" "$@" >> "$LOGS/sign.log" 2>&1; }
+sign() { mac-sign "$@" >> "$LOGS/sign.log" 2>&1; }
 : > "$LOGS/sign.log"
 for item in "$app"/Frameworks/*; do
   sign "$item" || { tail -5 "$LOGS/sign.log"; exit 1; }
@@ -102,11 +90,6 @@ xcrun devicectl device install app --device "$PHONE_UDID" "$app" \
 installed=$(xcrun devicectl device info apps --device "$PHONE_UDID" --bundle-id com.kaichuan.bilifast 2>/dev/null \
   | grep -oE "[0-9]+\.[0-9]+\.[0-9]+ +[0-9]+" | head -1)
 echo "installed on the iPhone: $installed (this build: $build)"
-"""
-
-# A Mac whose speakers belong to someone else carries this marker: a simulator's sound would play through them.
-NO_SIM = r"""
-if [ -e ~/.mac-dev/NO_SIMULATOR ]; then echo "this Mac runs no simulator (~/.mac-dev/NO_SIMULATOR): use phone"; exit 1; fi
 """
 
 SIM = r"""
@@ -165,8 +148,7 @@ cp "$profile" "$runner/embedded.mobileprovision"
 security cms -D -i "$profile" > profile.plist
 plutil -extract Entitlements xml1 -o entitlements.plist profile.plist
 rm profile.plist
-security unlock-keychain -p "$(cat ~/.mac-dev/signing/keychain.pw)" "$KEYCHAIN"
-sign() { codesign --force --timestamp=none --keychain "$KEYCHAIN" --sign "$SIGN_SHA1" "$@" >> sign.log 2>&1; }
+sign() { mac-sign "$@" >> sign.log 2>&1; }
 : > sign.log
 for item in "$runner"/PlugIns/*.xctest/Frameworks/* "$runner"/PlugIns/*.xctest "$runner"/Frameworks/*; do
   sign "$item" || { tail -5 sign.log; exit 1; }
@@ -205,10 +187,9 @@ def push_head() -> None:
     subprocess.run(["git", "push", "-q", "--force", "mac", "HEAD:refs/heads/build"], cwd=ROOT, check=True)
 
 
-def on_mac(script: str) -> None:
+def on_mac(script: str, kind: str = "build") -> None:
     # Bytes, not text: on Windows a text pipe sends \r\n, and bash then reads `set -e\r`.
-    # caffeinate keeps a Mac from idling to sleep mid-build, and only for the run.
-    result = subprocess.run(["ssh", "-o", "BatchMode=yes", "mac", "caffeinate", "-i", "bash", "-s"],
+    result = subprocess.run(["ssh", "-o", "BatchMode=yes", "mac", "~/.mac-dev/bin/mac-run", kind],
                             input=script.encode())
     if result.returncode:
         sys.exit(result.returncode)
@@ -230,10 +211,11 @@ def main() -> None:
     args = parser.parse_args()
 
     if args.command == "stop":
-        on_mac(NO_SIM + STOP)
+        on_mac(STOP, "sim")
         return
     if args.command == "sim":
-        on_mac(NO_SIM)
+        # Asked before HEAD is pushed, so a Mac that runs no simulator turns it down at once.
+        on_mac("true", "sim")
     push_head()
     if args.command == "phone":
         on_mac(PREPARE + PHONE)
@@ -253,7 +235,7 @@ def main() -> None:
     name, device_type = SIMULATORS["pad" if args.pad else "phone"]
     on_mac(PREPARE + SIM.format(
         name=name, type=device_type, bundle=BUNDLE_ID, wait=args.wait, shot=args.name, dark=str(args.dark).lower()
-    ))
+    ), "sim")
     SHOTS.mkdir(parents=True, exist_ok=True)
     target = SHOTS / f"{args.name}.png"
     subprocess.run(["scp", "-q", "-o", "BatchMode=yes", f"mac:.mac-dev/bilifast/shots/{args.name}.png", str(target)],
