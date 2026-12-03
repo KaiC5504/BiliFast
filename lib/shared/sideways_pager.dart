@@ -1,4 +1,7 @@
+import 'dart:math' as math;
+
 import 'package:flutter/gestures.dart';
+import 'package:flutter/physics.dart' show nearEqual;
 import 'package:flutter/widgets.dart';
 
 /// A [PageView] whose pages scroll up and down, turned only by a drag that runs clearly sideways.
@@ -142,6 +145,53 @@ class _SidewaysPagerState extends State<SidewaysPager> {
             ),
     );
   }
+}
+
+extension SidewaysPagerSlide on PageController {
+  /// [animateToPage] for a [SidewaysPager]'s tab tap: the pages keep taking touches while they slide, so a swipe up
+  /// before the slide lands scrolls the page coming in, as after a swipe (GitHub issue 9).
+  Future<void> slideToPage(int page, {required Duration duration, required Curve curve}) {
+    final position = this.position;
+    // A view laid out at no width keeps its page for later; only animateToPage reaches that.
+    if (position is! ScrollPositionWithSingleContext ||
+        !position.hasViewportDimension ||
+        position.viewportDimension == 0 ||
+        !position.hasPixels) {
+      return animateToPage(page, duration: duration, curve: curve);
+    }
+    // PageView's own page-to-pixels, which it keeps private.
+    final extent = position.viewportDimension;
+    final to = page * extent * viewportFraction + math.max(0.0, extent * (viewportFraction - 1) / 2);
+    if (nearEqual(to, position.pixels, position.physics.toleranceFor(position).distance)) {
+      position.jumpTo(to);
+      return Future<void>.value();
+    }
+    final slide = _TouchableSlide(
+      position,
+      from: position.pixels,
+      to: to,
+      duration: duration,
+      curve: curve,
+      vsync: position.context.vsync,
+    );
+    position.beginActivity(slide);
+    return slide.done;
+  }
+}
+
+/// Flutter's driven scroll keeps the children deaf until it ends, and the settle after it inherits that.
+class _TouchableSlide extends DrivenScrollActivity {
+  _TouchableSlide(
+    super.delegate, {
+    required super.from,
+    required super.to,
+    required super.duration,
+    required super.curve,
+    required super.vsync,
+  });
+
+  @override
+  bool get shouldIgnorePointer => false;
 }
 
 /// A sideways drag that counts only once it has gone past the slop and over [lean] times as far across as up or

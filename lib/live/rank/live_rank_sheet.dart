@@ -72,7 +72,7 @@ class _LiveRankSheetState extends State<LiveRankSheet> with SingleTickerProvider
     if (MediaQuery.disableAnimationsOf(context)) {
       _pages.jumpToPage(index);
     } else {
-      _pages.animateToPage(index, duration: LiveRankTheme.tabSwitch, curve: Curves.easeInOut);
+      _pages.slideToPage(index, duration: LiveRankTheme.tabSwitch, curve: Curves.easeInOut);
     }
   }
 
