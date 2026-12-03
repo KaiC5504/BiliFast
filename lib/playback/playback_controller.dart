@@ -2436,15 +2436,20 @@ class PlaybackController extends ChangeNotifier {
   /// The token of the source playing through the engine; null in direct mode and while nothing is loaded.
   String? get _btrToken => _source?.mode == PlaybackMode.btr ? _token : null;
 
+  /// A direct source's file is read through the engine too, which holds its reads to a window past this playhead:
+  /// AVPlayer would otherwise read a plain file to its end at once.
+  String? get _playheadToken => _btrToken ?? (_onFile ? _token : null);
+
   /// A regular playhead reading: the engine hears it, with the buffer ahead, at most every [engineFeedMs].
   void _feedEngine(double seconds) {
-    final token = _btrToken;
+    final token = _playheadToken;
     if (token == null) return;
     final now = _nowMs();
     final last = _lastFeedMs;
     if (last != null && now - last < engineFeedMs) return;
     _lastFeedMs = now;
     _engine.updatePlayhead(token, seconds: seconds, rate: _reportedRate);
+    if (token != _btrToken) return;
     final ahead = _bufferedRange(seconds);
     _engine.reportBuffer(token,
         aheadSeconds: ahead == null ? 0 : ahead.end - seconds, playing: _status == PlayerStatus.playing);
@@ -2467,7 +2472,7 @@ class PlaybackController extends ChangeNotifier {
   /// Swift fed the session from AVPlayer's time observer, which also fires on jumps: a seek or a load reaches the
   /// engine at once. The rate is the one playback resumes at; the buffer waits for the next regular reading.
   void _jumpedTo(double seconds) {
-    final token = _btrToken;
+    final token = _playheadToken;
     if (token == null) return;
     _lastFeedMs = _nowMs();
     _engine.updatePlayhead(token, seconds: seconds, rate: _rate);

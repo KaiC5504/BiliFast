@@ -324,6 +324,25 @@ void main() {
       expect(player.calls, containsAllInOrder([master('tok2'), 'rate 2.0', fast('tok2'), 'rate 3.0']));
     });
 
+    test('a direct source hears its playhead only while its file plays: the engine paces the file by it', () async {
+      final controller = await onFile();
+      await controller.setMode(PlaybackMode.direct);
+      await settle();
+      expect(player.loaded!.master, FakeEngine.fastOf('tok2'));
+      engine.playheads.clear();
+      time.advance(PlaybackController.engineFeedMs);
+      at(50);
+      expect(engine.playheads.map((reading) => (reading.token, reading.seconds)), [('tok2', 50.0)]);
+      expect(engine.buffers.where((report) => report.token == 'tok2'), isEmpty);
+      await controller.setRate(1.0);
+      await settle();
+      expect(player.loaded!.master, FakeEngine.masterOf('tok2'));
+      engine.playheads.clear();
+      time.advance(PlaybackController.engineFeedMs);
+      at(55);
+      expect(engine.playheads, isEmpty);
+    });
+
     test('the local server restarted', () async {
       final controller = await onFile();
       engine.restartOnEnsure = true;
