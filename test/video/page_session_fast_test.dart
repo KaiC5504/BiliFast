@@ -31,6 +31,8 @@ void main() {
 
   setUp(() {
     http = Canned.http()
+      // 1080P60, which 3× plays as it is.
+      ..routes[Canned.playUrlPath] = (200, Canned.playUrl().replaceAll('"id":120', '"id":116'))
       ..routes['/x/web-interface/archive/related'] = (200, '{"code":0,"data":[]}')
       ..routes['/x/player/wbi/v2'] = (200, '{"code":0,"data":{}}');
     engine = FakeEngine();

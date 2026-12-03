@@ -500,6 +500,31 @@ class PlaybackController extends ChangeNotifier {
 
   bool get _fileWanted => player.capabilities.fastNeedsFile && _wantedRate > playlistMaxRate;
 
+  /// 1080P60: the highest quality picked while a file-needing player plays above [playlistMaxRate]. 4K60 at 3× is
+  /// about 180 frames a second, past the iPhone's hardware decoder: the picture breaks into single frames while the
+  /// sound goes on. The user's [selectedQuality] stays as it is.
+  static const fastQualityCap = 116;
+
+  /// The ceiling a pick takes now: [quality], held to [fastQualityCap] while the rate wants the file.
+  int _ceilingFor(int quality) => _fileWanted ? min(quality, fastQualityCap) : quality;
+
+  /// The ceiling the next pick takes, for the label while nothing is chosen yet; a cached part's own quality.
+  int get choiceCeiling => _local?.files.video.id ?? _ceilingFor(_selectedQuality);
+
+  /// The stream a pick would now take isn't the one chosen, and one of them is above [fastQualityCap]: the rate crossed
+  /// [playlistMaxRate] over a stream the cap holds down, or one it held down.
+  bool get _capDue {
+    final dash = _dash;
+    final choice = _choice;
+    if (dash == null || choice == null || _local != null) return false;
+    final wanted = _pick(dash, quality: _ceilingFor(_selectedQuality), skipHEV1: _skipHEV1)?.video.id;
+    final chosen = choice.video.id;
+    return wanted != null && wanted != chosen && max(wanted, chosen) > fastQualityCap;
+  }
+
+  /// The quality the cap holds the current choice down from, and the one it took; null while it holds nothing down.
+  ({int from, int to})? _cap;
+
   /// The current token's file, once `prepareFast` has answered for it.
   Uri? get _fastUri {
     final fast = _fast;
@@ -547,11 +572,13 @@ class PlaybackController extends ChangeNotifier {
   /// newer value was set meanwhile; the failure is rethrown for the toast.
   ///
   /// Where the player needs the file above [playlistMaxRate], a rate across that line reloads the same second on the
-  /// other item instead, once the file is known; until then the playlists run at [playerRate].
+  /// other item instead, once the file is known; until then the playlists run at [playerRate]. A rate across that line
+  /// over a stream above [fastQualityCap] reloads the same second at the quality the cap allows, or back at the user's.
   Future<void> setRate(double rate) async {
     final old = _wantedRate;
     _wantedRate = rate;
     _notify();
+    if (_capDue) return _recap();
     if (_fastUnavailable case final why? when _fileWanted) {
       _logger.info(LogCategory.player, 'fast file unavailable', {'why': why});
     }
@@ -562,6 +589,26 @@ class PlaybackController extends ChangeNotifier {
     });
     _putRate = put;
     _followFast();
+  }
+
+  /// The same second again, chosen from the answer in hand under the ceiling [rate] now wants: a reload like
+  /// [_reload]'s, so the phase and play state stay and the load puts the rate. Its load at a rate above
+  /// [playlistMaxRate] is the playlists at 2×, then its own file; a newer pick meanwhile makes this one stale.
+  Future<void> _recap() async {
+    final time = currentSeconds;
+    final previous = _choice;
+    if (!_sawFirstFrame) _firstFrameTimed = false;
+    if (previous == null || urlsNearExpiry(previous, _now())) return _begin(time);
+    final current = _advance();
+    _cancelRefresh();
+    _heldPosition = time;
+    try {
+      final choice = _choose(_dash!);
+      await _prepareAndLoad(choice, time, current);
+      _scheduleRefresh(choice, current);
+    } catch (error, stack) {
+      await _handle(error, stack, time, current);
+    }
   }
 
   Future<void> setFit(FitMode fit) async {
@@ -808,6 +855,7 @@ class PlaybackController extends ChangeNotifier {
     if (!keepSize) _videoSize = null;
     _playerInfo = null;
     _qualities = const [];
+    _cap = null;
     _flacOffered = false;
     _flacRefused = false;
     _flacGone = false;
@@ -1247,7 +1295,7 @@ class PlaybackController extends ChangeNotifier {
       final choice = dash == null
           ? null
           : choose(dash,
-              quality: warm.quality,
+              quality: _ceilingFor(warm.quality),
               codecOrder: _memory.order(preferred: warm.codec),
               excluded: _memory.failedKinds,
               hiRes: hiRes,
@@ -1594,7 +1642,11 @@ class PlaybackController extends ChangeNotifier {
   }
 
   TrackChoice _choose(Dash dash) {
-    final choice = _pickTracks(dash, skipHEV1: activeMode == PlaybackMode.direct && _memory.hev1LabelsHoldHEV1);
+    final skipHEV1 = _skipHEV1;
+    final choice = _pickTracks(dash, skipHEV1: skipHEV1);
+    final ceiling = _ceilingFor(_selectedQuality);
+    final free = ceiling == _selectedQuality ? null : _pick(dash, quality: _selectedQuality, skipHEV1: skipHEV1);
+    _noteCap(free != null && free.video.id > choice.video.id ? free.video.id : null, choice.video.id);
     _choice = choice;
     _choseFlac = choice.audio == dash.flac;
     final playing = PlayingStream(choice.video);
@@ -1612,10 +1664,10 @@ class PlaybackController extends ChangeNotifier {
       'host': Uri.tryParse(choice.video.baseURL)?.host ?? '',
       'btr': activeMode == PlaybackMode.btr,
     });
-    if (!preferHdr && !TrackSelector.isHdr(_selectedQuality)) {
+    if (!preferHdr && !TrackSelector.isHdr(ceiling)) {
       final passed = {
         for (final stream in dash.video)
-          if (TrackSelector.isHdr(stream.id) && stream.id > choice.video.id && stream.id <= _selectedQuality) stream.id,
+          if (TrackSelector.isHdr(stream.id) && stream.id > choice.video.id && stream.id <= ceiling) stream.id,
       }.toList()..sort();
       if (passed.isNotEmpty) {
         _logger.info(LogCategory.player, 'hdr passed over', {'hdr': passed.join(','), 'quality': choice.video.id});
@@ -1625,19 +1677,33 @@ class PlaybackController extends ChangeNotifier {
     return choice;
   }
 
+  /// One `fast cap` line as the cap starts holding a part's choice down ([from] the quality it would take) and as it
+  /// stops.
+  void _noteCap(int? from, int to) {
+    final was = _cap;
+    _cap = from == null ? null : (from: from, to: to);
+    if ((was == null) == (from == null)) return;
+    _logger.info(LogCategory.player, 'fast cap', {'on': from != null, 'from': from ?? was!.to, 'to': to});
+  }
+
+  bool get _skipHEV1 => activeMode == PlaybackMode.direct && _memory.hev1LabelsHoldHEV1;
+
+  TrackChoice? _pick(Dash dash, {required int quality, required bool skipHEV1}) => choose(dash,
+      quality: quality,
+      codecOrder: _memory.order(preferred: _codec),
+      excluded: {..._memory.failedKinds, ..._rejectedHere},
+      skipHEV1: skipHEV1,
+      hiRes: _hiRes && !_flacRefused && !_flacGone,
+      preferHdr: preferHdr);
+
   TrackChoice _pickTracks(Dash dash, {required bool skipHEV1}) {
+    final quality = _ceilingFor(_selectedQuality);
     final excluded = {..._memory.failedKinds, ..._rejectedHere};
-    final choice = choose(dash,
-        quality: _selectedQuality,
-        codecOrder: _memory.order(preferred: _codec),
-        excluded: excluded,
-        skipHEV1: skipHEV1,
-        hiRes: _hiRes && !_flacRefused && !_flacGone,
-        preferHdr: preferHdr);
+    final choice = _pick(dash, quality: quality, skipHEV1: skipHEV1);
     if (choice != null) return choice;
-    final offered = TrackSelector.choose(dash, quality: _selectedQuality, codecOrder: const []) != null;
+    final offered = TrackSelector.choose(dash, quality: quality, codecOrder: const []) != null;
     final withoutMemory = choose(dash,
-            quality: _selectedQuality, codecOrder: VideoCodec.values, excluded: _rejectedHere, skipHEV1: skipHEV1) !=
+            quality: quality, codecOrder: VideoCodec.values, excluded: _rejectedHere, skipHEV1: skipHEV1) !=
         null;
     _logger.warn(LogCategory.player, 'no track', {
       'excluded': (excluded.toList()..sort()).join(','),
