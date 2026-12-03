@@ -230,6 +230,7 @@ class _FolderPageState extends State<FolderPage> {
       loaded: model.queueItems,
       hasMore: !model.isEnd,
       loadedPages: model.loadedPages,
+      pageSize: model.pageSize,
       playing: playing.bvid,
     );
   }
