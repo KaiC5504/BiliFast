@@ -1,5 +1,8 @@
+import 'dart:async';
 import 'dart:math';
 
+import 'package:bili_core/api.dart' show BiliAPIError, BiliHTTPError;
+import 'package:bili_core/devlog.dart';
 import 'package:flutter/foundation.dart';
 
 /// What a [PlayQueue] was made from.
@@ -70,6 +73,9 @@ typedef QueueLoader = Future<QueuePage> Function(int page);
 /// The list a video page plays through: a 收藏夹 or 稍后再看 (296-298, 303-305). The page opened from the list is
 /// handed one on its route; its session plays the next video when one ends and keeps [playing], its sheet, folded
 /// bar and landscape 选集 list [items] and turn [order]. It notifies on every change.
+///
+/// Its pages come one at a time, each asked once: the first failure stops the paging for good, keeping what came
+/// (never retried, nothing looped against the account).
 class PlayQueue extends ChangeNotifier {
   PlayQueue({
     required this.kind,
@@ -82,11 +88,19 @@ class PlayQueue extends ChangeNotifier {
     int loadedPages = 1,
     this._playing,
     Random? random,
+    Logger? logger,
+    Timer Function(Duration delay, void Function() callback)? startTimer,
   }) : _source = List.of(items),
        _hasMore = hasMore && loader != null,
        _loader = loader,
        _pages = loadedPages,
-       _random = random ?? Random();
+       _random = random ?? Random(),
+       _logger = logger ?? Logger.shared,
+       _startTimer = startTimer ?? Timer.new;
+
+  /// 倒序 and 随机 load the rest of the list, at most this many pages a run and one call a second.
+  static const restPagesPerRun = 10;
+  static const pageGap = Duration(seconds: 1);
 
   final QueueKind kind;
 
@@ -98,6 +112,8 @@ class PlayQueue extends ChangeNotifier {
 
   final QueueLoader? _loader;
   final Random _random;
+  final Logger _logger;
+  final Timer Function(Duration delay, void Function() callback) _startTimer;
   final List<QueueItem> _source;
   List<QueueItem>? _shuffled;
   final int? _total;
@@ -107,6 +123,15 @@ class PlayQueue extends ChangeNotifier {
   QueueOrder _order = QueueOrder.forward;
   String? _playing;
 
+  /// The paging on its way, which another ask joins.
+  Future<void>? _paging;
+
+  /// A page failed: nothing is asked again.
+  bool _stopped = false;
+  bool _disposed = false;
+  Completer<void>? _gap;
+  Timer? _gapTimer;
+
   /// The list's count as its source says, else what is loaded.
   int get total => _total ?? _source.length;
 
@@ -114,16 +139,41 @@ class PlayQueue extends ChangeNotifier {
   List<QueueItem> get items => switch (_order) {
     QueueOrder.forward => List.unmodifiable(_source),
     QueueOrder.reverse => List.unmodifiable(_source.reversed),
-    QueueOrder.shuffle => List.unmodifiable(_shuffled ??= List.of(_source)..shuffle(_random)),
+    QueueOrder.shuffle => List.unmodifiable(_shuffled ??= _shuffle()),
   };
 
   QueueOrder get order => _order;
 
+  /// 倒序 and 随机 start loading the rest of the list ([loadMore]): either is only right over all of it. 随机 starts
+  /// from the video playing and keeps its order as pages come in.
   void setOrder(QueueOrder order) {
     if (order == _order) return;
     _order = order;
-    _shuffled = null;
+    _shuffled = order == QueueOrder.shuffle ? _shuffle() : null;
     notifyListeners();
+    if (order != QueueOrder.forward) unawaited(loadMore());
+  }
+
+  /// The one playing first, so a pass from it reaches every video once.
+  List<QueueItem> _shuffle() {
+    final bvid = _playing;
+    final playing = bvid == null ? null : itemOf(bvid);
+    final rest = [
+      for (final item in _source)
+        if (item.bvid != bvid) item,
+    ]..shuffle(_random);
+    return [?playing, ...rest];
+  }
+
+  /// Videos that came in under 随机 go among the ones still to play, never before the one playing: nothing plays twice
+  /// before the list is through.
+  void _addShuffled(List<QueueItem> added) {
+    final shuffled = _shuffled;
+    if (shuffled == null) return;
+    final after = shuffled.indexWhere((item) => item.bvid == _playing) + 1;
+    for (final item in added) {
+      shuffled.insert(after + _random.nextInt(shuffled.length - after + 1), item);
+    }
   }
 
   /// The bvid of the video playing.
@@ -135,27 +185,121 @@ class PlayQueue extends ChangeNotifier {
     notifyListeners();
   }
 
-  bool get hasMore => _hasMore;
+  /// The video [bvid], when the list loaded holds it.
+  QueueItem? itemOf(String bvid) => _source.where((item) => item.bvid == bvid).firstOrNull;
+
+  /// False once a page failed, whatever the list had left.
+  bool get hasMore => _hasMore && !_stopped;
 
   bool get loading => _loading;
 
-  /// The next page of the list, added in source order; nothing while one is on its way or none is left.
-  Future<void> loadMore() async {
-    final loader = _loader;
-    if (loader == null || !_hasMore || _loading) return;
+  /// The next page of the list, added in source order; in 倒序 and 随机 the rest of it, [restPagesPerRun] pages at most,
+  /// [pageGap] apart. An ask while one is on its way joins it; nothing once none is left or a page failed.
+  Future<void> loadMore() => _startPaging(rest: _order != QueueOrder.forward);
+
+  Future<void> _startPaging({required bool rest}) {
+    if (_paging case final paging?) return paging;
+    if (!hasMore || _disposed) return Future.value();
     _loading = true;
-    notifyListeners();
-    try {
-      final page = await loader(_pages + 1);
-      _pages += 1;
-      final known = {for (final item in _source) item.bvid};
-      _source.addAll(page.items.where((item) => known.add(item.bvid)));
-      _hasMore = page.hasMore;
-      _shuffled = null;
-    } finally {
+    final paging = _paging = (rest ? _loadRest() : _loadPage()).whenComplete(() {
+      _paging = null;
       _loading = false;
+      if (!_disposed) notifyListeners();
+    });
+    notifyListeners();
+    return paging;
+  }
+
+  /// Stops at the first failure, or when the order goes back to 正序 (nothing then needs the rest).
+  Future<void> _loadRest() async {
+    for (var count = 0; count < restPagesPerRun && _wantsRest; count++) {
+      if (count > 0) {
+        await _wait(pageGap);
+        if (!_wantsRest) return;
+      }
+      if (!await _loadPage()) return;
       notifyListeners();
     }
+  }
+
+  bool get _wantsRest => !_disposed && hasMore && _order != QueueOrder.forward;
+
+  /// Whether the page came.
+  Future<bool> _loadPage() async {
+    final page = _pages + 1;
+    final QueuePage answer;
+    try {
+      answer = await _loader!(page);
+    } catch (error) {
+      if (_disposed) return false;
+      _stopped = true;
+      // A transport error's text carries the URL.
+      final code = switch (error) {
+        BiliAPIError(:final code) => code,
+        BiliHTTPError(:final status) => status,
+        _ => null,
+      };
+      _logger.warn(LogCategory.api, 'queue page failed', {
+        'kind': kind.name,
+        'page': page,
+        'error': '${error.runtimeType}',
+        'code': ?code,
+      });
+      return false;
+    }
+    if (_disposed) return false;
+    _pages = page;
+    final known = {for (final item in _source) item.bvid};
+    final added = [
+      for (final item in answer.items)
+        if (known.add(item.bvid)) item,
+    ];
+    _source.addAll(added);
+    _hasMore = answer.hasMore;
+    _addShuffled(added);
+    return true;
+  }
+
+  Future<void> _wait(Duration delay) {
+    final gap = _gap = Completer<void>();
+    _gapTimer = _startTimer(delay, () {
+      if (!gap.isCompleted) gap.complete();
+    });
+    return gap.future;
+  }
+
+  /// The video after the one playing is on a page not loaded yet: the one playing is the last loaded, in an order that
+  /// runs on into the pages to come (倒序's last is the list's first, always loaded).
+  bool get nextOnLaterPage =>
+      hasMore && _order != QueueOrder.reverse && _playing != null && items.lastOrNull?.bvid == _playing;
+
+  /// [next], once the page holding it is in: when [nextOnLaterPage], that page is loaded first (or the paging on its
+  /// way is waited for).
+  Future<QueueItem?> fetchNext({bool loop = false}) async {
+    if (nextOnLaterPage) await (_paging ?? _startPaging(rest: false));
+    return next(loop: loop);
+  }
+
+  /// This queue as it stands, for a page that starts over on it (the small window's page brought back after its
+  /// playback was let go, which disposes this one): its videos, order, paging and the one playing.
+  PlayQueue copy() {
+    final copy = PlayQueue(
+      kind: kind,
+      title: title,
+      creator: creator,
+      total: _total,
+      items: _source,
+      hasMore: hasMore,
+      loader: _loader,
+      loadedPages: _pages,
+      playing: _playing,
+      random: _random,
+      logger: _logger,
+      startTimer: _startTimer,
+    );
+    copy._order = _order;
+    if (_shuffled case final shuffled?) copy._shuffled = List.of(shuffled);
+    return copy;
   }
 
   /// The video after the one playing in [order]; with [loop] the first follows the last. Null at the end, and when
@@ -172,5 +316,14 @@ class PlayQueue extends ChangeNotifier {
     if (to >= 0 && to < list.length) return list[to];
     if (!loop || list.length < 2) return null;
     return list[to % list.length];
+  }
+
+  /// A page still on its way is dropped; a run waiting out its gap ends.
+  @override
+  void dispose() {
+    _disposed = true;
+    _gapTimer?.cancel();
+    if (_gap case final gap? when !gap.isCompleted) gap.complete();
+    super.dispose();
   }
 }

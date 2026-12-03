@@ -282,17 +282,23 @@ abstract interface class PlayerSession implements Listenable {
   /// Another part, quality or reload is being opened; the player still reports the last one's status until it loads.
   bool get opening;
 
-  /// What 自动连播 would play at the end.
+  /// What 自动连播 would play at the end; with a [queue] playing one of its videos, the part after, then the queue's
+  /// next.
   Episode? get next;
 
   Future<void> replay();
 
   void playEpisode(Episode episode);
 
-  /// The 收藏夹 or 稍后再看 the page plays through; null on a page opened from anywhere else.
+  /// The 收藏夹 or 稍后再看 the page plays through; null on a page opened from anywhere else. A queue is a playlist:
+  /// while the video playing is one of its own, its end plays the video's next part, else the queue's next, whatever
+  /// 自动连播 says (列表循环 goes round the queue, 单集循环 replays), and ⏭ and the lock screen's ▶▶ and ◀◀ go the same
+  /// way; the queue's last stops on its last frame with no end screen. Away from the screen without picture in picture
+  /// the next plays only with 后台听视频 and 后台连播 on. [episodes] stay the video's own parts or 合集.
   PlayQueue? get queue;
 
-  /// Plays a video of the page's queue (a row of its sheet or of landscape's 选集, 296, 298).
+  /// Plays a video of the page's queue (a row of its sheet or of landscape's 选集, 296, 298); the row playing does
+  /// nothing.
   void playQueued(QueueItem item);
 
   void playRelated(VideoCard card);
