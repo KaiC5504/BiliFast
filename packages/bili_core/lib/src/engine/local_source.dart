@@ -50,6 +50,10 @@ abstract final class LocalSource {
     peakBandwidth: true,
   );
 
+  /// [range] of the part's [kind] file, as `v.mp4` and `a.mp4` read it; for `fast.mp4`.
+  static Stream<List<int>> read(LocalPlaybackRequest request, TrackKind kind, ByteRange range) =>
+      _read(_path(request, kind), range);
+
   static String _path(LocalPlaybackRequest request, TrackKind kind) =>
       kind == TrackKind.video ? request.videoPath : request.audioPath;
 
