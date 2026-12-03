@@ -361,6 +361,16 @@ class PlaybackController extends ChangeNotifier {
   PlayerStatus _status = PlayerStatus.idle;
   double _rate = 1;
   double _wantedRate = 1;
+
+  /// The rate this controller last put on the player. AVPlayer keeps it from item to item, so a load at 1× after a
+  /// switch from the file at 3× must put 1× back.
+  double _putRate = 1;
+
+  /// The item in the player is the current token's file, not its playlists; set once its load returns.
+  bool _onFile = false;
+
+  /// The file asked for the current token, once per token; any new token forgets it.
+  _FastFile? _fast;
   FitMode _fit = FitMode.fit;
   bool _mirrored = false;
   VideoDetail? _detail;
@@ -476,7 +486,22 @@ class PlaybackController extends ChangeNotifier {
   /// The rate the item in the player runs at for [rate]: [playlistMaxRate] while a file-needing player still holds
   /// the playlists (until the file is ready, or for good when it can't be made), [rate] otherwise. Holding to 2× and
   /// letting go come back to this.
-  double get playerRate => _wantedRate;
+  double get playerRate => _fileWanted && !_onFile ? playlistMaxRate : _wantedRate;
+
+  bool get _fileWanted => player.capabilities.fastNeedsFile && _wantedRate > playlistMaxRate;
+
+  /// The current token's file, once `prepareFast` has answered for it.
+  Uri? get _fastUri {
+    final fast = _fast;
+    return fast != null && fast.token == _token ? fast.uri : null;
+  }
+
+  /// The item in the player isn't the one [rate] wants: the file is known for a rate above [playlistMaxRate], or the
+  /// file plays at a rate the playlists can take.
+  bool get _switchDue {
+    if (_token == null || _source == null) return false;
+    return _onFile ? !_fileWanted : _fileWanted && _fastUri != null;
+  }
 
   FitMode get fit => _fit;
 
@@ -503,13 +528,20 @@ class PlaybackController extends ChangeNotifier {
 
   /// The look setters below show the new value at once and put the old one back when the player refuses it, unless a
   /// newer value was set meanwhile; the failure is rethrown for the toast.
+  ///
+  /// Where the player needs the file above [playlistMaxRate], a rate across that line reloads the same second on the
+  /// other item instead, once the file is known; until then the playlists run at [playerRate].
   Future<void> setRate(double rate) async {
     final old = _wantedRate;
     _wantedRate = rate;
     _notify();
-    await _orRestore(() => player.setRate(rate), () {
+    if (_switchDue) return _switchItem();
+    final put = playerRate;
+    await _orRestore(() => player.setRate(put), () {
       if (_wantedRate == rate) _wantedRate = old;
     });
+    _putRate = put;
+    _followFast();
   }
 
   Future<void> setFit(FitMode fit) async {
@@ -962,7 +994,7 @@ class PlaybackController extends ChangeNotifier {
     _jumpedTo(seconds);
     danmaku.seeked((seconds * 1000).round());
     if (!_sawFirstFrame) return;
-    final timed = _seekTimer.jumped(position: seconds, atMs: now, rate: _playerRate, exact: precise);
+    final timed = _seekTimer.jumped(position: seconds, atMs: now, rate: _reportedRate, exact: precise);
     _seekPrecise = precise;
     _logger.info(
         LogCategory.player, 'seek', {'to': seconds.round(), 'mode': modeLabel, 'timed': timed, 'precise': precise});
@@ -1745,6 +1777,7 @@ class PlaybackController extends ChangeNotifier {
     final previous = _token;
     _token = source.token;
     _source = source;
+    if (_fast?.token != source.token) _fast = null;
     if (fromWarm != null) {
       fromWarm.promoted = true;
       if (fromWarm.parallel) {
@@ -1774,12 +1807,13 @@ class PlaybackController extends ChangeNotifier {
     final autoplay = _playWhenLoaded && !_autoplayHeld;
     // Loaded paused, the first frame waits on the user: that wait is not startup time.
     if (!autoplay && !_sawFirstFrame) _firstFrameTimed = false;
+    final file = _fileWanted && _fast?.token == source.token ? _fast?.uri : null;
     clock.reset(time);
     _buffered = const [];
     _jumpedTo(time);
     _awaitingLoad = true;
     await player.load(PlayerSource(
-      master: source.master,
+      master: file ?? source.master,
       video: source.video,
       audio: source.audio,
       headers: source.mode == PlaybackMode.direct ? source.mediaHeaders : const {},
@@ -1787,6 +1821,7 @@ class PlaybackController extends ChangeNotifier {
       autoplay: autoplay,
     ));
     _ensureCurrent(current);
+    _onFile = file != null;
     _applyLook();
     if (!autoplay) _phase = PlaybackPhase.playing;
     _updateModeStats();
@@ -1795,15 +1830,70 @@ class PlaybackController extends ChangeNotifier {
     final parallel = _parallelOutcome;
     _warmOutcome = null;
     _parallelOutcome = null;
-    _logger.info(LogCategory.player, 'load',
-        {'mode': modeLabel, 'at': time, 'play': autoplay, 'warm': ?warm, 'parallel': ?parallel});
+    _logger.info(LogCategory.player, 'load', {
+      'mode': modeLabel,
+      'at': time,
+      'play': autoplay,
+      'warm': ?warm,
+      'parallel': ?parallel,
+      'file': ?(player.capabilities.fastNeedsFile ? file != null : null),
+    });
+    _followFast();
   }
 
-  /// The rate, fit and mirroring chosen outlive the item; the defaults need no call.
+  /// The rate, fit and mirroring chosen outlive the item; the defaults need no call, but 1× does after another rate.
   void _applyLook() {
-    if (_wantedRate != 1) _quietly(() => player.setRate(_wantedRate), 'rate');
+    final rate = playerRate;
+    if (rate != 1 || _putRate != 1) {
+      _putRate = rate;
+      _quietly(() => player.setRate(rate), 'rate');
+    }
     if (_fit != FitMode.fit) _quietly(() => player.setFit(_fit), 'fit');
     if (_mirrored) _quietly(() => player.setMirrored(true), 'mirror');
+  }
+
+  /// Moves the player to the item [rate] wants: the file once its address is known, asked for the first time here,
+  /// else the playlists.
+  void _followFast() {
+    if (_switchDue) {
+      unawaited(_switchItem());
+      return;
+    }
+    final token = _token;
+    if (token != null && _fileWanted && !_onFile) _askFast(token);
+  }
+
+  void _askFast(String token) {
+    if (_fast?.token == token) return;
+    final asked = _FastFile(token);
+    _fast = asked;
+    final epoch = _epoch;
+    final askedAt = _nowMs();
+    unawaited(_engine.prepareFast(token).then((uri) {
+      if (_disposed || !identical(_fast, asked)) return;
+      asked.uri = uri;
+      // An answer after the part, the source or the rate moved on is only kept for this token's next 3×.
+      final switching = epoch == _epoch && token == _token && _switchDue;
+      _logger.info(LogCategory.player, 'fast file', {'ms': (_nowMs() - askedAt).round(), 'switch': switching});
+      if (switching) unawaited(_switchItem());
+    }, onError: (Object error) {
+      if (_disposed || !identical(_fast, asked)) return;
+      _logger.warn(LogCategory.player, 'fast file failed, staying at 2x', {'error': _logged(error)});
+    }));
+  }
+
+  /// The same source again at the same second, on its file or its playlists as [rate] wants: a reload, not a new
+  /// start, so nothing is prepared, the play state is kept and the first frame isn't timed again.
+  Future<void> _switchItem() async {
+    final source = _source;
+    if (source == null || _token == null) return;
+    final current = _epoch;
+    final time = currentSeconds;
+    try {
+      await _load(source, time, current);
+    } catch (error, stack) {
+      await _handle(error, stack, time, current);
+    }
   }
 
   /// A server that could not be bound again, or an engine isolate that is gone, fails the playback; the user
@@ -1975,6 +2065,15 @@ class PlaybackController extends ChangeNotifier {
       'code': event.code ?? 0,
     });
     final time = currentSeconds;
+    if (_onFile) {
+      // The file is ours, not the stream: its failure blames no codec, and the playlists carry on at 2× for this token.
+      _fast?.uri = null;
+      _logger.warn(LogCategory.player, 'fast file failed, back to the playlists', {'at': time.round()});
+      // Out of the failure's own event first: a player that reports synchronously would fire the load's inside it.
+      await Future<void>.value();
+      if (current == _epoch) await _switchItem();
+      return;
+    }
     if (_local != null) {
       await _localItemFailed(failure, current);
       return;
@@ -2189,7 +2288,7 @@ class PlaybackController extends ChangeNotifier {
         final playing = _status == PlayerStatus.playing;
         // A stale reading from before a seek landed would time the seek as done.
         if (accepted) {
-          final ms = _seekTimer.ticked(position: seconds, rate: _playerRate, playing: playing, atMs: _nowMs());
+          final ms = _seekTimer.ticked(position: seconds, rate: _reportedRate, playing: playing, atMs: _nowMs());
           if (ms != null) _seekResumed(ms, 'playhead');
           _feedEngine(seconds);
           _checkComfort(seconds);
@@ -2345,7 +2444,7 @@ class PlaybackController extends ChangeNotifier {
     final last = _lastFeedMs;
     if (last != null && now - last < engineFeedMs) return;
     _lastFeedMs = now;
-    _engine.updatePlayhead(token, seconds: seconds, rate: _playerRate);
+    _engine.updatePlayhead(token, seconds: seconds, rate: _reportedRate);
     final ahead = _bufferedRange(seconds);
     _engine.reportBuffer(token,
         aheadSeconds: ahead == null ? 0 : ahead.end - seconds, playing: _status == PlayerStatus.playing);
@@ -2408,7 +2507,7 @@ class PlaybackController extends ChangeNotifier {
   }
 
   /// The player's rate as AVPlayer reports it: zero unless playing or waiting to play.
-  double get _playerRate =>
+  double get _reportedRate =>
       _status == PlayerStatus.playing || _status == PlayerStatus.buffering ? _rate : 0;
 
   void _stopPlayback() {
@@ -2470,6 +2569,8 @@ class PlaybackController extends ChangeNotifier {
     final token = _token;
     _token = null;
     _source = null;
+    _fast = null;
+    _onFile = false;
     if (token != null) _release(token);
     if (!_disposed) _quietly(player.pause, 'pause');
   }
@@ -2579,6 +2680,14 @@ final class _Warm {
 
   /// The player took its source.
   bool promoted = false;
+}
+
+/// The plain file `PlaybackEngine.prepareFast` makes over [token]'s segments; [uri] once it has answered.
+final class _FastFile {
+  _FastFile(this.token);
+
+  final String token;
+  Uri? uri;
 }
 
 /// Work of an older epoch; dropped without a word.

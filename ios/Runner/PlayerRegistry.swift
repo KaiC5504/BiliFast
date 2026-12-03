@@ -514,6 +514,10 @@ final class NativePlayer {
 
   private func itemChanged(_ current: Int) {
     guard current == generation else { return }
+    // Above 2× the HLS items can't fast-forward (keyframes only) and the plain file can: the log says which is loaded.
+    if let item, item.status == .readyToPlay {
+      log("item ready", ["canPlayFastForward": item.canPlayFastForward])
+    }
     updateStatus()
     reportDuration(current)
     // A live stream's duration stays indefinite, so no duration change brings the lock screen its live mark.
