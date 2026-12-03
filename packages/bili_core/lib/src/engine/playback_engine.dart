@@ -221,6 +221,13 @@ abstract interface class PlaybackEngine {
   /// Stops the playback's reads and forgets its playlists.
   Future<void> release(String token);
 
+  /// The address of a plain MP4 over [token]'s own segments (`fast.mp4` on the local server), for a player that plays
+  /// every frame above 2.0× only from a file (AVPlayer: from the playlists it shows keyframes only). Its index is built
+  /// from each segment's `moof`, fetched beside the playback (cached segments and 离线缓存 files need no fetch); the
+  /// media is read segment by segment as the playlists' would be, so the cache, prefetch and hints serve both. Asked
+  /// again for the same token, the same address. Throws [PlaybackError], or [RipperError] once [token] is released.
+  Future<Uri> prepareFast(String token);
+
   /// Signed media URLs expire: the caller refreshes them before their deadline.
   Future<void> replaceUrls(String token, TrackKind track, {required String primary, required List<String> backups});
 

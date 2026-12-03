@@ -211,6 +211,9 @@ final class EngineLease implements PlaybackEngine {
   }
 
   @override
+  Future<Uri> prepareFast(String token) => _call(() => engine.prepareFast(token));
+
+  @override
   Future<void> replaceUrls(String token, TrackKind track, {required String primary, required List<String> backups}) =>
       _call(() => engine.replaceUrls(token, track, primary: primary, backups: backups));
 

@@ -23,7 +23,12 @@ final class IosPlayer implements BiliPlayer {
   static Future<IosPlayer> connect(PlayerHostApi host, IosPlayerEvents events) async {
     final id = await host.create();
     final pictureInPicture = await host.pictureInPictureSupported();
-    return IosPlayer._(host, events, id, PlayerCapabilities(pictureInPicture: pictureInPicture, frameCapture: true));
+    return IosPlayer._(
+      host,
+      events,
+      id,
+      PlayerCapabilities(pictureInPicture: pictureInPicture, frameCapture: true, fastNeedsFile: true),
+    );
   }
 
   final PlayerHostApi _host;

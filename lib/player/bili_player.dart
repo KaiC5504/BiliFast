@@ -15,12 +15,16 @@ enum FitMode {
 enum PlayerStatus { idle, loading, buffering, playing, paused, ended }
 
 final class PlayerCapabilities {
-  const PlayerCapabilities({required this.pictureInPicture, required this.frameCapture});
+  const PlayerCapabilities({required this.pictureInPicture, required this.frameCapture, this.fastNeedsFile = false});
 
   static const none = PlayerCapabilities(pictureInPicture: false, frameCapture: false);
 
   final bool pictureInPicture;
   final bool frameCapture;
+
+  /// Above 2.0× the player plays every frame and the sound only from a plain file (`PlaybackEngine.prepareFast`):
+  /// from the HLS playlists AVPlayer shows keyframes only there.
+  final bool fastNeedsFile;
 }
 
 final class PlayerSource {
@@ -33,7 +37,8 @@ final class PlayerSource {
     this.autoplay = true,
   });
 
-  /// The HLS master playlist on the local server.
+  /// The HLS master playlist on the local server; above 2.0× where [PlayerCapabilities.fastNeedsFile], the plain file
+  /// there instead.
   final Uri master;
 
   /// The media files behind the playlists, for a player that can't read the playlists (mpv's EDL fallback).

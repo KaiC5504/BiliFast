@@ -470,6 +470,14 @@ class PlaybackController extends ChangeNotifier {
   /// The speed chosen; every load plays at it.
   double get rate => _wantedRate;
 
+  /// Above this, a player with [PlayerCapabilities.fastNeedsFile] plays from `PlaybackEngine.prepareFast`'s file.
+  static const playlistMaxRate = 2.0;
+
+  /// The rate the item in the player runs at for [rate]: [playlistMaxRate] while a file-needing player still holds
+  /// the playlists (until the file is ready, or for good when it can't be made), [rate] otherwise. Holding to 2× and
+  /// letting go come back to this.
+  double get playerRate => _wantedRate;
+
   FitMode get fit => _fit;
 
   bool get mirrored => _mirrored;

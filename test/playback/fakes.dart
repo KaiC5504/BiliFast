@@ -129,6 +129,27 @@ final class FakeEngine implements PlaybackEngine {
     released.add(token);
   }
 
+  /// The tokens [prepareFast] was asked for, in order.
+  final fastAsked = <String>[];
+
+  /// Thrown by the next prepareFast calls, in order.
+  final fastErrors = <Object>[];
+
+  /// Holds prepareFast until the test completes it.
+  Completer<void>? fastGate;
+
+  static Uri fastOf(String token) => Uri.parse('http://127.0.0.1:5555/$token/fast.mp4');
+
+  @override
+  Future<Uri> prepareFast(String token) async {
+    fastAsked.add(token);
+    await fastGate?.future;
+    if (closed) throw const RipperError(RipperErrorKind.closed);
+    if (fastErrors.isNotEmpty) throw fastErrors.removeAt(0);
+    if (released.contains(token)) throw const RipperError(RipperErrorKind.closed);
+    return fastOf(token);
+  }
+
   @override
   Future<void> replaceUrls(String token, TrackKind track, {required String primary, required List<String> backups}) async =>
       replaced.add((token: token, track: track, primary: primary, backups: backups));
