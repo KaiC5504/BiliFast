@@ -10893,10 +10893,10 @@ abstract final class QueueTheme {
   static const barTitleLead = 12.0;
   static const barCountText = 12.0;
 
-  /// The bar's moving bars (297): 2 pt, 4 apart, standing 1 below the count's baseline.
+  /// The bar's moving bars (297): 2 pt, 4 apart, their ink 330 to 340 pt across and ending 1 below the count's baseline.
   static const barBarsPitch = 4.0;
-  static const barBarsDrop = 1.0;
-  static const barBarsGap = 4.8;
+  static const barBarsDrop = 5 / 3;
+  static const barBarsGap = 3.8;
   static const barChevronGap = 11.33;
   static const barChevronRight = 14.33;
   static const barChevron = Size(46 / 3, 23 / 3);
