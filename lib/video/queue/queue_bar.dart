@@ -29,6 +29,9 @@ class QueueBar extends StatelessWidget {
     listenable: queue,
     builder: (context, _) {
       final count = '${queue.total}个视频';
+      // The session names any video the page opens, a related one outside the queue too.
+      final playing = queue.playing;
+      final playsOne = playing != null && queue.itemOf(playing) != null;
       final title = TextStyle(fontSize: QueueTheme.barTitleText, color: QueueTheme.titleInk);
       return Semantics(
         button: true,
@@ -63,7 +66,7 @@ class QueueBar extends StatelessWidget {
                   Text.rich(
                     TextSpan(
                       children: [
-                        if (queue.playing != null)
+                        if (playsOne)
                           WidgetSpan(
                             alignment: PlaceholderAlignment.aboveBaseline,
                             baseline: TextBaseline.alphabetic,

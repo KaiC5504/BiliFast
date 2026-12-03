@@ -59,6 +59,8 @@ class QueueSheetLayer extends StatefulWidget {
     required this.controller,
     required this.top,
     required this.onPlay,
+    this.barLift,
+    this.barLiftChanges,
   });
 
   final PlayQueue queue;
@@ -69,6 +71,12 @@ class QueueSheetLayer extends StatefulWidget {
 
   /// A row tapped: the page plays it ([PlayerSession.playQueued]).
   final ValueChanged<QueueItem> onPlay;
+
+  /// How far above its place at the safe area's top (297) the folded bar stands, read again whenever
+  /// [barLiftChanges] fires. The video page stands it on 评论's write bar, as far as the tabs have slid to 评论, so the
+  /// write pill stays reachable. Ours: 297 shows the bar on 简介 only, and no reference shows it on 评论.
+  final double Function()? barLift;
+  final Listenable? barLiftChanges;
 
   @override
   State<QueueSheetLayer> createState() => _QueueSheetLayerState();
@@ -90,11 +98,15 @@ class _QueueSheetLayerState extends State<QueueSheetLayer> with SingleTickerProv
   /// A let-go's speed, for the spring the change it asks of the controller starts.
   double? _letGo;
 
+  /// The fold and the bar's lift, which both move the sheet's frame.
+  late Listenable _moves;
+
   @override
   void initState() {
     super.initState();
     widget.controller.addListener(_wanted);
     _build();
+    _moves = Listenable.merge([_fold, widget.barLiftChanges]);
     if (widget.controller.isOpen) WidgetsBinding.instance.addPostFrameCallback((_) => _settle());
   }
 
@@ -113,6 +125,9 @@ class _QueueSheetLayerState extends State<QueueSheetLayer> with SingleTickerProv
   void didUpdateWidget(QueueSheetLayer oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.queue, widget.queue)) _build();
+    if (!identical(oldWidget.barLiftChanges, widget.barLiftChanges)) {
+      _moves = Listenable.merge([_fold, widget.barLiftChanges]);
+    }
     if (identical(oldWidget.controller, widget.controller)) return;
     oldWidget.controller.removeListener(_wanted);
     widget.controller.addListener(_wanted);
@@ -207,12 +222,13 @@ class _QueueSheetLayerState extends State<QueueSheetLayer> with SingleTickerProv
       builder: (context, constraints) {
         final height = constraints.maxHeight;
         final top = widget.top;
-        _travel = math.max(0, height - bottom - QueueTheme.barHeight - top);
         final sheet = _sheet;
         final bar = _bar;
         return AnimatedBuilder(
-          animation: _fold,
+          animation: _moves,
           builder: (context, _) {
+            final lift = widget.barLift?.call() ?? 0;
+            _travel = math.max(0, height - bottom - lift - QueueTheme.barHeight - top);
             final t = _fold.value;
             final sheetTop = top + math.max(0.0, t) * _travel;
             final dim = (1 - t).clamp(0.0, 1.0);
@@ -272,6 +288,20 @@ class _QueueSheetLayerState extends State<QueueSheetLayer> with SingleTickerProv
       },
     );
   }
+}
+
+/// Room after a tab's list for the folded bar over it, so its last rows scroll clear of the bar: [QueueTheme.barRoom]
+/// while a queue's bar is folded over the page, 0 without a queue or with the sheet up. Read it in a Builder of the
+/// gap's own, so only the gap rebuilds as the sheet folds and opens.
+class QueueBarRoom extends InheritedWidget {
+  const QueueBarRoom({super.key, required this.height, required super.child});
+
+  final double height;
+
+  static double of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<QueueBarRoom>()?.height ?? 0;
+
+  @override
+  bool updateShouldNotify(QueueBarRoom oldWidget) => oldWidget.height != height;
 }
 
 /// The sheet itself: the grabber and the title row, pinned, then the list. A 收藏夹's count and 创建者 float above

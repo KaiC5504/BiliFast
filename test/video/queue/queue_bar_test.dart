@@ -74,6 +74,18 @@ void main() {
     expect(find.byType(PlayingBars), findsNothing);
   });
 
+  testWidgets('no bars while the page plays a video outside the queue', (tester) async {
+    final list = queue();
+    await show(tester, list);
+    expect(find.byType(PlayingBars), findsOneWidget);
+    list.setPlaying('BV9');
+    await tester.pump();
+    expect(find.byType(PlayingBars), findsNothing);
+    list.setPlaying('BV1');
+    await tester.pump();
+    expect(find.byType(PlayingBars), findsOneWidget);
+  });
+
   testWidgets('a tap opens the sheet, a drag lifts it', (tester) async {
     await show(tester, queue());
     await tester.tap(find.byKey(const ValueKey('queue-bar')));

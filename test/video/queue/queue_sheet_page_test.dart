@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:bili_core/api.dart' show Comment, CommentMember, TextRun, VideoCard, VideoDetail, VideoOwner, VideoStat;
 import 'package:bili_core/devlog.dart';
 import 'package:bili_core/shared.dart' show ManualClock;
 import 'package:bilifast/account/keychain_store.dart';
@@ -8,17 +9,21 @@ import 'package:bilifast/app/app_environment.dart';
 import 'package:bilifast/app/app_scope.dart';
 import 'package:bilifast/app/route_observer.dart';
 import 'package:bilifast/app/swipe_back_route.dart';
+import 'package:bilifast/comments/comments_tab.dart' show CommentWriteBar, CommentsTab;
 import 'package:bilifast/device/device_controls.dart';
 import 'package:bilifast/device/orientation.dart';
 import 'package:bilifast/device/player_device.dart';
 import 'package:bilifast/home/recent_store.dart';
 import 'package:bilifast/playback/playback_controller.dart';
 import 'package:bilifast/video/fake_page_api.dart';
+import 'package:bilifast/shared/theme.dart' show QueueTheme;
 import 'package:bilifast/video/intro/collection_row.dart' show PlayingBars;
+import 'package:bilifast/video/intro/intro_tab.dart' show IntroTab;
 import 'package:bilifast/video/page_details.dart';
 import 'package:bilifast/video/page_session.dart';
 import 'package:bilifast/video/player_session.dart';
 import 'package:bilifast/video/queue/play_queue.dart';
+import 'package:bilifast/video/queue/queue_sheet.dart' show QueueBarRoom;
 import 'package:bilifast/video/video_page.dart';
 import 'package:bilifast/video/video_route.dart';
 import 'package:flutter/material.dart';
@@ -127,7 +132,7 @@ void main() {
       playback: playback,
       recents: await RecentStore.load(null, logger: logger),
       device: PlayerDevice(orientation: orientation, controls: NoDeviceControls()),
-      pageApi: FakePageApi(),
+      pageApi: FakePageApi()..commentList = [for (var i = 1; i <= 30; i++) _comment(300 + i)],
       loginGate: _Gate(),
     );
     nav = services.navigator;
@@ -257,9 +262,101 @@ void main() {
     await back(tester);
   });
 
+  /// The video's detail and 20 related videos in, so 简介 and 评论 have lists.
+  Future<void> filled(WidgetTester tester) async {
+    sessions.single
+      ..detail = _detail(controller.video!.aid)
+      ..related = [for (var i = 0; i < 20; i++) _card(i)]
+      ..changed();
+    await frames(tester, 20);
+  }
+
+  Future<void> fold(WidgetTester tester) async {
+    await tester.tap(find.byKey(const ValueKey('queue-sheet-fold')));
+    await frames(tester);
+    expect(bar, findsOneWidget);
+  }
+
+  Future<void> showTab(WidgetTester tester, String tab) async {
+    await tester.tap(find.byKey(ValueKey(tab)));
+    await frames(tester, 20);
+  }
+
+  const onIntro = Rect.fromLTRB(12, 874, 428, 922);
+
+  testWidgets('folded on 评论 the bar stands on the write bar, whose pill opens the composer; on 简介 it is 297\'s', (
+    tester,
+  ) async {
+    await open(tester, queue: folder());
+    await filled(tester);
+    await fold(tester);
+    expect(tester.getRect(bar), onIntro);
+
+    await showTab(tester, 'tab-comments');
+    final write = tester.getRect(find.byKey(const ValueKey('comment-bar')));
+    final lifted = tester.getRect(bar);
+    expect(lifted.bottom, moreOrLessEquals(write.top));
+    expect(write.top, moreOrLessEquals(956 - 34 - CommentWriteBar.raised));
+    expect((lifted.left, lifted.right, lifted.height), (12, 428, QueueTheme.barHeight));
+
+    await tester.tap(find.byKey(const ValueKey('comment-field')));
+    await frames(tester);
+    expect(find.byKey(const ValueKey('composer-sheet')), findsOneWidget);
+    expect(sheet, findsNothing, reason: 'the pill, not the bar');
+    await back(tester);
+    expect(find.byKey(const ValueKey('composer-sheet')), findsNothing);
+
+    // The bar rides the tabs' slide back to 简介 rather than jumping at its end.
+    await tester.tap(find.byKey(const ValueKey('tab-intro')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 120));
+    final between = tester.getRect(bar).bottom;
+    expect(between, greaterThan(lifted.bottom + 1));
+    expect(between, lessThan(onIntro.bottom - 1));
+    await frames(tester, 20);
+    expect(tester.getRect(bar), onIntro);
+    await back(tester);
+  });
+
+  testWidgets('folded, the last rows of 简介 and 评论 scroll clear of the bar; up, the lists keep no room for it', (
+    tester,
+  ) async {
+    await open(tester, queue: folder());
+    await filled(tester);
+    ScrollPosition list(Type tab) => tester
+        .state<ScrollableState>(find.descendant(of: find.byType(tab), matching: find.byType(Scrollable)).first)
+        .position;
+    Future<void> toEnd(Type tab) async {
+      for (var i = 0; i < 4; i++) {
+        list(tab).jumpTo(list(tab).maxScrollExtent);
+        await frames(tester, 4);
+      }
+    }
+
+    final introUp = list(IntroTab).maxScrollExtent;
+    await fold(tester);
+    expect(list(IntroTab).maxScrollExtent - introUp, moreOrLessEquals(QueueTheme.barRoom));
+    await toEnd(IntroTab);
+    final lastCard = find.byWidgetPredicate(
+      (widget) => switch (widget.key) {
+        ValueKey<(int, String)>(:final value) => value.$2 == 'BV1related19',
+        _ => false,
+      },
+    );
+    expect(tester.getRect(lastCard).bottom, lessThanOrEqualTo(tester.getRect(bar).top));
+
+    await showTab(tester, 'tab-comments');
+    await toEnd(CommentsTab);
+    final lastComment = find.byKey(const ValueKey(330));
+    expect(lastComment, findsOneWidget);
+    expect(tester.getRect(lastComment).bottom, lessThanOrEqualTo(tester.getRect(bar).top));
+    await back(tester);
+  });
+
   testWidgets('a page without a queue has no sheet', (tester) async {
     await open(tester);
     expect(find.byKey(const ValueKey('queue-sheet-layer')), findsNothing);
+    expect(tester.widget<QueueBarRoom>(find.byType(QueueBarRoom)).height, 0, reason: 'nor room for the bar');
     await back(tester);
     expect(find.byType(VideoPage), findsNothing);
   });
@@ -269,3 +366,53 @@ class _Gate implements LoginGate {
   @override
   Future<bool> request(BuildContext context) async => false;
 }
+
+VideoDetail _detail(int aid) => VideoDetail(
+  bvid: _bv,
+  aid: aid,
+  title: '测试视频',
+  cover: '',
+  pubdate: 0,
+  duration: 97,
+  desc: '',
+  descParts: const [],
+  copyright: 1,
+  owner: const VideoOwner(mid: 9, name: 'UP主', face: ''),
+  stat: const VideoStat(view: 0, danmaku: 0, reply: 30, favorite: 0, coin: 0, share: 0, like: 0),
+  pages: const [],
+  season: null,
+  staff: const [],
+  width: 1920,
+  height: 1080,
+  honor: null,
+  redirectURL: null,
+);
+
+VideoCard _card(int i) => VideoCard(
+  aid: 2,
+  bvid: 'BV1related$i',
+  cid: 3,
+  title: '相关视频',
+  cover: '',
+  duration: 60,
+  ownerMid: 4,
+  ownerName: 'UP',
+  views: 1,
+  danmaku: 1,
+  likes: 1,
+);
+
+Comment _comment(int rpid) => Comment(
+  rpid: rpid,
+  oid: 1,
+  mid: 2001,
+  root: 0,
+  parent: 0,
+  ctime: rpid,
+  likes: 10,
+  replyCount: 0,
+  member: CommentMember(mid: 2001, name: '测试用户$rpid', level: 5),
+  message: '第$rpid条评论',
+  runs: [TextRun('第$rpid条评论')],
+  previewReplies: const [],
+);

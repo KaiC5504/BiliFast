@@ -10893,6 +10893,10 @@ abstract final class QueueTheme {
   static const barTitleLead = 12.0;
   static const barCountText = 12.0;
 
+  /// What a tab's list keeps clear at its end while the bar is folded over it: the bar and a gap as its side insets
+  /// (ours; 297 shows no list's end).
+  static const barRoom = barHeight + barInset;
+
   /// The bar's moving bars (297): 2 pt, 4 apart, their ink 330 to 340 pt across and ending 1 below the count's baseline.
   static const barBarsPitch = 4.0;
   static const barBarsDrop = 5 / 3;

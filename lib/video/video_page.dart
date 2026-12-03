@@ -358,6 +358,11 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
   /// The 收藏夹 or 稍后再看's sheet under the small player, up or folded (296, 297).
   final _queueSheet = QueueSheetController();
 
+  /// 评论's write bar is there (comments the uploader hasn't closed), for the folded bar to stand on. Kept apart from
+  /// the model, which also notifies mid-build as 评论 first asks for its page.
+  final _writeBarShown = ValueNotifier(false);
+  late final _queueBarMoves = Listenable.merge([_tabs, _tabs.pager, _writeBarShown]);
+
   /// With the sheet up, the video's box in the room above it, followed every frame the sheet moves, and the screen it
   /// was worked out for.
   final _room = ValueNotifier<Rect?>(null);
@@ -1195,6 +1200,7 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
       _comments = comments;
       _setThreadOpen(false);
     });
+    _syncWriteBar();
     _listCount.value = null;
     final focus = _commentFocus;
     _commentFocus = null;
@@ -1219,6 +1225,7 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
     final open = _comments?.thread != null;
     if (open != _threadOpen && mounted) setState(() => _setThreadOpen(open));
     _syncListCount();
+    _syncWriteBar();
   }
 
   void _syncListCount() {
@@ -1504,6 +1511,18 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
 
   void _queueSheetMoved() {
     if (mounted) setState(() {});
+  }
+
+  /// The tabs' lists keep room at their ends while the bar is folded over them.
+  double get _queueBarRoom =>
+      _playback?.queue != null && !_pad && !_offline && !_queueSheet.isOpen ? QueueTheme.barRoom : 0;
+
+  /// The folded bar stands on 评论's write bar, as far as the tabs have slid to 评论.
+  double _queueBarLift() => _writeBarShown.value ? _tabs.position.clamp(0.0, 1.0) * CommentWriteBar.raised : 0;
+
+  void _syncWriteBar() {
+    final comments = _comments;
+    _writeBarShown.value = comments != null && comments.closedMessage == null;
   }
 
   void _toast(String message) {
@@ -2002,6 +2021,7 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
     _queueSheet
       ..removeListener(_queueSheetMoved)
       ..dispose();
+    _writeBarShown.dispose();
     _sheetEdge.dispose();
     _room.dispose();
     _sheetReplies.dispose();
@@ -2153,7 +2173,12 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
                   // Laid out as if the player were already the bar; each tab leaves the rest of the full height free.
                   // The offline list scrolls on its own, under the band, and never shrinks the player.
                   final pager = belowPlayer(
-                    _offline ? _offlineList() : CollapseReserve(collapse: _collapse, child: _pager(context)),
+                    _offline
+                        ? _offlineList()
+                        : CollapseReserve(
+                            collapse: _collapse,
+                            child: QueueBarRoom(height: _queueBarRoom, child: _pager(context)),
+                          ),
                   );
                   final tabRow = belowPlayer(_offline ? _offlineHeader() : _tabRow(context));
                   final sheetOver = layout == Presentation.vertical && _uploaderSheet.isOpen;
@@ -2379,6 +2404,8 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
                                     controller: _queueSheet,
                                     top: uprightBox,
                                     onPlay: (item) => _session?.playQueued(item),
+                                    barLift: _queueBarLift,
+                                    barLiftChanges: _queueBarMoves,
                                   ),
                                 ),
                               ),
