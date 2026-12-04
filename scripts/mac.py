@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build on a Mac over SSH (the `mac` host in ~/.ssh/config) and run the result on an iPhone or a simulator.
 
-    python scripts/mac.py phone                     # build HEAD, install on the iPhone over Wi-Fi
+    python scripts/mac.py phone [--build N]         # build HEAD, install on the iPhone over Wi-Fi
     python scripts/mac.py sim [--pad] [--wait 8] [--name shot] [--dark] [--glass]
                                                     # build HEAD for the simulator, launch it, screenshot
     python scripts/mac.py stop                      # shut the simulators down
@@ -58,8 +58,9 @@ git log --oneline -1
 """
 
 PHONE = r"""
-# A build number from the clock (yymmddHHMM), so the phone shows which install it runs.
-build=$(date +%y%m%d%H%M)
+# A build number from the clock (yymmddHHMM), so the phone shows which install it runs; a release's own number when
+# the phone is given that release (--build).
+build={build}
 if ! nice -n 10 flutter build ios --release --no-codesign --build-number="$build" --dart-define=DEV_INSTALL=true \
     > "$LOGS/build.log" 2>&1; then
   # pipefail would end the script here, silently, when nothing matches.
@@ -198,7 +199,8 @@ def on_mac(script: str, kind: str = "build") -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("phone")
+    phone = commands.add_parser("phone")
+    phone.add_argument("--build", type=int, metavar="N", help="a release's build number, in place of the clock's")
     sim = commands.add_parser("sim")
     sim.add_argument("--pad", action="store_true", help="the iPad simulator instead of the iPhone's")
     sim.add_argument("--wait", type=int, default=8, help="seconds between launch and the screenshot")
@@ -219,7 +221,8 @@ def main() -> None:
         on_mac("true", "sim")
     push_head()
     if args.command == "phone":
-        on_mac(PREPARE + PHONE)
+        build = str(args.build) if args.build else "$(date +%y%m%d%H%M)"
+        on_mac(PREPARE + PHONE.replace("{build}", build))
         return
     if args.command == "drive":
         exports = []

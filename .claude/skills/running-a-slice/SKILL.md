@@ -213,7 +213,9 @@ Fix small findings directly.
 5. Track the run with one background command, `gh run watch <id> --interval 15 --exit-status`: it ends when the run
    does, so the result arrives within seconds. Then `python scripts/testflight.py status` once; on a failure,
    `gh run view <id> --log-failed` at once. One watch at a time, never the default 3 s interval (that, on many runs
-   at once, tripped the rate limit), no fixed sleep, and nothing else polls.
+   at once, tripped the rate limit), no fixed sleep, and nothing else polls. Once the release is out, put it on
+   KaiC's phone under its own number, every release (KaiC, 2026-12-05): `python scripts/mac.py phone --build <n>` on
+   the released commit, so the phone shows the version others have and no longer a dev build's clock number.
 6. Once the slice is merged (held or shipped), remove its worktrees and branches (each agent leaves a worktree of ~200 MB):
    `git worktree remove -f -f` each one under `.claude/worktrees/`, `git worktree prune`, then `git branch -D` every
    `worktree-agent-*` branch. Check first that each branch is merged into main (`git branch --no-merged main`); one
