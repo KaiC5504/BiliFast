@@ -138,6 +138,8 @@ final class NativePlayer {
   private var wantsPlay = false
   /// A stall [recoverStall] caught: reported as buffering, not paused, until it plays or the user acts.
   private var stallResuming = false
+  /// The item's stall notice came while it still played: the stop after it is the stall's.
+  private var stallNoticed = false
   private var ended = false
   private var failed = false
   /// The current item reached playing; a format failure after that is not a refusal at load.
@@ -202,6 +204,7 @@ final class NativePlayer {
     pendingSeeks = 0
     wantsPlay = autoplay
     stallResuming = false
+    stallNoticed = false
     reportedDuration = nil
     reportedSize = nil
     reportedRanges = nil
@@ -322,6 +325,7 @@ final class NativePlayer {
     pendingSeeks = 0
     wantsPlay = false
     stallResuming = false
+    stallNoticed = false
     // Detached first, so the pause doesn't report a status for the item being dropped.
     detachItem()
     player.pause()
@@ -355,6 +359,7 @@ final class NativePlayer {
     }
     wantsPlay = false
     stallResuming = false
+    stallNoticed = false
     player.pause()
     waitOutStalls()
     updateStatus()
@@ -372,6 +377,7 @@ final class NativePlayer {
     ended = false
     starting = true
     stallResuming = false
+    stallNoticed = false
     pendingSeeks += 1
     let current = generation
     let target = CMTime(seconds: max(0, seconds), preferredTimescale: 600)
@@ -470,6 +476,7 @@ final class NativePlayer {
     pendingSeeks = 0
     wantsPlay = false
     stallResuming = false
+    stallNoticed = false
     PlayerTeardown.step("observers off") {
       unobservePlayer()
       detachItem()
@@ -720,7 +727,10 @@ final class NativePlayer {
       } else {
         switch player.timeControlStatus {
         case .playing: next = .playing
-        case .waitingToPlayAtSpecifiedRate: next = .buffering
+        case .waitingToPlayAtSpecifiedRate:
+          // Waiting again, a later stop is iOS's (an interruption, the background, PiP), not the stall's.
+          stallResuming = false
+          next = .buffering
         case .paused: next = stallResuming ? .buffering : .paused
         @unknown default: next = .paused
         }
@@ -1101,11 +1111,23 @@ final class NativePlayer {
   /// as buffering meanwhile.
   private func recoverStall(notified: Bool) {
     guard !player.automaticallyWaitsToMinimizeStalling, wantsPlay, pendingSeeks == 0, !ended, !failed,
-          let item, player.currentItem === item, item.status == .readyToPlay,
-          player.timeControlStatus == .paused, notified || item.isPlaybackBufferEmpty else { return }
+          let item, player.currentItem === item, item.status == .readyToPlay else { return }
+    if notified, player.timeControlStatus != .paused {
+      stallNoticed = true
+      return
+    }
+    let now = item.currentTime().seconds
+    let duration = item.duration.seconds
+    // The end of the item stops it with the buffer empty too; didPlayToEndTime says so after.
+    if duration.isFinite, now >= duration - 0.5 { return }
+    guard player.timeControlStatus == .paused, notified || stallNoticed || item.isPlaybackBufferEmpty else { return }
+    let by = notified ? "notice" : stallNoticed ? "notice before" : "empty"
+    stallNoticed = false
     waitOutStalls()
     stallResuming = true
-    log("stall caught", ["at": item.currentTime().seconds, "by": notified ? "notice" : "empty"])
+    // Resumes by startIfBuffered's rule, not AVPlayer's own longer wait.
+    starting = true
+    log("stall caught", ["at": now, "by": by])
     player.play()
     updateStatus()
   }

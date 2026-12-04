@@ -497,7 +497,7 @@ class PlaybackController extends ChangeNotifier {
   /// The rate the item in the player runs at for [rate]: [playlistMaxRate] while a file-needing player still holds
   /// the playlists (until the file is ready, for good when it can't be made, or while a stream over [fileDecodeMax]
   /// plays until its step to the cap switches), [rate] otherwise. Holding to 2× and letting go come back to this.
-  double get playerRate => _heldRate ?? (_fileWanted && !_onFile ? playlistMaxRate : _wantedRate);
+  double get playerRate => _fileWanted && !_onFile ? playlistMaxRate : _wantedRate;
 
   bool get _fileWanted => _wantsFile(_wantedRate);
 
@@ -588,10 +588,6 @@ class PlaybackController extends ChangeNotifier {
   /// a pick then queues from it at once.
   static const readiedKeepSeconds = 60.0;
 
-  /// Back under the cap on the capped file, the longest the file plays on at its rate for the step to take the new rate
-  /// over ([_holdRateForStep]).
-  static const heldRateMax = Duration(seconds: 4);
-
   /// A switch through [BiliPlayer.queue] is asked for this much wall time ahead of the playhead, so the player can
   /// ready the other item before it goes over to it.
   static const handOverLeadSeconds = 1.0;
@@ -641,11 +637,6 @@ class PlaybackController extends ChangeNotifier {
 
   /// The page's held finger: this rate plays over [playerRate] until let go ([speedUp]).
   double? _speedUp;
-
-  /// The rate the capped file plays on at until the step back over the cap takes the new one over; null when none is
-  /// held ([_holdRateForStep]).
-  double? _heldRate;
-  Timer? _heldRateTimer;
 
   /// The quality the cap holds the current choice down from, and the one it took; null while it holds nothing down.
   ({int from, int to})? _cap;
@@ -749,7 +740,6 @@ class PlaybackController extends ChangeNotifier {
       _fellBackFast(why);
     }
     if (_switchDue && !_canQueue) return _switchItem();
-    _holdRateForStep();
     final put = playerRate;
     await _orRestore(() => player.setRate(put), () {
       if (_wantedRate == rate) _wantedRate = old;
@@ -758,52 +748,19 @@ class PlaybackController extends ChangeNotifier {
     });
     _putRate = put;
     _followFast();
-    if (_step == null) _releaseRate();
     // Its wait for the playhead follows the new rate.
     if (_step case final step? when step.wait != null) _waitFor(step);
   }
 
   /// The page's held finger plays [rate] over [playerRate] until null; the page puts it on the player. A switch the
-  /// player hands over meanwhile starts its item at it and keeps it; one queued before the finger, still more than
-  /// [handOverLeadSeconds] away, is queued again at the same second with it.
-  void speedUp(double? rate) {
-    if (rate == _speedUp) return;
-    _speedUp = rate;
-    final queued = _queued;
-    if (queued == null || queued.at - currentSeconds <= handOverLeadSeconds * (rate ?? playerRate)) return;
-    _queueOn(queued.source, kind: queued.kind, at: queued.at, toFile: queued.toFile, step: queued.step);
-  }
+  /// player hands over starts its item at it and keeps it; one queued before the finger takes it at its commit, since
+  /// queued again it would lose the player already readied.
+  void speedUp(double? rate) => _speedUp = rate;
 
   /// A step the rate no longer wants is dropped: the rate crossed back before its switch.
   void _keepStep() {
     final step = _step;
     if (step != null && step.way != _capWay) _dropStep('rate');
-  }
-
-  /// Back under the cap on the capped file where the player hands over, the file plays on at its rate until the step
-  /// to the stream the cap held down takes over at the new rate: speed and picture change in one switch, not a rate
-  /// change on the file and a switch seconds later. At most [heldRateMax], then the rate goes on alone.
-  void _holdRateForStep() {
-    if (!(_canQueue && _onFile && !_fileWanted && _capWay == _CapWay.down)) return _releaseRate(put: false);
-    if (_heldRate != null) return;
-    _heldRate = _putRate;
-    _heldRateTimer = _startTimer(heldRateMax, () {
-      _heldRateTimer = null;
-      _releaseRate();
-    });
-  }
-
-  /// The rate held for a step goes on the player, unless [put] is false (the caller puts it).
-  void _releaseRate({bool put = true}) {
-    if (_heldRate == null) return;
-    _heldRate = null;
-    _heldRateTimer?.cancel();
-    _heldRateTimer = null;
-    if (!put || _disposed) return;
-    final rate = playerRate;
-    _putRate = rate;
-    _quietly(() => player.setRate(_speedUp ?? rate), 'rate');
-    if (_step case final step? when step.wait != null) _waitFor(step);
   }
 
   /// A step the part needs and has none under way (the last one was dropped) starts again: called from a user's pick,
@@ -2667,9 +2624,6 @@ class PlaybackController extends ChangeNotifier {
   int _commitStep(_CapStep step) {
     _step = null;
     step.wait?.cancel();
-    _heldRate = null;
-    _heldRateTimer?.cancel();
-    _heldRateTimer = null;
     final source = step.source!;
     final previous = _token;
     final current = _advance();
@@ -2703,7 +2657,6 @@ class PlaybackController extends ChangeNotifier {
     _step = null;
     step.dropped = true;
     step.wait?.cancel();
-    _releaseRate();
     if (identical(_queued?.step, step)) _cancelQueue(why);
     final awaitingCancel = _cancelled.values.any((queued) => identical(queued.step, step));
     if (step.source case final source? when !awaitingCancel) {
@@ -3480,7 +3433,6 @@ class PlaybackController extends ChangeNotifier {
     _teardownPlayback();
     _dropWarm('closed');
     _detailRetry?.cancel();
-    _heldRateTimer?.cancel();
     unawaited(_playerEvents.cancel());
     unawaited(_engineStats.cancel());
     unawaited(_engineFatals.cancel());

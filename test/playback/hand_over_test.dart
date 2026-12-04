@@ -185,12 +185,11 @@ void main() {
       player.calls.clear();
       await controller.setRate(1.0);
       await settle();
-      expect(player.calls, ['rate 3.0', queueMaster('tok3', 54.5)],
-          reason: 'the file plays on at 3.0 until 4K takes over at 1.0: 2.5 s of the playhead at 3.0');
-      expect(controller.playerRate, 3.0);
-      expect(controller.rate, 1.0);
+      expect(player.calls, ['rate 1.0', queueMaster('tok3', 49.5)],
+          reason: 'the speed at once on the file, 4K 2.5 s of the playhead later');
+      expect(controller.playerRate, 1.0);
       expect(player.queued!.rate, 1.0);
-      handOver(54.5);
+      handOver(49.5);
       expect(controller.playing!.quality, 120);
       expect(engine.released, ['tok1', 'tok2']);
       expect(player.calls.last, 'rate 1.0');
@@ -493,74 +492,6 @@ void main() {
       expect(preparedQualities(), [120, 116]);
       expect(engine.fastAsked, ['tok2']);
     });
-
-    group('back under the cap, the file holds its rate for the step', () {
-      Future<PlaybackController> capped() async {
-        final controller = await stepQueued();
-        handOver(47);
-        player.calls.clear();
-        return controller;
-      }
-
-      test('a step not ready in 4 s: the new rate goes on the file alone, the step goes on', () async {
-        final controller = await capped();
-        engine.primeGates['tok3'] = Completer<void>();
-        await controller.setRate(1.0);
-        await settle();
-        expect(player.calls, ['rate 3.0']);
-        expect(controller.playerRate, 3.0);
-        timers.active.singleWhere((timer) => timer.delay == PlaybackController.heldRateMax).fire();
-        expect(player.calls, ['rate 3.0', 'rate 1.0']);
-        expect(controller.playerRate, 1.0);
-        engine.primeGates['tok3']!.complete();
-        await settle();
-        expect(player.calls.last, queueMaster('tok3', 54.5));
-        expect(player.queued!.rate, 1.0);
-      });
-
-      test('a seek lets the rate go at once, and the step starts again from the new second', () async {
-        final controller = await capped();
-        engine.primeGates['tok3'] = Completer<void>();
-        await controller.setRate(1.0);
-        await settle();
-        controller.userSeeked(100);
-        await settle();
-        expect(player.calls, ['rate 3.0', 'rate 1.0', queueMaster('tok4', 102.5)]);
-        expect(controller.playerRate, 1.0);
-        expect(engine.prepared.last.startSeconds, 102.5);
-        expect(timers.active.where((timer) => timer.delay == PlaybackController.heldRateMax), isEmpty);
-      });
-
-      test('3.0X again before the step: dropped, the file plays on at 3.0', () async {
-        final controller = await capped();
-        engine.primeGates['tok3'] = Completer<void>();
-        await controller.setRate(1.0);
-        await settle();
-        await controller.setRate(3.0);
-        await settle();
-        expect(controller.playerRate, 3.0);
-        expect(engine.released, contains('tok3'));
-        expect(timers.active.where((timer) => timer.delay == PlaybackController.heldRateMax), isEmpty);
-      });
-
-      test('a step that fails puts the new rate on the file', () async {
-        final controller = await capped();
-        engine.prepareErrors.add(const PlaybackError(PlaybackErrorKind.noSource));
-        await controller.setRate(1.0);
-        await settle();
-        expect(player.calls, ['rate 3.0', 'rate 1.0']);
-        expect(controller.playerRate, 1.0);
-        expect(controller.playing!.quality, 116);
-      });
-
-      test('paused: no hold, the rate goes on at once', () async {
-        final controller = await capped();
-        paused();
-        await controller.setRate(1.0);
-        await settle();
-        expect(player.calls.first, 'rate 1.0');
-      });
-    });
   });
 
   group('a held 2.0X through a switch', () {
@@ -580,16 +511,16 @@ void main() {
       controller.speedUp(null);
     });
 
-    test('a step queued under the finger: its item starts at 2.0 and the commit keeps 2.0', () async {
+    test('a finger down after the queue: the queue and its readied player stay, the commit puts 2.0', () async {
       final controller = await stepQueued();
       handOver(47);
       await controller.setRate(1.0);
       await settle();
-      expect(player.queued!.rate, 1.0);
+      final id = player.queued!.id;
       controller.speedUp(2.0);
-      expect(player.queued!.rate, 2.0, reason: 'queued again at the same second, more than 1 s away');
-      expect(player.queued!.at, 54.5);
-      handOver(54.5);
+      expect(player.queued!.id, id);
+      expect(player.calls, isNot(contains('cancelQueue')));
+      handOver(49.5);
       expect(player.calls.last, 'rate 2.0');
       expect(controller.playerRate, 1.0);
       controller.speedUp(null);

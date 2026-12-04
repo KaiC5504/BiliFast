@@ -33,7 +33,6 @@ enum PlaybackErrorKind {
   final String userMessage;
 }
 
-/// Port of PlaybackBuilder.swift's `PlaybackError`.
 /// [error]'s text for a log line or a report: the engine's own errors in full, anything else by its type alone, since
 /// a transport's text can carry the signed URL (cupertino_http's does).
 String loggableError(Object error) => switch (error) {
@@ -41,6 +40,7 @@ String loggableError(Object error) => switch (error) {
   _ => '${error.runtimeType}',
 };
 
+/// Port of PlaybackBuilder.swift's `PlaybackError`.
 final class PlaybackError implements Exception {
   const PlaybackError(this.kind, [this.detail]);
 

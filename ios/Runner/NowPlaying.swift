@@ -183,9 +183,10 @@ enum NowPlaying {
     }
 
     private func rebind(to newPlayer: AVPlayer) {
+      // Another player's session may be the one iOS shows: the new session takes over only from an active one, the
+      // one a rebind just before this is still retiring included.
+      let wasActive = isActive
       retireOld()
-      // Another player's session may be the one iOS shows: the new session takes over only from an active one.
-      let wasActive = session.isActive
       session.delegate = nil
       retiring = (session: session, targets: targets)
       targets = []
