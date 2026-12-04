@@ -41,18 +41,26 @@ final class FakePlayer implements BiliPlayer {
   @override
   Future<void> unload() async => _record('unload');
 
-  /// The last [queue]'s source and second; a test emits [HandedOver] or [QueueDropped] for it.
-  ({PlayerSource source, double at})? queued;
+  /// The last [queue]'s source, second and id; a test emits [HandedOver] or [QueueDropped] for it.
+  ({PlayerSource source, double at, int id})? queued;
+
+  /// What the next [cancelQueue] answers: true when the queued item had already taken over.
+  bool cancelAdopts = false;
 
   @override
-  Future<void> queue(PlayerSource source, {required double at}) async {
+  Future<void> queue(PlayerSource source, {required double at, required int id}) async {
     _record('queue ${source.master} at $at');
-    queued = (source: source, at: at);
-    if (!capabilities.handOver) emit(const QueueDropped('unsupported'));
+    queued = (source: source, at: at, id: id);
+    if (!capabilities.handOver) emit(QueueDropped(id, 'unsupported'));
   }
 
   @override
-  Future<void> cancelQueue() async => _record('cancelQueue');
+  Future<bool> cancelQueue() async {
+    _record('cancelQueue');
+    final adopted = cancelAdopts;
+    cancelAdopts = false;
+    return adopted;
+  }
 
   @override
   Future<void> play() async => _record('play');

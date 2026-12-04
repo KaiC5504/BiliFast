@@ -111,19 +111,21 @@ final class SizeChanged extends PlayerEvent {
   final int height;
 }
 
-/// The item [BiliPlayer.queue] readied took over at [seconds]; from here every event is its own. [gapMs] is how long
-/// the picture stood still across the hand-over, as the player measured it.
+/// Queue [id]'s item took over; from here every event is its own. [seconds] is its playhead as the event left the
+/// player; [gapMs] is how long the picture stood still across the hand-over (-1 when it couldn't be measured).
 final class HandedOver extends PlayerEvent {
-  const HandedOver({required this.seconds, required this.gapMs});
+  const HandedOver({required this.id, required this.seconds, required this.gapMs});
 
+  final int id;
   final double seconds;
   final double gapMs;
 }
 
-/// The item [BiliPlayer.queue] readied won't take over, for [why]; the item playing plays on.
+/// Queue [id]'s item won't take over, for [why]; the item playing plays on.
 final class QueueDropped extends PlayerEvent {
-  const QueueDropped(this.why);
+  const QueueDropped(this.id, this.why);
 
+  final int id;
   final String why;
 }
 
@@ -235,12 +237,15 @@ abstract interface class BiliPlayer {
 
   /// Readies [source] at [at] behind the item playing, which plays on and keeps sending its events; when its playhead
   /// reaches [at] the player goes over to [source] without the picture or the sound stopping and emits [HandedOver],
-  /// or emits [QueueDropped] when it can't (the caller then [load]s). [load], [unload], [seek] and [cancelQueue] drop a
-  /// queued item without an event. Where [PlayerCapabilities.handOver] is false it emits `QueueDropped('unsupported')`.
+  /// or emits [QueueDropped] when it can't (the caller then [load]s); both carry [id], so an answer for an older queue
+  /// is told apart. [load], [unload] and [cancelQueue] drop a queued item without an event; a [seek] in flight holds
+  /// it until the seek lands. Where [PlayerCapabilities.handOver] is false it emits `QueueDropped(id, 'unsupported')`.
   /// [PlayerSource.startSeconds] and [PlayerSource.holdFrame] are not used.
-  Future<void> queue(PlayerSource source, {required double at});
+  Future<void> queue(PlayerSource source, {required double at, required int id});
 
-  Future<void> cancelQueue();
+  /// Drops the queued item; true when it had already taken over (its [HandedOver] sent or on its way), so the caller
+  /// adopts it rather than going on as if the old item played.
+  Future<bool> cancelQueue();
 
   /// Drops the loaded item, so nothing more is buffered or decoded for it; the next [load] plays as usual.
   Future<void> unload();

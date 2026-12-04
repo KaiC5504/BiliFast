@@ -80,9 +80,10 @@ void main() {
           holdFrame: true,
         ),
         at: 42.5,
+        id: 3,
       );
-      await player.cancelQueue();
-      expect(host.calls.skip(1), ['queue 7 http://127.0.0.1:8080/tok/fast.mp4 42.5', 'cancel queue 7']);
+      expect(await player.cancelQueue(), isFalse);
+      expect(host.calls.skip(1), ['queue 7 http://127.0.0.1:8080/tok/fast.mp4 42.5 #3', 'cancel queue 7']);
       expect(host.headers, {'User-Agent': 'Safari'});
     });
 
@@ -276,11 +277,11 @@ void main() {
     });
 
     test('a hand-over and a dropped queue reach the caller, even while a load runs', () async {
-      await hub.onHandedOver(7, 42.5, 16.7);
+      await hub.onHandedOver(7, 1, 42.5, 16.7);
       host.holdLoad = Completer<void>();
       final loading = player.load(PlayerSource(master: Uri.parse('http://127.0.0.1:1/t/master.m3u8')));
-      await hub.onQueueDropped(7, 'notReady');
-      await hub.onHandedOver(7, 50, 8.3);
+      await hub.onQueueDropped(7, 2, 'notReady');
+      await hub.onHandedOver(7, 3, 50, 8.3);
       host.holdLoad!.complete();
       await loading;
       await settle();

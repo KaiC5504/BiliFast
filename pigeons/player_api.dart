@@ -66,11 +66,13 @@ abstract class PlayerHostApi {
 
   /// Readies [url] at [atSeconds] behind the item playing, which plays on; when its playhead reaches [atSeconds] the
   /// player goes over to the new item without the picture or the sound stopping (`onHandedOver`), or says why it
-  /// can't (`onQueueDropped`), and the caller loads instead. A load, unload, seek or [cancelQueue] before then drops
-  /// it without a word.
-  void queue(int playerId, String url, Map<String, String> headers, double atSeconds);
+  /// can't (`onQueueDropped`), and the caller loads instead. Both events carry [queueId]. A load, unload or
+  /// [cancelQueue] before then drops it without a word; a seek in flight holds it until the seek lands.
+  void queue(int playerId, String url, Map<String, String> headers, double atSeconds, int queueId);
 
-  void cancelQueue(int playerId);
+  /// Drops the queued item, if any; true when it had already taken over, so the caller adopts it (its `onHandedOver`
+  /// is sent or on its way).
+  bool cancelQueue(int playerId);
 
   void play(int playerId);
 
@@ -163,11 +165,13 @@ abstract class PlayerEventApi {
   @asyncCallback
   void onLog(int playerId, String kind, Map<String, Object?> fields);
 
-  /// The queued item took over at [seconds]; [gapMs] is how long the picture stood still across the hand-over.
+  /// Queue [queueId]'s item took over; [seconds] is the new item's playhead as this is sent, [gapMs] how long the
+  /// picture stood still across the hand-over (-1 when it couldn't be measured).
   @asyncCallback
-  void onHandedOver(int playerId, double seconds, double gapMs);
+  void onHandedOver(int playerId, int queueId, double seconds, double gapMs);
 
-  /// The queued item won't take over: [why] names the reason (`unsupported`, `paused`, `pip`, `end`, `failed`, ...).
+  /// Queue [queueId]'s item won't take over: [why] names the reason (`unsupported`, `paused`, `pip`, `end`, `failed`,
+  /// ...).
   @asyncCallback
-  void onQueueDropped(int playerId, String why);
+  void onQueueDropped(int playerId, int queueId, String why);
 }

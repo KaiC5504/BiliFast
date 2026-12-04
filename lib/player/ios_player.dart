@@ -82,15 +82,15 @@ final class IosPlayer implements BiliPlayer {
   }
 
   @override
-  Future<void> queue(PlayerSource source, {required double at}) async {
+  Future<void> queue(PlayerSource source, {required double at, required int id}) async {
     _check();
-    await _host.queue(nativeId, source.master.toString(), source.headers, at);
+    await _host.queue(nativeId, source.master.toString(), source.headers, at, id);
   }
 
   @override
-  Future<void> cancelQueue() async {
+  Future<bool> cancelQueue() async {
     _check();
-    await _host.cancelQueue(nativeId);
+    return _host.cancelQueue(nativeId);
   }
 
   @override

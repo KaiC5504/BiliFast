@@ -402,16 +402,16 @@ class PlayerHostApi {
 
   /// Readies [url] at [atSeconds] behind the item playing, which plays on; when its playhead reaches [atSeconds] the
   /// player goes over to the new item without the picture or the sound stopping (`onHandedOver`), or says why it
-  /// can't (`onQueueDropped`), and the caller loads instead. A load, unload, seek or [cancelQueue] before then drops
-  /// it without a word.
-  Future<void> queue(int playerId, String url, Map<String, String> headers, double atSeconds) async {
+  /// can't (`onQueueDropped`), and the caller loads instead. Both events carry [queueId]. A load, unload or
+  /// [cancelQueue] before then drops it without a word; a seek in flight holds it until the seek lands.
+  Future<void> queue(int playerId, String url, Map<String, String> headers, double atSeconds, int queueId) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.bilifast.PlayerHostApi.queue$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
       binaryMessenger: pigeonVar_binaryMessenger,
     );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[playerId, url, headers, atSeconds]);
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[playerId, url, headers, atSeconds, queueId]);
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
 
     _extractReplyValueOrThrow(
@@ -422,7 +422,9 @@ class PlayerHostApi {
     ;
   }
 
-  Future<void> cancelQueue(int playerId) async {
+  /// Drops the queued item, if any; true when it had already taken over, so the caller adopts it (its `onHandedOver`
+  /// is sent or on its way).
+  Future<bool> cancelQueue(int playerId) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.bilifast.PlayerHostApi.cancelQueue$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
@@ -432,12 +434,13 @@ class PlayerHostApi {
     final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[playerId]);
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
 
-    _extractReplyValueOrThrow(
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
         pigeonVar_replyList,
         pigeonVar_channelName,
-        isNullValid: true,
+        isNullValid: false,
     )
     ;
+    return pigeonVar_replyValue! as bool;
   }
 
   Future<void> play(int playerId) async {
@@ -792,11 +795,13 @@ abstract class PlayerEventApi {
   /// Access-log and error-log entries and other player diagnostics for DevLog's `player` category.
   Future<void> onLog(int playerId, String kind, Map<String, Object?> fields);
 
-  /// The queued item took over at [seconds]; [gapMs] is how long the picture stood still across the hand-over.
-  Future<void> onHandedOver(int playerId, double seconds, double gapMs);
+  /// Queue [queueId]'s item took over; [seconds] is the new item's playhead as this is sent, [gapMs] how long the
+  /// picture stood still across the hand-over (-1 when it couldn't be measured).
+  Future<void> onHandedOver(int playerId, int queueId, double seconds, double gapMs);
 
-  /// The queued item won't take over: [why] names the reason (`unsupported`, `paused`, `pip`, `end`, `failed`, ...).
-  Future<void> onQueueDropped(int playerId, String why);
+  /// Queue [queueId]'s item won't take over: [why] names the reason (`unsupported`, `paused`, `pip`, `end`, `failed`,
+  /// ...).
+  Future<void> onQueueDropped(int playerId, int queueId, String why);
 
   static void setUp(PlayerEventApi? api, {
     BinaryMessenger? binaryMessenger, 
@@ -1085,10 +1090,11 @@ abstract class PlayerEventApi {
         pigeonVar_channel.setMessageHandler((Object? message) async {
           final List<Object?> args = message! as List<Object?>;
           final int arg_playerId = args[0]! as int;
-          final double arg_seconds = args[1]! as double;
-          final double arg_gapMs = args[2]! as double;
+          final int arg_queueId = args[1]! as int;
+          final double arg_seconds = args[2]! as double;
+          final double arg_gapMs = args[3]! as double;
           try {
-            await api.onHandedOver(arg_playerId, arg_seconds, arg_gapMs);
+            await api.onHandedOver(arg_playerId, arg_queueId, arg_seconds, arg_gapMs);
             return wrapResponse(empty: true);
           } on PlatformException catch (e) {
             return wrapResponse(error: e);
@@ -1108,9 +1114,10 @@ abstract class PlayerEventApi {
         pigeonVar_channel.setMessageHandler((Object? message) async {
           final List<Object?> args = message! as List<Object?>;
           final int arg_playerId = args[0]! as int;
-          final String arg_why = args[1]! as String;
+          final int arg_queueId = args[1]! as int;
+          final String arg_why = args[2]! as String;
           try {
-            await api.onQueueDropped(arg_playerId, arg_why);
+            await api.onQueueDropped(arg_playerId, arg_queueId, arg_why);
             return wrapResponse(empty: true);
           } on PlatformException catch (e) {
             return wrapResponse(error: e);

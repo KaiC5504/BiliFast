@@ -152,13 +152,16 @@ final class WindowsPlayer implements BiliPlayer {
   }
 
   @override
-  Future<void> queue(PlayerSource source, {required double at}) async {
+  Future<void> queue(PlayerSource source, {required double at, required int id}) async {
     _check();
-    _events.add(const QueueDropped('unsupported'));
+    _events.add(QueueDropped(id, 'unsupported'));
   }
 
   @override
-  Future<void> cancelQueue() async => _check();
+  Future<bool> cancelQueue() async {
+    _check();
+    return false;
+  }
 
   @override
   Future<void> unload() async {

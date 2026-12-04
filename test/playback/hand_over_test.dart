@@ -104,7 +104,8 @@ void main() {
 
   void paused() => player.emit(const StatusChanged(PlayerStatus.paused));
 
-  void handOver(double seconds, {double gapMs = 0}) => player.emit(HandedOver(seconds: seconds, gapMs: gapMs));
+  void handOver(double seconds, {double gapMs = 0}) =>
+      player.emit(HandedOver(id: player.queued?.id ?? 0, seconds: seconds, gapMs: gapMs));
 
   List<int> preparedQualities() => [for (final request in engine.prepared) request.choice.video.id];
 
@@ -213,7 +214,7 @@ void main() {
       final controller = await playingAt();
       await controller.setRate(3.0);
       await settle();
-      player.emit(const QueueDropped('late'));
+      player.emit(QueueDropped(player.queued!.id, 'late'));
       await settle();
       expect(player.loaded!.master, FakeEngine.fastOf('tok1'));
       expect(player.loaded!.holdFrame, isTrue);
@@ -227,7 +228,7 @@ void main() {
 
     test('a dropped step queue: the held load at its second', () async {
       final controller = await stepQueued();
-      player.emit(const QueueDropped('unsupported'));
+      player.emit(QueueDropped(player.queued!.id, 'unsupported'));
       await settle();
       expect(player.sources, hasLength(1));
       expect(stepTimer()!.delay, const Duration(seconds: 4));

@@ -399,10 +399,12 @@ protocol PlayerHostApi {
   func unload(playerId: Int64) throws
   /// Readies [url] at [atSeconds] behind the item playing, which plays on; when its playhead reaches [atSeconds] the
   /// player goes over to the new item without the picture or the sound stopping (`onHandedOver`), or says why it
-  /// can't (`onQueueDropped`), and the caller loads instead. A load, unload, seek or [cancelQueue] before then drops
-  /// it without a word.
-  func queue(playerId: Int64, url: String, headers: [String: String], atSeconds: Double) throws
-  func cancelQueue(playerId: Int64) throws
+  /// can't (`onQueueDropped`), and the caller loads instead. Both events carry [queueId]. A load, unload or
+  /// [cancelQueue] before then drops it without a word; a seek in flight holds it until the seek lands.
+  func queue(playerId: Int64, url: String, headers: [String: String], atSeconds: Double, queueId: Int64) throws
+  /// Drops the queued item, if any; true when it had already taken over, so the caller adopts it (its `onHandedOver`
+  /// is sent or on its way).
+  func cancelQueue(playerId: Int64) throws -> Bool
   func play(playerId: Int64) throws
   func pause(playerId: Int64) throws
   func seek(playerId: Int64, seconds: Double, precise: Bool) throws
@@ -505,8 +507,8 @@ class PlayerHostApiSetup {
     }
     /// Readies [url] at [atSeconds] behind the item playing, which plays on; when its playhead reaches [atSeconds] the
     /// player goes over to the new item without the picture or the sound stopping (`onHandedOver`), or says why it
-    /// can't (`onQueueDropped`), and the caller loads instead. A load, unload, seek or [cancelQueue] before then drops
-    /// it without a word.
+    /// can't (`onQueueDropped`), and the caller loads instead. Both events carry [queueId]. A load, unload or
+    /// [cancelQueue] before then drops it without a word; a seek in flight holds it until the seek lands.
     let queueChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.bilifast.PlayerHostApi.queue\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {
       queueChannel.setMessageHandler { message, reply in
@@ -515,8 +517,9 @@ class PlayerHostApiSetup {
         let urlArg = args[1] as! String
         let headersArg = args[2] as! [String: String]
         let atSecondsArg = args[3] as! Double
+        let queueIdArg = args[4] as! Int64
         do {
-          try api.queue(playerId: playerIdArg, url: urlArg, headers: headersArg, atSeconds: atSecondsArg)
+          try api.queue(playerId: playerIdArg, url: urlArg, headers: headersArg, atSeconds: atSecondsArg, queueId: queueIdArg)
           reply(wrapResult(nil))
         } catch {
           reply(wrapError(error))
@@ -525,14 +528,16 @@ class PlayerHostApiSetup {
     } else {
       queueChannel.setMessageHandler(nil)
     }
+    /// Drops the queued item, if any; true when it had already taken over, so the caller adopts it (its `onHandedOver`
+    /// is sent or on its way).
     let cancelQueueChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.bilifast.PlayerHostApi.cancelQueue\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {
       cancelQueueChannel.setMessageHandler { message, reply in
         let args = message as! [Any?]
         let playerIdArg = args[0] as! Int64
         do {
-          try api.cancelQueue(playerId: playerIdArg)
-          reply(wrapResult(nil))
+          let result = try api.cancelQueue(playerId: playerIdArg)
+          reply(wrapResult(result))
         } catch {
           reply(wrapError(error))
         }
@@ -843,10 +848,12 @@ protocol PlayerEventApiProtocol {
   func onInterruption(playerId playerIdArg: Int64, began beganArg: Bool, shouldResume shouldResumeArg: Bool, completion: @escaping (Result<Void, PlayerApiError>) -> Void)
   /// Access-log and error-log entries and other player diagnostics for DevLog's `player` category.
   func onLog(playerId playerIdArg: Int64, kind kindArg: String, fields fieldsArg: [String: Any?], completion: @escaping (Result<Void, PlayerApiError>) -> Void)
-  /// The queued item took over at [seconds]; [gapMs] is how long the picture stood still across the hand-over.
-  func onHandedOver(playerId playerIdArg: Int64, seconds secondsArg: Double, gapMs gapMsArg: Double, completion: @escaping (Result<Void, PlayerApiError>) -> Void)
-  /// The queued item won't take over: [why] names the reason (`unsupported`, `paused`, `pip`, `end`, `failed`, ...).
-  func onQueueDropped(playerId playerIdArg: Int64, why whyArg: String, completion: @escaping (Result<Void, PlayerApiError>) -> Void)
+  /// Queue [queueId]'s item took over; [seconds] is the new item's playhead as this is sent, [gapMs] how long the
+  /// picture stood still across the hand-over (-1 when it couldn't be measured).
+  func onHandedOver(playerId playerIdArg: Int64, queueId queueIdArg: Int64, seconds secondsArg: Double, gapMs gapMsArg: Double, completion: @escaping (Result<Void, PlayerApiError>) -> Void)
+  /// Queue [queueId]'s item won't take over: [why] names the reason (`unsupported`, `paused`, `pip`, `end`, `failed`,
+  /// ...).
+  func onQueueDropped(playerId playerIdArg: Int64, queueId queueIdArg: Int64, why whyArg: String, completion: @escaping (Result<Void, PlayerApiError>) -> Void)
 }
 class PlayerEventApi: PlayerEventApiProtocol {
   private let binaryMessenger: FlutterBinaryMessenger
@@ -1078,11 +1085,12 @@ class PlayerEventApi: PlayerEventApiProtocol {
       }
     }
   }
-  /// The queued item took over at [seconds]; [gapMs] is how long the picture stood still across the hand-over.
-  func onHandedOver(playerId playerIdArg: Int64, seconds secondsArg: Double, gapMs gapMsArg: Double, completion: @escaping (Result<Void, PlayerApiError>) -> Void) {
+  /// Queue [queueId]'s item took over; [seconds] is the new item's playhead as this is sent, [gapMs] how long the
+  /// picture stood still across the hand-over (-1 when it couldn't be measured).
+  func onHandedOver(playerId playerIdArg: Int64, queueId queueIdArg: Int64, seconds secondsArg: Double, gapMs gapMsArg: Double, completion: @escaping (Result<Void, PlayerApiError>) -> Void) {
     let channelName: String = "dev.flutter.pigeon.bilifast.PlayerEventApi.onHandedOver\(messageChannelSuffix)"
     let channel = FlutterBasicMessageChannel(name: channelName, binaryMessenger: binaryMessenger, codec: codec)
-    channel.sendMessage([playerIdArg, secondsArg, gapMsArg] as [Any?]) { response in
+    channel.sendMessage([playerIdArg, queueIdArg, secondsArg, gapMsArg] as [Any?]) { response in
       guard let listResponse = response as? [Any?] else {
         completion(.failure(createConnectionError(withChannelName: channelName)))
         return
@@ -1097,11 +1105,12 @@ class PlayerEventApi: PlayerEventApiProtocol {
       }
     }
   }
-  /// The queued item won't take over: [why] names the reason (`unsupported`, `paused`, `pip`, `end`, `failed`, ...).
-  func onQueueDropped(playerId playerIdArg: Int64, why whyArg: String, completion: @escaping (Result<Void, PlayerApiError>) -> Void) {
+  /// Queue [queueId]'s item won't take over: [why] names the reason (`unsupported`, `paused`, `pip`, `end`, `failed`,
+  /// ...).
+  func onQueueDropped(playerId playerIdArg: Int64, queueId queueIdArg: Int64, why whyArg: String, completion: @escaping (Result<Void, PlayerApiError>) -> Void) {
     let channelName: String = "dev.flutter.pigeon.bilifast.PlayerEventApi.onQueueDropped\(messageChannelSuffix)"
     let channel = FlutterBasicMessageChannel(name: channelName, binaryMessenger: binaryMessenger, codec: codec)
-    channel.sendMessage([playerIdArg, whyArg] as [Any?]) { response in
+    channel.sendMessage([playerIdArg, queueIdArg, whyArg] as [Any?]) { response in
       guard let listResponse = response as? [Any?] else {
         completion(.failure(createConnectionError(withChannelName: channelName)))
         return

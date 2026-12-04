@@ -606,6 +606,7 @@ class PlaybackController extends ChangeNotifier {
 
   /// The switch [BiliPlayer.queue] readied behind the item playing, until [HandedOver] or [QueueDropped].
   _Queued? _queued;
+  int _queueIds = 0;
 
   /// The token in the player was loaded while the rate already wanted the file, and no rate was picked since: its
   /// switch to the file is an open's (`open`), not a rate's (`rate`).
@@ -2283,7 +2284,7 @@ class PlaybackController extends ChangeNotifier {
   void _queueOn(_Queued queued, PlayerSource source) {
     _cancelQueue('replaced');
     _queued = queued;
-    unawaited(player.queue(source, at: queued.at).catchError((Object error) {
+    unawaited(player.queue(source, at: queued.at, id: ++_queueIds).catchError((Object error) {
       if (identical(_queued, queued)) _queueDropped('$error');
     }));
   }

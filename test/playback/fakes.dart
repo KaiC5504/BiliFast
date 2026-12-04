@@ -337,10 +337,11 @@ final class RefusingPlayer implements BiliPlayer {
   Future<void> unload() => inner.unload();
 
   @override
-  Future<void> queue(PlayerSource source, {required double at}) => _call('queue', () => inner.queue(source, at: at));
+  Future<void> queue(PlayerSource source, {required double at, required int id}) =>
+      _call('queue', () => inner.queue(source, at: at, id: id));
 
   @override
-  Future<void> cancelQueue() => inner.cancelQueue();
+  Future<bool> cancelQueue() => inner.cancelQueue();
 
   @override
   Future<void> play() => inner.play();
