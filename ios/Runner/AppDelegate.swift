@@ -13,6 +13,10 @@ import UIKit
     } catch {
       print("audio session category failed: \(error)")
     }
+    // Each rate change (holding for 2×, picking a speed) stops AVPlayer's clock, picture and sound, for about
+    // 30 ms + 1.6 audio IO buffers while sound plays: 59 ms at the system's 21 ms buffer, 38 ms at 5 ms (iPhone 16 Pro,
+    // iOS 27.2.1). The audio path then wakes four times as often, a small power cost.
+    try? AVAudioSession.sharedInstance().setPreferredIOBufferDuration(0.005)
     OfflineTransfers.shared.resume()
     NotifyHost.shared.launch()
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
