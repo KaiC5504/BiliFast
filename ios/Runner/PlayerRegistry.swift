@@ -9,6 +9,7 @@ final class PlayerRegistry {
   private let events: PlayerEventApi
   private var players: [Int64: NativePlayer] = [:]
   private var nextId: Int64 = 1
+  private var variantsLogged = false
 
   init(events: PlayerEventApi) {
     self.events = events
@@ -20,6 +21,10 @@ final class PlayerRegistry {
     let player = NativePlayer(id: id, events: events)
     players[id] = player
     player.log("native player created", ["live": players.count])
+    if !variantsLogged {
+      variantsLogged = true
+      if !PlaybackVariants.shipped { player.log("trace variants", PlaybackVariants.fields) }
+    }
     return id
   }
 
@@ -178,10 +183,13 @@ final class NativePlayer {
   private var frameProbe: FrameProbe?
   private var frameProbeLink: CADisplayLink?
   private var backgroundToken: NSObjectProtocol?
+  /// Only with BILIFAST_TRACE=1.
+  private let trace: PlayerTrace?
 
   init(id: Int64, events: PlayerEventApi) {
     self.id = id
     self.events = events
+    trace = PlaybackVariants.trace ? PlayerTrace(playerId: id, events: events) : nil
     player = AVPlayer()
     host = PlayerHostView()
     player.automaticallyWaitsToMinimizeStalling = true
@@ -194,12 +202,16 @@ final class NativePlayer {
                                                              object: nil, queue: .main) { [weak self] _ in
       MainActor.assumeIsolated { self?.enteredBackground() }
     }
+    trace?.owner = self
+    _ = trace?.serial(of: player)
   }
 
   func load(url: URL, headers: [String: String], startSeconds: Double, autoplay: Bool, holdFrame: Bool) {
+    trace?.event("load", .ms(startSeconds), .flag(autoplay))
     // Taken while the old item is still the player's and before a hand-over is cut, whose layer may be what shows it.
     if holdFrame, let item, player.currentItem === item {
-      host.holdFrame(from: item)
+      trace?.call(player, "layer", .text("hold"))
+      host.holdFrame(from: item, taken: trace?.lastFrame(of: item))
     } else {
       host.releaseHeldFrame("load")
     }
@@ -225,6 +237,7 @@ final class NativePlayer {
     nowPlaying?.attach(item)
     self.item = item
     observe(item, generation: current)
+    trace?.call(player, "replace", .text(Self.mediaKind(of: item).rawValue))
     player.replaceCurrentItem(with: item)
     updateStatus()
     log("load", ["at": startSeconds, "play": autoplay, "background": NowPlaying.policyName(player)])
@@ -232,10 +245,15 @@ final class NativePlayer {
       let start = CMTime(seconds: startSeconds, preferredTimescale: 600)
       // A reload mid-playback keeps the rate, so the new item can wait at 0 while this seek is in flight.
       pendingSeeks += 1
-      player.seek(to: start, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
-        onMainActor { self?.startSeekFinished(current) }
+      trace?.call(player, "seek", .time(start), .ms(0), .ms(0))
+      player.seek(to: start, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] finished in
+        onMainActor {
+          self?.trace?.landed("loadLanded", self?.player, finished: finished)
+          self?.startSeekFinished(current)
+        }
       }
     } else if autoplay {
+      trace?.call(player, "play")
       player.play()
     }
   }
@@ -285,6 +303,7 @@ final class NativePlayer {
   }
 
   private func run(_ request: QueueRequest) {
+    trace?.event("queue", .ms(request.seconds), .rate(request.rate))
     interruptHandOver()
     latestQueueId = request.id
     let atSeconds = request.seconds
@@ -313,7 +332,9 @@ final class NativePlayer {
     let item = makeItem(url: request.url, headers: request.headers)
     let next = makeNextPlayer()
     let queued = PendingHandOver(item: item, from: from, next: next, request: request, armAt: atSeconds - lead)
+    trace?.call(next, "replace", .text(Self.mediaKind(of: item).rawValue))
     next.replaceCurrentItem(with: item)
+    trace?.call(next, "layer", .text("prepare"))
     host.prepareNext(next)
     pending = queued
     observeQueued(queued)
@@ -347,6 +368,7 @@ final class NativePlayer {
     stallNoticed = false
     // Detached first, so the pause doesn't report a status for the item being dropped.
     detachItem()
+    trace?.call(player, "pause")
     player.pause()
     updateStatus()
     return player.currentItem == nil ? nil : generation
@@ -355,6 +377,7 @@ final class NativePlayer {
   /// Without an item AVPlayer stops filling its forward buffer. A load since the unload has its own item to keep.
   func releaseUnloaded(_ unloaded: Int) {
     guard unloaded == generation, !retired, player.currentItem != nil else { return }
+    trace?.call(player, "replace", .text("none"))
     PlayerTeardown.step("unload item release") { player.replaceCurrentItem(with: nil) }
   }
 
@@ -363,6 +386,7 @@ final class NativePlayer {
     ended = false
     guard item != nil else { return }
     if player.timeControlStatus != .playing { waitOutStalls() }
+    trace?.call(player, "play")
     player.play()
     updateStatus()
   }
@@ -380,12 +404,14 @@ final class NativePlayer {
     wantsPlay = false
     stallResuming = false
     stallNoticed = false
+    trace?.call(player, "pause")
     player.pause()
     waitOutStalls()
     updateStatus()
   }
 
   func seek(seconds: Double, precise: Bool) {
+    trace?.event("seek", .ms(seconds), .flag(precise))
     // A queue not yet taken over is held over the seek and checked again where it lands: past its second, it's late.
     let held: QueueRequest? = pending.flatMap { $0.tookOver ? nil : $0.request } ?? heldQueue
     interruptHandOver()
@@ -405,14 +431,20 @@ final class NativePlayer {
     // decodes at once from the segment the engine already fetched for the hint or the seek.
     let before = precise ? CMTime.zero : Self.keyframeTolerance
     waitOutStalls()
-    player.seek(to: target, toleranceBefore: before, toleranceAfter: .zero) { [weak self] _ in
-      onMainActor { self?.seekLanded(current) }
+    trace?.call(player, "seek", .time(target), .time(before), .ms(0))
+    player.seek(to: target, toleranceBefore: before, toleranceAfter: .zero) { [weak self] finished in
+      onMainActor {
+        self?.trace?.landed("landed", self?.player, finished: finished)
+        self?.seekLanded(current)
+      }
     }
     updateStatus()
   }
 
   func setRate(_ rate: Double) {
+    trace?.event("rate", .rate(rate), .rate(player.rate))
     let value = Float(rate)
+    trace?.call(player, "defaultRate", .rate(value))
     player.defaultRate = value
     if player.timeControlStatus == .playing {
       // The same rate again (after a hand-over that carried it) is no request at all.
@@ -423,6 +455,7 @@ final class NativePlayer {
         probeFrames("rate", rate: rate, fields: ["by": by, "from": from, "kind": kind])
       }
     } else if player.rate > 0 {
+      trace?.call(player, "rate", .rate(value))
       player.rate = value
     }
     reportRate(rate)
@@ -433,20 +466,46 @@ final class NativePlayer {
   /// but still anchors the current second at a host time a little ahead, and the clock stands until then: about 33 ms
   /// on every change (frame probe, phone). Anchored at the host time of the call, it runs on from where it is: on the
   /// 3× file only, smooth there every time. On a 4K playlist the anchored clock stood about 1.25 s (phone).
+  /// BILIFAST_RATE_METHOD picks another way for a trace run to compare (`PlaybackVariants`).
   private func changeRatePlaying(to value: Float) -> String {
-    guard let item, player.currentItem === item, Self.mediaKind(of: item) == .file,
-          anchorsRate(of: item, to: value) else {
+    let method = PlaybackVariants.rateMethod
+    if method == .plain {
+      trace?.call(player, "rate", .rate(value))
+      player.rate = value
+      return "plain"
+    }
+    var anchors = false
+    if let item, player.currentItem === item, method != .immediate {
+      anchors = (method != .auto || Self.mediaKind(of: item) == .file) && anchorsRate(of: item, to: value)
+    }
+    guard anchors, let item else {
+      trace?.call(player, "playImmediately", .rate(value))
       player.playImmediately(atRate: value)
       return "immediate"
     }
     // setRate(_:time:atHostTime:) raises on a player that waits to minimize stalls. Off from here to the next pause,
     // seek or load, as after a hand-over (waitOutStalls); a stall meanwhile is recoverStall's.
-    if player.automaticallyWaitsToMinimizeStalling { player.automaticallyWaitsToMinimizeStalling = false }
-    // An invalid item time keeps the current one. A valid one is the time to start from, taken with zero tolerance
-    // like a precise seek, which would decode again from the keyframe before it. The host time is now, not ahead as a
-    // hand-over's: AVPlayer starts the new rate at once from wherever that anchor puts it, behind or past the playhead.
-    player.setRate(value, time: .invalid, atHostTime: CMClockGetTime(CMClockGetHostTimeClock()))
-    return "anchor"
+    if player.automaticallyWaitsToMinimizeStalling {
+      trace?.call(player, "waits", .flag(false))
+      player.automaticallyWaitsToMinimizeStalling = false
+    }
+    let now = CMClockGetTime(CMClockGetHostTimeClock())
+    guard method == .anchorAhead else {
+      // An invalid item time keeps the current one. A valid one is the time to start from, taken with zero tolerance
+      // like a precise seek, which would decode again from the keyframe before it. The host time is now, not ahead as
+      // a hand-over's: AVPlayer starts the new rate at once from wherever that anchor puts it, behind or past the
+      // playhead.
+      trace?.call(player, "setRate", .rate(value), .null, .host(now.seconds))
+      player.setRate(value, time: .invalid, atHostTime: now)
+      return "anchor"
+    }
+    // Two display frames ahead, at the item time the old rate reaches by then, as a hand-over's start is aimed: no jump
+    // in the clock if AVPlayer makes it, and a little time to get the new rate ready.
+    let ahead = CMTimeAdd(now, CMTime(seconds: 2 / screenRefresh, preferredTimescale: 1_000_000_000))
+    let time = item.timebase.map { CMSyncConvertTime(ahead, from: CMClockGetHostTimeClock(), to: $0) } ?? .invalid
+    trace?.call(player, "setRate", .rate(value), .time(time), .host(ahead.seconds))
+    player.setRate(value, time: time, atHostTime: ahead)
+    return "anchorAhead"
   }
 
   /// Not across a rate the item plays only the keyframes of (an HLS item above 2×): that change of mode is no clock
@@ -553,8 +612,10 @@ final class NativePlayer {
       unobservePlayer()
       detachItem()
     }
+    trace?.call(player, "pause")
     PlayerTeardown.step("pause") { player.pause() }
     host.retire()
+    trace?.retire()
   }
 
   func finishTeardown() {
@@ -694,6 +755,7 @@ final class NativePlayer {
     pendingSeeks = max(0, pendingSeeks - 1)
     defer { runHeldQueue() }
     guard wantsPlay else { return }
+    trace?.call(player, "play")
     player.play()
     updateStatus()
     startIfBuffered()
@@ -737,6 +799,7 @@ final class NativePlayer {
     starting = false
     log("start without waiting", ["at": now, "ahead": loadedEnd - now, "rate": Double(rate),
                                   "reason": reason?.rawValue ?? ""])
+    trace?.call(player, "playImmediately", .rate(rate))
     player.playImmediately(atRate: rate)
   }
 
@@ -940,6 +1003,7 @@ final class NativePlayer {
   private func makeNextPlayer() -> AVPlayer {
     let next = AVPlayer()
     // setRate(_:time:atHostTime:) raises on a player that waits to minimize stalls; back on once it has taken over.
+    trace?.call(next, "waits", .flag(false))
     next.automaticallyWaitsToMinimizeStalling = false
     next.isMuted = player.isMuted
     next.defaultRate = player.defaultRate
@@ -987,8 +1051,12 @@ final class NativePlayer {
                               "canPlayFastForward": item.canPlayFastForward])
     loadVideoFacts(queued)
     queued.seekAsked = true
+    trace?.call(next, "seek", .time(queued.at), .ms(0), .ms(0))
     next.seek(to: queued.at, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self, weak queued] finished in
-      onMainActor { self?.queuedSeekLanded(queued, finished: finished) }
+      onMainActor {
+        self?.trace?.landed("nextLanded", queued?.next, finished: finished)
+        self?.queuedSeekLanded(queued, finished: finished)
+      }
     }
   }
 
@@ -1000,8 +1068,12 @@ final class NativePlayer {
     let next = queued.next
     guard next.status == .readyToPlay, next.rate == 0 else { return }
     let target = queued.request.rate > 0 ? queued.request.rate : (player.rate > 0 ? player.rate : player.defaultRate)
+    trace?.call(next, "preroll", .rate(target))
     next.preroll(atRate: target) { [weak self, weak queued] finished in
-      onMainActor { self?.queuedPrerolled(queued, finished: finished) }
+      onMainActor {
+        self?.trace?.call(queued?.next, "prerollDone", .flag(finished))
+        self?.queuedPrerolled(queued, finished: finished)
+      }
     }
   }
 
@@ -1037,6 +1109,7 @@ final class NativePlayer {
   /// The lead before the queued second: the display link watches for the tick to start the new player on.
   private func queuedDue() {
     guard let queued = pending, !queued.armed else { return }
+    trace?.event("due", .ms(queued.seconds))
     if host.pipBusy {
       dropQueue("pip")
       return
@@ -1085,6 +1158,7 @@ final class NativePlayer {
   /// The new player is told to start at the second on the host time the old item reaches it. The old plays on
   /// untouched until the swap: a stop scheduled on it with setRate(0, time:atHostTime:) stopped it at once.
   private func startNext(_ queued: PendingHandOver, at due: CFTimeInterval) {
+    trace?.event("start", .host(due), .rate(queued.request.rate))
     guard queued.prerolled else { return notReady(queued, by: "tick") }
     if host.pipBusy { return dropQueue("pip") }
     if player.isExternalPlaybackActive { return dropQueue("external") }
@@ -1093,18 +1167,24 @@ final class NativePlayer {
     guard due - CACurrentMediaTime() >= Self.handOverStartMin else { return dropQueue("late") }
     queued.scheduled = true
     queued.startHost = due
+    trace?.call(queued.next, "defaultRate", .rate(rate))
     queued.next.defaultRate = rate
     stopObservingQueued(queued)
     measure?.noteStart(rate: rate, due: due)
     // A valid item time is a seek to it with zero tolerance, even to where the item already stands. With one, a
     // playlist's first frames came 40–90 ms late though primed and its clock exact (phone), a file's within a tick.
     // The precise seek and the preroll already stand a playlist at the second, so it starts from where it is.
+    // BILIFAST_PLAYLIST_START sets one way for every item, for a trace run to compare.
     let stood = queued.item.currentTime().seconds
-    let fromCurrent = Self.mediaKind(of: queued.item) == .playlist
-      && abs(stood - queued.seconds) < Self.handOverStoodSlack
+    let fromCurrent = switch PlaybackVariants.playlistStart {
+    case .auto: Self.mediaKind(of: queued.item) == .playlist && abs(stood - queued.seconds) < Self.handOverStoodSlack
+    case .second: false
+    case .current: true
+    }
     measure?.startTime = fromCurrent ? "current" : "second"
-    queued.next.setRate(rate, time: fromCurrent ? CMTime.invalid : queued.at,
-                        atHostTime: CMTime(seconds: due, preferredTimescale: 1_000_000_000))
+    let startTime = fromCurrent ? CMTime.invalid : queued.at
+    trace?.call(queued.next, "setRate", .rate(rate), .time(startTime), .host(due))
+    queued.next.setRate(rate, time: startTime, atHostTime: CMTime(seconds: due, preferredTimescale: 1_000_000_000))
     measure?.setMs = Self.startMs(of: queued.item, at: CACurrentMediaTime(), seconds: queued.seconds)
     measure?.newFrom = due
     measure?.deadline = due + Self.handOverWait
@@ -1135,14 +1215,19 @@ final class NativePlayer {
       log("queued item failed", ["kind": failure?.kind.rawValue ?? "player", "error": failure?.description ?? "",
                                  "chain": failure?.chain ?? "", "at": "swap"])
       dropQueue("failed")
-      if wantsPlay, player.rate == 0 { player.play() }
+      if wantsPlay, player.rate == 0 {
+        trace?.call(player, "play")
+        player.play()
+      }
       return
     }
     let old = player
     // Unobserved first: the old player's pause is no pause for Dart.
     unobservePlayer()
+    trace?.call(old, "pause")
     old.pause()
     let next = queued.next
+    trace?.call(next, "layer", .text("raise"))
     host.raiseNext(next)
     queued.tookOver = true
     queued.oldPlayer = old
@@ -1190,9 +1275,11 @@ final class NativePlayer {
     pending = nil
     stopObservingQueued(queued)
     if measure?.adopted == false { measure = nil }
+    trace?.call(queued.next, "pause")
     queued.next.pause()
+    trace?.call(queued.next, "layer", .text("drop"))
     host.dropNext()
-    Self.retireLater(queued.next)
+    Self.retireLater(queued.next, trace: trace)
     Self.releaseLater(queued.item)
     stopLinkIfIdle()
     guard let why else { return }
@@ -1227,10 +1314,12 @@ final class NativePlayer {
   private func finishSecondPlayer(_ queued: PendingHandOver) {
     guard pending === queued, queued.tookOver else { return }
     pending = nil
+    trace?.call(player, "layer", .text("release"))
     host.releaseNext()
     if let old = queued.oldPlayer {
+      trace?.call(old, "pause")
       old.pause()
-      Self.retireLater(old)
+      Self.retireLater(old, trace: trace)
     }
     queued.oldPlayer = nil
     stopLinkIfIdle()
@@ -1240,7 +1329,9 @@ final class NativePlayer {
   /// afresh and stalled about 0.3 s after every switch up to 3× (phone). So it waits again from its next pause, seek
   /// or load.
   private func waitOutStalls() {
-    if !player.automaticallyWaitsToMinimizeStalling { player.automaticallyWaitsToMinimizeStalling = true }
+    guard !player.automaticallyWaitsToMinimizeStalling else { return }
+    trace?.call(player, "waits", .flag(true))
+    player.automaticallyWaitsToMinimizeStalling = true
   }
 
   /// Not waiting on stalls, a player whose buffer runs dry stops at rate 0 (paused) instead of waiting, which Dart
@@ -1266,6 +1357,7 @@ final class NativePlayer {
     // Resumes by startIfBuffered's rule, not AVPlayer's own longer wait.
     starting = true
     log("stall caught", ["at": now, "by": by])
+    trace?.call(player, "play")
     player.play()
     updateStatus()
   }
@@ -1299,7 +1391,7 @@ final class NativePlayer {
       if !newDue {
         // From the second on, the old layer is covered: its frames are no longer what is seen.
         if let clock = Self.hostTime(of: watched.oldItem, reaching: watched.seconds) { watched.oldClock = clock }
-        if let output = watched.oldOutput, Self.takeFrame(output, shownAt: shownAt) != nil {
+        if let output = watched.oldOutput, watchFrame(output, shownAt: shownAt) != nil {
           if let last = watched.lastOld { watched.oldFrameMs = (shownAt - last) * 1000 }
           watched.lastOld = shownAt
         }
@@ -1309,7 +1401,7 @@ final class NativePlayer {
           watched.primedAfter = output.hasNewPixelBuffer(forItemTime: watched.at)
         }
       } else if watched.firstNew == nil, Self.moving(watched.newItem), let output = watched.newOutput,
-                let shown = Self.takeFrame(output, shownAt: shownAt) {
+                let shown = watchFrame(output, shownAt: shownAt) {
         watched.firstNew = shownAt
         watched.driftMs = (shown.seconds - watched.seconds) * 1000
         watched.newClock = Self.hostTime(of: watched.newItem, reaching: watched.seconds)
@@ -1322,7 +1414,16 @@ final class NativePlayer {
         measureFinished("timeout")
       }
     }
+    if let trace { traceTick(trace, shownAt: shownAt) }
     stopLinkIfIdle()
+  }
+
+  /// `takeFrame` for the hand-over's own watch. The trace samples on the same tick and reads this answer rather than
+  /// take the output's frame first.
+  private func watchFrame(_ output: AVPlayerItemVideoOutput, shownAt: CFTimeInterval) -> CMTime? {
+    let shown = Self.takeFrame(output, shownAt: shownAt)
+    trace?.watched(output, shownAt: shownAt, shown: shown)
+    return shown
   }
 
   private func measureFinished(_ by: String) {
@@ -1542,10 +1643,14 @@ final class NativePlayer {
     DispatchQueue.main.asyncAfter(deadline: .now() + 2) { withExtendedLifetime(kept) {} }
   }
 
-  private static func retireLater(_ player: AVPlayer) {
+  private static func retireLater(_ player: AVPlayer, trace: PlayerTrace?) {
     let kept = Kept(object: player)
-    DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-      MainActor.assumeIsolated { (kept.object as? AVPlayer)?.replaceCurrentItem(with: nil) }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak trace] in
+      MainActor.assumeIsolated {
+        guard let old = kept.object as? AVPlayer else { return }
+        trace?.call(old, "replace", .text("none"))
+        old.replaceCurrentItem(with: nil)
+      }
     }
   }
 
@@ -1862,6 +1967,597 @@ private final class FrameProbeTick: NSObject {
       return
     }
     player.frameProbeTick(link)
+  }
+}
+
+/// What an automated run sets in the app's environment (`XCUIApplication.launchEnvironment`), read once: the playback
+/// trace, and other ways to change the rate and to start a playlist's hand-over, so one build compares them. Unset,
+/// everything is as shipped.
+private enum PlaybackVariants {
+  /// `auto` anchors on the file and plays immediately on playlists; `anchor` anchors wherever `anchorsRate` allows,
+  /// playlists too; `anchorAhead` anchors two display frames ahead; `plain` sets `rate`.
+  enum RateMethod: String {
+    case auto, immediate, anchor, plain, anchorAhead
+  }
+
+  /// `auto` starts a playlist standing at the second from where it stands and anything else from the second.
+  enum PlaylistStart: String {
+    case auto, second, current
+  }
+
+  static let trace = value("BILIFAST_TRACE") == "1"
+  static let rateMethod = RateMethod(rawValue: value("BILIFAST_RATE_METHOD") ?? "") ?? .auto
+  static let playlistStart = PlaylistStart(rawValue: value("BILIFAST_PLAYLIST_START") ?? "") ?? .auto
+
+  static var shipped: Bool { !trace && rateMethod == .auto && playlistStart == .auto }
+
+  static var fields: [String: Any] {
+    ["trace": trace, "rateMethod": rateMethod.rawValue, "playlistStart": playlistStart.rawValue]
+  }
+
+  private static func value(_ name: String) -> String? {
+    ProcessInfo.processInfo.environment[name]
+  }
+}
+
+/// BILIFAST_TRACE=1's record of what AVFoundation does around each rate change, queue, hand-over, seek and load: from
+/// the event to 3 s after the last one (6 s at most), both players' state on every display tick, every call into them
+/// and their items' notices, sent as one `trace` line when the window ends. The main thread only reads and appends;
+/// the line is written on another.
+@MainActor
+private final class PlayerTrace {
+  static let span: CFTimeInterval = 3
+  static let longestSpan: CFTimeInterval = 6
+  /// Across players, so no two lines share an id.
+  private static var opened = 0
+
+  weak var owner: NativePlayer?
+  private let playerId: Int64
+  private let events: PlayerEventApi
+  private var open: TraceWindow?
+  private var link: CADisplayLink?
+  private var players: [TracedPlayer] = []
+  private var lastSerial = 0
+  private var frames: [ObjectIdentifier: TracedFrames] = [:]
+  private var tokens: [NSObjectProtocol] = []
+  private var retired = false
+
+  init(playerId: Int64, events: PlayerEventApi) {
+    self.playerId = playerId
+    self.events = events
+    observeItems()
+  }
+
+  /// A row's `p`: players are numbered as the trace first meets them, which is as they are made.
+  func serial(of player: AVPlayer) -> Int {
+    if let known = players.first(where: { $0.player === player }) { return known.serial }
+    players.removeAll { $0.player == nil }
+    lastSerial += 1
+    players.append(TracedPlayer(player: player, serial: lastSerial))
+    return lastSerial
+  }
+
+  /// Opens a window or extends the open one, and takes both players' state before the event acts on them.
+  func event(_ why: String, _ a: TraceValue = .null, _ b: TraceValue = .null) {
+    guard !retired, let owner else { return }
+    let now = CACurrentMediaTime()
+    if let end = open?.end, now >= end { close("time") }
+    if let start = open?.start, let end = open?.end {
+      open?.end = min(max(end, now + Self.span), start + Self.longestSpan)
+    } else {
+      begin(why, at: now, owner)
+    }
+    scheduleClose()
+    let rows = owner.traceSnapshot(self, at: now, ticking: false)
+    open?.events.append(TraceEvent(t: now, why: why, a: a, b: b, main: rows.main, next: rows.next))
+  }
+
+  func call(_ on: AVPlayer?, _ name: String, _ args: TraceValue...) {
+    let p = on.map { serial(of: $0) } ?? 0
+    guard open != nil else { return }
+    open?.calls.append(TraceEntry(t: CACurrentMediaTime(), p: p, name: name, args: args))
+  }
+
+  /// A seek's completion is both: an event, as it can land after the window has ended, and the call's end.
+  func landed(_ why: String, _ on: AVPlayer?, finished: Bool) {
+    event(why, .flag(finished), .count(on.map { serial(of: $0) }))
+    call(on, "seekDone", .flag(finished))
+  }
+
+  /// One sample a display frame, from whichever link gets there first.
+  func wantsTick(at shownAt: CFTimeInterval) -> Bool {
+    guard let last = open?.lastShown, shownAt > last + 0.0005 else { return false }
+    open?.lastShown = shownAt
+    return true
+  }
+
+  func record(_ main: TraceRow, _ next: TraceRow?) {
+    open?.main.append(main)
+    if let next { open?.next.append(next) }
+  }
+
+  func noteKind(_ serial: Int, _ kind: () -> String) {
+    guard open != nil, open?.kinds[serial] == nil else { return }
+    open?.kinds[serial] = kind()
+  }
+
+  /// 1: a frame no one had taken was due and is taken now; 0: none was. Where the hand-over's watch or a held frame
+  /// still has to find the frame untaken: the hand-over's own answer on this tick, or else only a look, 2 when one is
+  /// ready and 3 when not.
+  func frame(_ output: AVPlayerItemVideoOutput, shownAt: CFTimeInterval, take: Bool) -> Int {
+    let key = ObjectIdentifier(output)
+    var state = frames[key] ?? TracedFrames(output: output)
+    defer { frames[key] = state }
+    if let watched = state.watched, watched.shownAt == shownAt {
+      if let shown = watched.shown { state.pts = shown }
+      return watched.shown == nil ? 0 : 1
+    }
+    let time = output.itemTime(forHostTime: shownAt)
+    let ready = time.isValid && output.hasNewPixelBuffer(forItemTime: time)
+    guard take else { return ready ? 2 : 3 }
+    var shown = CMTime.invalid
+    guard ready, let buffer = output.copyPixelBuffer(forItemTime: time, itemTimeForDisplay: &shown) else { return 0 }
+    state.buffer = buffer
+    state.pts = (shown.isValid ? shown : time).seconds
+    return 1
+  }
+
+  func watched(_ output: AVPlayerItemVideoOutput, shownAt: CFTimeInterval, shown: CMTime?) {
+    guard open != nil else { return }
+    frames[ObjectIdentifier(output), default: TracedFrames(output: output)].watched =
+      (shownAt: shownAt, shown: shown?.seconds)
+  }
+
+  func lastPtsMs(of output: AVPlayerItemVideoOutput) -> Double? {
+    frames[ObjectIdentifier(output)]?.pts.map { $0 * 1000 }
+  }
+
+  /// The frame the trace took last from `item`'s output, while it is still the one on screen: once taken, the output
+  /// may not give it again, and a switch's held frame needs it.
+  func lastFrame(of item: AVPlayerItem) -> CVPixelBuffer? {
+    guard let output = PlayerHostView.videoOutput(of: item), let state = frames[ObjectIdentifier(output)],
+          let pts = state.pts else { return nil }
+    let now = item.currentTime().seconds
+    return now.isFinite && abs(now - pts) < 0.1 ? state.buffer : nil
+  }
+
+  func closeIfDue() {
+    guard let end = open?.end, CACurrentMediaTime() >= end else { return }
+    close("time")
+  }
+
+  func close(_ how: String) {
+    guard var window = open else { return }
+    open = nil
+    link?.invalidate()
+    link = nil
+    window.closedBy = how
+    window.closedAt = CACurrentMediaTime()
+    // Kept past the window only for the item playing, whose last frame a held frame may need.
+    let playing = owner?.player.currentItem.flatMap { PlayerHostView.videoOutput(of: $0) }
+    frames = frames.filter { $0.value.output === playing }
+    let finished = window
+    DispatchQueue.global(qos: .utility).async {
+      let line = finished.json()
+      DispatchQueue.main.async {
+        MainActor.assumeIsolated { self.send(line) }
+      }
+    }
+  }
+
+  func retire() {
+    close("dispose")
+    retired = true
+    tokens.forEach { NotificationCenter.default.removeObserver($0) }
+    tokens = []
+    frames = [:]
+  }
+
+  static func code(_ reason: AVPlayer.WaitingReason?) -> Int {
+    guard let reason else { return 0 }
+    if reason == .toMinimizeStalls { return 1 }
+    if reason == .evaluatingBufferingRate { return 2 }
+    if reason == .noItemToPlay { return 3 }
+    return 4
+  }
+
+  private func begin(_ why: String, at now: CFTimeInterval, _ owner: NativePlayer) {
+    Self.opened += 1
+    var window = TraceWindow(id: Self.opened, playerId: playerId, why: why, start: now, end: now + Self.span,
+                             thermal: ProcessInfo.processInfo.thermalState.rawValue, screenHz: owner.traceScreenHz)
+    window.main.reserveCapacity(Int(Self.longestSpan * 120) + 8)
+    open = window
+    let link = CADisplayLink(target: TraceTick(owner), selector: #selector(TraceTick.tick(_:)))
+    // The hand-over's and the frame probe's range, so that the trace's ticks fall on theirs.
+    link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+    link.add(to: .main, forMode: .common)
+    self.link = link
+  }
+
+  /// The display link doesn't tick in the background.
+  private func scheduleClose() {
+    guard let id = open?.id, let end = open?.end else { return }
+    DispatchQueue.main.asyncAfter(deadline: .now() + max(0, end - CACurrentMediaTime()) + 0.05) { [weak self] in
+      MainActor.assumeIsolated {
+        guard let self, self.open?.id == id else { return }
+        self.closeIfDue()
+      }
+    }
+  }
+
+  /// Through the events API itself: a line ended by the player's dispose comes after `live` has gone.
+  private func send(_ line: String) {
+    events.onLog(playerId: playerId, kind: "trace", fields: ["w": line], completion: { _ in })
+  }
+
+  /// Every item's, on the posting thread for the time it was posted at; only this player's are kept.
+  private func observeItems() {
+    let names = [AVPlayerItem.playbackStalledNotification, AVPlayerItem.timeJumpedNotification,
+                 AVPlayerItem.newAccessLogEntryNotification, AVPlayerItem.newErrorLogEntryNotification,
+                 AVPlayerItem.failedToPlayToEndTimeNotification]
+    tokens = names.map { name in
+      NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { [weak self] note in
+        let at = CACurrentMediaTime()
+        guard let item = note.object as? AVPlayerItem else { return }
+        let error = note.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? NSError
+        let failure = error.map { (domain: $0.domain, code: $0.code) }
+        onMainActor { self?.noted(name, item: item, at: at, failure: failure) }
+      }
+    }
+  }
+
+  private func noted(_ name: Notification.Name, item: AVPlayerItem, at: CFTimeInterval,
+                     failure: (domain: String, code: Int)?) {
+    guard open != nil, let player = owner?.tracePlayer(playing: item) else { return }
+    let p = serial(of: player)
+    switch name {
+    case AVPlayerItem.playbackStalledNotification:
+      note(at, p, "stalled")
+    case AVPlayerItem.timeJumpedNotification:
+      note(at, p, "jumped", .ms(item.currentTime().seconds))
+    case AVPlayerItem.newAccessLogEntryNotification:
+      let event = item.accessLog()?.events.last
+      note(at, p, "accessLog", .count(event?.numberOfDroppedVideoFrames), .count(event?.numberOfStalls))
+    case AVPlayerItem.newErrorLogEntryNotification:
+      let event = item.errorLog()?.events.last
+      note(at, p, "errorLog", .count(event?.errorStatusCode), event.map { TraceValue.text($0.errorDomain) } ?? .null)
+    default:
+      note(at, p, "failedToEnd", failure.map { TraceValue.text($0.domain) } ?? .null, .count(failure?.code))
+    }
+  }
+
+  private func note(_ at: CFTimeInterval, _ p: Int, _ name: String, _ args: TraceValue...) {
+    open?.notes.append(TraceEntry(t: at, p: p, name: name, args: args))
+  }
+}
+
+/// The trace's reads of the player's own state.
+extension NativePlayer {
+  fileprivate var traceScreenHz: Double { screenRefresh }
+
+  fileprivate func traceLinkTick(_ link: CADisplayLink) {
+    guard let trace else { return link.invalidate() }
+    // While the hand-over's link runs, its tick samples instead, after it has read the frames it watches.
+    if handOverLink == nil { traceTick(trace, shownAt: link.targetTimestamp) }
+    trace.closeIfDue()
+  }
+
+  private func traceTick(_ trace: PlayerTrace, shownAt: CFTimeInterval) {
+    guard trace.wantsTick(at: shownAt) else { return }
+    let rows = traceSnapshot(trace, at: shownAt, ticking: true)
+    trace.record(rows.main, rows.next)
+  }
+
+  /// This player's row and, while a hand-over has one, the other player's: the queued one until the swap, the old one
+  /// after it.
+  fileprivate func traceSnapshot(_ trace: PlayerTrace, at shownAt: CFTimeInterval,
+                                 ticking: Bool) -> (main: TraceRow, next: TraceRow?) {
+    let top = host.layerOnTop
+    let main = traceRow(trace, player, shownAt: shownAt, ticking: ticking, ready: host.playerLayer.isReadyForDisplay,
+                        top: top)
+    guard let other = pending.flatMap({ $0.tookOver ? $0.oldPlayer : $0.next }) else { return (main, nil) }
+    return (main, traceRow(trace, other, shownAt: shownAt, ticking: ticking, ready: host.secondLayerReady, top: top))
+  }
+
+  fileprivate func tracePlayer(playing item: AVPlayerItem) -> AVPlayer? {
+    [player, pending?.next, pending?.oldPlayer].lazy.compactMap { $0 }.first { $0.currentItem === item }
+  }
+
+  /// The item's time and the frame are those due on screen at `shownAt`.
+  private func traceRow(_ trace: PlayerTrace, _ watched: AVPlayer, shownAt: CFTimeInterval, ticking: Bool,
+                        ready: Bool?, top: Int) -> TraceRow {
+    let serial = trace.serial(of: watched)
+    var row = TraceRow(t: shownAt, p: serial, rate: Double(watched.rate), status: watched.timeControlStatus.rawValue,
+                       reason: PlayerTrace.code(watched.reasonForWaitingToPlay), ready: ready, top: top)
+    guard let item = watched.currentItem else { return row }
+    trace.noteKind(serial) { NativePlayer.mediaKind(of: item).rawValue }
+    var at = item.currentTime().seconds
+    if let timebase = item.timebase {
+      row.timebaseRate = CMTimebaseGetRate(timebase)
+      if let media = Self.mediaTime(of: item, atHost: shownAt) { at = media }
+    }
+    if at.isFinite {
+      row.itemMs = at * 1000
+      let loadedEnd = item.loadedTimeRanges.map(\.timeRangeValue)
+        .first { $0.start.seconds <= at + 0.1 && $0.end.seconds > at }?.end.seconds ?? at
+      row.aheadMs = (loadedEnd - at) * 1000
+    }
+    row.keepUp = item.isPlaybackLikelyToKeepUp
+    row.empty = item.isPlaybackBufferEmpty
+    if let output = PlayerHostView.videoOutput(of: item) {
+      row.frame = trace.frame(output, shownAt: shownAt, take: ticking && !frameWatched(item))
+      row.ptsMs = trace.lastPtsMs(of: output)
+    }
+    return row
+  }
+
+  /// Outputs whose next frame the hand-over's watch (`primed`, the first new frame) or a held frame still have to find
+  /// untaken: the trace only looks at them.
+  private func frameWatched(_ item: AVPlayerItem) -> Bool {
+    if let pending, !pending.tookOver, pending.item === item { return true }
+    if let measure, measure.measured == nil, measure.oldItem === item || measure.newItem === item { return true }
+    return host.holdsFrame && host.player?.currentItem === item
+  }
+}
+
+private struct TracedPlayer {
+  weak var player: AVPlayer?
+  let serial: Int
+}
+
+/// What the trace knows of one video output: the frame it took last, kept for a held frame, and the hand-over's own
+/// answer on its latest tick.
+private struct TracedFrames {
+  let output: AVPlayerItemVideoOutput
+  var buffer: CVPixelBuffer?
+  var pts: Double?
+  var watched: (shownAt: CFTimeInterval, shown: Double?)?
+}
+
+private enum TraceValue {
+  case number(Double, Int)
+  case text(String)
+  /// Written as ms from the window's start.
+  case host(CFTimeInterval)
+  case null
+
+  static func ms(_ seconds: Double) -> TraceValue { .number(seconds * 1000, 1) }
+  static func time(_ time: CMTime) -> TraceValue { time.isNumeric ? .ms(time.seconds) : .null }
+  static func rate(_ rate: Double) -> TraceValue { .number(rate, 2) }
+  static func rate(_ rate: Float) -> TraceValue { .number(Double(rate), 2) }
+  static func flag(_ on: Bool) -> TraceValue { .number(on ? 1 : 0, 0) }
+  static func count(_ value: Int?) -> TraceValue { value.map { TraceValue.number(Double($0), 0) } ?? .null }
+}
+
+/// One player at one tick, or at an event. `t` is a host time until the line is written.
+private struct TraceRow {
+  let t: CFTimeInterval
+  let p: Int
+  let rate: Double
+  let status: Int
+  let reason: Int
+  let ready: Bool?
+  let top: Int
+  var itemMs: Double?
+  var timebaseRate: Double?
+  var frame: Int?
+  var ptsMs: Double?
+  var aheadMs: Double?
+  var keepUp: Bool?
+  var empty: Bool?
+}
+
+private struct TraceEntry {
+  let t: CFTimeInterval
+  let p: Int
+  let name: String
+  let args: [TraceValue]
+}
+
+private struct TraceEvent {
+  let t: CFTimeInterval
+  let why: String
+  let a: TraceValue
+  let b: TraceValue
+  let main: TraceRow
+  let next: TraceRow?
+}
+
+private struct TraceWindow {
+  static let columns = #"["t","p","it","tb","r","st","wr","nf","pts","ah","ku","be","rd","top"]"#
+
+  let id: Int
+  let playerId: Int64
+  let why: String
+  let start: CFTimeInterval
+  var end: CFTimeInterval
+  let thermal: Int
+  let screenHz: Double
+  var lastShown = -CFTimeInterval.infinity
+  var events: [TraceEvent] = []
+  var calls: [TraceEntry] = []
+  var notes: [TraceEntry] = []
+  var main: [TraceRow] = []
+  var next: [TraceRow] = []
+  /// Each player's item kind as first seen in the window; a load's replace call carries the new one.
+  var kinds: [Int: String] = [:]
+  var closedBy = ""
+  var closedAt: CFTimeInterval = 0
+
+  func json() -> String {
+    var out = ""
+    out.reserveCapacity(32_768)
+    out += "{\"v\":1,\"id\":\(id),\"pl\":\(playerId),\"why\":"
+    TraceJSON.text(why, &out)
+    out += ",\"host\":"
+    TraceJSON.number(start * 1000, 1, &out)
+    out += ",\"ms\":"
+    TraceJSON.number(ms(closedAt), 1, &out)
+    out += ",\"end\":"
+    TraceJSON.text(closedBy, &out)
+    out += ",\"var\":{\"rate\":"
+    TraceJSON.text(PlaybackVariants.rateMethod.rawValue, &out)
+    out += ",\"start\":"
+    TraceJSON.text(PlaybackVariants.playlistStart.rawValue, &out)
+    out += "},\"th\":\(thermal),\"hz\":"
+    TraceJSON.number(screenHz, 0, &out)
+    out += ",\"cols\":" + Self.columns + ",\"pk\":{"
+    for (index, serial) in kinds.keys.sorted().enumerated() {
+      out += index == 0 ? "\"\(serial)\":" : ",\"\(serial)\":"
+      TraceJSON.text(kinds[serial] ?? "", &out)
+    }
+    out += "},\"ev\":["
+    for (index, event) in events.enumerated() {
+      out += index == 0 ? "[" : ",["
+      TraceJSON.number(ms(event.t), 1, &out)
+      out += ","
+      TraceJSON.text(event.why, &out)
+      out += ","
+      write(event.a, &out)
+      out += ","
+      write(event.b, &out)
+      out += ","
+      write(event.main, &out)
+      out += ","
+      if let next = event.next { write(next, &out) } else { out += "null" }
+      out += "]"
+    }
+    out += "],\"calls\":"
+    write(calls, &out)
+    out += ",\"notes\":"
+    write(notes, &out)
+    out += ",\"tk\":{\"m\":"
+    write(main, &out)
+    out += ",\"n\":"
+    write(next, &out)
+    out += "}}"
+    return out
+  }
+
+  private func ms(_ host: CFTimeInterval) -> Double {
+    (host - start) * 1000
+  }
+
+  private func write(_ value: TraceValue, _ out: inout String) {
+    switch value {
+    case let .number(number, places): TraceJSON.number(number, places, &out)
+    case let .text(text): TraceJSON.text(text, &out)
+    case let .host(host): TraceJSON.number(ms(host), 1, &out)
+    case .null: out += "null"
+    }
+  }
+
+  private func write(_ entries: [TraceEntry], _ out: inout String) {
+    out += "["
+    for (index, entry) in entries.enumerated() {
+      out += index == 0 ? "[" : ",["
+      TraceJSON.number(ms(entry.t), 1, &out)
+      out += ",\(entry.p),"
+      TraceJSON.text(entry.name, &out)
+      for arg in entry.args {
+        out += ","
+        write(arg, &out)
+      }
+      out += "]"
+    }
+    out += "]"
+  }
+
+  private func write(_ rows: [TraceRow], _ out: inout String) {
+    out += "["
+    for (index, row) in rows.enumerated() {
+      if index > 0 { out += "," }
+      write(row, &out)
+    }
+    out += "]"
+  }
+
+  /// In the order of `columns`. A frame or a layer that isn't there is "-".
+  private func write(_ row: TraceRow, _ out: inout String) {
+    out += "["
+    TraceJSON.number(ms(row.t), 1, &out)
+    out += ",\(row.p),"
+    TraceJSON.number(row.itemMs, 0, &out)
+    out += ","
+    TraceJSON.number(row.timebaseRate, 2, &out)
+    out += ","
+    TraceJSON.number(row.rate, 2, &out)
+    out += ",\(row.status),\(row.reason),"
+    out += row.frame.map { String($0) } ?? "\"-\""
+    out += ","
+    TraceJSON.number(row.ptsMs, 0, &out)
+    out += ","
+    TraceJSON.number(row.aheadMs, 0, &out)
+    out += ","
+    TraceJSON.flag(row.keepUp, &out)
+    out += ","
+    TraceJSON.flag(row.empty, &out)
+    out += ","
+    out += row.ready.map { $0 ? "1" : "0" } ?? "\"-\""
+    out += ",\(row.top)]"
+  }
+}
+
+private enum TraceJSON {
+  /// Rounded to `places` (0 to 2) decimals without trailing zeros; null when not finite.
+  static func number(_ value: Double?, _ places: Int, _ out: inout String) {
+    guard let value, value.isFinite, abs(value) < 1e12 else {
+      out += "null"
+      return
+    }
+    let divisor: UInt = places >= 2 ? 100 : places == 1 ? 10 : 1
+    let units = Int((value * Double(divisor)).rounded())
+    if units < 0 { out += "-" }
+    let magnitude = units.magnitude
+    out += String(magnitude / divisor)
+    let fraction = magnitude % divisor
+    guard fraction > 0 else { return }
+    if divisor == 10 {
+      out += ".\(fraction)"
+    } else if fraction % 10 == 0 {
+      out += ".\(fraction / 10)"
+    } else {
+      out += fraction < 10 ? ".0\(fraction)" : ".\(fraction)"
+    }
+  }
+
+  static func text(_ value: String, _ out: inout String) {
+    out += "\""
+    for scalar in value.unicodeScalars {
+      switch scalar {
+      case "\"": out += "\\\""
+      case "\\": out += "\\\\"
+      default:
+        if scalar.value < 0x20 {
+          out += String(format: "\\u%04x", scalar.value)
+        } else {
+          out.unicodeScalars.append(scalar)
+        }
+      }
+    }
+    out += "\""
+  }
+
+  static func flag(_ value: Bool?, _ out: inout String) {
+    out += value.map { $0 ? "1" : "0" } ?? "null"
+  }
+}
+
+/// The trace's display link target, held weakly as `HandOverTick` holds its player.
+@MainActor
+private final class TraceTick: NSObject {
+  private weak var player: NativePlayer?
+
+  init(_ player: NativePlayer) {
+    self.player = player
+  }
+
+  @objc func tick(_ link: CADisplayLink) {
+    guard let player else {
+      link.invalidate()
+      return
+    }
+    player.traceLinkTick(link)
   }
 }
 
