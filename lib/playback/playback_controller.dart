@@ -396,6 +396,7 @@ class PlaybackController extends ChangeNotifier {
   bool _detailFailed = false;
   ({int cid, PlayerInfo info})? _playerInfo;
   final _endings = StreamController<void>.broadcast();
+  final _fastFellBack = StreamController<String>.broadcast();
   bool _disposed = false;
   bool _comfortable = false;
 
@@ -582,6 +583,10 @@ class PlaybackController extends ChangeNotifier {
 
   /// Fires when the playing item reaches its end.
   Stream<void> get endings => _endings.stream;
+
+  /// A rate above [playlistMaxRate] that can't have its file plays at [playlistMaxRate] instead: fires once per token
+  /// with the reason, for the page's toast.
+  Stream<String> get fastFellBack => _fastFellBack.stream;
 
   /// The player info [openVideo] asked for to choose the part, when it was asked with [cid] for this video.
   PlayerInfo? playerInfoFor(int cid) {
@@ -2989,6 +2994,7 @@ class PlaybackController extends ChangeNotifier {
     duration.dispose();
     unawaited(_marks.close());
     unawaited(_endings.close());
+    unawaited(_fastFellBack.close());
     unawaited(_hiResRefusals.close());
     unawaited(_restores.close());
     unawaited(_remoteCommands.close());
