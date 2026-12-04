@@ -656,7 +656,11 @@ void main() {
       const Offset(24, _capsuleTop + 3),
       const Offset(416, _capsuleTop + 59),
     ]) {
-      expect(tester.hitTestOnBinding(at).path.any((entry) => entry.target == feed), isTrue, reason: "$at is the page's");
+      expect(
+        tester.hitTestOnBinding(at).path.any((entry) => entry.target == feed),
+        isTrue,
+        reason: "$at is the page's",
+      );
     }
   });
 

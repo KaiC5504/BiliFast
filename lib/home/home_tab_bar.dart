@@ -217,9 +217,7 @@ class HomeTabBar extends StatelessWidget {
     padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
     child: SizedBox(
       height: shape.height,
-      child: _slots(shape, [
-        for (final place in places) _Slot(place: place, shape: shape, skin: skin),
-      ]),
+      child: _slots(shape, [for (final place in places) _Slot(place: place, shape: shape, skin: skin)]),
     ),
   );
 

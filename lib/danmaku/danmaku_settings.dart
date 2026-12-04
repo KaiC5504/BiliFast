@@ -102,8 +102,10 @@ final class DanmakuSettings {
   /// wrong type, alone.
   factory DanmakuSettings.fromJson(Map<String, Object?> json) {
     const fallback = DanmakuSettings();
-    double number(String key, double value, double low, double high) =>
-        (switch (json[key]) { final num n => n.toDouble(), _ => value }).clamp(low, high);
+    double number(String key, double value, double low, double high) => (switch (json[key]) {
+      final num n => n.toDouble(),
+      _ => value,
+    }).clamp(low, high);
     // Saved before 字体大小 was kept per presentation: full screen takes the one size there was.
     final scale = number('scale', fallback.scale, minScale, maxScale);
     return DanmakuSettings(
@@ -151,8 +153,7 @@ final class DanmakuSettings {
       other.peopleShield == peopleShield;
 
   @override
-  int get hashCode =>
-      Object.hash(area, opacity, scale, scaleLandscape, scaleVertical, speed, filter, peopleShield);
+  int get hashCode => Object.hash(area, opacity, scale, scaleLandscape, scaleVertical, speed, filter, peopleShield);
 
   @override
   String toString() => 'DanmakuSettings(${toJson()})';

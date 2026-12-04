@@ -1,7 +1,8 @@
 import 'dart:async';
 import 'dart:math' show max, min, pi;
 
-import 'package:bili_core/api.dart' as bili
+import 'package:bili_core/api.dart'
+    as bili
     show AidLink, BiliClientDanmaku, BvidLink, LinkParser, PlaySource, VideoCard, VideoView;
 import 'package:bili_core/devlog.dart';
 import 'package:flutter/gestures.dart' show HorizontalDragGestureRecognizer;
@@ -455,9 +456,8 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
     final was = _laidOut.value;
     return switch (_left && _leftVertical ? Presentation.vertical : _presentation) {
       Presentation.vertical => wide && was == Presentation.landscape ? Presentation.landscape : Presentation.vertical,
-      Presentation.landscape => wide
-          ? Presentation.landscape
-          : (was == Presentation.vertical ? Presentation.vertical : Presentation.inline),
+      Presentation.landscape =>
+        wide ? Presentation.landscape : (was == Presentation.vertical ? Presentation.vertical : Presentation.inline),
       Presentation.inline => wide && was == Presentation.landscape ? Presentation.landscape : Presentation.inline,
     };
   }
@@ -478,7 +478,8 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
     _pendingTurn = null;
     // Back before its turn started (a refusal), or after the last change's turn never came: the screen is already
     // where this one goes, and no turn will come. The box goes back from where it is.
-    final settled = overtaken == null &&
+    final settled =
+        overtaken == null &&
         !_spinning &&
         ((_turnMissed && wide == full) || (!_grow.isAnimating && _grow.value == (full ? 1 : 0)));
     _turnMissed = false;
@@ -528,7 +529,8 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
   /// under Reduce Motion, ends a slide where it goes.
   void _followSlide(Presentation was, Presentation layout) {
     if (was == layout) return;
-    final slides = (was == Presentation.inline && layout == Presentation.vertical) ||
+    final slides =
+        (was == Presentation.inline && layout == Presentation.vertical) ||
         (was == Presentation.vertical && layout == Presentation.inline);
     if (!slides || _left || _drawnWide == null || MediaQuery.disableAnimationsOf(context)) {
       _slideTo = null;
@@ -1053,7 +1055,8 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
       maskInfo: _offline ? null : session.danmakuMask,
       maskFetch: _offline
           ? null
-          : (url, {required start, end}) => bili.BiliClientDanmaku(environment.client).maskRange(url, start: start, end: end),
+          : (url, {required start, end}) =>
+                bili.BiliClientDanmaku(environment.client).maskRange(url, start: start, end: end),
     );
     _danmaku = danmaku;
     danmaku.sendOpen.addListener(_panelChanged);
@@ -1359,7 +1362,8 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
   void _syncStory() {
     final playback = _playback;
     final presentation = _presentation;
-    final on = !_pad &&
+    final on =
+        !_pad &&
         _attached &&
         playback != null &&
         (presentation == Presentation.vertical ||
@@ -1415,7 +1419,8 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
     if (session == null || controller == null) return;
     // Another part opening on the page keeps the last one's status until its own load starts, so the phase counts.
     // 竖屏's controls never hide by themselves.
-    _chrome.autoHide = _attached &&
+    _chrome.autoHide =
+        _attached &&
         _laidOut.value != Presentation.vertical &&
         controller.phase == PlaybackPhase.playing &&
         session.readout.wantsPlay &&
@@ -1838,8 +1843,10 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
     final head = _padHeadKey.currentContext?.findRenderObject();
     if (!scroll.hasClients || head is! RenderBox || !head.hasSize) return;
     final height = head.size.height;
-    final target = (_collapse.paused ? _collapse.reserve + height - PadPageTheme.stripHeight : height)
-        .clamp(0.0, scroll.position.maxScrollExtent);
+    final target = (_collapse.paused ? _collapse.reserve + height - PadPageTheme.stripHeight : height).clamp(
+      0.0,
+      scroll.position.maxScrollExtent,
+    );
     if (MediaQuery.disableAnimationsOf(context)) {
       scroll.jumpTo(target);
     } else {
@@ -2156,12 +2163,18 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
                     final covered = _threadOpen || _uploaderSheet.isOpen || _queueSheetUp;
                     return ExcludeSemantics(
                       excluding: covered,
-                      child: TickerMode(enabled: !covered, child: _WithoutPadding(top: true, child: child)),
+                      child: TickerMode(
+                        enabled: !covered,
+                        child: _WithoutPadding(top: true, child: child),
+                      ),
                     );
                   }
+
                   // Out of sight in full screen, except while the player grows over it or shrinks back.
-                  Widget hideable(bool hidden, Widget child) =>
-                      Offstage(offstage: hidden, child: TickerMode(enabled: !hidden, child: child));
+                  Widget hideable(bool hidden, Widget child) => Offstage(
+                    offstage: hidden,
+                    child: TickerMode(enabled: !hidden, child: child),
+                  );
                   // Laid out as if the player were already the bar; each tab leaves the rest of the full height free.
                   // The offline list scrolls on its own, under the band, and never shrinks the player.
                   final pager = belowPlayer(
@@ -2354,9 +2367,7 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
                             child: ColoredBox(
                               color: BiliColors.videoBackground,
                               child: Padding(
-                                padding: EdgeInsets.only(
-                                  top: turn?.inset ?? (fullScreen || slid != null ? 0 : top),
-                                ),
+                                padding: EdgeInsets.only(top: turn?.inset ?? (fullScreen || slid != null ? 0 : top)),
                                 child: area,
                               ),
                             ),
@@ -2497,10 +2508,7 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
                           if (_offline)
                             Positioned.fill(
                               key: const ValueKey('offline-sheet-layer'),
-                              child: hideable(
-                                hidden,
-                                OfflineRowSheet(item: _offlineSheet, onDetails: _offlineDetails),
-                              ),
+                              child: hideable(hidden, OfflineRowSheet(item: _offlineSheet, onDetails: _offlineDetails)),
                             ),
                         ],
                       );
@@ -2751,7 +2759,10 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
             column: columnWidth,
           );
     final overlays = actionOverlays(padFrame);
-    Widget hideable(Widget child) => Offstage(offstage: hidden, child: TickerMode(enabled: !hidden, child: child));
+    Widget hideable(Widget child) => Offstage(
+      offstage: hidden,
+      child: TickerMode(enabled: !hidden, child: child),
+    );
     return Stack(
       clipBehavior: Clip.none,
       children: [
@@ -3001,7 +3012,10 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
       key: const ValueKey('video-cover'),
       child: route.relatedStory == null
           ? image
-          : CustomSingleChildLayout(delegate: _StoryCoverLayout(vertical: vertical), child: image),
+          : CustomSingleChildLayout(
+              delegate: _StoryCoverLayout(vertical: vertical),
+              child: image,
+            ),
     );
   }
 

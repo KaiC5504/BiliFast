@@ -70,10 +70,7 @@ class _EmptyFolderApi implements FavouritesApi {
     loader: (page) async {
       asked.add(page);
       if (failing.contains(page)) throw const BiliHTTPError(412);
-      return (
-        items: [for (var n = (page - 1) * size + 1; n <= page * size; n++) _item(n)],
-        hasMore: page < pages,
-      );
+      return (items: [for (var n = (page - 1) * size + 1; n <= page * size; n++) _item(n)], hasMore: page < pages);
     },
   );
   return (queue: queue, asked: asked);
@@ -145,7 +142,10 @@ void main() {
 
   test('a failed page logs one line without its text, stops the paging until a tap and keeps what came', () async {
     final logs = MemorySink();
-    final folder = _folder(failing: {2}, logger: Logger(session: 'test')..add(logs));
+    final folder = _folder(
+      failing: {2},
+      logger: Logger(session: 'test')..add(logs),
+    );
     final queue = folder.queue;
     await queue.loadMore();
     expect(folder.asked, [2]);
@@ -243,7 +243,12 @@ void main() {
       playing: 'BV3',
       hasMore: true,
       logger: Logger(session: 'test')..add(logs),
-      loader: (page) async => (items: [_item((<String, Object?>{'n': 'x'})['n']! as int)], hasMore: false),
+      loader: (page) async => (
+        items: [
+          _item((<String, Object?>{'n': 'x'})['n']! as int),
+        ],
+        hasMore: false,
+      ),
     );
     expect(await queue.fetchNext(), isNull);
     expect(queue.failed, isTrue);
@@ -485,10 +490,12 @@ void main() {
       );
       QueueItem? answer;
       var answered = false;
-      unawaited(queue.fetchNext().then((item) {
-        answer = item;
-        answered = true;
-      }));
+      unawaited(
+        queue.fetchNext().then((item) {
+          answer = item;
+          answered = true;
+        }),
+      );
       await settle();
       for (var n = 1; n < PlayQueue.restPagesPerRun; n++) {
         timers.activeWith(PlayQueue.pageGap)!.fire();

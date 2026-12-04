@@ -668,7 +668,9 @@ void main() {
       expect(find.text('shell'), findsOneWidget);
     });
 
-    testWidgets("in the banner's window a release still comes first, and a launch has one alert at most", (tester) async {
+    testWidgets("in the banner's window a release still comes first, and a launch has one alert at most", (
+      tester,
+    ) async {
       final sideload = _signed(days: 1, banner: true, release: _release, announceRelease: true, askReminder: true);
       await show(tester, sideload);
       await settle(tester);
@@ -896,7 +898,9 @@ void main() {
         await tester.pumpAndSettle();
         expect(links.opened, [sideStoreAddSource, _release.page]);
         expect(find.text('打不开链接'), findsNothing);
-        expect(handOffs(), [for (var i = 0; i < 3; i++) {'to': 'github', 'from': from.name}]);
+        expect(handOffs(), [
+          for (var i = 0; i < 3; i++) {'to': 'github', 'from': from.name},
+        ]);
       });
 
       testWidgets('${from.name}: the release page refused too toasts 打不开链接', (tester) async {

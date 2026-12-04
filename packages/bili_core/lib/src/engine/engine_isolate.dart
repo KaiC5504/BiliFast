@@ -743,8 +743,7 @@ final class _EngineHost {
         ..setSegments(TrackKind.audio, prepared.audio.segments);
       final start = request.startSeconds;
       final segmentBytes = session.segmentBytesAt(TrackKind.video, start) ?? 0;
-      final primes =
-          _options.config.primeStart && (!request.warm || segmentBytes <= PlaybackRequest.warmPrimeMaxBytes);
+      final primes = _options.config.primeStart && (!request.warm || segmentBytes <= PlaybackRequest.warmPrimeMaxBytes);
       if (primes) {
         session
           ..prime(TrackKind.video, seconds: start)
@@ -761,7 +760,9 @@ final class _EngineHost {
         window: SessionFlatWindow(session),
       );
       session.onFatal = (error) {
-        if (identical(_sessions[token], session)) _boot.events.send(FatalReport(token: token, message: loggableError(error)));
+        if (identical(_sessions[token], session)) {
+          _boot.events.send(FatalReport(token: token, message: loggableError(error)));
+        }
       };
       _lastDelivered[token] = session.deliveredBytes;
       if (request.warm) {

@@ -357,8 +357,13 @@ void main() {
     expect(find.byType(FollowTabPage), findsOneWidget);
   });
 
-  testWidgets('the face sheet frosts the whole screen while it moves, only the strip above it once open', (tester) async {
-    await showShell(tester, api: FakeDynamicApi(posts: posts(3, mid: 101), upList: faces));
+  testWidgets('the face sheet frosts the whole screen while it moves, only the strip above it once open', (
+    tester,
+  ) async {
+    await showShell(
+      tester,
+      api: FakeDynamicApi(posts: posts(3, mid: 101), upList: faces),
+    );
     await tapTab(tester, HomeTab.follow);
     await settle(tester);
     CustomClipper<Rect>? clipper() => tester
@@ -391,7 +396,10 @@ void main() {
   });
 
   testWidgets("the face sheet's list pulled down closes it only when the drag began at the list's top", (tester) async {
-    await showShell(tester, api: FakeDynamicApi(posts: posts(20, mid: 101), upList: faces));
+    await showShell(
+      tester,
+      api: FakeDynamicApi(posts: posts(20, mid: 101), upList: faces),
+    );
     await tapTab(tester, HomeTab.follow);
     await settle(tester);
     await tester.tap(find.byKey(const ValueKey('follow-face-101')));
@@ -449,16 +457,17 @@ void main() {
     inline.unregister(card);
   });
 
-  testWidgets('关注 and the face sheet follow 动态视频是否自动播放, not 首页自动播放, read again when they show', (
-    tester,
-  ) async {
+  testWidgets('关注 and the face sheet follow 动态视频是否自动播放, not 首页自动播放, read again when they show', (tester) async {
     final prefs = autoplayRules()..homeAutoplay = AutoplayChoice.off;
     final hosts = <FeedInlineHost>{};
     FollowPosts.cardOverride = (item, inline) {
       hosts.add(host = inline);
       return SizedBox(height: 300, child: Text('post ${item.id}'));
     };
-    await showShell(tester, api: FakeDynamicApi(posts: posts(3, mid: 101), upList: faces));
+    await showShell(
+      tester,
+      api: FakeDynamicApi(posts: posts(3, mid: 101), upList: faces),
+    );
     await tapTab(tester, HomeTab.follow);
     await settle(tester);
     final inline = host!;

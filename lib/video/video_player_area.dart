@@ -261,12 +261,8 @@ class VideoPlayerArea extends StatelessWidget {
         _inRoom(
           key: const ValueKey('story-neighbours'),
           slid: slid,
-          (key, room, _) => StoryNeighbours(
-            key: key,
-            pager: story,
-            danmakuOn: session?.danmakuOn ?? true,
-            slide: slid ?? room,
-          ),
+          (key, room, _) =>
+              StoryNeighbours(key: key, pager: story, danmakuOn: session?.danmakuOn ?? true, slide: slid ?? room),
         ),
       if (session != null && session.showStats)
         SafeArea(
@@ -283,7 +279,10 @@ class VideoPlayerArea extends StatelessWidget {
       _Pinned(
         key: const ValueKey('video-pinned'),
         size: pin?.value,
-        child: Stack(fit: StackFit.expand, children: _controls(pad: pad, story: story)),
+        child: Stack(
+          fit: StackFit.expand,
+          children: _controls(pad: pad, story: story),
+        ),
       ),
     ];
   }
@@ -291,11 +290,7 @@ class VideoPlayerArea extends StatelessWidget {
   /// [build] with the room above 竖屏's sheet when the page gives one, where nothing slides, and whether the sheet is
   /// moving: followed on its own every frame the sheet moves, so only the video and the held still are built again,
   /// not the controls. [key] goes on whichever is outermost.
-  Widget _inRoom(
-    Widget Function(Key? key, Rect? room, bool settling) build, {
-    required Key key,
-    required Rect? slid,
-  }) {
+  Widget _inRoom(Widget Function(Key? key, Rect? room, bool settling) build, {required Key key, required Rect? slid}) {
     final room = this.room;
     if (room == null) return build(key, null, false);
     return ValueListenableBuilder<Rect?>(
@@ -417,18 +412,14 @@ class VideoPlayerArea extends StatelessWidget {
   // The iPad has no 竖屏 (its full screen takes upright videos too), so only a stray one falls to full screen's.
   Widget _padChrome(PlayerUi ui) => switch (presentation) {
     Presentation.inline => PadInlineControls(key: const ValueKey('chrome-pad-inline'), ui: ui),
-    Presentation.landscape || Presentation.vertical => PadFullScreenChrome(
-      key: const ValueKey('chrome-pad-fullscreen'),
-      ui: ui,
-    ),
+    Presentation.landscape ||
+    Presentation.vertical => PadFullScreenChrome(key: const ValueKey('chrome-pad-fullscreen'), ui: ui),
   };
 
   Widget _padEndScreen(PlayerUi ui) => switch (presentation) {
     Presentation.inline => PadEndInline(key: const ValueKey('end-pad-inline'), ui: ui),
-    Presentation.landscape || Presentation.vertical => PadEndFullScreen(
-      key: const ValueKey('end-pad-fullscreen'),
-      ui: ui,
-    ),
+    Presentation.landscape ||
+    Presentation.vertical => PadEndFullScreen(key: const ValueKey('end-pad-fullscreen'), ui: ui),
   };
 
   Widget _endScreen(PlayerUi ui) => switch (presentation) {
@@ -661,10 +652,8 @@ class _MovingDim extends StatelessWidget {
     final drag = this.drag;
     return ListenableBuilder(
       listenable: drag ?? const AlwaysStoppedAnimation<double>(0),
-      builder: (context, child) => Opacity(
-        opacity: drag?.moving ?? false ? VerticalCleanTheme.movingOpacity : 1,
-        child: child,
-      ),
+      builder: (context, child) =>
+          Opacity(opacity: drag?.moving ?? false ? VerticalCleanTheme.movingOpacity : 1, child: child),
       child: child,
     );
   }
@@ -756,10 +745,7 @@ class _MoveTargets extends StatelessWidget {
     alignment: Alignment.centerLeft,
     child: Column(
       mainAxisSize: MainAxisSize.min,
-      children: [
-        _target('上一个视频', pager.movePrevious),
-        _target('下一个视频', pager.moveNext),
-      ],
+      children: [_target('上一个视频', pager.movePrevious), _target('下一个视频', pager.moveNext)],
     ),
   );
 

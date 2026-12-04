@@ -131,11 +131,7 @@ class _GlassBarSurfaceState extends State<GlassBarSurface> {
         final post = tab == HomeTab.post;
         Future<Uint8List> glyph(bool selected) => post
             ? _png(PostButtonPainter(), GlassBarTheme.post, scale)
-            : _png(
-                HomeTabGlyphPainter(tab, selected: selected, color: TabIconTheme.ink),
-                GlassBarTheme.glyph,
-                scale,
-              );
+            : _png(HomeTabGlyphPainter(tab, selected: selected, color: TabIconTheme.ink), GlassBarTheme.glyph, scale);
         items.add({
           'label': post ? null : tab.label,
           'name': tab.label,

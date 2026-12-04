@@ -69,8 +69,7 @@ class _FriendsPageState extends State<FriendsPage> {
     if (_modelOrNull != null) return;
     final services = AppScope.of(context);
     final environment = _environment = services.environment..addListener(_accountChanged);
-    final api = _api =
-        widget.api ?? (environment.fake ? FakeFriendsApi.demo() : ClientFriendsApi(environment.client));
+    final api = _api = widget.api ?? (environment.fake ? FakeFriendsApi.demo() : ClientFriendsApi(environment.client));
     _modelOrNull = FriendsModel(
       api: api,
       mid: () => environment.mid,

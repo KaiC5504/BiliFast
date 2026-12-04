@@ -53,11 +53,11 @@ final class IosPlayer implements BiliPlayer {
   /// at once.
   @override
   Widget buildView() => UiKitView(
-        viewType: viewType,
-        creationParams: <String, Object?>{'id': nativeId},
-        creationParamsCodec: const StandardMessageCodec(),
-        hitTestBehavior: PlatformViewHitTestBehavior.transparent,
-      );
+    viewType: viewType,
+    creationParams: <String, Object?>{'id': nativeId},
+    creationParamsCodec: const StandardMessageCodec(),
+    hitTestBehavior: PlatformViewHitTestBehavior.transparent,
+  );
 
   /// Announces `loading` on every call, before any event of the new item. Until the native side has the new item,
   /// whatever it still reports belongs to the old one and is dropped.
@@ -69,7 +69,13 @@ final class IosPlayer implements BiliPlayer {
     _loadsInFlight++;
     try {
       await _host.load(
-          nativeId, source.master.toString(), source.headers, source.startSeconds, source.autoplay, source.holdFrame);
+        nativeId,
+        source.master.toString(),
+        source.headers,
+        source.startSeconds,
+        source.autoplay,
+        source.holdFrame,
+      );
     } finally {
       _loadsInFlight--;
     }
@@ -237,12 +243,15 @@ final class IosPlayer implements BiliPlayer {
   /// A queue's outcome is never the old item's: the native load drops the queue without a word, so one that arrives
   /// while a load runs was sent before it, and the caller waiting on it must hear it.
   static bool _belongsToItem(PlayerEvent event) => switch (event) {
-        PositionChanged() || DurationChanged() || BufferedChanged() || StatusChanged() || SizeChanged() ||
-        PlayerFailed() =>
-          true,
-        HandedOver() || QueueDropped() => false,
-        _ => false,
-      };
+    PositionChanged() ||
+    DurationChanged() ||
+    BufferedChanged() ||
+    StatusChanged() ||
+    SizeChanged() ||
+    PlayerFailed() => true,
+    HandedOver() || QueueDropped() => false,
+    _ => false,
+  };
 
   void _check() {
     if (_disposed) throw StateError('player disposed');

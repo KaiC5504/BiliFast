@@ -106,19 +106,19 @@ final class _CdnNode {
 }
 
 DashStream _stream(_CdnNode node, String path, _Track track, {required int id, required String codecs}) => DashStream(
-      id: id,
-      baseURL: 'http://127.0.0.1:${node.port}$path?deadline=1&os=test',
-      backupURLs: const [],
-      bandwidth: 1000000,
-      mimeType: id < 1000 ? 'video/mp4' : 'audio/mp4',
-      codecs: codecs,
-      codecid: id < 1000 ? 7 : 0,
-      width: 1920,
-      height: 1080,
-      frameRate: '30',
-      initialization: track.init,
-      indexRange: track.index,
-    );
+  id: id,
+  baseURL: 'http://127.0.0.1:${node.port}$path?deadline=1&os=test',
+  backupURLs: const [],
+  bandwidth: 1000000,
+  mimeType: id < 1000 ? 'video/mp4' : 'audio/mp4',
+  codecs: codecs,
+  codecid: id < 1000 ? 7 : 0,
+  width: 1920,
+  height: 1080,
+  frameRate: '30',
+  initialization: track.init,
+  indexRange: track.index,
+);
 
 Future<({int status, Uint8List body})> _get(Uri url, {String? range}) async {
   final client = HttpClient();
@@ -145,13 +145,13 @@ void main() {
   late MemorySink log;
 
   PlaybackRequest request(PlaybackMode mode, {String videoPath = '/upgcxcode/v.m4s'}) => PlaybackRequest(
-        choice: TrackChoice(
-          video: _stream(first, videoPath, video, id: 80, codecs: 'avc1.640032'),
-          audio: _stream(first, '/upgcxcode/a.m4s', audio, id: 30280, codecs: 'mp4a.40.2'),
-        ),
-        mode: mode,
-        mediaHeaders: const {'User-Agent': 'test', 'Referer': 'https://www.bilibili.com/'},
-      );
+    choice: TrackChoice(
+      video: _stream(first, videoPath, video, id: 80, codecs: 'avc1.640032'),
+      audio: _stream(first, '/upgcxcode/a.m4s', audio, id: 30280, codecs: 'mp4a.40.2'),
+    ),
+    mode: mode,
+    mediaHeaders: const {'User-Agent': 'test', 'Referer': 'https://www.bilibili.com/'},
+  );
 
   setUp(() async {
     video = _mp4(seed: 7);
@@ -168,7 +168,10 @@ void main() {
     engine = await IsolatePlaybackEngine.start(
       transportFactory: _ioTransport,
       options: EngineOptions(
-        nodeMode: CustomNodes([NodeAddress('127.0.0.1', port: first.port), NodeAddress('127.0.0.1', port: second.port)]),
+        nodeMode: CustomNodes([
+          NodeAddress('127.0.0.1', port: first.port),
+          NodeAddress('127.0.0.1', port: second.port),
+        ]),
         policy: MediaURLPolicy.any,
         config: const RipperConfig(fixedConcurrency: 8, pieceRounds: 2, firstByteTimeoutMs: 2000),
         statsInterval: const Duration(milliseconds: 200),
@@ -207,8 +210,10 @@ void main() {
     expect(first.requests + second.requests, greaterThan(4), reason: 'headers, then pieces of both tracks');
 
     // The engine isolate's log events reach this isolate's Logger.shared.
-    expect(await _eventually(() => log.events.any((event) => event.cat == LogCategory.engine && event.msg == 'headers')),
-        isTrue);
+    expect(
+      await _eventually(() => log.events.any((event) => event.cat == LogCategory.engine && event.msg == 'headers')),
+      isTrue,
+    );
   });
 
   test('stats arrive about once an interval while a BTR playback is registered', () async {
@@ -333,8 +338,10 @@ void main() {
       addTearDown(subscription.cancel);
       source = await engine.prepare(request(PlaybackMode.btr));
       await segment(0);
-      expect(await _eventually(() => snapshots.any((snapshot) => snapshot.deliveredBytes >= _segments * _segmentBytes)),
-          isTrue);
+      expect(
+        await _eventually(() => snapshots.any((snapshot) => snapshot.deliveredBytes >= _segments * _segmentBytes)),
+        isTrue,
+      );
     }
 
     Future<EngineSnapshot> snapshotWithMisses(int misses) async {
@@ -368,33 +375,45 @@ void main() {
       expect(snapshot.cacheHits, 0);
     });
 
-    test('dropPrefetch empties only the named playback\'s cache; each snapshot names the playback it describes',
-        () async {
-      Future<void> read(PreparedSource from, int index) {
-        final start = video.index.end + 1 + index * _segmentBytes;
-        return _get(from.video, range: 'bytes=$start-${start + _segmentBytes - 1}');
-      }
+    test(
+      'dropPrefetch empties only the named playback\'s cache; each snapshot names the playback it describes',
+      () async {
+        Future<void> read(PreparedSource from, int index) {
+          final start = video.index.end + 1 + index * _segmentBytes;
+          return _get(from.video, range: 'bytes=$start-${start + _segmentBytes - 1}');
+        }
 
-      await playFirstAndPrefetch();
-      final covered = source;
-      expect(snapshots.last.token, covered.token);
-      final shown = await engine.prepare(request(PlaybackMode.btr));
-      await read(shown, 0);
-      expect(
-          await _eventually(() => snapshots.any((snapshot) =>
-              snapshot.token == shown.token && snapshot.deliveredBytes >= _segments * _segmentBytes)),
-          isTrue);
-      engine.dropPrefetch(covered.token);
-      expect(await engine.ensureServing(), isFalse);
-      await read(shown, 1);
-      expect(await _eventually(() => snapshots.last.token == shown.token && snapshots.last.cacheHits == 1), isTrue,
-          reason: 'the playback on top kept its prefetch');
+        await playFirstAndPrefetch();
+        final covered = source;
+        expect(snapshots.last.token, covered.token);
+        final shown = await engine.prepare(request(PlaybackMode.btr));
+        await read(shown, 0);
+        expect(
+          await _eventually(
+            () => snapshots.any(
+              (snapshot) => snapshot.token == shown.token && snapshot.deliveredBytes >= _segments * _segmentBytes,
+            ),
+          ),
+          isTrue,
+        );
+        engine.dropPrefetch(covered.token);
+        expect(await engine.ensureServing(), isFalse);
+        await read(shown, 1);
+        expect(
+          await _eventually(() => snapshots.last.token == shown.token && snapshots.last.cacheHits == 1),
+          isTrue,
+          reason: 'the playback on top kept its prefetch',
+        );
 
-      await engine.release(shown.token);
-      await read(covered, 1);
-      expect(await _eventually(() => snapshots.last.token == covered.token && snapshots.last.cacheMisses == 2), isTrue);
-      expect(snapshots.last.cacheHits, 0, reason: 'the covered playback\'s prefetch was dropped');
-    });
+        await engine.release(shown.token);
+        await read(covered, 1);
+        expect(
+          await _eventually(() => snapshots.last.token == covered.token && snapshots.last.cacheMisses == 2),
+          isTrue,
+        );
+        expect(snapshots.last.cacheHits, 0, reason: 'the covered playback\'s prefetch was dropped');
+      },
+    );
 
     test('a BTR read that fails after every retry is reported with its token', () async {
       source = await engine.prepare(request(PlaybackMode.btr));
@@ -427,8 +446,10 @@ void main() {
       fast = await IsolatePlaybackEngine.start(
         transportFactory: _ioTransport,
         options: EngineOptions(
-          nodeMode:
-              CustomNodes([NodeAddress('127.0.0.1', port: first.port), NodeAddress('127.0.0.1', port: second.port)]),
+          nodeMode: CustomNodes([
+            NodeAddress('127.0.0.1', port: first.port),
+            NodeAddress('127.0.0.1', port: second.port),
+          ]),
           policy: MediaURLPolicy.any,
           config: const RipperConfig(
             fixedConcurrency: 8,
@@ -453,8 +474,9 @@ void main() {
 
     test('prepare primes both tracks at the start position, and the player\'s read takes it over', () async {
       final wanted = request(PlaybackMode.btr);
-      final source = await fast.prepare(PlaybackRequest(
-          choice: wanted.choice, mode: wanted.mode, mediaHeaders: wanted.mediaHeaders, startSeconds: 4.5));
+      final source = await fast.prepare(
+        PlaybackRequest(choice: wanted.choice, mode: wanted.mode, mediaHeaders: wanted.mediaHeaders, startSeconds: 4.5),
+      );
       expect(await _eventually(() => done('prime') == 2), isTrue);
       final primes = named('prime').toList();
       expect(primes.map((event) => event.f['track']).toSet(), {const LogString('video'), const LogString('audio')});
@@ -464,11 +486,16 @@ void main() {
       final segment = await _get(source.video, range: 'bytes=$range');
       expect(segment.body, Uint8List.sublistView(video.bytes, start, start + _segmentBytes));
       expect(
-          await _eventually(() => named('read').any((event) =>
-              event.f['range'] == LogString(range) &&
-              (event.f['source'] == const LogString('memory') || event.f['source'] == const LogString('prime')))),
-          isTrue,
-          reason: 'the primed segment came from memory');
+        await _eventually(
+          () => named('read').any(
+            (event) =>
+                event.f['range'] == LogString(range) &&
+                (event.f['source'] == const LogString('memory') || event.f['source'] == const LogString('prime')),
+          ),
+        ),
+        isTrue,
+        reason: 'the primed segment came from memory',
+      );
     });
 
     test('a hint starts both tracks where the finger rests', () async {
@@ -517,8 +544,10 @@ void main() {
       warmed = await IsolatePlaybackEngine.start(
         transportFactory: _ioTransport,
         options: EngineOptions(
-          nodeMode:
-              CustomNodes([NodeAddress('127.0.0.1', port: first.port), NodeAddress('127.0.0.1', port: second.port)]),
+          nodeMode: CustomNodes([
+            NodeAddress('127.0.0.1', port: first.port),
+            NodeAddress('127.0.0.1', port: second.port),
+          ]),
           policy: MediaURLPolicy.any,
           config: const RipperConfig(
             fixedConcurrency: 8,
@@ -541,66 +570,87 @@ void main() {
     int primed() => named('prime').where((event) => event.f['outcome'] == const LogString('done')).length;
 
     PlaybackRequest warmOf(PlaybackRequest plain, {double start = 0}) => PlaybackRequest(
-        choice: plain.choice, mode: plain.mode, mediaHeaders: plain.mediaHeaders, startSeconds: start, warm: true);
+      choice: plain.choice,
+      mode: plain.mode,
+      mediaHeaders: plain.mediaHeaders,
+      startSeconds: start,
+      warm: true,
+    );
 
-    test('the playback on screen keeps the stats and its speed while the next one primes warm; promoted, they are its',
-        () async {
-      final snapshots = <EngineSnapshot>[];
-      final subscription = warmed.stats.listen(snapshots.add);
-      addTearDown(subscription.cancel);
-      final playing = await warmed.prepare(request(PlaybackMode.btr));
-      expect(playing.warm, isNull);
-      expect(await _eventually(() => primed() == 2), isTrue);
-      await _get(playing.video, range: 'bytes=0-${video.bytes.length - 1}');
-      expect(await _eventually(() => snapshots.any((snapshot) => snapshot.deliveredBytes > 0)), isTrue);
-      // The bytes of the read above leave the speed.
-      await Future<void>.delayed(const Duration(milliseconds: 300));
+    test(
+      'the playback on screen keeps the stats and its speed while the next one primes warm; promoted, they are its',
+      () async {
+        final snapshots = <EngineSnapshot>[];
+        final subscription = warmed.stats.listen(snapshots.add);
+        addTearDown(subscription.cancel);
+        final playing = await warmed.prepare(request(PlaybackMode.btr));
+        expect(playing.warm, isNull);
+        expect(await _eventually(() => primed() == 2), isTrue);
+        await _get(playing.video, range: 'bytes=0-${video.bytes.length - 1}');
+        expect(await _eventually(() => snapshots.any((snapshot) => snapshot.deliveredBytes > 0)), isTrue);
+        // The bytes of the read above leave the speed.
+        await Future<void>.delayed(const Duration(milliseconds: 300));
 
-      final count = snapshots.length;
-      final next = await warmed.prepare(warmOf(request(PlaybackMode.btr), start: 4.5));
-      expect(next.warm, (segmentBytes: _segmentBytes, primed: true));
-      expect(await _eventually(() => primed() == 4), isTrue);
-      final warmPrimes = named('prime').skip(2);
-      expect(warmPrimes.every((event) => event.f['warm'] == const LogBool(true)), isTrue);
-      expect(warmPrimes.every((event) => event.f['segment'] == const LogInt(2)), isTrue, reason: '4.5 s is in segment 2');
-      await Future<void>.delayed(const Duration(milliseconds: 400));
-      final meanwhile = snapshots.skip(count).toList();
-      expect(meanwhile, isNotEmpty);
-      expect(meanwhile.every((snapshot) => snapshot.token == playing.token), isTrue);
-      expect(meanwhile.every((snapshot) => snapshot.downloadBps == 0), isTrue,
-          reason: 'the warm primes are not the playback\'s speed');
-
-      warmed
-        ..promote(next.token, startSeconds: 4.5)
-        ..promote(next.token, startSeconds: 4.5)
-        ..promote(playing.token, startSeconds: 0);
-      await warmed.release(playing.token);
-      expect(await _eventually(() => snapshots.last.token == next.token), isTrue);
-      expect(await _eventually(() => named('promoted').isNotEmpty), isTrue);
-      final start = video.index.end + 1 + 2 * _segmentBytes;
-      final range = '$start-${start + _segmentBytes - 1}';
-      final segment = await _get(next.video, range: 'bytes=$range');
-      expect(segment.body, Uint8List.sublistView(video.bytes, start, start + _segmentBytes));
-      expect(
-          await _eventually(() => named('read').any(
-              (event) => event.f['range'] == LogString(range) && event.f['source'] == const LogString('memory'))),
+        final count = snapshots.length;
+        final next = await warmed.prepare(warmOf(request(PlaybackMode.btr), start: 4.5));
+        expect(next.warm, (segmentBytes: _segmentBytes, primed: true));
+        expect(await _eventually(() => primed() == 4), isTrue);
+        final warmPrimes = named('prime').skip(2);
+        expect(warmPrimes.every((event) => event.f['warm'] == const LogBool(true)), isTrue);
+        expect(
+          warmPrimes.every((event) => event.f['segment'] == const LogInt(2)),
           isTrue,
-          reason: 'the warm prime served the read');
-      expect(named('promoted'), hasLength(1), reason: 'only a warm source is promoted, once');
-    });
+          reason: '4.5 s is in segment 2',
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 400));
+        final meanwhile = snapshots.skip(count).toList();
+        expect(meanwhile, isNotEmpty);
+        expect(meanwhile.every((snapshot) => snapshot.token == playing.token), isTrue);
+        expect(
+          meanwhile.every((snapshot) => snapshot.downloadBps == 0),
+          isTrue,
+          reason: 'the warm primes are not the playback\'s speed',
+        );
+
+        warmed
+          ..promote(next.token, startSeconds: 4.5)
+          ..promote(next.token, startSeconds: 4.5)
+          ..promote(playing.token, startSeconds: 0);
+        await warmed.release(playing.token);
+        expect(await _eventually(() => snapshots.last.token == next.token), isTrue);
+        expect(await _eventually(() => named('promoted').isNotEmpty), isTrue);
+        final start = video.index.end + 1 + 2 * _segmentBytes;
+        final range = '$start-${start + _segmentBytes - 1}';
+        final segment = await _get(next.video, range: 'bytes=$range');
+        expect(segment.body, Uint8List.sublistView(video.bytes, start, start + _segmentBytes));
+        expect(
+          await _eventually(
+            () => named('read')
+                .any((event) => event.f['range'] == LogString(range) && event.f['source'] == const LogString('memory')),
+          ),
+          isTrue,
+          reason: 'the warm prime served the read',
+        );
+        expect(named('promoted'), hasLength(1), reason: 'only a warm source is promoted, once');
+      },
+    );
 
     test('a start segment over the limit is not primed warm; promoted, it is primed there as any playback', () async {
       final big = _mp4(seed: 5, segments: 2, segmentBytes: PlaybackRequest.warmPrimeMaxBytes + 1024);
       first.files['/upgcxcode/big.m4s'] = big.bytes;
       final plain = request(PlaybackMode.btr);
-      final next = await warmed.prepare(warmOf(PlaybackRequest(
-        choice: TrackChoice(
-          video: _stream(first, '/upgcxcode/big.m4s', big, id: 120, codecs: 'avc1.640033'),
-          audio: plain.choice.audio,
+      final next = await warmed.prepare(
+        warmOf(
+          PlaybackRequest(
+            choice: TrackChoice(
+              video: _stream(first, '/upgcxcode/big.m4s', big, id: 120, codecs: 'avc1.640033'),
+              audio: plain.choice.audio,
+            ),
+            mode: PlaybackMode.btr,
+            mediaHeaders: plain.mediaHeaders,
+          ),
         ),
-        mode: PlaybackMode.btr,
-        mediaHeaders: plain.mediaHeaders,
-      )));
+      );
       expect(next.warm, (segmentBytes: PlaybackRequest.warmPrimeMaxBytes + 1024, primed: false));
       await warmed.primed(next.token).timeout(const Duration(seconds: 2));
       await Future<void>.delayed(const Duration(milliseconds: 200));
@@ -608,7 +658,11 @@ void main() {
 
       warmed.promote(next.token, startSeconds: 0);
       expect(await _eventually(() => primed() == 2, seconds: 10), isTrue);
-      expect(named('prime').every((event) => event.f['warm'] == null), isTrue, reason: 'primed as an ordinary playback');
+      expect(
+        named('prime').every((event) => event.f['warm'] == null),
+        isTrue,
+        reason: 'primed as an ordinary playback',
+      );
     });
   });
 
@@ -622,8 +676,10 @@ void main() {
       primer = await IsolatePlaybackEngine.start(
         transportFactory: _ioTransport,
         options: EngineOptions(
-          nodeMode:
-              CustomNodes([NodeAddress('127.0.0.1', port: first.port), NodeAddress('127.0.0.1', port: second.port)]),
+          nodeMode: CustomNodes([
+            NodeAddress('127.0.0.1', port: first.port),
+            NodeAddress('127.0.0.1', port: second.port),
+          ]),
           policy: MediaURLPolicy.any,
           config: const RipperConfig(fixedConcurrency: 8, pieceRounds: 2, firstByteTimeoutMs: 2000, primeStart: true),
           statsInterval: const Duration(milliseconds: 200),
@@ -687,12 +743,14 @@ void main() {
       final sources = [
         await engine.prepare(at(4.5)),
         await engine.prepare(at(4.5, mode: PlaybackMode.direct)),
-        await engine.prepareLocal(LocalPlaybackRequest(
-          video: choice.video.withoutAddresses(),
-          audio: choice.audio.withoutAddresses(),
-          videoPath: videoPath,
-          audioPath: audioPath,
-        )),
+        await engine.prepareLocal(
+          LocalPlaybackRequest(
+            video: choice.video.withoutAddresses(),
+            audio: choice.audio.withoutAddresses(),
+            videoPath: videoPath,
+            audioPath: audioPath,
+          ),
+        ),
       ];
       expect(sources.map((source) => source.mode), [PlaybackMode.btr, PlaybackMode.direct, PlaybackMode.local]);
       for (final source in sources) {
@@ -713,8 +771,10 @@ void main() {
         IsolatePlaybackEngine.start(
           transportFactory: _ioTransport,
           options: EngineOptions(
-            nodeMode:
-                CustomNodes([NodeAddress('127.0.0.1', port: first.port), NodeAddress('127.0.0.1', port: second.port)]),
+            nodeMode: CustomNodes([
+              NodeAddress('127.0.0.1', port: first.port),
+              NodeAddress('127.0.0.1', port: second.port),
+            ]),
             policy: MediaURLPolicy.any,
             config: RipperConfig(
               fixedConcurrency: 8,
@@ -739,43 +799,48 @@ void main() {
         log.events.where((event) => event.cat == LogCategory.engine && event.msg == msg);
 
     Uint8List flat() => flatBytes(
-          fakeLayoutOf(video: video.bytes, videoIndex: video.index, audio: audio.bytes, audioIndex: audio.index),
-          video: video.bytes,
-          audio: audio.bytes,
-        );
+      fakeLayoutOf(video: video.bytes, videoIndex: video.index, audio: audio.bytes, audioIndex: audio.index),
+      video: video.bytes,
+      audio: audio.bytes,
+    );
 
     Matcher throwsKind(PlaybackErrorKind kind) =>
         throwsA(isA<PlaybackError>().having((error) => error.kind, 'kind', kind));
 
-    test('BTR: fast.mp4 is the layout\'s head and both tracks\' segments, byte-exact; asked again, the same address',
-        () async {
-      final source = await fast.prepare(request(PlaybackMode.btr));
-      final address = await fast.prepareFast(source.token);
-      expect(address.host, '127.0.0.1');
-      expect(address.path, '/${source.token}/fast.mp4');
-      expect(await fast.prepareFast(source.token), address);
-      final expected = flat();
-      final whole = await _get(address);
-      expect(whole.status, 200);
-      expect(whole.body, expected);
-      final part = ByteRange(1000, 700000);
-      final partial = await _get(address, range: part.headerValue);
-      expect(partial.status, 206);
-      expect(partial.body, Uint8List.sublistView(expected, part.start, part.end + 1));
+    test(
+      'BTR: fast.mp4 is the layout\'s head and both tracks\' segments, byte-exact; asked again, the same address',
+      () async {
+        final source = await fast.prepare(request(PlaybackMode.btr));
+        final address = await fast.prepareFast(source.token);
+        expect(address.host, '127.0.0.1');
+        expect(address.path, '/${source.token}/fast.mp4');
+        expect(await fast.prepareFast(source.token), address);
+        final expected = flat();
+        final whole = await _get(address);
+        expect(whole.status, 200);
+        expect(whole.body, expected);
+        final part = ByteRange(1000, 700000);
+        final partial = await _get(address, range: part.headerValue);
+        expect(partial.status, 206);
+        expect(partial.body, Uint8List.sublistView(expected, part.start, part.end + 1));
 
-      expect(await _eventually(() => named('fast index').isNotEmpty), isTrue);
-      final event = named('fast index').single;
-      expect(event.f['mode'], const LogString('btr'));
-      expect(event.f['segments'], const LogInt(2 * _segments));
-      expect(event.f['fetched'], const LogInt(2 * _segments));
-      expect(event.f['cached'], const LogInt(0));
-      expect(event.f['headBytes'], const LogInt(2 * _segments * 8192));
-      expect((await _get(source.video, range: 'bytes=0-${video.bytes.length - 1}')).body, video.bytes,
-          reason: 'the playlists\' media beside it is unchanged');
+        expect(await _eventually(() => named('fast index').isNotEmpty), isTrue);
+        final event = named('fast index').single;
+        expect(event.f['mode'], const LogString('btr'));
+        expect(event.f['segments'], const LogInt(2 * _segments));
+        expect(event.f['fetched'], const LogInt(2 * _segments));
+        expect(event.f['cached'], const LogInt(0));
+        expect(event.f['headBytes'], const LogInt(2 * _segments * 8192));
+        expect(
+          (await _get(source.video, range: 'bytes=0-${video.bytes.length - 1}')).body,
+          video.bytes,
+          reason: 'the playlists\' media beside it is unchanged',
+        );
 
-      await fast.release(source.token);
-      expect((await _get(address)).status, 404);
-    });
+        await fast.release(source.token);
+        expect((await _get(address)).status, 404);
+      },
+    );
 
     test('asks that overlap share one build', () async {
       final source = await fast.prepare(request(PlaybackMode.btr));
@@ -791,8 +856,7 @@ void main() {
       expect(named('fast index'), hasLength(1));
     });
 
-    test('a release during the build fails it as closed, as does a token never prepared; no warning for it',
-        () async {
+    test('a release during the build fails it as closed, as does a token never prepared; no warning for it', () async {
       await fast.dispose();
       fast = await start(debugLogs: true);
       await expectLater(fast.prepareFast('unknown'), throwsA(const RipperError(RipperErrorKind.closed)));
@@ -840,8 +904,10 @@ void main() {
       final expected = flat();
       expect((await _get(address)).body, expected);
       final part = ByteRange(5000, 900000);
-      expect((await _get(address, range: part.headerValue)).body,
-          Uint8List.sublistView(expected, part.start, part.end + 1));
+      expect(
+        (await _get(address, range: part.headerValue)).body,
+        Uint8List.sublistView(expected, part.start, part.end + 1),
+      );
       expect(first.mediaRequests, greaterThanOrEqualTo(4 * _segments), reason: 'the heads, then the segments');
       expect(second.mediaRequests, 0, reason: 'only the address that answered');
       expect(await _eventually(() => named('fast index').isNotEmpty), isTrue);

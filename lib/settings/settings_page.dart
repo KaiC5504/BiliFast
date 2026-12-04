@@ -596,12 +596,7 @@ class SettingsSectionLook {
 }
 
 /// [child], one line, placed in a Stack so its Chinese glyphs' middle is [centre] below the Stack's top.
-Widget settingsLineAt({
-  required double centre,
-  required Widget child,
-  double left = 0,
-  double right = 0,
-}) {
+Widget settingsLineAt({required double centre, required Widget child, double left = 0, double right = 0}) {
   return Positioned(
     left: left,
     right: right,
@@ -734,11 +729,7 @@ class SettingsRow extends StatelessWidget {
   final double height;
 
   /// A row's title, set where 50's are.
-  static Widget titleText(
-    String title, {
-    Color? color,
-    double size = SettingsTheme.rowTitleText,
-  }) {
+  static Widget titleText(String title, {Color? color, double size = SettingsTheme.rowTitleText}) {
     final style = TextStyle(fontFamily: BiliFonts.family, fontSize: size, color: color ?? SettingsTheme.rowTitle);
     return Builder(
       builder: (context) => Text(

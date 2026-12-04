@@ -127,7 +127,11 @@ final class _NoNetwork implements HTTPTransport {
 }
 
 final class _Feed extends DanmakuFeed {
-  _Feed() : super(client: BiliClient(transport: _NoNetwork(), cookies: CookieJar(), logger: _logger), logger: _logger);
+  _Feed()
+    : super(
+        client: BiliClient(transport: _NoNetwork(), cookies: CookieJar(), logger: _logger),
+        logger: _logger,
+      );
 
   static final _logger = Logger(session: 'test');
 
@@ -525,7 +529,11 @@ void main() {
     await rig.mount(tester);
 
     final next = find.byKey(const ValueKey('landscape-next'));
-    expect(find.descendant(of: next, matching: find.byType(Opacity)), findsNothing, reason: 'not greyed');
+    expect(
+      find.descendant(of: next, matching: find.byType(Opacity)),
+      findsNothing,
+      reason: 'not greyed',
+    );
     await tester.tap(next);
     expect(rig.session.calls, ['playNextQueued']);
 
@@ -600,7 +608,8 @@ void main() {
   });
 
   testWidgets('点赞 评论 收藏 投币 充电 分享 line up before ⋮ as on 04, 52 pt apart, and nothing else moves', (tester) async {
-    final rig = Rig(details: FakePageDetails(actions: FakeVideoActions()))..session.title = 'Dolby Vision 8K HDR 120FPS';
+    final rig = Rig(details: FakePageDetails(actions: FakeVideoActions()))
+      ..session.title = 'Dolby Vision 8K HDR 120FPS';
     await rig.mount(tester);
 
     expect(tester.takeException(), isNull);
@@ -636,7 +645,9 @@ void main() {
   });
 
   testWidgets("the title starts over N人正在看's icon, as 05's does, and still ends before the actions", (tester) async {
-    final rig = Rig(details: FakePageDetails(actions: FakeVideoActions(), online: '1'))..session.title = '别眨眼！前方高燃！！';
+    final rig = Rig(
+      details: FakePageDetails(actions: FakeVideoActions(), online: '1'),
+    )..session.title = '别眨眼！前方高燃！！';
     await rig.mount(tester);
     final title = tester.getRect(find.byKey(const ValueKey('landscape-title')));
     expect(title.left, closeTo(115.7, 0.01));
@@ -726,11 +737,15 @@ void main() {
 
   testWidgets("评论's count is the tab row's once the list has one, following a post or a delete; the detail's until "
       'then', (tester) async {
-    final rig = Rig(details: FakePageDetails(actions: FakeVideoActions()), replyCount: ValueNotifier(null))
-      ..session.detail = VideoDetail.fromJson({
-        'bvid': 'BV1',
-        'stat': {'reply': 18},
-      });
+    final rig =
+        Rig(
+            details: FakePageDetails(actions: FakeVideoActions()),
+            replyCount: ValueNotifier(null),
+          )
+          ..session.detail = VideoDetail.fromJson({
+            'bvid': 'BV1',
+            'stat': {'reply': 18},
+          });
     await rig.mount(tester);
     final comments = find.byKey(const ValueKey('landscape-comments'));
     expect(find.descendant(of: comments, matching: find.text('18')), findsOneWidget);
@@ -742,7 +757,11 @@ void main() {
 
     rig.replyCount!.value = 0;
     await tester.pump();
-    expect(find.descendant(of: comments, matching: find.byType(Text)), findsNothing, reason: 'the last one deleted');
+    expect(
+      find.descendant(of: comments, matching: find.byType(Text)),
+      findsNothing,
+      reason: 'the last one deleted',
+    );
 
     rig.replyCount!.value = null;
     await tester.pump();
@@ -932,10 +951,7 @@ void main() {
     expect(corner, findsOneWidget, reason: '273 keeps it over the strip');
     expect(tester.getTopLeft(corner).dx, closeTo(95.3, 0.5));
     expect(tester.getCenter(corner).dy, closeTo(408.3, 0.5));
-    expect(
-      tester.getRect(corner).bottom,
-      lessThan(tester.getTopLeft(find.byKey(const ValueKey('chapter-strip'))).dy),
-    );
+    expect(tester.getRect(corner).bottom, lessThan(tester.getTopLeft(find.byKey(const ValueKey('chapter-strip'))).dy));
     rig.session
       ..chapterBar = false
       ..changed();
@@ -1106,11 +1122,14 @@ void main() {
     tester,
   ) async {
     const empty = UploaderCard(mid: 1, name: '', face: '', fans: 0, videos: 0, isVip: false, following: false);
-    final rig = Rig(details: FakePageDetails(actions: FakeVideoActions(), uploader: empty))
-      ..session.detail = VideoDetail.fromJson({
-        'bvid': 'BV1',
-        'owner': {'mid': 1, 'name': '老鹿der', 'face': 'https://i0.hdslb.com/bfs/face/up.jpg'},
-      });
+    final rig =
+        Rig(
+            details: FakePageDetails(actions: FakeVideoActions(), uploader: empty),
+          )
+          ..session.detail = VideoDetail.fromJson({
+            'bvid': 'BV1',
+            'owner': {'mid': 1, 'name': '老鹿der', 'face': 'https://i0.hdslb.com/bfs/face/up.jpg'},
+          });
     await rig.mount(tester);
 
     expect(
@@ -1260,7 +1279,9 @@ void main() {
   ) async {
     final semantics = tester.ensureSemantics();
     final actions = FakeVideoActions();
-    final rig = Rig(details: FakePageDetails(actions: actions, online: '3'))..session.detail = detail;
+    final rig = Rig(
+      details: FakePageDetails(actions: actions, online: '3'),
+    )..session.detail = detail;
     await rig.mount(tester);
 
     for (final label in ['点赞', '收藏', '投币', '分享', '关注']) {
@@ -1280,7 +1301,9 @@ void main() {
 
   testWidgets('hidden controls take the actions and the uploader with them', (tester) async {
     final actions = FakeVideoActions();
-    final rig = Rig(details: FakePageDetails(actions: actions, online: '3'))..session.detail = detail;
+    final rig = Rig(
+      details: FakePageDetails(actions: actions, online: '3'),
+    )..session.detail = detail;
     await rig.mount(tester);
 
     rig.chrome.hide();
@@ -1480,41 +1503,44 @@ void main() {
 
   group('the seek preview (102)', () {
     double fade(WidgetTester tester, String key) => tester
-        .widget<AnimatedOpacity>(find.ancestor(of: find.byKey(ValueKey(key)), matching: find.byType(AnimatedOpacity)).first)
+        .widget<AnimatedOpacity>(
+          find.ancestor(of: find.byKey(ValueKey(key)), matching: find.byType(AnimatedOpacity)).first,
+        )
         .opacity;
 
     double previewOpacity(WidgetTester tester) =>
         tester.widget<AnimatedOpacity>(find.byKey(const ValueKey('seek-preview'))).opacity;
 
-    testWidgets('holding the bar fades everything but the bar for the time, asks for the frames, and lifting brings them back', (
-      tester,
-    ) async {
-      final rig = Rig();
-      rig.session.duration.value = 251;
-      await rig.mount(tester);
-      await tester.pumpAndSettle();
-      expect(previewOpacity(tester), 0);
+    testWidgets(
+      'holding the bar fades everything but the bar for the time, asks for the frames, and lifting brings them back',
+      (tester) async {
+        final rig = Rig();
+        rig.session.duration.value = 251;
+        await rig.mount(tester);
+        await tester.pumpAndSettle();
+        expect(previewOpacity(tester), 0);
 
-      final bar = tester.getCenter(find.byKey(const ValueKey('landscape-bar')));
-      final finger = await tester.startGesture(bar);
-      await finger.moveBy(const Offset(30, 0));
-      await tester.pumpAndSettle();
-      expect(rig.session.calls, contains('wantSeekFrames'));
-      expect(previewOpacity(tester), 1);
-      for (final key in ['landscape-back', 'landscape-play', 'landscape-time', 'landscape-speed']) {
-        expect(fade(tester, key), 0, reason: key);
-      }
-      expect(fade(tester, 'landscape-bar'), 1, reason: 'the bar stays under the finger');
-      expect(find.byKey(const ValueKey('seek-preview-frame')), findsNothing, reason: 'no frames yet: the time alone');
-      final time = tester.getRect(find.byKey(const ValueKey('seek-preview-time')));
-      expect(time.center.dy, closeTo(220 - 36 + 95 + 15 + 7.5, 1));
+        final bar = tester.getCenter(find.byKey(const ValueKey('landscape-bar')));
+        final finger = await tester.startGesture(bar);
+        await finger.moveBy(const Offset(30, 0));
+        await tester.pumpAndSettle();
+        expect(rig.session.calls, contains('wantSeekFrames'));
+        expect(previewOpacity(tester), 1);
+        for (final key in ['landscape-back', 'landscape-play', 'landscape-time', 'landscape-speed']) {
+          expect(fade(tester, key), 0, reason: key);
+        }
+        expect(fade(tester, 'landscape-bar'), 1, reason: 'the bar stays under the finger');
+        expect(find.byKey(const ValueKey('seek-preview-frame')), findsNothing, reason: 'no frames yet: the time alone');
+        final time = tester.getRect(find.byKey(const ValueKey('seek-preview-time')));
+        expect(time.center.dy, closeTo(220 - 36 + 95 + 15 + 7.5, 1));
 
-      await finger.up();
-      await tester.pumpAndSettle();
-      expect(previewOpacity(tester), 0);
-      expect(fade(tester, 'landscape-back'), 1);
-      expect(rig.chrome.barHeld, isFalse);
-    });
+        await finger.up();
+        await tester.pumpAndSettle();
+        expect(previewOpacity(tester), 0);
+        expect(fade(tester, 'landscape-back'), 1);
+        expect(rig.chrome.barHeld, isFalse);
+      },
+    );
 
     testSheets("the frame for the dragged time, 170 × 95 with the measured border, from its sheet's cell", (
       tester,

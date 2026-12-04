@@ -543,9 +543,7 @@ void main() {
       expect(tester.getRect(card).height, 2 * DanmakuPanelTheme.sliderRow);
     });
 
-    testWidgets("查看更多 unfolds 字体大小 and 弹幕速度 as 295 and leaves the header bare until the sheet closes", (
-      tester,
-    ) async {
+    testWidgets("查看更多 unfolds 字体大小 and 弹幕速度 as 295 and leaves the header bare until the sheet closes", (tester) async {
       final rig = await pumpSettings(tester, landscape: false, playerBottom: 459);
       final card = find.ancestor(of: find.text('显示区域'), matching: find.byType(DecoratedBox)).first;
       await tapKey(tester, 'danmaku-more');

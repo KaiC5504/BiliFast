@@ -210,9 +210,7 @@ void main() {
   });
 
   testWidgets('Reduce Motion: ✕ closes it at once', (tester) async {
-    tester.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(
-      disableAnimations: true,
-    );
+    tester.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(disableAnimations: true);
     addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
     final model = await signed();
     await show(tester, model, _Links());
@@ -228,10 +226,7 @@ void main() {
     final links = _Links();
     final model = await signed();
     await show(tester, model, links);
-    expect(
-      tester.getSemantics(_body),
-      isSemantics(label: '签名今天到期，打开 SideStore', isButton: true, hasTapAction: true),
-    );
+    expect(tester.getSemantics(_body), isSemantics(label: '签名今天到期，打开 SideStore', isButton: true, hasTapAction: true));
     expect(tester.getSemantics(_close), isSemantics(label: '关闭', isButton: true, hasTapAction: true));
     tester.semantics.tap(find.semantics.byLabel('签名今天到期，打开 SideStore'));
     await tester.pump();

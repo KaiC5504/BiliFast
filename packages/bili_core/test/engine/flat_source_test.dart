@@ -254,10 +254,7 @@ const _nonSync = 0x01010000;
       ),
   ];
   Fragment videoFragment(List<List<Smp>> runs, int seed, int tfdt) => fragment(
-    [
-      for (var r = 0; r < runs.length; r++)
-        Run(runs[r], flags: r == 0 ? 0xb05 : 0xb04, firstSampleFlags: _sync),
-    ],
+    [for (var r = 0; r < runs.length; r++) Run(runs[r], flags: r == 0 ? 0xb05 : 0xb04, firstSampleFlags: _sync)],
     tfhdFlags: 0x020038,
     defaultDuration: 8000,
     defaultFlags: _nonSync,
@@ -336,12 +333,7 @@ PreparedPlayback _preparedOf(TrackFile video, TrackFile audio) {
     totalSize: file.bytes.length,
     segments: file.track.segments,
   );
-  return PreparedPlayback(
-    video: track(80, video),
-    audio: track(30280, audio),
-    rewroteHEV1: false,
-    sourceEntry: 'hvc1',
-  );
+  return PreparedPlayback(video: track(80, video), audio: track(30280, audio), rewroteHEV1: false, sourceEntry: 'hvc1');
 }
 
 /// Wraps a SimCDN and records every requested range.

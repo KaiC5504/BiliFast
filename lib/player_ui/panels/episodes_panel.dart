@@ -887,11 +887,7 @@ class EpisodesSheetHeader extends StatelessWidget {
                     width: BiliMetrics.sheetClose,
                     height: BiliMetrics.sheetClose,
                     decoration: BoxDecoration(color: BiliColors.sheetCloseFill, shape: BoxShape.circle),
-                    child: Icon(
-                      Icons.close,
-                      size: BiliMetrics.sheetCloseGlyph,
-                      color: BiliColors.sheetCloseGlyph,
-                    ),
+                    child: Icon(Icons.close, size: BiliMetrics.sheetCloseGlyph, color: BiliColors.sheetCloseGlyph),
                   ),
                 ),
               ),

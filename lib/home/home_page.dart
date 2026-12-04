@@ -64,8 +64,7 @@ class HomePage extends StatefulWidget {
   /// Gets a 推荐 cover ready before its card shows; tests stand in for [FeedCardView.precacheCover], as they have no
   /// network.
   @visibleForTesting
-  static Future<bool> Function(BuildContext context, String? url, Size size) precacheCover =
-      FeedCardView.precacheCover;
+  static Future<bool> Function(BuildContext context, String? url, Size size) precacheCover = FeedCardView.precacheCover;
 
   /// [FeedBigCardView.precacheCover], the big cards' own, for tests as [precacheCover].
   @visibleForTesting
@@ -482,29 +481,29 @@ class _HomePageState extends State<HomePage> {
                       : NotificationListener<ScrollNotification>(
                           onNotification: _headerReveal.onScroll,
                           child: SidewaysPager(
-                          viewKey: const ValueKey('home-pages'),
-                          controller: _pages,
-                          // Nothing lies left of 直播 or right of 热门 to bounce into.
-                          physics: const ClampingScrollPhysics(),
-                          children: [
-                            _HomeTabPage(
-                              shown: liveShown,
-                              child: LiveTab(
-                                active: placeShown && liveShown,
-                                scrollOffset: _liveOffset,
-                                reloads: _liveReloads,
+                            viewKey: const ValueKey('home-pages'),
+                            controller: _pages,
+                            // Nothing lies left of 直播 or right of 热门 to bounce into.
+                            physics: const ClampingScrollPhysics(),
+                            children: [
+                              _HomeTabPage(
+                                shown: liveShown,
+                                child: LiveTab(
+                                  active: placeShown && liveShown,
+                                  scrollOffset: _liveOffset,
+                                  reloads: _liveReloads,
+                                ),
                               ),
-                            ),
-                            _HomeTabPage(shown: !hotShown && !liveShown, child: feed),
-                            _HomeTabPage(
-                              shown: hotShown,
-                              child: HotList(
-                                active: placeShown && hotShown,
-                                scrollOffset: _hotOffset,
-                                reloads: _hotReloads,
+                              _HomeTabPage(shown: !hotShown && !liveShown, child: feed),
+                              _HomeTabPage(
+                                shown: hotShown,
+                                child: HotList(
+                                  active: placeShown && hotShown,
+                                  scrollOffset: _hotOffset,
+                                  reloads: _hotReloads,
+                                ),
                               ),
-                            ),
-                          ],
+                            ],
                           ),
                         ),
                 ),
@@ -754,8 +753,11 @@ class _FeedGridState extends State<_FeedGrid> with SingleTickerProviderStateMixi
   bool _still = false;
   bool _ticking = true;
 
-  late final _inline =
-      FeedInlineHost(viewport: _feedArea, pip: AppScope.of(context).pipKeeper, autoplay: InlineAutoplay.home);
+  late final _inline = FeedInlineHost(
+    viewport: _feedArea,
+    pip: AppScope.of(context).pipKeeper,
+    autoplay: InlineAutoplay.home,
+  );
 
   @override
   void initState() {
@@ -1194,8 +1196,7 @@ class _FeedGridState extends State<_FeedGrid> with SingleTickerProviderStateMixi
         );
         return _laidOut = AnimatedSwitcher(
           duration: still ? Duration.zero : const Duration(milliseconds: 320),
-          layoutBuilder: (current, previous) =>
-              Stack(fit: StackFit.expand, children: [...previous, ?current]),
+          layoutBuilder: (current, previous) => Stack(fit: StackFit.expand, children: [...previous, ?current]),
           child: loadingFirst
               ? CustomScrollView(
                   key: const ValueKey('feed-skeleton'),

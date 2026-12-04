@@ -1,5 +1,15 @@
 import 'package:bili_core/api.dart'
-    show Chapter, DanmakuMaskInfo, Dash, QualityOption, VideoCard, VideoCodec, VideoDetail, VideoPage, VideoShot, VideoView;
+    show
+        Chapter,
+        DanmakuMaskInfo,
+        Dash,
+        QualityOption,
+        VideoCard,
+        VideoCodec,
+        VideoDetail,
+        VideoPage,
+        VideoShot,
+        VideoView;
 import 'package:bilifast/playback/overlay_stats.dart';
 import 'package:bilifast/player/bili_player.dart';
 import 'package:bilifast/player/playback_clock.dart';
@@ -15,7 +25,9 @@ import 'fake_player.dart';
 /// A [PlayerSession] for widget tests: fields the test sets, and [calls] recording what the controls asked for.
 /// Change a field, then [changed] to notify.
 class FakePlayerSession extends ChangeNotifier implements PlayerSession {
-  FakePlayerSession({FakePlayer? player, PlaybackClock? clock}) : player = player ?? FakePlayer(), clock = clock ?? PlaybackClock() {
+  FakePlayerSession({FakePlayer? player, PlaybackClock? clock})
+    : player = player ?? FakePlayer(),
+      clock = clock ?? PlaybackClock() {
     readout = PlayerReadout(clock: this.clock, events: this.player.events);
   }
 

@@ -106,7 +106,8 @@ are pieces). Each brief contains, in order:
    already extracted for it; an agent that needs more art uses `tools/apk_asset.py` before drawing its own.
 4. **Your files:** the full list; edit nothing else, and report needs outside it. For a shared file such as
    `theme.dart`, name the exact spot to insert.
-5. Never `dart format` a whole file that wasn't formatted before; it rewraps everything.
+5. Format what it wrote with `fvm dart format` on its own files (120 columns, set in `analysis_options.yaml`); the
+   gate fails on unformatted code.
 6. **Done:** committed on the branch, analyze clean, the whole suite green, a test per behaviour, `swiftc -parse` for
    Swift.
 7. **Report** under 600 words: branch, commits, the change per item, tests, what's not done, needs outside its files,

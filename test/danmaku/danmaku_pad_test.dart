@@ -244,8 +244,7 @@ void main() {
     showAsPad(tester, landscape: true);
     final time = ManualClock(10000);
     final clock = PlaybackClock(clock: time.clock);
-    final store = DanmakuSettingsStore.memory()
-      ..update(const DanmakuSettings(area: 0.25, opacity: 0.7));
+    final store = DanmakuSettingsStore.memory()..update(const DanmakuSettings(area: 0.25, opacity: 0.7));
     addTearDown(store.dispose);
     final timeline = DanmakuTimeline()
       ..add([

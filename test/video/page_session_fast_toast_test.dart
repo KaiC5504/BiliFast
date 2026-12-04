@@ -189,7 +189,11 @@ void main() {
         onBack: () {},
       );
       await tester.pumpWidget(
-        MaterialApp(home: Stack(children: [Positioned.fill(child: PanelLayer(ui: ui))])),
+        MaterialApp(
+          home: Stack(
+            children: [Positioned.fill(child: PanelLayer(ui: ui))],
+          ),
+        ),
       );
     }
 

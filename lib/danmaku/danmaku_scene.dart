@@ -282,7 +282,10 @@ final class DanmakuScene extends ChangeNotifier {
         }
         _keep = Set<DisplayDanmaku>.identity()
           ..addAll(_keep ?? const [])
-          ..addAll([for (final item in _items) if (!item.gone) item.danmaku]);
+          ..addAll([
+            for (final item in _items)
+              if (!item.gone) item.danmaku,
+          ]);
       } else {
         _keep = null;
       }
@@ -355,8 +358,7 @@ final class DanmakuScene extends ChangeNotifier {
     _lanes = _laneHeight > 0 ? math.max((span / _laneHeight).floor(), 0) : 0;
   }
 
-  double _outline(double pointSize) =>
-      _pad ? BiliMetrics.danmakuOutline : pointSize * BiliMetrics.danmakuOutlineShare;
+  double _outline(double pointSize) => _pad ? BiliMetrics.danmakuOutline : pointSize * BiliMetrics.danmakuOutlineShare;
 
   void _clear() {
     _items.clear();
@@ -454,17 +456,19 @@ final class DanmakuScene extends ChangeNotifier {
     if (placed == null || (gone && kind == LaneKind.scroll)) return;
     keep?.remove(danmaku);
     final top = kind == LaneKind.bottom ? size.height - (_lanes - placed) * _laneHeight : placed * _laneHeight;
-    _items.add(_Item(
-      sprite: sprite,
-      danmaku: danmaku,
-      kind: kind,
-      reverse: elem.mode == 6,
-      start: start,
-      travel: travel,
-      y: top + _laneHeight / 2,
-      x: (size.width - width) / 2,
-      gone: gone,
-    ));
+    _items.add(
+      _Item(
+        sprite: sprite,
+        danmaku: danmaku,
+        kind: kind,
+        reverse: elem.mode == 6,
+        start: start,
+        travel: travel,
+        y: top + _laneHeight / 2,
+        x: (size.width - width) / 2,
+        gone: gone,
+      ),
+    );
   }
 
   /// A danmaku that was showing before 字体大小 grew and has no lane now. It takes the first row past the area,

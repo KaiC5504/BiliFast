@@ -1,5 +1,15 @@
 import 'package:bili_core/api.dart'
-    show Chapter, DanmakuMaskInfo, Dash, QualityOption, VideoCard, VideoCodec, VideoDetail, VideoPage, VideoShot, VideoView;
+    show
+        Chapter,
+        DanmakuMaskInfo,
+        Dash,
+        QualityOption,
+        VideoCard,
+        VideoCodec,
+        VideoDetail,
+        VideoPage,
+        VideoShot,
+        VideoView;
 import 'package:flutter/foundation.dart';
 
 import '../playback/overlay_stats.dart';

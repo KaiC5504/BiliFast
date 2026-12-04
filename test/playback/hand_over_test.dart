@@ -21,8 +21,12 @@ const p2 = 137649200;
 const next = 'BV1Nx411c7mD';
 const nextCid = 222;
 
-const handOverCapabilities =
-    PlayerCapabilities(pictureInPicture: true, frameCapture: true, fastNeedsFile: true, handOver: true);
+const handOverCapabilities = PlayerCapabilities(
+  pictureInPicture: true,
+  frameCapture: true,
+  fastNeedsFile: true,
+  handOver: true,
+);
 const heldCapabilities = PlayerCapabilities(pictureInPicture: true, frameCapture: true, fastNeedsFile: true);
 
 String master(String token) => 'load ${FakeEngine.masterOf(token)}';
@@ -185,8 +189,10 @@ void main() {
       player.calls.clear();
       await controller.setRate(1.0);
       await settle();
-      expect(player.calls, ['rate 1.0', queueMaster('tok3', 49.5)],
-          reason: 'the speed at once on the file, 4K 2.5 s of the playhead later');
+      expect(player.calls, [
+        'rate 1.0',
+        queueMaster('tok3', 49.5),
+      ], reason: 'the speed at once on the file, 4K 2.5 s of the playhead later');
       expect(controller.playerRate, 1.0);
       expect(player.queued!.rate, 1.0);
       handOver(49.5);
@@ -767,12 +773,17 @@ void main() {
       });
       expect(PlaybackController.decodeLoad(stream, 2.0), PlaybackController.fileDecodeMax);
       expect(PlaybackController.decodeLoad(stream, 3.0), greaterThan(PlaybackController.fileDecodeMax));
-      expect(PlaybackController.frameRateOf(DashStream.fromJson({
-        'id': 120,
-        'baseUrl': '',
-        'frameRate': '30000/1001',
-        'SegmentBase': {'Initialization': '0-1', 'indexRange': '2-3'},
-      })), closeTo(29.97, 0.01));
+      expect(
+        PlaybackController.frameRateOf(
+          DashStream.fromJson({
+            'id': 120,
+            'baseUrl': '',
+            'frameRate': '30000/1001',
+            'SegmentBase': {'Initialization': '0-1', 'indexRange': '2-3'},
+          }),
+        ),
+        closeTo(29.97, 0.01),
+      );
     });
 
     test('4K60 at 2.0X: no step, nothing but the rate', () async {
@@ -909,29 +920,30 @@ void main() {
       expect(fell, isEmpty);
     });
 
-    test('4c: a 竖屏 warm made at 1.0X is picked again under the cap after the rate crosses, from the same answer',
-        () async {
-      http.routes[Canned.playUrlPath] = (200, playUrlOf([120, 116, 80]));
-      player = FakePlayer(capabilities: heldCapabilities);
-      final controller = await playingAt();
-      await controller.warm(next, cid: nextCid, detail: nextDetail());
-      expect([for (final request in engine.warmed) request.choice.video.id], [120]);
-      final calls = http.to(Canned.playUrlPath).length;
+    test(
+      '4c: a 竖屏 warm made at 1.0X is picked again under the cap after the rate crosses, from the same answer',
+      () async {
+        http.routes[Canned.playUrlPath] = (200, playUrlOf([120, 116, 80]));
+        player = FakePlayer(capabilities: heldCapabilities);
+        final controller = await playingAt();
+        await controller.warm(next, cid: nextCid, detail: nextDetail());
+        expect([for (final request in engine.warmed) request.choice.video.id], [120]);
+        final calls = http.to(Canned.playUrlPath).length;
 
-      await controller.setRate(3.0);
-      await settle();
-      await controller.warm(next, cid: nextCid, detail: nextDetail());
-      expect([for (final request in engine.warmed) request.choice.video.id], [120, 116]);
-      expect(http.to(Canned.playUrlPath), hasLength(calls), reason: 'no second call');
+        await controller.setRate(3.0);
+        await settle();
+        await controller.warm(next, cid: nextCid, detail: nextDetail());
+        expect([for (final request in engine.warmed) request.choice.video.id], [120, 116]);
+        expect(http.to(Canned.playUrlPath), hasLength(calls), reason: 'no second call');
 
-      await controller.warm(next, cid: nextCid, detail: nextDetail());
-      expect(engine.warmed, hasLength(2), reason: 'held as it is while the ceiling stands');
+        await controller.warm(next, cid: nextCid, detail: nextDetail());
+        expect(engine.warmed, hasLength(2), reason: 'held as it is while the ceiling stands');
 
-      await controller.openVideo(next, cid: nextCid);
-      await settle();
-      expect(lines('load').where((line) => line['warm'] == 'hit'), hasLength(1));
-      expect(controller.playing!.quality, 116);
-    });
+        await controller.openVideo(next, cid: nextCid);
+        await settle();
+        expect(lines('load').where((line) => line['warm'] == 'hit'), hasLength(1));
+        expect(controller.playing!.quality, 116);
+      },
+    );
   });
 }
-

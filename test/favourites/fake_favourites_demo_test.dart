@@ -6,14 +6,10 @@ void main() {
   test("the demo folder's first five rows are real videos, so a queue started there plays on the PC", () async {
     final api = FakeFavouritesApi.demo();
     final page = await api.folderVideos(folderId: 102, page: 1);
-    expect([for (final video in page.videos.take(6)) video.bvid], [
-      'BV17x411w7KC',
-      'BV13as367Ebh',
-      'BV1bXsh6vE1m',
-      'BV1bmpt6WEom',
-      'BV1jt421t7XH',
-      bvidOf(9005),
-    ]);
+    expect(
+      [for (final video in page.videos.take(6)) video.bvid],
+      ['BV17x411w7KC', 'BV13as367Ebh', 'BV1bXsh6vE1m', 'BV1bmpt6WEom', 'BV1jt421t7XH', bvidOf(9005)],
+    );
     for (final video in page.videos.take(6)) {
       expect(bvidOf(video.aid), video.bvid, reason: 'aid and BV id name the same video');
       expect(video.title, startsWith('演示收藏'), reason: 'titles stay made up');

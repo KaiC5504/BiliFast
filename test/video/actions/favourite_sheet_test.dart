@@ -48,12 +48,7 @@ Future<Rig> pumpSheet(
         data: MediaQueryData(size: size, viewInsets: viewInsets, padding: padding),
         child: Scaffold(
           resizeToAvoidBottomInset: resize,
-          body: FavouriteSheet(
-            folders: fake,
-            dark: dark,
-            onClose: () => fake.calls.add('close'),
-            padFrame: padFrame,
-          ),
+          body: FavouriteSheet(folders: fake, dark: dark, onClose: () => fake.calls.add('close'), padFrame: padFrame),
         ),
       ),
     ),
