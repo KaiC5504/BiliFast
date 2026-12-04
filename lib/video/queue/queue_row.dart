@@ -108,7 +108,7 @@ class QueueRow extends StatelessWidget {
           padding: const EdgeInsets.only(top: BiliMetrics.sheetRowPad),
           decoration: BoxDecoration(
             border: Border(
-              top: BorderSide(color: divider ? inks.rule : const Color(0x00000000), width: BiliMetrics.panelHairline),
+              top: BorderSide(color: divider ? inks.rule : BiliColors.clear, width: BiliMetrics.panelHairline),
             ),
           ),
           child: Stack(

@@ -932,7 +932,7 @@ class _Shades extends StatelessWidget {
             gradient: LinearGradient(
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
-              colors: [LivePlayerTheme.topShadeInk, Color(0x00000000)],
+              colors: [LivePlayerTheme.topShadeInk, BiliColors.clear],
             ),
           ),
         ),
@@ -947,7 +947,7 @@ class _Shades extends StatelessWidget {
             gradient: LinearGradient(
               begin: Alignment.bottomCenter,
               end: Alignment.topCenter,
-              colors: [LivePlayerTheme.bottomShadeInk, Color(0x00000000)],
+              colors: [LivePlayerTheme.bottomShadeInk, BiliColors.clear],
             ),
           ),
         ),

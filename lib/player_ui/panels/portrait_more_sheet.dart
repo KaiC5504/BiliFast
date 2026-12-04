@@ -744,7 +744,7 @@ class _SpeedStripState extends State<_SpeedStrip> {
         return ShaderMask(
           blendMode: BlendMode.dstIn,
           shaderCallback: (bounds) => LinearGradient(
-            colors: const [Color(0x00000000), Color(0xFF000000)],
+            colors: const [BiliColors.clear, BiliColors.maskKeep],
             stops: [0, fade.clamp(0.0, 1.0)],
           ).createShader(bounds),
           child: ListView(

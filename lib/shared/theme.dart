@@ -12,6 +12,13 @@ Color tone(int day, int night) => Color(BiliTheme.dark ? night : day);
 /// Colours and sizes sampled from the official app's screenshots (BiliNative `Shared/Theme.swift`), so widgets
 /// never carry literals.
 abstract final class BiliColors {
+  /// Nothing drawn: a gradient's far stop, a border left out.
+  static const clear = Color(0x00000000);
+
+  /// A fade mask's opaque stop: what lies under it stays, fading out towards [clear]. `BlendMode.dstIn` reads only
+  /// the alpha.
+  static const maskKeep = Color(0xFF000000);
+
   static Color get pink => tone(0xFFFF6699, 0xFFD44E7D);
   static Color get pinkTint => tone(0x1FFF6699, 0x1FD44E7D);
   static Color get text => tone(0xFF18191C, 0xFFE7E9EB);
@@ -9932,6 +9939,7 @@ abstract final class LiveRoomTheme {
 
   /// What a pill's colour is darkened by where its time has run out.
   static const pillSpent = 0.47;
+  static const pillSpentInk = Color(0xFF000000);
   static const superChatFallback = Color(0xFF2A60B2);
   static const superChatHeaderFallback = Color(0xFFEDF5FF);
 
