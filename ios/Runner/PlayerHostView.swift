@@ -53,11 +53,15 @@ final class PlayerHostView: UIView, AVPictureInPictureControllerDelegate {
   private var heldLink: CADisplayLink?
   private static let heldFrameLimit: CFTimeInterval = 2
 
-  /// A `players` hand-over's second player on its own layer: under the video while it waits at the second, over it from
-  /// the start until the video's layer shows the same player.
+  /// A hand-over's second player on its own layer: under the video while it waits at the second, over it from the
+  /// swap until the video's layer shows the same player.
   private var nextView: VideoView?
 
   var playerLayer: AVPlayerLayer { videoView.playerLayer }
+
+  /// The small window is up, starting or closing: it draws `playerLayer` alone, so a hand-over's covering layer
+  /// would not be seen there.
+  var pipBusy: Bool { starting || stopUnderWay || pip?.isPictureInPictureActive == true }
 
   var player: AVPlayer? {
     get { playerLayer.player }

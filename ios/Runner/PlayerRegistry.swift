@@ -109,23 +109,16 @@ struct CaptureReply: @unchecked Sendable {
 
 /// One AVPlayer, reused by every part a page plays so the layer and picture in picture stay attached, and what it
 /// reports to Dart. Every report is sent only when it changed.
+///
+/// `queue`'s hand-over runs a second player, prerolled at the second, started on the host time the first reaches it;
+/// its own layer covers the video at that moment, the first stops, and the video's layer takes the second. A simulator
+/// probe found no other way without a stall: AVQueuePlayer never loads its next item ahead (it stalled as a plain
+/// replace does), and forwardPlaybackEndTime on a playing file item stops its picture almost at once.
 @MainActor
 final class NativePlayer {
-  /// How `queue`'s item takes over at its second.
-  enum HandOverMode: String {
-    /// The same AVQueuePlayer advances to it at the old item's forwardPlaybackEndTime, the way AVPlayerLooper loops
-    /// without a seam; the layer, picture in picture and the lock screen never see another player.
-    case queue
-    /// A second player, prerolled at the second, starts on the host time the first reaches it; its own layer covers
-    /// the video until the video's layer has it too, and the first player goes.
-    case players
-  }
-
-  static let handOverMode: HandOverMode = .queue
-
   let id: Int64
-  /// Replaced only by a `players` hand-over.
-  private(set) var player: AVQueuePlayer
+  /// Replaced only by a hand-over.
+  private(set) var player: AVPlayer
   let host: PlayerHostView
   private let events: PlayerEventApi
   private var timeObserver: Any?
@@ -156,9 +149,9 @@ final class NativePlayer {
   private var forwardBuffer: TimeInterval = 30
   /// The lock screen's session while Dart has set it (NowPlaying).
   var nowPlaying: NowPlaying.Session?
-  /// What Dart last set the lock screen to: a `players` hand-over makes the session again for the new player.
+  /// What Dart last set the lock screen to: a hand-over makes the session again for the new player.
   var nowPlayingInfo: NativeNowPlaying?
-  /// `queue`'s item until it has taken over or been dropped.
+  /// `queue`'s second player until its layer is the video's, or it has been dropped.
   private var pending: PendingHandOver?
   /// A `queue` asked for while a seek is in flight, run once every seek has landed.
   private var heldQueue: QueueRequest?
@@ -174,11 +167,8 @@ final class NativePlayer {
   init(id: Int64, events: PlayerEventApi) {
     self.id = id
     self.events = events
-    player = AVQueuePlayer()
+    player = AVPlayer()
     host = PlayerHostView()
-    // AVQueuePlayer's own default is .advance, which would empty the player at an item's end; only an armed hand-over
-    // advances.
-    player.actionAtItemEnd = .pause
     player.automaticallyWaitsToMinimizeStalling = true
     host.player = player
     host.onPiPActive = { [weak self] active in self?.pictureInPictureChanged(active) }
@@ -188,7 +178,6 @@ final class NativePlayer {
   }
 
   func load(url: URL, headers: [String: String], startSeconds: Double, autoplay: Bool, holdFrame: Bool) {
-    // AVQueuePlayer's replaceCurrentItem keeps the items queued after the current one.
     interruptHandOver()
     // Taken while the old item is still the player's: its frame is the one on screen.
     if holdFrame, let item, player.currentItem === item {
@@ -241,14 +230,26 @@ final class NativePlayer {
     return item
   }
 
-  /// Wall time before the queued second at which the new item must be ready; the hand-over is committed then.
+  /// Wall time before the queued second at which the display link starts watching for it.
   static let handOverLead: TimeInterval = 0.3
+  /// Unstarted this long after the lead (no display tick in the background, or a stall), the queue is dropped.
+  static let handOverStartWait: TimeInterval = 0.15
   /// A second this close to the end of either item is refused: the old item would end there by itself.
   static let handOverEndMargin = 1.0
-  /// After the lead, how long the new item's first frame is waited for before the gap goes unmeasured.
+  /// After the second, how long the new item's first frame is waited for before the gap goes unmeasured.
   static let handOverWait: TimeInterval = 0.7
-  /// `players`: how long the video's own layer has had the new player before the covering layer leaves.
+  /// How long the video's own layer has had the new player before the covering layer leaves.
   static let handOverLayerSettle: TimeInterval = 0.25
+  /// The new player is started on the display tick whose frame is due within this of the second. Asked earlier, above
+  /// 1× it ran early: its timebase is set at once to T − r·(H − now) and plays on from the prerolled second.
+  static let handOverStartAhead: CFTimeInterval = 0.04
+  /// Less than this before the second, a start is late: AVPlayer would begin past the prerolled second.
+  static let handOverStartMin: CFTimeInterval = 0.01
+  /// The tick whose frame is due this close to the second swaps the layers and stops the old player.
+  static let handOverSwapSlack: CFTimeInterval = 0.004
+  /// Without that tick (gone to the background just then), a timer swaps this long after the second, so the two
+  /// players never sound together.
+  static let handOverSwapLate: CFTimeInterval = 0.01
 
   func queue(url: URL, headers: [String: String], atSeconds: Double, id queueId: Int64) {
     run(QueueRequest(url: url, headers: headers, seconds: atSeconds, id: queueId))
@@ -264,12 +265,12 @@ final class NativePlayer {
       log("queue held", ["at": atSeconds, "id": request.id])
       return
     }
-    let mode = Self.handOverMode
     guard let from = item, player.currentItem === from, from.status == .readyToPlay, !failed, !ended else {
       return refuseQueue("idle", request)
     }
     guard wantsPlay, player.rate > 0 else { return refuseQueue("paused", request) }
-    if mode == .players, host.pip?.isPictureInPictureActive == true { return refuseQueue("pip", request) }
+    // The small window draws the video's layer, which takes the new player only after the swap.
+    if host.pipBusy { return refuseQueue("pip", request) }
     let now = from.currentTime().seconds
     let lead = Self.handOverLead * Double(player.rate)
     guard now.isFinite, atSeconds - now > lead else { return refuseQueue("late", request) }
@@ -277,39 +278,22 @@ final class NativePlayer {
     if duration.isFinite, atSeconds > duration - Self.handOverEndMargin { return refuseQueue("end", request) }
 
     let item = makeItem(url: request.url, headers: request.headers)
-    let queued = PendingHandOver(mode: mode, item: item, from: from, request: request)
-    let at = queued.at
-    switch mode {
-    case .queue:
-      // As AVPlayerLooper readies its replicas: a seek with no handler is taken before the item is ready (one with a
-      // handler raises), and the queue starts the item where it stands.
-      item.seek(to: at, toleranceBefore: .zero, toleranceAfter: .zero, completionHandler: nil)
-      guard player.canInsert(item, after: from) else { return refuseQueue("failed", request) }
-      player.insert(item, after: from)
-      // Set now rather than at the commit, so the queue knows early where the old item ends and readies the next.
-      from.forwardPlaybackEndTime = at
-      player.actionAtItemEnd = .advance
-    case .players:
-      let next = makeNextPlayer()
-      queued.next = next
-      next.replaceCurrentItem(with: item)
-      next.seek(to: at, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self, weak queued] finished in
-        onMainActor { self?.queuedSeekLanded(queued, finished: finished) }
-      }
-      host.prepareNext(next)
-    }
+    let next = makeNextPlayer()
+    let queued = PendingHandOver(item: item, from: from, next: next, request: request, armAt: atSeconds - lead)
+    next.replaceCurrentItem(with: item)
+    host.prepareNext(next)
     pending = queued
     observeQueued(queued)
-    let due = CMTime(seconds: atSeconds - lead, preferredTimescale: 600)
     queued.boundaryOwner = player
+    let due = CMTime(seconds: queued.armAt, preferredTimescale: 600)
     queued.boundary = player.addBoundaryTimeObserver(forTimes: [NSValue(time: due)], queue: .main) { [weak self] in
       MainActor.assumeIsolated { self?.queuedDue() }
     }
-    log("queue", ["at": atSeconds, "from": now, "rate": Double(player.rate), "by": mode.rawValue, "id": request.id])
+    log("queue", ["at": atSeconds, "from": now, "rate": Double(player.rate), "by": "players", "id": request.id])
   }
 
-  /// True when Dart's last queued item is already the player's, even if its HandedOver is still to be sent: a queue
-  /// can advance just before the cancel reaches it.
+  /// True when Dart's last queued item is already the player's, even if its HandedOver is still to be sent: the swap
+  /// can come just before the cancel reaches it.
   func cancelQueue() -> Bool {
     interruptHandOver()
     return latestQueueId != nil && adoptedQueueId == latestQueueId
@@ -347,7 +331,7 @@ final class NativePlayer {
   }
 
   func pause() {
-    if let pending, !pending.started {
+    if let pending, !pending.tookOver {
       dropQueue("paused")
     } else if let held = heldQueue {
       heldQueue = nil
@@ -361,11 +345,8 @@ final class NativePlayer {
   }
 
   func seek(seconds: Double, precise: Bool) {
-    // A queue not yet advanced is held over the seek and checked again where it lands: past its second, it's late.
-    // The item comes out now, or the old item's end at the queued second would advance to it on a seek past there.
-    let held: QueueRequest? = pending.flatMap { queued in
-      queued.started || (queued.mode == .queue && player.currentItem === queued.item) ? nil : queued.request
-    } ?? heldQueue
+    // A queue not yet taken over is held over the seek and checked again where it lands: past its second, it's late.
+    let held: QueueRequest? = pending.flatMap { $0.tookOver ? nil : $0.request } ?? heldQueue
     interruptHandOver()
     guard item != nil else { return }
     if let held {
@@ -389,6 +370,8 @@ final class NativePlayer {
   func setRate(_ rate: Double) {
     let value = Float(rate)
     player.defaultRate = value
+    // A start already scheduled at the old rate takes this one at the swap.
+    if let pending, !pending.tookOver { pending.next.defaultRate = value }
     if player.timeControlStatus == .playing {
       // Setting `rate` is a new play request: waiting to minimize stalls, AVPlayer holds the picture while it judges
       // the buffer at the new rate, a hitch on every hold to 2× and every release. Already playing, the data is there.
@@ -401,7 +384,7 @@ final class NativePlayer {
 
   func setMuted(_ muted: Bool) {
     player.isMuted = muted
-    pending?.next?.isMuted = muted
+    pending?.next.isMuted = muted
   }
 
   func setFit(_ fit: NativeFit) {
@@ -531,9 +514,6 @@ final class NativePlayer {
       // `timeControlStatus` stays the same.
       player.observe(\.reasonForWaitingToPlay, options: [.new]) { [weak self] _, _ in
         onMainActor { self?.startIfBuffered() }
-      },
-      player.observe(\.currentItem, options: [.new]) { [weak self] _, _ in
-        onMainActor { self?.currentItemChanged() }
       },
     ]
   }
@@ -670,6 +650,9 @@ final class NativePlayer {
   private func tick(_ time: CMTime) {
     guard item != nil, player.currentItem === item else { return }
     let seconds = time.seconds.isFinite ? time.seconds : 0
+    // A boundary observer can miss a time crossed just after it is added; unarmed, the old item would play on past
+    // the second with Dart still waiting.
+    if let queued = pending, !queued.armed, seconds >= queued.armAt { queuedDue() }
     // The rate the playhead moves at while playing; paused, the rate playback resumes at.
     let rate = player.rate > 0 ? player.rate : player.defaultRate
     live?.onPosition(playerId: id, seconds: seconds, rate: Double(rate), completion: ignoreReply)
@@ -689,8 +672,6 @@ final class NativePlayer {
 
   private func playedToEnd(_ current: Int) {
     guard current == generation else { return }
-    // The old item's planned end at the queued second: the queue advances from it, it is no ending for Dart.
-    guard pending == nil else { return }
     ended = true
     updateStatus()
   }
@@ -766,7 +747,7 @@ final class NativePlayer {
 
   private func itemFailed(_ failure: ItemFailure, generation current: Int) {
     guard current == generation, !failed else { return }
-    if let pending, !pending.started { dropQueue("failed") }
+    if let pending, !pending.tookOver { dropQueue("failed") }
     failed = true
     var fields: [String: Any] = ["kind": failure.kind.rawValue, "played": played, "error": failure.description,
                                  "chain": failure.chain]
@@ -797,6 +778,11 @@ final class NativePlayer {
   }
 
   private func pictureInPictureChanged(_ active: Bool) {
+    // The small window draws only the video's layer: a hand-over not swapped yet is dropped, a swapped one gives the
+    // video's layer the new player now.
+    if active, let queued = pending {
+      if queued.tookOver { finishSecondPlayer(queued) } else { dropQueue("pip") }
+    }
     live?.onPictureInPicture(playerId: id, active: active, completion: ignoreReply)
   }
 
@@ -815,9 +801,8 @@ final class NativePlayer {
     sendQueueDropped(id: request.id, why)
   }
 
-  private func makeNextPlayer() -> AVQueuePlayer {
-    let next = AVQueuePlayer()
-    next.actionAtItemEnd = .pause
+  private func makeNextPlayer() -> AVPlayer {
+    let next = AVPlayer()
     // setRate(_:time:atHostTime:) raises on a player that waits to minimize stalls; back on once it has taken over.
     next.automaticallyWaitsToMinimizeStalling = false
     next.isMuted = player.isMuted
@@ -832,18 +817,29 @@ final class NativePlayer {
         let failure = item.status == .failed ? NativePlayer.failure(item.error, log: NativePlayer.logEntries(item)) : nil
         onMainActor { self?.queuedStatusChanged(queued, failure: failure) }
       },
+      // preroll(atRate:) raises on a player that isn't ready, so the seek before it waits for the player too.
+      queued.next.observe(\.status, options: [.new]) { [weak self, weak queued] _, _ in
+        onMainActor { self?.queuedStatusChanged(queued, failure: nil) }
+      },
     ]
   }
 
+  /// Once the second player and its item are both ready: the precise seek to the second, then the preroll.
   private func queuedStatusChanged(_ queued: PendingHandOver?, failure: ItemFailure?) {
-    guard let queued, queued === pending, !queued.started else { return }
+    guard let queued, queued === pending, !queued.scheduled else { return }
     if let failure {
       log("queued item failed", ["kind": failure.kind.rawValue, "error": failure.description, "chain": failure.chain])
       dropQueue("failed")
       return
     }
     let item = queued.item
-    guard item.status == .readyToPlay else { return }
+    let next = queued.next
+    if next.status == .failed {
+      log("queued player failed", ["error": next.error.map { String(describing: $0) } ?? "none"])
+      dropQueue("failed")
+      return
+    }
+    guard item.status == .readyToPlay, next.status == .readyToPlay, !queued.seekAsked else { return }
     let duration = item.duration.seconds
     if duration.isFinite, queued.seconds > duration - Self.handOverEndMargin {
       dropQueue("end")
@@ -852,148 +848,147 @@ final class NativePlayer {
     let now = queued.from.currentTime().seconds
     log("queued item ready", ["ahead": queued.seconds - now, "at": item.currentTime().seconds,
                               "canPlayFastForward": item.canPlayFastForward])
-    switch queued.mode {
-    case .queue:
-      if abs(item.currentTime().seconds - queued.seconds) < 0.002 {
-        queued.seekLanded = true
-      } else if !queued.seeking {
-        queued.seeking = true
-        item.seek(to: queued.at, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self, weak queued] finished in
-          onMainActor { self?.queuedSeekLanded(queued, finished: finished) }
-        }
-      }
-    case .players:
-      prerollIfReady(queued)
+    queued.seekAsked = true
+    next.seek(to: queued.at, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self, weak queued] finished in
+      onMainActor { self?.queuedSeekLanded(queued, finished: finished) }
     }
   }
 
   private func queuedSeekLanded(_ queued: PendingHandOver?, finished: Bool) {
-    guard let queued, queued === pending, !queued.committed else { return }
-    queued.seeking = false
-    // Unlanded, the item stays unready and the commit drops it.
+    guard let queued, queued === pending, !queued.scheduled else { return }
+    // Unlanded, it is never prerolled and its start tick drops it.
     guard finished else { return }
     queued.seekLanded = true
-    prerollIfReady(queued)
-  }
-
-  private func prerollIfReady(_ queued: PendingHandOver) {
-    guard queued.mode == .players, queued.seekLanded, !queued.prerolling, !queued.prerolled, let next = queued.next,
-          next.status == .readyToPlay, queued.item.status == .readyToPlay, next.rate == 0 else { return }
-    queued.prerolling = true
+    let next = queued.next
+    guard next.status == .readyToPlay, next.rate == 0 else { return }
     next.preroll(atRate: player.rate > 0 ? player.rate : player.defaultRate) { [weak self, weak queued] finished in
       onMainActor { self?.queuedPrerolled(queued, finished: finished) }
     }
   }
 
   private func queuedPrerolled(_ queued: PendingHandOver?, finished: Bool) {
-    guard let queued, queued === pending, !queued.committed else { return }
-    queued.prerolling = false
+    guard let queued, queued === pending, !queued.scheduled else { return }
     queued.prerolled = finished
+    log("queued item prerolled", ["finished": finished, "ahead": queued.seconds - queued.from.currentTime().seconds,
+                                  "id": queued.request.id])
   }
 
-  /// The lead before the queued second: the hand-over is committed if the new item is ready, else dropped.
+  /// The lead before the queued second: the display link watches for the tick to start the new player on.
   private func queuedDue() {
-    guard let queued = pending, !queued.committed else { return }
-    let ready = switch queued.mode {
-    case .queue: queued.item.status == .readyToPlay && queued.seekLanded
-    case .players: queued.prerolled
-    }
-    guard ready else {
-      log("queue not ready", ["status": queued.item.status.rawValue, "seekLanded": queued.seekLanded,
-                              "prerolled": queued.prerolled, "loaded": Self.loaded(queued.item, at: queued.seconds)])
-      dropQueue("notReady")
+    guard let queued = pending, !queued.armed else { return }
+    if host.pipBusy {
+      dropQueue("pip")
       return
     }
-    switch queued.mode {
-    case .queue:
-      queued.committed = true
-      startMeasure(queued, newFrom: 0)
-    case .players:
-      if host.pip?.isPictureInPictureActive == true {
-        dropQueue("pip")
-        return
+    queued.armed = true
+    measure = HandOverMeasure(queued)
+    // An earlier hand-over's deadline must not end this one's measure.
+    handOverSerial += 1
+    startLink()
+    // The link doesn't tick in the background: unstarted by just after the second, the old item plays on alone.
+    DispatchQueue.main.asyncAfter(deadline: .now() + Self.handOverLead + Self.handOverStartWait) {
+      [weak self, weak queued] in
+      MainActor.assumeIsolated {
+        guard let self, let queued, queued === self.pending, !queued.scheduled else { return }
+        self.notReady(queued, by: "deadline")
       }
-      startSecondPlayer(queued)
     }
   }
 
-  /// `players`: the second player starts at the queued second on the host time the first reaches it, the first stops
-  /// there by its forwardPlaybackEndTime, and from now on the second is this player's.
-  private func startSecondPlayer(_ queued: PendingHandOver) {
-    guard let next = queued.next, let timebase = queued.from.timebase else {
-      dropQueue("notReady")
-      return
+  private func notReady(_ queued: PendingHandOver, by: String) {
+    log("queue not ready", ["status": queued.item.status.rawValue, "seekLanded": queued.seekLanded,
+                            "prerolled": queued.prerolled, "loaded": Self.loaded(queued.item, at: queued.seconds),
+                            "by": by])
+    dropQueue("notReady")
+  }
+
+  /// Each display frame from the lead: the start on the tick just before the second, the swap on the tick at it, then
+  /// the video's layer given the new player under the covering one until it shows it.
+  private func stepHandOver(_ queued: PendingHandOver, shownAt: CFTimeInterval) {
+    guard queued.armed else { return }
+    if !queued.scheduled {
+      // Stalled, the old item's clock stands and there is no host time to aim at yet.
+      guard let due = Self.hostTime(of: queued.from, reaching: queued.seconds),
+            shownAt >= due - Self.handOverStartAhead else { return }
+      startNext(queued, at: due)
+      guard queued === pending, queued.scheduled else { return }
     }
-    let rate = CMTimebaseGetRate(timebase)
-    let media = CMTimebaseGetTime(timebase).seconds
-    guard rate > 0, player.rate > 0 else {
-      dropQueue("paused")
-      return
+    if !queued.tookOver {
+      guard shownAt >= queued.startHost - Self.handOverSwapSlack else { return }
+      swap(queued)
+    } else if !queued.layerMoved {
+      // Under the covering layer, so the moment the video's layer has no frame of the new player yet is never seen.
+      host.player = player
+      queued.layerMoved = true
+      queued.layerMovedAt = CACurrentMediaTime()
+    } else if host.playerLayer.isReadyForDisplay,
+              CACurrentMediaTime() - queued.layerMovedAt >= Self.handOverLayerSettle {
+      finishSecondPlayer(queued)
     }
-    guard media.isFinite, queued.seconds > media else {
-      dropQueue("late")
-      return
-    }
-    let hostNow = CMClockGetTime(CMClockGetHostTimeClock())
-    let start = CMTimeAdd(hostNow, CMTime(seconds: (queued.seconds - media) / rate, preferredTimescale: 1_000_000_000))
-    queued.committed = true
-    queued.startHost = start.seconds
-    queued.from.forwardPlaybackEndTime = queued.at
-    next.setRate(player.rate, time: queued.at, atHostTime: start)
+  }
+
+  /// The new player is told to start at the second on the host time the old item reaches it. The old plays on
+  /// untouched until the swap: a stop scheduled on it with setRate(0, time:atHostTime:) stopped it at once.
+  private func startNext(_ queued: PendingHandOver, at due: CFTimeInterval) {
+    guard queued.prerolled else { return notReady(queued, by: "tick") }
+    if host.pipBusy { return dropQueue("pip") }
+    let rate = player.rate
+    guard rate > 0 else { return dropQueue("paused") }
+    guard due - CACurrentMediaTime() >= Self.handOverStartMin else { return dropQueue("late") }
+    queued.scheduled = true
+    queued.startHost = due
+    queued.rate = rate
     stopObservingQueued(queued)
+    queued.next.setRate(rate, time: queued.at, atHostTime: CMTime(seconds: due, preferredTimescale: 1_000_000_000))
+    measure?.newFrom = due
+    measure?.deadline = due + Self.handOverWait
+    handOverSerial += 1
+    let serial = handOverSerial
+    // The link stops in the background and under picture in picture's own window: the deadline ends the wait anyway.
+    DispatchQueue.main.asyncAfter(deadline: .now() + max(0, due - CACurrentMediaTime()) + Self.handOverWait) {
+      [weak self] in
+      MainActor.assumeIsolated { self?.handOverDeadline(serial) }
+    }
+    DispatchQueue.main.asyncAfter(deadline: .now() + max(0, due - CACurrentMediaTime()) + Self.handOverSwapLate) {
+      [weak self, weak queued] in
+      MainActor.assumeIsolated {
+        guard let self, let queued, queued === self.pending, !queued.tookOver else { return }
+        self.swap(queued)
+      }
+    }
+  }
+
+  /// At the second: the new player's layer covers the video and the old player stops, so their sounds never overlap,
+  /// and from here on the new player is this player's.
+  private func swap(_ queued: PendingHandOver) {
     let old = player
+    // Unobserved first: the old player's pause is no pause for Dart.
     unobservePlayer()
+    old.pause()
+    host.raiseNext()
+    queued.tookOver = true
+    queued.oldPlayer = old
+    let next = queued.next
+    next.audiovisualBackgroundPlaybackPolicy = old.audiovisualBackgroundPlaybackPolicy
     player = next
     observePlayer()
-    lastControl = player.timeControlStatus
-    queued.oldPlayer = old
+    lastControl = next.timeControlStatus
+    if next.defaultRate > 0, next.defaultRate != queued.rate { next.playImmediately(atRate: next.defaultRate) }
     adoptedQueueId = queued.request.id
     adopt(queued.item)
-    // The session was made over the old player (MPNowPlayingSession(players:)), so it is made again over this one.
-    if nowPlaying != nil, let info = nowPlayingInfo {
-      NowPlaying.set(self, info: nil)
-      NowPlaying.set(self, info: info)
-    }
-    startMeasure(queued, newFrom: queued.startHost)
-    measure?.adopted = true
-  }
-
-  /// The queue's advance: the queued item is the player's.
-  private func currentItemChanged() {
-    guard let queued = pending, queued.mode == .queue else { return }
-    if player.currentItem === queued.item {
-      tookOver(queued)
-    } else if player.currentItem !== queued.from {
-      log("queue lost", ["item": player.currentItem != nil])
-      dropQueue("failed")
-    }
-  }
-
-  private func tookOver(_ queued: PendingHandOver) {
-    pending = nil
-    stopObservingQueued(queued)
-    player.actionAtItemEnd = .pause
-    adoptedQueueId = queued.request.id
-    adopt(queued.item)
-    Self.releaseLater(queued.from)
-    // The pre-seek is taken before the item is ready and isn't always honoured: unchecked, the switch plays from 0.
-    let start = queued.item.currentTime().seconds
-    if !start.isFinite || abs(start - queued.seconds) > 0.25 {
-      log("hand over off", ["by": start.isFinite ? Self.tenth(start - queued.seconds) : -1, "id": queued.request.id])
-      let current = generation
-      pendingSeeks += 1
-      player.seek(to: queued.at, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
-        onMainActor { self?.seekLanded(current) }
-      }
-    }
-    if measure == nil {
-      // Advanced before the commit (no lead seen): nothing was watched.
-      measure = HandOverMeasure(queued, newFrom: 0)
-      measure?.measured = "none"
-    }
     measure?.adopted = true
     reportHandOver()
-    stopLinkIfIdle()
+    // The session was made over the old player (MPNowPlayingSession(players:)), so it is made again over this one,
+    // once this frame's layer change has gone out.
+    DispatchQueue.main.async { [weak self, weak next] in
+      MainActor.assumeIsolated {
+        guard let self, let next, self.player === next, self.nowPlaying != nil, let info = self.nowPlayingInfo else {
+          return
+        }
+        NowPlaying.set(self, info: nil)
+        NowPlaying.set(self, info: info)
+      }
+    }
   }
 
   /// Every report from here on is `new`'s, as after a load, without the load's reset: it is already playing.
@@ -1014,29 +1009,16 @@ final class NativePlayer {
     nowPlaying?.refreshPlayback()
   }
 
-  /// A queued item not started yet goes back out: the old item plays on to its own end.
+  /// A hand-over not swapped yet is undone, even one whose start is scheduled: the second player stops and goes, and
+  /// the old one, never touched, plays on.
   private func dropQueue(_ why: String?) {
-    guard let queued = pending, !queued.started else { return }
-    // The advance can come before its currentItem change is seen: removed, the item playing would leave the player.
-    if queued.mode == .queue, player.currentItem === queued.item {
-      tookOver(queued)
-      return
-    }
+    guard let queued = pending, !queued.tookOver else { return }
     pending = nil
     stopObservingQueued(queued)
     if measure?.adopted == false { measure = nil }
-    queued.from.forwardPlaybackEndTime = .invalid
-    switch queued.mode {
-    case .queue:
-      if player.items().contains(where: { $0 === queued.item }) { player.remove(queued.item) }
-      player.actionAtItemEnd = .pause
-    case .players:
-      if let next = queued.next {
-        next.pause()
-        host.dropNext()
-        Self.retireLater(next)
-      }
-    }
+    queued.next.pause()
+    host.dropNext()
+    Self.retireLater(queued.next)
     Self.releaseLater(queued.item)
     stopLinkIfIdle()
     guard let why else { return }
@@ -1044,12 +1026,11 @@ final class NativePlayer {
     sendQueueDropped(id: queued.request.id, why)
   }
 
-  /// A load, unload, seek, pause, dispose or new queue: a queued item not started (or held over a seek) is dropped
-  /// without a word, one that has already advanced or a second player already started takes over at once, and a
-  /// hand-over still measuring is told now.
+  /// A load, unload, seek, pause, dispose or new queue: a hand-over not swapped yet (or held over a seek) is dropped
+  /// without a word, a swapped one finishes at once, and one still measuring is told now.
   private func interruptHandOver() {
     heldQueue = nil
-    if let queued = pending, queued.started { finishSecondPlayer(queued) }
+    if let queued = pending, queued.tookOver { finishSecondPlayer(queued) }
     dropQueue(nil)
     if measure?.adopted == true {
       measureFinished("cut")
@@ -1067,11 +1048,11 @@ final class NativePlayer {
     queued.boundaryOwner = nil
   }
 
-  /// `players`: the video's layer takes the new player, the covering layer leaves, and the old player goes.
+  /// The video's own layer has the new player: the covering layer leaves, the old player goes, and stalls are waited
+  /// out again as after any load.
   private func finishSecondPlayer(_ queued: PendingHandOver) {
-    guard pending === queued else { return }
+    guard pending === queued, queued.tookOver else { return }
     pending = nil
-    if !queued.raised { host.raiseNext() }
     host.player = player
     host.dropNext()
     if let old = queued.oldPlayer {
@@ -1083,70 +1064,50 @@ final class NativePlayer {
     stopLinkIfIdle()
   }
 
-  private func secondPlayerTick(_ queued: PendingHandOver, _ link: CADisplayLink) {
-    if !queued.raised {
-      guard link.targetTimestamp >= queued.startHost - (link.targetTimestamp - link.timestamp) / 2 else { return }
-      host.raiseNext()
-      // Under the covering layer, so the moment the video's layer has no frame of the new player yet is never seen.
-      host.player = player
-      queued.raised = true
-      queued.raisedAt = CACurrentMediaTime()
-    } else if host.playerLayer.isReadyForDisplay, CACurrentMediaTime() - queued.raisedAt >= Self.handOverLayerSettle {
-      finishSecondPlayer(queued)
-    }
-  }
-
-  private func startMeasure(_ queued: PendingHandOver, newFrom: CFTimeInterval) {
-    measure = HandOverMeasure(queued, newFrom: newFrom)
-    if handOverLink == nil {
-      let link = CADisplayLink(target: HandOverTick(self), selector: #selector(HandOverTick.tick(_:)))
-      link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
-      link.add(to: .main, forMode: .common)
-      handOverLink = link
-    }
-    handOverSerial += 1
-    let serial = handOverSerial
-    // The link stops in the background and under picture in picture's own window: the deadline ends the wait anyway.
-    DispatchQueue.main.asyncAfter(deadline: .now() + Self.handOverLead + Self.handOverWait) { [weak self] in
-      MainActor.assumeIsolated { self?.handOverDeadline(serial) }
-    }
+  private func startLink() {
+    guard handOverLink == nil else { return }
+    let link = CADisplayLink(target: HandOverTick(self), selector: #selector(HandOverTick.tick(_:)))
+    link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+    link.add(to: .main, forMode: .common)
+    handOverLink = link
   }
 
   private func handOverDeadline(_ serial: Int) {
     guard serial == handOverSerial else { return }
     if let measure, measure.measured == nil { measureFinished("timeout") }
-    if let queued = pending, queued.started { finishSecondPlayer(queued) }
+    if let queued = pending, queued.tookOver { finishSecondPlayer(queued) }
     stopLinkIfIdle()
   }
 
-  /// Each display frame from the commit: when the last frame of the old item and the first of the new one go on screen
-  /// (the host time the frame each tick copies from an output is shown at), and the host times their timelines meet
-  /// the second at.
+  /// Each display frame from the lead: the hand-over's steps, and when the last frame of the old item and the first of
+  /// the new one go on screen (the host time the frame each tick copies from an output is shown at), and the host
+  /// times their timelines meet the second at.
   fileprivate func handOverTick(_ link: CADisplayLink) {
     let shownAt = link.targetTimestamp
+    if let queued = pending { stepHandOver(queued, shownAt: shownAt) }
     if var watched = measure, watched.measured == nil {
       let newDue = shownAt >= watched.newFrom - (link.targetTimestamp - link.timestamp) / 2
-      if newDue, Self.moving(watched.newItem), let output = watched.newOutput,
-         let shown = Self.takeFrame(output, shownAt: shownAt) {
-        watched.firstNew = shownAt
-        watched.driftMs = (shown.seconds - watched.seconds) * 1000
-        watched.newClock = Self.hostTime(of: watched.newItem, reaching: watched.seconds)
-      } else if watched.newFrom == 0 || !newDue {
-        // Once `players` has started, the old layer is covered: its frames are no longer what is seen.
+      if !newDue {
+        // From the second on, the old layer is covered: its frames are no longer what is seen.
         if let clock = Self.hostTime(of: watched.oldItem, reaching: watched.seconds) { watched.oldClock = clock }
         if let output = watched.oldOutput, Self.takeFrame(output, shownAt: shownAt) != nil {
           if let last = watched.lastOld { watched.oldFrameMs = (shownAt - last) * 1000 }
           watched.lastOld = shownAt
         }
+      } else if watched.firstNew == nil, Self.moving(watched.newItem), let output = watched.newOutput,
+                let shown = Self.takeFrame(output, shownAt: shownAt) {
+        watched.firstNew = shownAt
+        watched.driftMs = (shown.seconds - watched.seconds) * 1000
+        watched.newClock = Self.hostTime(of: watched.newItem, reaching: watched.seconds)
       }
       measure = watched
-      if watched.firstNew != nil {
+      // Only once the second has passed, so startMs reads a clock that has had its chance to start late.
+      if watched.firstNew != nil, CACurrentMediaTime() >= watched.newFrom {
         measureFinished("frames")
       } else if CACurrentMediaTime() > watched.deadline {
         measureFinished("timeout")
       }
     }
-    if let queued = pending, queued.started { secondPlayerTick(queued, link) }
     stopLinkIfIdle()
   }
 
@@ -1154,6 +1115,9 @@ final class NativePlayer {
     guard var watched = measure, watched.measured == nil else { return }
     watched.measured = by
     if let first = watched.firstNew, let last = watched.lastOld { watched.gapMs = (first - last) * 1000 }
+    if watched.newFrom.isFinite {
+      watched.startMs = Self.startMs(of: watched.newItem, at: watched.newFrom, seconds: watched.seconds)
+    }
     measure = watched
     reportHandOver()
   }
@@ -1162,12 +1126,13 @@ final class NativePlayer {
   private func reportHandOver() {
     guard let watched = measure, watched.adopted, let measured = watched.measured else { return }
     measure = nil
-    var fields: [String: Any] = ["gapMs": Self.tenth(watched.gapMs), "by": watched.mode.rawValue,
+    var fields: [String: Any] = ["gapMs": Self.tenth(watched.gapMs), "by": "players",
                                  "measured": measured, "at": watched.seconds, "id": watched.queueId,
                                  "canPlayFastForward": watched.newItem.canPlayFastForward]
     if let frame = watched.oldFrameMs { fields["frameMs"] = Self.tenth(frame) }
     if let old = watched.oldClock, let new = watched.newClock { fields["clockMs"] = Self.tenth((new - old) * 1000) }
     if let drift = watched.driftMs { fields["driftMs"] = Self.tenth(drift) }
+    if let start = watched.startMs { fields["startMs"] = Self.tenth(start) }
     log("hand over", fields)
     let now = watched.newItem.currentTime().seconds
     sendHandedOver(id: watched.queueId, seconds: now.isFinite ? now : watched.seconds, gapMs: watched.gapMs)
@@ -1175,8 +1140,8 @@ final class NativePlayer {
 
   private func stopLinkIfIdle() {
     let measuring = measure.map { $0.measured == nil } ?? false
-    let swapping = pending?.started ?? false
-    guard !measuring, !swapping else { return }
+    let handing = pending?.armed ?? false
+    guard !measuring, !handing else { return }
     handOverLink?.invalidate()
     handOverLink = nil
   }
@@ -1205,6 +1170,15 @@ final class NativePlayer {
     return CACurrentMediaTime() + (seconds - now) / rate
   }
 
+  /// How far past `seconds` the new item's timeline stood at `host`, the host time it was to start there: early or
+  /// late starts show here.
+  private static func startMs(of item: AVPlayerItem, at host: CFTimeInterval, seconds: Double) -> Double? {
+    guard let timebase = item.timebase else { return nil }
+    let start = CMTime(seconds: host, preferredTimescale: 1_000_000_000)
+    let media = CMSyncConvertTime(start, from: CMClockGetHostTimeClock(), to: timebase).seconds
+    return media.isFinite ? (media - seconds) * 1000 : nil
+  }
+
   private static func loaded(_ item: AVPlayerItem, at seconds: Double) -> Bool {
     item.loadedTimeRanges.map(\.timeRangeValue).contains { $0.start.seconds <= seconds + 0.05 && $0.end.seconds > seconds + 0.05 }
   }
@@ -1229,35 +1203,32 @@ final class NativePlayer {
   private struct HandOverMeasure {
     let queueId: Int64
     let seconds: Double
-    let mode: HandOverMode
     let oldItem: AVPlayerItem
     let oldOutput: AVPlayerItemVideoOutput?
     let newItem: AVPlayerItem
     let newOutput: AVPlayerItemVideoOutput?
-    /// `players` starts on a set host time: a frame of the new item before it isn't on screen.
-    let newFrom: CFTimeInterval
-    let deadline: CFTimeInterval
+    /// The host time the new player starts at, once scheduled: a frame of the new item before it isn't on screen.
+    var newFrom = CFTimeInterval.infinity
+    var deadline = CFTimeInterval.infinity
     var lastOld: CFTimeInterval?
     var oldFrameMs: Double?
     var oldClock: CFTimeInterval?
     var firstNew: CFTimeInterval?
     var newClock: CFTimeInterval?
     var driftMs: Double?
+    var startMs: Double?
     var gapMs = -1.0
     var measured: String?
     var adopted = false
 
     @MainActor
-    init(_ queued: PendingHandOver, newFrom: CFTimeInterval) {
+    init(_ queued: PendingHandOver) {
       queueId = queued.request.id
       seconds = queued.seconds
-      mode = queued.mode
       oldItem = queued.from
       oldOutput = PlayerHostView.videoOutput(of: queued.from)
       newItem = queued.item
       newOutput = PlayerHostView.videoOutput(of: queued.item)
-      self.newFrom = newFrom
-      deadline = CACurrentMediaTime() + NativePlayer.handOverLead + NativePlayer.handOverWait
     }
   }
 
@@ -1357,42 +1328,43 @@ private struct QueueRequest {
   let id: Int64
 }
 
-/// `NativePlayer.queue`'s item, from the call until it has taken over or been dropped.
+/// `NativePlayer.queue`'s second player, from the call until its layer is the video's or it has been dropped.
 @MainActor
 private final class PendingHandOver {
-  let mode: NativePlayer.HandOverMode
   let item: AVPlayerItem
-  /// The item playing when it was queued; it ends at `at`.
+  /// The item playing when it was queued; it plays on untouched until the swap.
   let from: AVPlayerItem
+  /// The second player, `item` its current one, on its own layer under the video.
+  let next: AVPlayer
   let request: QueueRequest
   var seconds: Double { request.seconds }
   let at: CMTime
-  /// `players`: the second player, the queued item its current one.
-  var next: AVQueuePlayer?
+  /// The old item's second at which the display link starts watching.
+  let armAt: Double
   var observations: [NSKeyValueObservation] = []
   var boundary: Any?
   weak var boundaryOwner: AVPlayer?
-  var seeking = false
+  var seekAsked = false
   var seekLanded = false
-  var prerolling = false
   var prerolled = false
-  /// Past the ready check: the queue's advance is left to run, or the second player is set to start.
-  var committed = false
-  /// `players`: the host time the second player is at `at`.
+  var armed = false
+  /// `next` is told to start at `at` on `startHost`, at `rate`; until the swap it can still be stopped.
+  var scheduled = false
   var startHost: CFTimeInterval = 0
-  /// `players`: the player handed from, until it has gone.
-  var oldPlayer: AVQueuePlayer?
-  var raised = false
-  var raisedAt: CFTimeInterval = 0
+  var rate: Float = 0
+  /// Swapped: `next` is the player's own and the old one has stopped; there is nothing left to drop.
+  var tookOver = false
+  /// The player handed from, until it has gone.
+  var oldPlayer: AVPlayer?
+  var layerMoved = false
+  var layerMovedAt: CFTimeInterval = 0
 
-  /// The second player runs and is the player's own: there is nothing left to drop.
-  var started: Bool { mode == .players && committed }
-
-  init(mode: NativePlayer.HandOverMode, item: AVPlayerItem, from: AVPlayerItem, request: QueueRequest) {
-    self.mode = mode
+  init(item: AVPlayerItem, from: AVPlayerItem, next: AVPlayer, request: QueueRequest, armAt: Double) {
     self.item = item
     self.from = from
+    self.next = next
     self.request = request
+    self.armAt = armAt
     at = CMTime(seconds: request.seconds, preferredTimescale: 600)
   }
 }
