@@ -383,6 +383,34 @@ void main() {
     await settle(tester, 60);
   });
 
+  testWidgets("设置分组's list pulled down closes it only when the drag began at the list's top", (tester) async {
+    final api = FakeFriendsApi(
+      following: friends(3),
+      groups: [for (var id = 1; id <= 12; id++) RelationTag(id: id, name: '分组$id')],
+    );
+    await openFriendsPage(tester, api);
+    await tester.tap(byKey('friends-pill-1'));
+    await settle(tester);
+    await tester.tap(byKey('friends-sheet-groups'));
+    await settle(tester);
+    final sheet = byKey('friends-groups');
+    final top = tester.getRect(sheet).top;
+    final list = tester.state<ScrollableState>(find.descendant(of: sheet, matching: find.byType(Scrollable))).position;
+    expect(list.maxScrollExtent, greaterThan(60));
+    list.jumpTo(60);
+    await tester.pump();
+    await tester.timedDrag(find.text('分组3'), const Offset(0, 400), const Duration(milliseconds: 130));
+    await settle(tester);
+    expect(sheet, findsOneWidget, reason: 'a drag begun down the list moves no sheet');
+    expect(tester.getRect(sheet).top, top);
+    expect(list.pixels, 0);
+
+    await tester.timedDrag(find.text('分组3'), const Offset(0, 300), const Duration(milliseconds: 200));
+    await settle(tester);
+    expect(sheet, findsNothing);
+    expect(callCount(api, 'setTags'), 0, reason: 'closed as the dim closes it, unsaved');
+  });
+
   testWidgets('设置分组 saved unchanged sends nothing, and back closes it', (tester) async {
     final api = FakeFriendsApi(following: friends(3));
     await openFriendsPage(tester, api);

@@ -390,6 +390,32 @@ void main() {
     expect(find.byKey(const ValueKey('face-sheet')), findsNothing, reason: 'the frost above the sheet still closes it');
   });
 
+  testWidgets("the face sheet's list pulled down closes it only when the drag began at the list's top", (tester) async {
+    await showShell(tester, api: FakeDynamicApi(posts: posts(20, mid: 101), upList: faces));
+    await tapTab(tester, HomeTab.follow);
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey('follow-face-101')));
+    await settle(tester, 12);
+    final sheet = find.byKey(const ValueKey('face-sheet'));
+    final top = tester.getRect(sheet).top;
+    final list = tester
+        .state<ScrollableState>(
+          find.descendant(of: find.byKey(const ValueKey('face-sheet-list')), matching: find.byType(Scrollable)),
+        )
+        .position;
+    list.jumpTo(100);
+    await tester.pump();
+    await tester.timedDragFrom(const Offset(220, 500), const Offset(0, 450), const Duration(milliseconds: 150));
+    await settle(tester, 12);
+    expect(sheet, findsOneWidget, reason: 'a drag begun down the list moves no sheet');
+    expect(tester.getRect(sheet).top, top);
+    expect(list.pixels, 0);
+
+    await tester.timedDragFrom(const Offset(220, 500), const Offset(0, 400), const Duration(milliseconds: 270));
+    await settle(tester, 12);
+    expect(sheet, findsNothing);
+  });
+
   testWidgets('cards play while 关注 shows with nothing over it: not under 首页, the face sheet or a page', (tester) async {
     await showShell(tester, routes: {'/other': (_) => const Scaffold(body: Text('other page'))});
     await tapTab(tester, HomeTab.follow);

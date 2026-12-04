@@ -1,4 +1,4 @@
-import 'package:bili_core/api.dart' show Dash, VideoPage, VideoView;
+import 'package:bili_core/api.dart' show Dash, QualityOption, VideoPage, VideoView;
 import 'package:bilifast/device/orientation.dart';
 import 'package:bilifast/offline/fake_offline_library.dart';
 import 'package:bilifast/offline/offline_models.dart';
@@ -6,6 +6,7 @@ import 'package:bilifast/offline/offline_size.dart';
 import 'package:bilifast/offline/sheet/download_entries.dart';
 import 'package:bilifast/offline/sheet/download_mark.dart';
 import 'package:bilifast/offline/sheet/download_rows.dart';
+import 'package:bilifast/offline/sheet/quality_picker.dart';
 import 'package:bilifast/offline/sheet/sheet_art.dart';
 import 'package:bilifast/player_ui/panels/panel_controller.dart';
 import 'package:bilifast/shared/remote_image.dart';
@@ -281,6 +282,49 @@ void main() {
       find.byKey(const ValueKey('download-list')),
       down: 40,
     );
+  });
+
+  testWidgets("画质's list pulled down closes it only when the drag began at the list's top", (tester) async {
+    tester.view
+      ..physicalSize = const Size(440, 956)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    var dismissed = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: QualityPicker(
+          options: [for (var id = 1; id <= 20; id++) QualityOption(id: id, name: '画质$id')],
+          selected: 1,
+          sizes: const {},
+          onPick: (_) {},
+          dismissed: () => dismissed++,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final sheet = find.byKey(const ValueKey('download-quality-sheet'));
+    final top = tester.getRect(sheet).top;
+    final list = tester.state<ScrollableState>(find.descendant(of: sheet, matching: find.byType(Scrollable))).position;
+    expect(list.maxScrollExtent, greaterThan(60));
+    list.jumpTo(60);
+    await tester.pump();
+    await tester.timedDrag(
+      find.byKey(const ValueKey('download-quality-4')),
+      const Offset(0, 450),
+      const Duration(milliseconds: 150),
+    );
+    await tester.pumpAndSettle();
+    expect(dismissed, 0, reason: 'a drag begun down the list moves no sheet');
+    expect(tester.getRect(sheet).top, top);
+    expect(list.pixels, 0);
+
+    await tester.timedDrag(
+      find.byKey(const ValueKey('download-quality-4')),
+      const Offset(0, 400),
+      const Duration(milliseconds: 270),
+    );
+    await tester.pumpAndSettle();
+    expect(dismissed, 1);
   });
 
   group("a 合集 episode's place", () {

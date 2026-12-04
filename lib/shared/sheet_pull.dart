@@ -115,6 +115,112 @@ class _SheetPullState extends State<SheetPull> {
   );
 }
 
+/// A sheet that had no drag of its own, given the player's sheets' one: the finger pulls it down by any part that
+/// doesn't scroll, or by its list from the list's top ([SheetPull]); let go, it closes through [onClose] by
+/// [sheetPullCloses] or springs back over [SheetPullTheme.springBack].
+class SheetPullDown extends StatefulWidget {
+  const SheetPullDown({
+    super.key,
+    required this.open,
+    required this.onClose,
+    this.physics,
+    this.depth = 0,
+    required this.child,
+  });
+
+  /// Whether the sheet is up: opened again, a sheet pulled away starts from its place.
+  final bool open;
+  final VoidCallback onClose;
+
+  /// As [SheetPull]'s.
+  final ScrollPhysics? physics;
+  final int depth;
+
+  final Widget child;
+
+  @override
+  State<SheetPullDown> createState() => _SheetPullDownState();
+}
+
+class _SheetPullDownState extends State<SheetPullDown> with SingleTickerProviderStateMixin {
+  final _drag = ValueNotifier<double>(0);
+  late final AnimationController _back = AnimationController(vsync: this, duration: SheetPullTheme.springBack);
+  double _from = 0;
+  bool _closing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _back.addListener(() => _drag.value = _from * (1 - Curves.easeOutCubic.transform(_back.value)));
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _back.duration = MediaQuery.disableAnimationsOf(context) ? Duration.zero : SheetPullTheme.springBack;
+  }
+
+  @override
+  void didUpdateWidget(SheetPullDown oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.open && !oldWidget.open) {
+      _back.stop();
+      _drag.value = 0;
+      _closing = false;
+    }
+  }
+
+  @override
+  void dispose() {
+    _back.dispose();
+    _drag.dispose();
+    super.dispose();
+  }
+
+  void _start() => _back.stop();
+
+  void _update(double delta) {
+    if (_closing) return;
+    _back.stop();
+    _drag.value = (_drag.value + delta).clamp(0.0, double.infinity);
+  }
+
+  void _end(double velocity) {
+    if (_closing) return;
+    if (sheetPullCloses(pulled: _drag.value, height: context.size?.height ?? 0, velocity: velocity)) {
+      _closing = true;
+      widget.onClose();
+      return;
+    }
+    if (_drag.value <= 0) return;
+    _from = _drag.value;
+    _back.forward(from: 0);
+  }
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<double>(
+    valueListenable: _drag,
+    builder: (context, drag, child) => Transform.translate(offset: Offset(0, drag), child: child),
+    child: GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      // The sheet's own close serves VoiceOver; a drag's scroll actions would move nothing.
+      excludeFromSemantics: true,
+      onVerticalDragStart: (_) => _start(),
+      onVerticalDragUpdate: (details) => _update(details.delta.dy),
+      onVerticalDragEnd: (details) => _end(details.primaryVelocity ?? 0),
+      onVerticalDragCancel: () => _end(0),
+      child: SheetPull(
+        onStart: _start,
+        onUpdate: _update,
+        onEnd: _end,
+        physics: widget.physics,
+        depth: widget.depth,
+        child: widget.child,
+      ),
+    ),
+  );
+}
+
 /// Where a list's drag stands with the sheet.
 class _Pull {
   /// The drag began with the list at its top, so a pull down there is the sheet's.
