@@ -1783,14 +1783,6 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
     _storySheetChanged();
   }
 
-  /// A tap on the picture above the sheet plays or pauses, as 竖屏's own tap does (KaiC).
-  void _sheetTap() {
-    final session = _session;
-    if (session == null || _left) return;
-    session.togglePlay();
-    _chrome.show();
-  }
-
   void _sheetEdgeDown(PointerDownEvent event) {
     if (!_storyOpen || event.position.dx >= PlayerGestureLayer.backEdge(MediaQuery.paddingOf(context))) return;
     _sheetEdge.addPointer(event);
@@ -2951,7 +2943,7 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
         child: Stack(
           fit: StackFit.expand,
           children: [
-            _AboveSheet(sheet: _storySheet, onTap: _sheetTap),
+            _AboveSheet(sheet: _storySheet, onTap: _closeStorySheet),
             StorySheetView(
               controller: _storySheet,
               intro: StoryIntro(
@@ -3071,8 +3063,8 @@ class _WithoutPadding extends StatelessWidget {
       MediaQuery.removePadding(context: context, removeTop: top, removeBottom: bottom, child: child);
 }
 
-/// The picture above 竖屏's sheet, from the screen's top down to the sheet as it moves: a tap there plays or pauses,
-/// and nothing else is taken. Nothing while the sheet is closed.
+/// The picture above 竖屏's sheet, from the screen's top down to the sheet as it moves: a tap there closes the sheet,
+/// as a tap above every other sheet does (KaiC), and nothing else is taken. Nothing while the sheet is closed.
 class _AboveSheet extends StatelessWidget {
   const _AboveSheet({required this.sheet, required this.onTap});
 
@@ -3097,7 +3089,7 @@ class _AboveSheet extends StatelessWidget {
         key: const ValueKey('story-sheet-above'),
         container: true,
         button: true,
-        label: '视频画面',
+        label: '关闭',
         onTap: onTap,
         child: GestureDetector(behavior: HitTestBehavior.opaque, excludeFromSemantics: true, onTap: onTap),
       ),
