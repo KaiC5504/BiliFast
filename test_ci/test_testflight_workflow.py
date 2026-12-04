@@ -545,10 +545,11 @@ class UsageDescriptionCheckTest(unittest.TestCase):
 
 
 class OtherWorkflowsTest(unittest.TestCase):
-    def test_testflight_is_the_only_workflow(self):
-        # KaiC's call (2026-10-18): keep only the workflows that matter; tests run locally in scripts/gate.py.
+    def test_no_workflow_beyond_the_agreed_two(self):
+        # KaiC's call (2026-10-18): keep only the workflows that matter. The release, and since 2026-12-04 the check
+        # on pull requests (check.yml, with its own tests in test_check_workflow.py).
         names = sorted(p.name for p in WORKFLOW.parent.glob("*.y*ml"))
-        self.assertEqual([WORKFLOW.name], names, "a new workflow needs KaiC's OK first")
+        self.assertEqual(["check.yml", WORKFLOW.name], names, "a new workflow needs KaiC's OK first")
 
     def test_only_this_workflow_can_sign_or_upload(self):
         # Environment secrets reach any job on main that names the environment,

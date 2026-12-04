@@ -1,0 +1,63 @@
+# The check on a pull request: format, analyze and the tests, before anyone reads it. The same steps as
+# scripts/gate.py's quick lanes, less the ones that need Windows or Swift.
+#
+# It runs on pull requests only, never on a push. It names no secret and can only read the repository, so a pull
+# request from a fork is safe to run; releases stay in testflight.yml. The log is public.
+name: Check
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER_VERSION: 3.47.7
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: false
+
+      - name: Packages
+        run: |
+          flutter pub get
+          (cd packages/bili_core && dart pub get)
+
+      - name: Format
+        run: dart format --output=none --set-exit-if-changed lib test integration_test pigeons tool packages/bili_core
+
+      - name: Analyze
+        run: |
+          flutter analyze --fatal-infos
+          (cd packages/bili_core && dart analyze --fatal-infos)
+
+      - name: Core tests
+        working-directory: packages/bili_core
+        run: dart test --reporter failures-only
+
+      - name: App tests
+        run: flutter test --reporter failures-only
+
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.13"
+
+      - name: Workflow tests
+        run: |
+          pip install --quiet pyyaml==6.0.3
+          python -m unittest discover -s test_ci

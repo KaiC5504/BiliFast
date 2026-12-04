@@ -1,7 +1,8 @@
 # A release on GitHub Actions: the unsigned IPA and source.json as a GitHub release, and, only when asked
 # (`testflight`), a signed build uploaded to TestFlight. KaiC installs dev builds from the Mac and rarely uses
-# TestFlight (2026-11-19), so it is opt-in but kept working. Free and queue-free on a public repo. The only workflow
-# (KaiC's call, 2026-10-18): tests run locally (scripts/gate.py). It runs only when dispatched.
+# TestFlight (2026-11-19), so it is opt-in but kept working. Free and queue-free on a public repo. One of two
+# workflows (KaiC's call, 2026-10-18: as few as possible); the other, check.yml, checks pull requests. Our own tests
+# run locally first (scripts/gate.py). It runs only when dispatched.
 #
 # Start it with `python scripts/testflight.py start`, never by hand: that hands main's
 # exact head to this workflow and checks the environment first.
