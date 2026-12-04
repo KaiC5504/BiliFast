@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreImage
 import UIKit
 import os
 
@@ -182,6 +183,10 @@ final class NativePlayer {
   private var dropFloor = DropFloor()
   private var frameProbe: FrameProbe?
   private var frameProbeLink: CADisplayLink?
+  /// The frame the probe took last: once taken, the output may not give it again, and a switch's held frame needs it.
+  private var probeTaken: (output: ObjectIdentifier, pts: Double, buffer: CVPixelBuffer)?
+  /// The hand-over watch's answer on its latest tick, for the frame probe on an output the watch takes from.
+  private var lastWatched: (output: ObjectIdentifier, shownAt: CFTimeInterval, new: Bool)?
   private var backgroundToken: NSObjectProtocol?
   /// Only with BILIFAST_TRACE=1.
   private let trace: PlayerTrace?
@@ -211,10 +216,11 @@ final class NativePlayer {
     // Taken while the old item is still the player's and before a hand-over is cut, whose layer may be what shows it.
     if holdFrame, let item, player.currentItem === item {
       trace?.call(player, "layer", .text("hold"))
-      host.holdFrame(from: item, taken: trace?.lastFrame(of: item))
+      host.holdFrame(from: item, taken: trace?.lastFrame(of: item) ?? takenFrame(of: item))
     } else {
       host.releaseHeldFrame("load")
     }
+    probeTaken = nil
     interruptHandOver()
     stopFrameProbe()
     waitOutStalls()
@@ -239,6 +245,11 @@ final class NativePlayer {
     observe(item, generation: current)
     trace?.call(player, "replace", .text(Self.mediaKind(of: item).rawValue))
     player.replaceCurrentItem(with: item)
+    if !autoplay {
+      // The replace keeps the rate: a load asked to stay paused played on, and its next queue was refused as paused.
+      trace?.call(player, "pause")
+      player.pause()
+    }
     updateStatus()
     log("load", ["at": startSeconds, "play": autoplay, "background": NowPlaying.policyName(player)])
     if startSeconds > 0 {
@@ -361,6 +372,7 @@ final class NativePlayer {
     // An emptied player under a live picture in picture would leave a black window to close by hand.
     host.stopPiP()
     host.releaseHeldFrame("unload")
+    probeTaken = nil
     generation += 1
     pendingSeeks = 0
     wantsPlay = false
@@ -575,7 +587,7 @@ final class NativePlayer {
   }
 
   func captureFrame(_ reply: CaptureReply) {
-    guard let item, let image = FrameCapture.capture(from: item) else {
+    guard let item, let image = FrameCapture.capture(from: item) ?? Self.image(of: takenFrame(of: item)) else {
       log("no frame to capture", [:])
       reply.call(.success(false))
       return
@@ -601,6 +613,7 @@ final class NativePlayer {
     retired = true
     interruptHandOver()
     stopFrameProbe()
+    probeTaken = nil
     if let backgroundToken { NotificationCenter.default.removeObserver(backgroundToken) }
     backgroundToken = nil
     generation += 1
@@ -665,6 +678,9 @@ final class NativePlayer {
       },
       player.observe(\.rate, options: [.new]) { [weak self] _, _ in
         onMainActor {
+          // Before the status: the rate falls to 0 before timeControlStatus is observed, and a stall's stop must not
+          // reach Dart as a pause first.
+          self?.recoverStall(notified: false)
           self?.rateChanged()
           self?.nowPlaying?.refreshPlayback()
         }
@@ -874,7 +890,7 @@ final class NativePlayer {
           // Waiting again, a later stop is iOS's (an interruption, the background, PiP), not the stall's.
           stallResuming = false
           next = .buffering
-        case .paused: next = stallResuming ? .buffering : .paused
+        case .paused: next = stallResuming || stalledStop(item) ? .buffering : .paused
         @unknown default: next = .paused
         }
       }
@@ -1174,13 +1190,17 @@ final class NativePlayer {
     // A valid item time is a seek to it with zero tolerance, even to where the item already stands. With one, a
     // playlist's first frames came 40–90 ms late though primed and its clock exact (phone), a file's within a tick.
     // The precise seek and the preroll already stand a playlist at the second, so it starts from where it is.
-    // BILIFAST_PLAYLIST_START sets one way for every item, for a trace run to compare.
+    // BILIFAST_PLAYLIST_START sets one way for every item, for a trace run to compare. BILIFAST_FILE_START=current
+    // starts the file from where it stands too: from a valid time its picture stopped for about 0.3 s per second past
+    // the keyframe, as if decoded again from there (phone trace).
     let stood = queued.item.currentTime().seconds
-    let fromCurrent = switch PlaybackVariants.playlistStart {
-    case .auto: Self.mediaKind(of: queued.item) == .playlist && abs(stood - queued.seconds) < Self.handOverStoodSlack
+    let kind = Self.mediaKind(of: queued.item)
+    var fromCurrent = switch PlaybackVariants.playlistStart {
+    case .auto: kind == .playlist && abs(stood - queued.seconds) < Self.handOverStoodSlack
     case .second: false
     case .current: true
     }
+    if kind == .file, PlaybackVariants.fileStart == .current { fromCurrent = true }
     measure?.startTime = fromCurrent ? "current" : "second"
     let startTime = fromCurrent ? CMTime.invalid : queued.at
     trace?.call(queued.next, "setRate", .rate(rate), .time(startTime), .host(due))
@@ -1228,7 +1248,9 @@ final class NativePlayer {
     old.pause()
     let next = queued.next
     trace?.call(next, "layer", .text("raise"))
-    host.raiseNext(next)
+    var committed: (() -> Void)?
+    if let trace { committed = { [weak trace] in trace?.call(next, "raiseDone") } }
+    host.raiseNext(next, committed: committed)
     queued.tookOver = true
     queued.oldPlayer = old
     next.audiovisualBackgroundPlaybackPolicy = old.audiovisualBackgroundPlaybackPolicy
@@ -1255,11 +1277,14 @@ final class NativePlayer {
     let current = generation
     detachItem()
     resetItemCounts()
+    probeTaken = nil
     item = new
     ended = false
     failed = false
     starting = false
     pendingSeeks = 0
+    // The old item's stall notice says nothing of the new one's stops (`stalledStop`).
+    stallNoticed = false
     observe(new, generation: current, initial: true)
     updateStatus()
     reportDuration(current)
@@ -1345,11 +1370,9 @@ final class NativePlayer {
       stallNoticed = true
       return
     }
+    guard !Self.nearEnd(item), player.timeControlStatus == .paused,
+          notified || stallNoticed || item.isPlaybackBufferEmpty else { return }
     let now = item.currentTime().seconds
-    let duration = item.duration.seconds
-    // The end of the item stops it with the buffer empty too; didPlayToEndTime says so after.
-    if duration.isFinite, now >= duration - 0.5 { return }
-    guard player.timeControlStatus == .paused, notified || stallNoticed || item.isPlaybackBufferEmpty else { return }
     let by = notified ? "notice" : stallNoticed ? "notice before" : "empty"
     stallNoticed = false
     waitOutStalls()
@@ -1360,6 +1383,23 @@ final class NativePlayer {
     trace?.call(player, "play")
     player.play()
     updateStatus()
+  }
+
+  /// A stop with a stall's marks of a player that doesn't wait on stalls, while Dart wants play: reported as buffering
+  /// whether or not `recoverStall` has run yet. Reported paused, Dart took it for the user's pause, cut the hand-over
+  /// under way and loaded the step paused (phone trace).
+  private func stalledStop(_ item: AVPlayerItem) -> Bool {
+    guard !player.automaticallyWaitsToMinimizeStalling, wantsPlay, pendingSeeks == 0, !Self.nearEnd(item) else {
+      return false
+    }
+    return stallNoticed || item.isPlaybackBufferEmpty
+  }
+
+  /// The end of the item stops it with the buffer empty too; didPlayToEndTime says so after.
+  private static func nearEnd(_ item: AVPlayerItem) -> Bool {
+    let now = item.currentTime().seconds
+    let duration = item.duration.seconds
+    return duration.isFinite && now >= duration - 0.5
   }
 
   private func startLink() {
@@ -1414,6 +1454,7 @@ final class NativePlayer {
         measureFinished("timeout")
       }
     }
+    sampleFrameProbe(shownAt: shownAt)
     if let trace { traceTick(trace, shownAt: shownAt) }
     stopLinkIfIdle()
   }
@@ -1421,9 +1462,10 @@ final class NativePlayer {
   /// `takeFrame` for the hand-over's own watch. The trace samples on the same tick and reads this answer rather than
   /// take the output's frame first.
   private func watchFrame(_ output: AVPlayerItemVideoOutput, shownAt: CFTimeInterval) -> CMTime? {
-    let shown = Self.takeFrame(output, shownAt: shownAt)
-    trace?.watched(output, shownAt: shownAt, shown: shown)
-    return shown
+    let taken = Self.takeFrame(output, shownAt: shownAt)
+    lastWatched = (output: ObjectIdentifier(output), shownAt: shownAt, new: taken != nil)
+    trace?.watched(output, shownAt: shownAt, shown: taken?.time, buffer: taken?.buffer)
+    return taken?.time
   }
 
   private func measureFinished(_ by: String) {
@@ -1502,15 +1544,13 @@ final class NativePlayer {
   }
 
   fileprivate func frameProbeTick(_ link: CADisplayLink) {
-    guard var probe = frameProbe, probe.generation == generation, let item, player.currentItem === item else {
+    guard let started = frameProbe, started.generation == generation, let item, player.currentItem === item else {
       return stopFrameProbe()
     }
     let shown = link.targetTimestamp
-    probe.step(shown: shown, media: Self.mediaTime(of: item, atHost: shown))
-    guard shown - probe.start >= Self.frameProbeWindow else {
-      frameProbe = probe
-      return
-    }
+    // While the hand-over's link runs, its tick samples instead, after its watch has taken the frames it needs.
+    if handOverLink == nil { sampleFrameProbe(shownAt: shown) }
+    guard let probe = frameProbe, shown - probe.start >= Self.frameProbeWindow else { return }
     stopFrameProbe()
     // A stop that lasts to the end of the window is a gap too.
     let maxFrameMs = max(probe.maxFrameMs, (shown - probe.lastNew) * 1000)
@@ -1520,6 +1560,11 @@ final class NativePlayer {
     fields["maxFrameMs"] = Self.tenth(maxFrameMs)
     fields["repeats"] = probe.repeats
     fields["stoppedMs"] = Self.tenth(probe.stoppedMs)
+    // The clock above ran on through a 2.4 s stop of the picture (phone trace); the output's frames did not.
+    if probe.outSampled {
+      fields["outMaxGapMs"] = Self.tenth(max(probe.outMaxGapMs, (shown - probe.outLastNew) * 1000))
+      fields["outFrames"] = probe.outFrames
+    }
     // A clock anchored to run on reads smooth even if the picture stops under it: frames late for it are dropped.
     if let dropped = Self.playedTotals(item)?.dropped { fields["droppedFrames"] = dropped - probe.dropped }
     if let fps = probe.fps {
@@ -1527,6 +1572,47 @@ final class NativePlayer {
       fields["expectedDrops"] = (max(0, fps * probe.rate - screenRefresh) * (shown - probe.start)).rounded()
     }
     log("frames", fields)
+  }
+
+  /// One sample a display frame, from whichever link gets there first and before the trace's, which then reads the
+  /// probe's answer instead of taking the frame itself.
+  fileprivate func sampleFrameProbe(shownAt: CFTimeInterval) {
+    guard var probe = frameProbe, probe.generation == generation, let item, player.currentItem === item else { return }
+    if let last = probe.lastShown, shownAt <= last + 0.0005 { return }
+    let output = PlayerHostView.videoOutput(of: item)
+    probe.step(shown: shownAt, media: Self.mediaTime(of: item, atHost: shownAt),
+               newFrame: output.map { probeFrame($0, of: item, shownAt: shownAt) })
+    frameProbe = probe
+  }
+
+  /// Whether the output gave a frame for `shownAt` that hadn't been shown. It is taken, as the hand-over's watch takes
+  /// its own, unless the watch or a held frame still has to find it untaken: then the watch's answer on this tick.
+  private func probeFrame(_ output: AVPlayerItemVideoOutput, of item: AVPlayerItem, shownAt: CFTimeInterval) -> Bool {
+    let key = ObjectIdentifier(output)
+    if frameWatched(item) {
+      guard let watched = lastWatched, watched.output == key, watched.shownAt == shownAt else { return false }
+      return watched.new
+    }
+    let taken = Self.takeFrame(output, shownAt: shownAt)
+    trace?.watched(output, shownAt: shownAt, shown: taken?.time, buffer: taken?.buffer)
+    guard let taken else { return false }
+    probeTaken = (output: key, pts: taken.time.seconds, buffer: taken.buffer)
+    return true
+  }
+
+  /// The probe's last frame of `item` while it is still the one on screen.
+  private func takenFrame(of item: AVPlayerItem) -> CVPixelBuffer? {
+    guard let taken = probeTaken, let output = PlayerHostView.videoOutput(of: item),
+          ObjectIdentifier(output) == taken.output else { return nil }
+    let now = item.currentTime().seconds
+    return now.isFinite && abs(now - taken.pts) < 0.1 ? taken.buffer : nil
+  }
+
+  /// The screenshot of a frame the probe took, which the output then gives no more.
+  private static func image(of buffer: CVPixelBuffer?) -> UIImage? {
+    guard let buffer else { return nil }
+    let image = CIImage(cvPixelBuffer: buffer)
+    return CIContext().createCGImage(image, from: image.extent).map { UIImage(cgImage: $0) }
   }
 
   private func resetItemCounts() {
@@ -1597,12 +1683,13 @@ final class NativePlayer {
   }
 
   /// The pixel buffer due on screen at `shownAt` if the output hasn't handed it out yet, by its presentation time.
-  private static func takeFrame(_ output: AVPlayerItemVideoOutput, shownAt: CFTimeInterval) -> CMTime? {
+  private static func takeFrame(_ output: AVPlayerItemVideoOutput,
+                                shownAt: CFTimeInterval) -> (time: CMTime, buffer: CVPixelBuffer)? {
     let time = output.itemTime(forHostTime: shownAt)
     guard time.isValid, output.hasNewPixelBuffer(forItemTime: time) else { return nil }
     var shown = CMTime.invalid
-    guard output.copyPixelBuffer(forItemTime: time, itemTimeForDisplay: &shown) != nil else { return nil }
-    return shown.isValid ? shown : time
+    guard let buffer = output.copyPixelBuffer(forItemTime: time, itemTimeForDisplay: &shown) else { return nil }
+    return (time: shown.isValid ? shown : time, buffer: buffer)
   }
 
   /// A queued item has no running timebase until it is played.
@@ -1737,8 +1824,8 @@ final class NativePlayer {
     var lastTick: CFTimeInterval?
   }
 
-  /// One window after a rate change, a swap or a seek, judged from the item's clock on each display tick rather than
-  /// from decoded frames, so the probe adds no output to the item. A frame is the one the clock stands in.
+  /// One window after a rate change, a swap or a seek, judged on each display tick from the item's clock (a frame is
+  /// the one the clock stands in) and from the new frames its video output gives.
   private struct FrameProbe {
     let why: String
     let rate: Double
@@ -1755,6 +1842,10 @@ final class NativePlayer {
     var maxFrameMs = 0.0
     var repeats = 0
     var stoppedMs = 0.0
+    var outSampled = false
+    var outLastNew: CFTimeInterval
+    var outMaxGapMs = 0.0
+    var outFrames = 0
 
     init(why: String, rate: Double, fps: Double?, generation: Int, fields: [String: Any], dropped: Int) {
       self.why = why
@@ -1765,6 +1856,7 @@ final class NativePlayer {
       self.dropped = dropped
       start = CACurrentMediaTime()
       lastNew = start
+      outLastNew = start
     }
 
     /// Without a known frame rate every advance of the clock counts as a new frame.
@@ -1772,10 +1864,18 @@ final class NativePlayer {
       fps.map { (media * $0).rounded(.down) } ?? media
     }
 
-    mutating func step(shown: CFTimeInterval, media: Double?) {
+    mutating func step(shown: CFTimeInterval, media: Double?, newFrame: Bool?) {
       defer {
         lastShown = shown
         if let media { lastMedia = media }
+      }
+      if let newFrame {
+        outSampled = true
+        if newFrame {
+          outFrames += 1
+          outMaxGapMs = max(outMaxGapMs, (shown - outLastNew) * 1000)
+          outLastNew = shown
+        }
       }
       guard let previous = lastShown else { return }
       let interval = shown - previous
@@ -1971,8 +2071,8 @@ private final class FrameProbeTick: NSObject {
 }
 
 /// What an automated run sets in the app's environment (`XCUIApplication.launchEnvironment`), read once: the playback
-/// trace, and other ways to change the rate and to start a playlist's hand-over, so one build compares them. Unset,
-/// everything is as shipped.
+/// trace, and other ways to change the rate and to start a hand-over, so one build compares them. Unset, everything is
+/// as shipped.
 private enum PlaybackVariants {
   /// `auto` anchors on the file and plays immediately on playlists; `anchor` anchors wherever `anchorsRate` allows,
   /// playlists too; `anchorAhead` anchors two display frames ahead; `plain` sets `rate`.
@@ -1985,14 +2085,21 @@ private enum PlaybackVariants {
     case auto, second, current
   }
 
+  /// `auto` starts a hand-over onto the 3× file from the second; `current` from where its prerolled item stands.
+  enum FileStart: String {
+    case auto, current
+  }
+
   static let trace = value("BILIFAST_TRACE") == "1"
   static let rateMethod = RateMethod(rawValue: value("BILIFAST_RATE_METHOD") ?? "") ?? .auto
   static let playlistStart = PlaylistStart(rawValue: value("BILIFAST_PLAYLIST_START") ?? "") ?? .auto
+  static let fileStart = FileStart(rawValue: value("BILIFAST_FILE_START") ?? "") ?? .auto
 
-  static var shipped: Bool { !trace && rateMethod == .auto && playlistStart == .auto }
+  static var shipped: Bool { !trace && rateMethod == .auto && playlistStart == .auto && fileStart == .auto }
 
   static var fields: [String: Any] {
-    ["trace": trace, "rateMethod": rateMethod.rawValue, "playlistStart": playlistStart.rawValue]
+    ["trace": trace, "rateMethod": rateMethod.rawValue, "playlistStart": playlistStart.rawValue,
+     "fileStart": fileStart.rawValue]
   }
 
   private static func value(_ name: String) -> String? {
@@ -2090,6 +2197,7 @@ private final class PlayerTrace {
     defer { frames[key] = state }
     if let watched = state.watched, watched.shownAt == shownAt {
       if let shown = watched.shown { state.pts = shown }
+      if let buffer = watched.buffer { state.buffer = buffer }
       return watched.shown == nil ? 0 : 1
     }
     let time = output.itemTime(forHostTime: shownAt)
@@ -2102,10 +2210,21 @@ private final class PlayerTrace {
     return 1
   }
 
-  func watched(_ output: AVPlayerItemVideoOutput, shownAt: CFTimeInterval, shown: CMTime?) {
+  func watched(_ output: AVPlayerItemVideoOutput, shownAt: CFTimeInterval, shown: CMTime?, buffer: CVPixelBuffer?) {
     guard open != nil else { return }
     frames[ObjectIdentifier(output), default: TracedFrames(output: output)].watched =
-      (shownAt: shownAt, shown: shown?.seconds)
+      (shownAt: shownAt, shown: shown?.seconds, buffer: buffer)
+  }
+
+  /// A tick of the trace's link more than two frame intervals after its last: the main thread held those between.
+  func noteTick(_ link: CADisplayLink) {
+    guard open != nil else { return }
+    let last = open?.lastLinkTick
+    open?.lastLinkTick = link.timestamp
+    let interval = link.targetTimestamp - link.timestamp
+    guard let last, interval > 0 else { return }
+    let gap = link.timestamp - last
+    if gap > 2 * interval + 0.0005 { note(link.timestamp, 0, "late", .ms(gap)) }
   }
 
   func lastPtsMs(of output: AVPlayerItemVideoOutput) -> Double? {
@@ -2237,8 +2356,12 @@ extension NativePlayer {
 
   fileprivate func traceLinkTick(_ link: CADisplayLink) {
     guard let trace else { return link.invalidate() }
+    trace.noteTick(link)
     // While the hand-over's link runs, its tick samples instead, after it has read the frames it watches.
-    if handOverLink == nil { traceTick(trace, shownAt: link.targetTimestamp) }
+    if handOverLink == nil {
+      sampleFrameProbe(shownAt: link.targetTimestamp)
+      traceTick(trace, shownAt: link.targetTimestamp)
+    }
     trace.closeIfDue()
   }
 
@@ -2311,7 +2434,7 @@ private struct TracedFrames {
   let output: AVPlayerItemVideoOutput
   var buffer: CVPixelBuffer?
   var pts: Double?
-  var watched: (shownAt: CFTimeInterval, shown: Double?)?
+  var watched: (shownAt: CFTimeInterval, shown: Double?, buffer: CVPixelBuffer?)?
 }
 
 private enum TraceValue {
@@ -2374,6 +2497,7 @@ private struct TraceWindow {
   let thermal: Int
   let screenHz: Double
   var lastShown = -CFTimeInterval.infinity
+  var lastLinkTick: CFTimeInterval?
   var events: [TraceEvent] = []
   var calls: [TraceEntry] = []
   var notes: [TraceEntry] = []
@@ -2399,6 +2523,8 @@ private struct TraceWindow {
     TraceJSON.text(PlaybackVariants.rateMethod.rawValue, &out)
     out += ",\"start\":"
     TraceJSON.text(PlaybackVariants.playlistStart.rawValue, &out)
+    out += ",\"file\":"
+    TraceJSON.text(PlaybackVariants.fileStart.rawValue, &out)
     out += "},\"th\":\(thermal),\"hz\":"
     TraceJSON.number(screenHz, 0, &out)
     out += ",\"cols\":" + Self.columns + ",\"pk\":{"

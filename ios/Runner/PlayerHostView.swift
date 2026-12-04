@@ -63,8 +63,12 @@ final class PlayerHostView: UIView, AVPictureInPictureControllerDelegate {
   private var coverLink: CADisplayLink?
   /// Just after the video's layer takes a player its readiness can still be the old player's.
   private static let coverSettle: CFTimeInterval = 0.25
-  /// The covering layer leaves by then whatever the video's layer says.
-  private static let coverLimit: CFTimeInterval = 1
+  /// The covering layer leaves by then whatever the video's layer says. Started from a second well past its keyframe,
+  /// the 3× file gave no new frame for up to 1.4 s after the swap (phone), and the video's layer is black until one:
+  /// the cover's standing frame beats that.
+  private static let coverLimit: CFTimeInterval = 3
+  /// A cover kept longer than this is logged, with whether the video's layer came ready or the limit took it.
+  private static let coverLogAfter: CFTimeInterval = 1
 
   var playerLayer: AVPlayerLayer { videoView.playerLayer }
 
@@ -165,15 +169,21 @@ final class PlayerHostView: UIView, AVPictureInPictureControllerDelegate {
 
   /// The swap: the second player's layer goes over the video and the video's layer takes that player under it, so
   /// the moment it has no frame of the player yet is never seen, and picture in picture (which draws the video's layer)
-  /// has the new player from here on.
-  func raiseNext(_ player: AVPlayer) {
+  /// has the new player from here on. `committed` runs once Core Animation has committed the raise: called inside a
+  /// display tick, that can wait for the main thread to come free.
+  func raiseNext(_ player: AVPlayer, committed: (() -> Void)? = nil) {
     guard let nextView else {
       self.player = player
       return
     }
     CATransaction.begin()
     CATransaction.setDisableActions(true)
+    if let committed {
+      CATransaction.setCompletionBlock { MainActor.assumeIsolated { committed() } }
+    }
     insertSubview(nextView, aboveSubview: videoView)
+    // An earlier hand-over's cover would lie over the raised layer, showing a player that has just stopped.
+    dropCover()
     self.player = player
     CATransaction.commit()
     nextRaisedAt = CACurrentMediaTime()
@@ -187,7 +197,8 @@ final class PlayerHostView: UIView, AVPictureInPictureControllerDelegate {
   }
 
   /// The hand-over is over. A raised layer stays over the video until the video's layer shows its player, or for
-  /// `coverLimit`: an interruption just after the swap would otherwise show the video's layer black.
+  /// `coverLimit`: until then the video's layer is black, after an interruption just after the swap or while the new
+  /// item has no frame past the one it was prerolled at.
   func releaseNext() {
     guard let view = nextView, let raised = nextRaisedAt else { return dropNext() }
     nextView = nil
@@ -203,6 +214,7 @@ final class PlayerHostView: UIView, AVPictureInPictureControllerDelegate {
     DispatchQueue.main.asyncAfter(deadline: .now() + left) { [weak self, weak view] in
       MainActor.assumeIsolated {
         guard let self, let view, self.cover?.view === view else { return }
+        self.logCover("limit")
         self.dropCover()
       }
     }
@@ -210,7 +222,17 @@ final class PlayerHostView: UIView, AVPictureInPictureControllerDelegate {
 
   fileprivate func coverTick() {
     guard let cover else { return dropCover() }
-    if shown(since: cover.raisedAt) { dropCover() }
+    guard shown(since: cover.raisedAt) else { return }
+    logCover("ready")
+    dropCover()
+  }
+
+  private func logCover(_ by: String) {
+    guard let raised = cover?.raisedAt else { return }
+    let kept = CACurrentMediaTime() - raised
+    guard kept > Self.coverLogAfter else { return }
+    onLog?("cover kept", ["ms": Int((kept * 1000).rounded()), "by": by,
+                          "coverReady": cover?.view.playerLayer.isReadyForDisplay ?? false])
   }
 
   private func dropCover() {
