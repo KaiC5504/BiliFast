@@ -1028,6 +1028,7 @@ abstract final class IntroTheme {
   static const forbiddenIcon = 12.0;
   static const forbiddenGap = 9.0;
   static const forbiddenTextGap = 4.5;
+
   /// 240 keeps 未经作者授权禁止转载's ⃠ at its day red.
   static const forbidden = Color(0xFFF85A54);
   static const descGap = 2.7;
@@ -1987,6 +1988,7 @@ abstract final class CommentRowTheme {
   static const vipMarkRight = 5 / 3;
   static const vipMarkBottom = 2.0;
   static const vipMarkText = 7.0;
+
   /// 241 keeps the 大 at its day pink and white; only the ring follows the page.
   static const vipMarkFill = Color(0xFFFF6699);
   static const vipMarkInk = Color(0xFFFFFFFF);
@@ -2000,6 +2002,7 @@ abstract final class CommentRowTheme {
   static const nameLine = 16.0;
   static const nameText = 13.0;
   static Color get name => BiliColors.secondaryText;
+
   /// 241 keeps it at night.
   static const vipName = Color(0xFFFB7299);
   static const badgeGap = 5.0;
@@ -2112,6 +2115,7 @@ abstract final class CommentRowTheme {
   static const upChipSpacing = 0.4;
   static const upChipPadding = 13 / 3;
   static const upChipRadius = 2.0;
+
   /// No night screenshot: the page's chip fill and the nearest palette grey's night (Ga6).
   static Color get upChipFill => tone(0xFFF4F4F4, 0xFF1E2022);
   static Color get upChipInk => tone(0xFF757575, 0xFF8B9097);
@@ -2149,6 +2153,7 @@ abstract final class CommentRowTheme {
   static const previewRuleGap = 7.0;
   static const previewRuleWidth = 1.0;
   static const previewRuleHeight = 10.0;
+
   /// 共N条回复 centres in a 36 pt slot at the bottom, 26 below a preview's last line that ends on its own.
   static const moreSlot = 36.0;
   static const moreSlotOverlap = previewLine / 2 + moreSlot / 2 - 26;
@@ -2273,6 +2278,7 @@ abstract final class CommentListTheme {
   static const barTop = 17 / 3;
   static const barBottom = 5.0;
   static const fieldHeight = 34.0;
+
   /// Ga1_s at night (232526 on 241), not the page gap's Ga1.
   static Color get fieldFill => tone(0xFFF1F2F3, 0xFF232527);
   static const fieldPadding = 13.0;
@@ -2286,6 +2292,7 @@ abstract final class CommentListTheme {
   /// 评论详情's header over the thread: 40 as the tab row it covers, then its 1 pt hairline (3 px at 239.7 on 13).
   static const threadHeaderHeight = 41.0;
   static const threadHairline = 1.0;
+
   /// Under the system font 13.75: the official 评论详情's glyphs are 38 px tall to our 41.5 at 15 (font-check 04).
   static const threadTitleText = 13.75;
   static Color get threadTitleInk => BiliColors.text;
@@ -2414,6 +2421,7 @@ abstract final class ComposerTheme {
   /// @, ⊕, ⤢ and the emote face.
   static Color get tool => tone(0xFF9499A0, 0xFF757A81);
   static Color get syncText => tone(0xFF61666D, 0xFFA2A7AE);
+
   /// 257's ○ stays C9CCD0 at night, unlike the placeholder.
   static const syncRing = Color(0xFFC9CCD0);
 
@@ -2742,6 +2750,7 @@ abstract final class MeTheme {
   static const vipDisc = 16.0;
   static const vipRing = 2.0;
   static const vipPendantInset = 3.0;
+
   /// The disc keeps the light pink and white 大 in dark (251), as do the LV badge, the pill and 会员中心's text.
   static const vipDiscFill = Color(0xFFFF6699);
   static const vipDiscInk = Color(0xFFFFFFFF);
@@ -2828,6 +2837,7 @@ abstract final class MeTheme {
   static const cardHeight = 54.0;
   static const cardInset = 12.0;
   static const cardRadius = 8.0;
+
   /// Dark is 251's, a little lighter than the palette's Pi1 night (#2F1A22).
   static Color get card => tone(0xFFFFECF1, 0xFF37232C);
   static const cardLineCentre = 18.0;
@@ -2860,6 +2870,7 @@ abstract final class MeTheme {
   static const shortcutIconCentre = 26.0;
   static const shortcutLabelCentre = 51.4;
   static const shortcutHeight = 72.0;
+
   /// No dark screenshot shows them; 251's pink glyphs keep about their light ink, so the blue keeps its own.
   static const shortcutGlyph = Color(0xFF2CA1DD);
   static const shortcutText = 12.0;
@@ -2875,6 +2886,7 @@ abstract final class MeTheme {
   static const serviceGlyphCentre = 37.0;
   static const serviceGlyphBox = 30.0;
   static const serviceGlyphStroke = 1.5;
+
   /// 106's glyphs differ a little (sRGB): 听视频's is pinker than 联系客服's and 设置's.
   static Color get serviceGlyph => tone(0xFFF9739D, 0xFFE96D97);
   static Color get listenGlyph => tone(0xFFFD679D, 0xFFF06294);
@@ -3842,6 +3854,7 @@ abstract final class HomeTabBarTheme {
   /// takes the page's grey (110's grey starts at 142 pt). The field is filled white with no rim; the avatar, the
   /// field's ink and 推荐's place are 01's.
   static Color get headDivider => BiliColors.pageGrey;
+
   /// Dressed, the field and its ink are the day's at night too, as the official app keeps them (KaiC).
   static const headField = Color(0xFFFFFFFF);
   static const headFieldInk = Color(0xFF61666D);
@@ -5207,6 +5220,7 @@ abstract final class FavouritesTheme {
   static Color get folderActionInk => tone(0xFF797F87, 0xFF8B9097);
   static Color get folderActionFaint => tone(0xFFAEB3B9, 0xFF5E6267);
   static Color get folderActionLabelInk => BiliColors.secondaryText;
+
   /// The thumb's and the arrow's ink widths; the icons are drawn by `ActionIcon`, which sizes by its square.
   static const folderLikeInk = 52 / 3;
   static const folderShareInk = 50 / 3;
@@ -6556,6 +6570,7 @@ abstract final class DynamicCardTheme {
   static const sheetHairline = 1 / 3;
   static const sheetHairlineLeft = 20.0;
   static Color get sheetHairlineInk => BiliColors.divider;
+
   /// Night: 246 draws them #C64A76, a shade under the palette's pink.
   static Color get sheetIconInk => tone(0xFFFF6699, 0xFFC64A76);
   static const sheetText = 14.0;
@@ -6612,8 +6627,7 @@ abstract final class DynamicFeedTheme {
   static const writeTarget = 44.0;
 
   /// The pen without a 装扮; dark (243) draws it grey, not in the title's white.
-  static Color get writeInk =>
-      BiliTheme.dark ? const Color(0xFF9A9EA5) : titleInk.withValues(alpha: writeOpacity);
+  static Color get writeInk => BiliTheme.dark ? const Color(0xFF9A9EA5) : titleInk.withValues(alpha: writeOpacity);
 
   /// The white top under the header, 186 pt to the first grey band. 全部 / 视频: two #F6F7F8 halves 26 pt tall, 8 pt
   /// under the header, 12 pt in and 8 apart, 4 pt corners; the chosen one's word pink.
@@ -7146,6 +7160,7 @@ abstract final class FollowingListTheme {
   static const backDisc = 136 / 3;
   static const backCentreX = 42.0;
   static const backTarget = 52.0;
+
   /// At night the official glass back button (242, 249) reads #353638 on the dark bar, its light edge faint.
   static Color get backLift => tone(0x4DFFFFFF, 0x21FFFFFF);
   static const backRim = Color(0x40000000);
@@ -7294,6 +7309,7 @@ abstract final class PadHomeTheme {
   /// The search entry: a grey stadium from 75 pt, as wide as its word up to [fieldTabGap] short of the tab row.
   static const fieldLeft = 75.0;
   static const fieldHeight = 30.0;
+
   /// At night the palette's surface grey (Ga1_s), not the page's: the field sits on the card-coloured row.
   static Color get fieldFill => tone(0xFFF1F2F3, 0xFF232527);
   static const fieldGlyph = 13.0;
@@ -8160,6 +8176,7 @@ abstract final class DownloadSheetTheme {
   static const titleLine = 20.0;
   static const playingGap = 6.67;
   static Color get playing => BiliColors.pink;
+
   /// Bilibili's #FB7299, which the night pages keep (255's tick).
   static const playingBars = Color(0xFFFB7299);
 
@@ -8985,6 +9002,7 @@ abstract final class MessageTabTheme {
   static const alertWidth = 280.0;
   static const alertRadius = 8.0;
   static const alertDim = Color(0x99000000);
+
   /// 255's at night: the dialog's #242628, lighter than the page's card.
   static Color get alertFill => BiliColors.dialog;
   static const alertTitleText = 20.0;
@@ -8997,6 +9015,7 @@ abstract final class MessageTabTheme {
   static const alertMessageCentre = 176 / 3;
   static Color get alertMessage => tone(0xFF61666D, 0xFFA2A7AE);
   static const alertBody = 93.0;
+
   /// A title with no message (关注's 确认取消关注?, no reference: KaiC chose this alert over iOS's), centred in its body:
   /// its ink about 26 from the top and from the rule, a little more than 211's words leave (21 above, 27 below).
   static const alertTitleOnlyBody = 70.0;

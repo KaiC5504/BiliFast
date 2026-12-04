@@ -505,10 +505,8 @@ void main() {
       total: 36,
       playing: 'BV1',
       hasMore: true,
-      loader: (page) async => (
-        items: [for (var n = 12 * (page - 1) + 1; n <= 12 * page; n++) item(n)],
-        hasMore: page < 3,
-      ),
+      loader: (page) async =>
+          (items: [for (var n = 12 * (page - 1) + 1; n <= 12 * page; n++) item(n)], hasMore: page < 3),
     );
     await show(tester, queue, settle: false);
     await tester.tap(find.byKey(const ValueKey('queue-sheet-order')));
@@ -611,10 +609,7 @@ void main() {
         hasMore: true,
         loader: (page) async {
           asked.add((page, tester.binding.clock.now().difference(start)));
-          return (
-            items: [for (var n = (page - 1) * size + 1; n <= page * size; n++) item(n)],
-            hasMore: page < pages,
-          );
+          return (items: [for (var n = (page - 1) * size + 1; n <= page * size; n++) item(n)], hasMore: page < pages);
         },
       );
       return (queue: queue, asked: asked);

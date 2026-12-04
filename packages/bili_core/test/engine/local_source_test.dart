@@ -35,7 +35,16 @@ _Track _mp4(int seed) {
     for (var index = 0; index < _segments; index++) ...[..._u32(_segmentBytes), ..._u32(2000), ..._u32(0x90000000)],
   ];
   final sidx = _box('sidx', [
-    ..._u32(0), ..._u32(1), ..._u32(1000), ..._u32(0), ..._u32(0), 0, 0, 0, _segments, ...references,
+    ..._u32(0),
+    ..._u32(1),
+    ..._u32(1000),
+    ..._u32(0),
+    ..._u32(0),
+    0,
+    0,
+    0,
+    _segments,
+    ...references,
   ]);
   final header = [...ftyp, ...moov, ...sidx];
   final random = Random(seed);
@@ -343,7 +352,10 @@ void main() {
       await expectLater(
         _collect(PlaybackRouter.body(audioMedia, range)),
         throwsA(
-          predicate<Object>((error) => '$error'.contains('a.m4s') && !'$error'.contains(folderName), 'names a.m4s only'),
+          predicate<Object>(
+            (error) => '$error'.contains('a.m4s') && !'$error'.contains(folderName),
+            'names a.m4s only',
+          ),
         ),
       );
       expect(LocalSource.openFiles, 0);

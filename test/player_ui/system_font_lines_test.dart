@@ -58,7 +58,10 @@ void _expectChineseLines(WidgetTester tester, Finder text) {
   )..layout(maxWidth: width);
   final drawn = laid(paragraph.text, strut: paragraph.strutStyle, maxLines: paragraph.maxLines);
   final lines = drawn.computeLineMetrics();
-  final chinese = laid(TextSpan(text: '设置版本' * 60, style: paragraph.text.style), maxLines: lines.length);
+  final chinese = laid(
+    TextSpan(text: '设置版本' * 60, style: paragraph.text.style),
+    maxLines: lines.length,
+  );
   final reference = chinese.computeLineMetrics();
   expect(reference, hasLength(lines.length));
   // The text's own height: a box around it may squeeze the paragraph.
@@ -145,11 +148,7 @@ void main() {
     testWidgets('the corner count keeps the Chinese line outside the chrome too', (tester) async {
       await _useSystemFont(tester);
       final rig = landscape.Rig(details: FakePageDetails(online: '1000+'));
-      await tester.pumpWidget(
-        MaterialApp(
-          home: LandscapeCornerOnline(ui: rig.ui, shown: true),
-        ),
-      );
+      await tester.pumpWidget(MaterialApp(home: LandscapeCornerOnline(ui: rig.ui, shown: true)));
       await tester.pumpAndSettle();
       _expectChineseLines(tester, find.text('1000+人正在看'));
       addTearDown(() {
@@ -243,7 +242,11 @@ void main() {
           child: DefaultTextStyle(
             style: TextStyle(fontFamily: BiliFonts.family, fontFamilyFallback: BiliFonts.fallback, fontSize: 14),
             child: Center(
-              child: SizedBox(width: 440, height: 247.5, child: EndScreenPortrait(ui: rig.ui, share: rig.share)),
+              child: SizedBox(
+                width: 440,
+                height: 247.5,
+                child: EndScreenPortrait(ui: rig.ui, share: rig.share),
+              ),
             ),
           ),
         ),

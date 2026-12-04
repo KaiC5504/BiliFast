@@ -122,7 +122,8 @@ void main() {
       // down a column of the bar, fill and outline together grow by twice the outline.
       final known = DanmakuSprites().of(_top('一一一'), pointSize: _fontOf(pair.presentation), outline: 1 / 3);
       final reference = await _render(tester, known.size, (canvas) => canvas.drawPicture(known.picture));
-      final grown = _inkDown(drawn, (scene.visible.single.rect.center.dx * 3).round()) -
+      final grown =
+          _inkDown(drawn, (scene.visible.single.rect.center.dx * 3).round()) -
           _inkDown(reference, (known.size.width * 1.5).round());
       expect(1 + grown / 2, closeTo(pair.outline!, 0.3));
     });

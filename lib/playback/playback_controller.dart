@@ -84,8 +84,12 @@ const _videoUnavailable = {-404, 62002, 62004, 62012};
 /// open on Windows) while its WBI-signed twin works, so a BV link asks the signed one first. Only the signed view
 /// says when a video redirects (番剧); the unsigned one has no such field. [onDetail] hears the signed view's answer
 /// when it is the one that resolved the link.
-Future<(VideoView, int?)> resolveVideoLink(BiliClient client, VideoLink link,
-    {Logger? logger, void Function(VideoDetail detail)? onDetail}) async {
+Future<(VideoView, int?)> resolveVideoLink(
+  BiliClient client,
+  VideoLink link, {
+  Logger? logger,
+  void Function(VideoDetail detail)? onDetail,
+}) async {
   final log = logger ?? Logger.shared;
   Future<VideoView> signedView({String? bvid, int? aid}) async {
     final detail = await client.videoDetail(bvid: bvid, aid: aid);
@@ -186,21 +190,21 @@ class PlaybackController extends ChangeNotifier {
     StartTimer? startTimer,
     Logger? logger,
     bool Function()? autoPipAllowed,
-  })  : _client = client,
-        _engine = engine,
-        _autoPipAllowed = autoPipAllowed ?? _autoPipSetting,
-        _memory = codecMemory ?? CodecMemory(),
-        _selectedQuality = quality,
-        _mode = mode,
-        _transportName = transportName,
-        _monotonic = clock ?? MonotonicClock.system,
-        _now = now ?? DateTime.now,
-        _startTimer = startTimer ?? Timer.new,
-        _logger = logger ?? Logger.shared,
-        clock = PlaybackClock(clock: clock),
-        stats = ValueNotifier(OverlayStats(mode: mode, transport: transportName.isEmpty ? null : transportName)),
-        duration = ValueNotifier(0),
-        danmaku = DanmakuFeed(client: client, logger: logger) {
+  }) : _client = client,
+       _engine = engine,
+       _autoPipAllowed = autoPipAllowed ?? _autoPipSetting,
+       _memory = codecMemory ?? CodecMemory(),
+       _selectedQuality = quality,
+       _mode = mode,
+       _transportName = transportName,
+       _monotonic = clock ?? MonotonicClock.system,
+       _now = now ?? DateTime.now,
+       _startTimer = startTimer ?? Timer.new,
+       _logger = logger ?? Logger.shared,
+       clock = PlaybackClock(clock: clock),
+       stats = ValueNotifier(OverlayStats(mode: mode, transport: transportName.isEmpty ? null : transportName)),
+       duration = ValueNotifier(0),
+       danmaku = DanmakuFeed(client: client, logger: logger) {
     _playerEvents = player.events.listen(_onPlayerEvent);
     _engineStats = _listenToStats(engine);
     _engineFatals = _listenToFatals(engine);
@@ -521,9 +525,9 @@ class PlaybackController extends ChangeNotifier {
     final value = switch (parts) {
       [final whole] => double.tryParse(whole),
       [final over, final under] => switch ((double.tryParse(over), double.tryParse(under))) {
-          (final a?, final b?) when b > 0 => a / b,
-          _ => null,
-        },
+        (final a?, final b?) when b > 0 => a / b,
+        _ => null,
+      },
       _ => null,
     };
     return value != null && value.isFinite && value > 0 ? value : assumedFrameRate;
@@ -560,7 +564,9 @@ class PlaybackController extends ChangeNotifier {
       return stream != null && stream.id == id && decodeLoad(stream, rate) <= fileDecodeMax;
     }
 
-    final ids = dash == null ? _usualIds : ({for (final stream in dash.video) stream.id}.toList()..sort((a, b) => b - a));
+    final ids = dash == null
+        ? _usualIds
+        : ({for (final stream in dash.video) stream.id}.toList()..sort((a, b) => b - a));
     final under = ids.where((id) => id <= quality).toList();
     if (under.isEmpty) return quality;
     return under.where(fits).firstOrNull ?? under.last;
@@ -922,40 +928,48 @@ class PlaybackController extends ChangeNotifier {
     final knownDetail = given != null && given.bvid == bvid && given.redirectURL == null ? given : null;
     final known = view?.bvid == bvid ? view : (knownDetail == null ? null : _viewOf(knownDetail));
     final parallel = known == null && warm == null ? _warmBeside(bvid, cid: cid ?? cidHint, start: start) : null;
-    await _openWith((current) async {
-      var resolved = knownDetail;
-      // One ask for the fingerprint cookies, shared with the warm, so a fresh install doesn't make two.
-      if (parallel?.cookies case final cookies?) await cookies;
-      final view = known ?? (await _resolve(BvidLink(bvid), onDetail: (detail) => resolved = detail)).$1;
-      if (current != _epoch) return null;
-      _detail = resolved;
-      if (known == null && resolved == null) _signedRefused = view.bvid;
-      if (known != null && resolved == null && view.bvid != _signedRefused) _fetchDetail(view.bvid);
-      final pages = view.pages;
-      if (pages.isEmpty) throw const BiliError.decoding('view has no pages');
-      if (cid != null) {
-        final match = pages.where((page) => page.cid == cid).firstOrNull;
-        if (match == null) {
-          _logger.warn(LogCategory.player, 'part not in the video, playing P1', {'bvid': view.bvid, 'cid': cid});
+    await _openWith(
+      (current) async {
+        var resolved = knownDetail;
+        // One ask for the fingerprint cookies, shared with the warm, so a fresh install doesn't make two.
+        if (parallel?.cookies case final cookies?) await cookies;
+        final view = known ?? (await _resolve(BvidLink(bvid), onDetail: (detail) => resolved = detail)).$1;
+        if (current != _epoch) return null;
+        _detail = resolved;
+        if (known == null && resolved == null) _signedRefused = view.bvid;
+        if (known != null && resolved == null && view.bvid != _signedRefused) _fetchDetail(view.bvid);
+        final pages = view.pages;
+        if (pages.isEmpty) throw const BiliError.decoding('view has no pages');
+        if (cid != null) {
+          final match = pages.where((page) => page.cid == cid).firstOrNull;
+          if (match == null) {
+            _logger.warn(LogCategory.player, 'part not in the video, playing P1', {'bvid': view.bvid, 'cid': cid});
+          }
+          return (view, match ?? pages.first);
         }
-        return (view, match ?? pages.first);
-      }
-      if (pages.length == 1) return (view, pages.first);
-      PlayerInfo? info;
-      // last_play_cid is per video, so any part's cid asks for it; the playurl answer has it too, but only after a
-      // part is chosen.
-      try {
-        info = await _client.playerInfo(bvid: view.bvid, cid: pages.first.cid);
-      } catch (error) {
-        _logger.warn(LogCategory.player, 'player info failed, playing P1',
-            {'bvid': view.bvid, 'cid': pages.first.cid, 'error': '$error'});
-      }
-      if (current != _epoch) return null;
-      // P1's chapters come with it, so the page needn't ask again when P1 is the one chosen.
-      if (info != null) _playerInfo = (cid: pages.first.cid, info: info);
-      final saved = info?.lastPlayCid;
-      return (view, pages.where((page) => page.cid == saved).firstOrNull ?? pages.first);
-    }, start: start, autoplay: autoplay, warm: warm ?? parallel);
+        if (pages.length == 1) return (view, pages.first);
+        PlayerInfo? info;
+        // last_play_cid is per video, so any part's cid asks for it; the playurl answer has it too, but only after a
+        // part is chosen.
+        try {
+          info = await _client.playerInfo(bvid: view.bvid, cid: pages.first.cid);
+        } catch (error) {
+          _logger.warn(LogCategory.player, 'player info failed, playing P1', {
+            'bvid': view.bvid,
+            'cid': pages.first.cid,
+            'error': '$error',
+          });
+        }
+        if (current != _epoch) return null;
+        // P1's chapters come with it, so the page needn't ask again when P1 is the one chosen.
+        if (info != null) _playerInfo = (cid: pages.first.cid, info: info);
+        final saved = info?.lastPlayCid;
+        return (view, pages.where((page) => page.cid == saved).firstOrNull ?? pages.first);
+      },
+      start: start,
+      autoplay: autoplay,
+      warm: warm ?? parallel,
+    );
   }
 
   /// The open's own warm, started beside its view when the part is known: the playurl call, the choice, the
@@ -1142,8 +1156,9 @@ class PlaybackController extends ChangeNotifier {
     } catch (error, stack) {
       if (current != _epoch) return;
       if (!picked && taken != null && taken.parallel) {
-        _logger.info(LogCategory.player, 'open warm dropped',
-            {'why': error == PlaybackFailure.unsupported ? 'redirect' : 'view'});
+        _logger.info(LogCategory.player, 'open warm dropped', {
+          'why': error == PlaybackFailure.unsupported ? 'redirect' : 'view',
+        });
       }
       _fail(error, stack);
     } finally {
@@ -1221,8 +1236,11 @@ class PlaybackController extends ChangeNotifier {
       _lastNetworkRestart = null;
       _updateModeStats();
     }
-    _logger.info(LogCategory.player, 'replay',
-        {'quality': _selectedQuality, 'engineReplaced': engine != null, 'mode': _mode.label});
+    _logger.info(LogCategory.player, 'replay', {
+      'quality': _selectedQuality,
+      'engineReplaced': engine != null,
+      'mode': _mode.label,
+    });
     danmaku.seeked(0);
     _resetStart(autoplay: true);
     await _chooseAgain(0);
@@ -1302,8 +1320,12 @@ class PlaybackController extends ChangeNotifier {
     if (!_sawFirstFrame) return;
     final timed = _seekTimer.jumped(position: seconds, atMs: now, rate: _reportedRate, exact: precise);
     _seekPrecise = precise;
-    _logger.info(
-        LogCategory.player, 'seek', {'to': seconds.round(), 'mode': modeLabel, 'timed': timed, 'precise': precise});
+    _logger.info(LogCategory.player, 'seek', {
+      'to': seconds.round(),
+      'mode': modeLabel,
+      'timed': timed,
+      'precise': precise,
+    });
   }
 
   /// The finger rests on the seek bar at [seconds] while dragging: the engine starts loading there. Null when the
@@ -1472,7 +1494,8 @@ class PlaybackController extends ChangeNotifier {
         ? pages.where((page) => page.cid == cid).firstOrNull
         : (pages.length == 1 ? pages.single : null);
     final held = _warm;
-    final same = held != null &&
+    final same =
+        held != null &&
         held.bvid == bvid &&
         held.page.cid == page?.cid &&
         held.quality == _selectedQuality &&
@@ -1500,14 +1523,7 @@ class PlaybackController extends ChangeNotifier {
       _logger.info(LogCategory.player, 'story warm', {'skipped': ?skipped});
       return;
     }
-    final warm = _Warm(
-      bvid: bvid,
-      page: page,
-      detail: known,
-      quality: _selectedQuality,
-      codec: _codec,
-      engine: _engine,
-    )
+    final warm = _Warm(bvid: bvid, page: page, detail: known, quality: _selectedQuality, codec: _codec, engine: _engine)
       ..info = answer
       ..answeredAt = answeredAt;
     _warm = warm;
@@ -1543,12 +1559,14 @@ class PlaybackController extends ChangeNotifier {
       final ceiling = warm.ceiling = _ceilingFor(warm.quality, dash);
       final choice = dash == null
           ? null
-          : choose(dash,
+          : choose(
+              dash,
               quality: ceiling,
               codecOrder: _memory.order(preferred: warm.codec),
               excluded: _memory.failedKinds,
               hiRes: hiRes,
-              preferHdr: hdr);
+              preferHdr: hdr,
+            );
       if (choice == null) {
         warm.failure = dash == null ? 'dash' : 'track';
         return;
@@ -1556,7 +1574,8 @@ class PlaybackController extends ChangeNotifier {
       warm.choice = choice;
       warm.tookFlac = choice.audio == dash!.flac;
       final duration = warm.page.duration > 0 ? warm.page.duration : dash.duration;
-      warm.start = warm.startAt ??
+      warm.start =
+          warm.startAt ??
           ResumePoint.start(
             lastPlayTimeMs: info.lastPlayTimeMs,
             lastPlayCid: info.lastPlayCid,
@@ -1572,13 +1591,15 @@ class PlaybackController extends ChangeNotifier {
       ]);
       // Read before the prepare: a restart while it is out leaves the source suspect.
       warm.serverGeneration = engine.serverGeneration;
-      final source = await engine.prepare(PlaybackRequest(
-        choice: choice,
-        mode: PlaybackMode.btr,
-        mediaHeaders: BiliClient.mediaHeaders,
-        startSeconds: warm.start,
-        warm: !warm.parallel,
-      ));
+      final source = await engine.prepare(
+        PlaybackRequest(
+          choice: choice,
+          mode: PlaybackMode.btr,
+          mediaHeaders: BiliClient.mediaHeaders,
+          startSeconds: warm.start,
+          warm: !warm.parallel,
+        ),
+      );
       if (warm.dropped) {
         _quietly(() => engine.release(source.token), 'release');
         return;
@@ -1601,16 +1622,18 @@ class PlaybackController extends ChangeNotifier {
       } else if (warm.failure case final failure?) {
         fields['skipped'] = failure;
       }
-      _logger.info(
-          LogCategory.player, warm.parallel ? 'open warm' : 'story warm', {'ms': (_nowMs() - began).round(), ...fields});
+      _logger.info(LogCategory.player, warm.parallel ? 'open warm' : 'story warm', {
+        'ms': (_nowMs() - began).round(),
+        ...fields,
+      });
     }
   }
 
   static int? _codeOf(Object error) => switch (error) {
-        BiliAPIError(:final code) => code,
-        BiliHTTPError(:final status) => status,
-        _ => null,
-      };
+    BiliAPIError(:final code) => code,
+    BiliHTTPError(:final status) => status,
+    _ => null,
+  };
 
   /// The warm [openVideo] of [bvid] takes out of the slot; another video's goes.
   _Warm? _takeWarm(String bvid) {
@@ -1688,7 +1711,8 @@ class PlaybackController extends ChangeNotifier {
       if (warm.source == null || warmed == null) return warm.failure ?? 'failed';
       if (_memory.failedKinds.contains(TrackSelector.codecKind(warmed.video))) return 'refused';
       if (warm.tookFlac != _choseFlac) return 'hiRes';
-      final same = warmed.video.baseURL == choice.video.baseURL &&
+      final same =
+          warmed.video.baseURL == choice.video.baseURL &&
           warmed.video.codecid == choice.video.codecid &&
           warmed.audio.baseURL == choice.audio.baseURL;
       if (!same) return 'streams';
@@ -1730,36 +1754,54 @@ class PlaybackController extends ChangeNotifier {
       final fetch = (bvid: bvid, answer: ask());
       pending = fetch;
       _detailFetch = fetch;
-      unawaited(fetch.answer.then((_) {}, onError: (Object error) {
-        _logger.warn(LogCategory.player, 'detail failed, playing without it',
-            {'bvid': bvid, 'attempt': attempt, 'error': '$error'});
-      }).whenComplete(() {
-        if (identical(_detailFetch, fetch)) _detailFetch = null;
-      }));
+      unawaited(
+        fetch.answer
+            .then(
+              (_) {},
+              onError: (Object error) {
+                _logger.warn(LogCategory.player, 'detail failed, playing without it', {
+                  'bvid': bvid,
+                  'attempt': attempt,
+                  'error': '$error',
+                });
+              },
+            )
+            .whenComplete(() {
+              if (identical(_detailFetch, fetch)) _detailFetch = null;
+            }),
+      );
     }
-    unawaited(pending.answer.then((detail) {
-      if (_disposed || _detailFor?.open != open) return;
-      _detailFor = null;
-      if (detail.bvid != bvid || detail.redirectURL != null) {
-        _logger.info(LogCategory.player, 'detail dropped',
-            {'bvid': bvid, 'answered': detail.bvid, 'redirects': detail.redirectURL != null});
-        return;
-      }
-      _detail = detail;
-      _notify();
-    }, onError: (Object _) {
-      if (_disposed || _detailFor?.open != open) return;
-      if (attempt >= detailRetryGaps.length) {
-        _detailFailed = true;
-        _notify();
-        return;
-      }
-      _detailRetry = _startTimer(detailRetryGaps[attempt], () {
-        _detailRetry = null;
-        if (_disposed || _detailFor?.open != open) return;
-        _fetchDetail(bvid, attempt: attempt + 1);
-      });
-    }));
+    unawaited(
+      pending.answer.then(
+        (detail) {
+          if (_disposed || _detailFor?.open != open) return;
+          _detailFor = null;
+          if (detail.bvid != bvid || detail.redirectURL != null) {
+            _logger.info(LogCategory.player, 'detail dropped', {
+              'bvid': bvid,
+              'answered': detail.bvid,
+              'redirects': detail.redirectURL != null,
+            });
+            return;
+          }
+          _detail = detail;
+          _notify();
+        },
+        onError: (Object _) {
+          if (_disposed || _detailFor?.open != open) return;
+          if (attempt >= detailRetryGaps.length) {
+            _detailFailed = true;
+            _notify();
+            return;
+          }
+          _detailRetry = _startTimer(detailRetryGaps[attempt], () {
+            _detailRetry = null;
+            if (_disposed || _detailFor?.open != open) return;
+            _fetchDetail(bvid, attempt: attempt + 1);
+          });
+        },
+      ),
+    );
   }
 
   /// 简介's 点击重试: one more ask for a detail whose asks ran out, with no retries of its own.
@@ -1943,13 +1985,15 @@ class PlaybackController extends ChangeNotifier {
 
   bool get _skipHEV1 => activeMode == PlaybackMode.direct && _memory.hev1LabelsHoldHEV1;
 
-  TrackChoice? _pick(Dash dash, {required int quality, required bool skipHEV1}) => choose(dash,
-      quality: quality,
-      codecOrder: _memory.order(preferred: _codec),
-      excluded: {..._memory.failedKinds, ..._rejectedHere},
-      skipHEV1: skipHEV1,
-      hiRes: _hiRes && !_flacRefused && !_flacGone,
-      preferHdr: preferHdr);
+  TrackChoice? _pick(Dash dash, {required int quality, required bool skipHEV1}) => choose(
+    dash,
+    quality: quality,
+    codecOrder: _memory.order(preferred: _codec),
+    excluded: {..._memory.failedKinds, ..._rejectedHere},
+    skipHEV1: skipHEV1,
+    hiRes: _hiRes && !_flacRefused && !_flacGone,
+    preferHdr: preferHdr,
+  );
 
   TrackChoice _pickTracks(Dash dash, {required bool skipHEV1}) {
     final quality = _ceilingFor(_selectedQuality, dash);
@@ -1957,8 +2001,8 @@ class PlaybackController extends ChangeNotifier {
     final choice = _pick(dash, quality: quality, skipHEV1: skipHEV1);
     if (choice != null) return choice;
     final offered = TrackSelector.choose(dash, quality: quality, codecOrder: const []) != null;
-    final withoutMemory = choose(dash,
-            quality: quality, codecOrder: VideoCodec.values, excluded: _rejectedHere, skipHEV1: skipHEV1) !=
+    final withoutMemory =
+        choose(dash, quality: quality, codecOrder: VideoCodec.values, excluded: _rejectedHere, skipHEV1: skipHEV1) !=
         null;
     _logger.warn(LogCategory.player, 'no track', {
       'excluded': (excluded.toList()..sort()).join(','),
@@ -1973,24 +2017,28 @@ class PlaybackController extends ChangeNotifier {
   /// TrackSelector falls back to any codec the quality has, so rejected kinds are removed from the streams
   /// first. Once anything was rejected, codecs of unknown kind are left out too. [hiRes] takes the FLAC track; without
   /// [preferHdr] HDR is passed over as [TrackSelector.choose] says.
-  static TrackChoice? choose(Dash dash,
-      {required int quality,
-      required List<VideoCodec> codecOrder,
-      required Set<String> excluded,
-      bool skipHEV1 = false,
-      bool hiRes = false,
-      bool preferHdr = true}) {
+  static TrackChoice? choose(
+    Dash dash, {
+    required int quality,
+    required List<VideoCodec> codecOrder,
+    required Set<String> excluded,
+    bool skipHEV1 = false,
+    bool hiRes = false,
+    bool preferHdr = true,
+  }) {
     final banned = {...excluded};
     if (banned.isNotEmpty) banned.add('other');
     final videos = dash.video
         .where((stream) => !banned.contains(TrackSelector.codecKind(stream)) && !(skipHEV1 && _isHEV1(stream)))
         .toList();
     if (videos.isEmpty) return null;
-    return TrackSelector.choose(Dash(duration: dash.duration, video: videos, audio: dash.audio, flac: dash.flac),
-        quality: quality,
-        codecOrder: codecOrder.where((codec) => !banned.contains(codec.name)).toList(),
-        hiRes: hiRes,
-        preferHdr: preferHdr);
+    return TrackSelector.choose(
+      Dash(duration: dash.duration, video: videos, audio: dash.audio, flac: dash.flac),
+      quality: quality,
+      codecOrder: codecOrder.where((codec) => !banned.contains(codec.name)).toList(),
+      hiRes: hiRes,
+      preferHdr: preferHdr,
+    );
   }
 
   bool _picksFlac(Dash dash) => _hiRes && !_flacRefused && !_flacGone && dash.flac != null;
@@ -2026,8 +2074,7 @@ class PlaybackController extends ChangeNotifier {
       final all = {
         for (final stream in streams)
           for (final url in [stream.baseURL, ...stream.backupURLs]) ?Uri.tryParse(url)?.host,
-      }.toList()
-        ..sort();
+      }.toList()..sort();
       return all.join(',');
     }
 
@@ -2046,8 +2093,12 @@ class PlaybackController extends ChangeNotifier {
   /// The local server serves an init AVPlayer can read (hev1 renamed to hvc1), so a format failure in BTR mode
   /// is the player's verdict on the codec, and the same quality is tried in the next codec, still in BTR mode.
   /// A format failure after the load played only moves this playback to the next codec.
-  static ItemFailureReaction reaction(ItemFailure failure,
-      {required bool btr, required bool servedUnpatchedHEV1, required bool played}) {
+  static ItemFailureReaction reaction(
+    ItemFailure failure, {
+    required bool btr,
+    required bool servedUnpatchedHEV1,
+    required bool played,
+  }) {
     if (failure == ItemFailure.format && played) return ItemFailureReaction.nextCodec;
     if (failure == ItemFailure.format && btr) return ItemFailureReaction.nextCodecRemembered;
     if (btr) return ItemFailureReaction.fallBackToDirect;
@@ -2086,8 +2137,14 @@ class PlaybackController extends ChangeNotifier {
       source = local != null
           ? await _engine.prepareLocal(local.files)
           : warmSource ??
-              await _engine.prepare(PlaybackRequest(
-                  choice: choice, mode: requested, mediaHeaders: BiliClient.mediaHeaders, startSeconds: time));
+                await _engine.prepare(
+                  PlaybackRequest(
+                    choice: choice,
+                    mode: requested,
+                    mediaHeaders: BiliClient.mediaHeaders,
+                    startSeconds: time,
+                  ),
+                );
     } catch (error) {
       if (_isClosed(error)) throw _engineGone();
       final codec = error is PlaybackError && error.kind == PlaybackErrorKind.codecUnplayable;
@@ -2139,8 +2196,11 @@ class PlaybackController extends ChangeNotifier {
   void _noteSourceEntry(PreparedSource source, TrackChoice choice) {
     if (!_isHEV1(choice.video)) return;
     if (source.sourceEntry == 'hev1') _memory.noteHEV1Entry();
-    _logger.info(LogCategory.player, 'hev1 label',
-        {'entry': source.sourceEntry ?? 'none', 'rewritten': source.rewroteHEV1, 'mode': source.mode.label});
+    _logger.info(LogCategory.player, 'hev1 label', {
+      'entry': source.sourceEntry ?? 'none',
+      'rewritten': source.rewroteHEV1,
+      'mode': source.mode.label,
+    });
   }
 
   Future<void> _load(PreparedSource source, double time, int current, {bool holdFrame = false}) async {
@@ -2165,7 +2225,8 @@ class PlaybackController extends ChangeNotifier {
     _loadsOut += 1;
     try {
       await player.load(
-          _sourceFor(source, file ?? source.master, startSeconds: time, autoplay: autoplay, holdFrame: holdFrame));
+        _sourceFor(source, file ?? source.master, startSeconds: time, autoplay: autoplay, holdFrame: holdFrame),
+      );
     } finally {
       _loadsOut -= 1;
     }
@@ -2206,16 +2267,15 @@ class PlaybackController extends ChangeNotifier {
     required double startSeconds,
     bool autoplay = true,
     bool holdFrame = false,
-  }) =>
-      PlayerSource(
-        master: master,
-        video: source.video,
-        audio: source.audio,
-        headers: source.mode == PlaybackMode.direct ? source.mediaHeaders : const {},
-        startSeconds: startSeconds,
-        autoplay: autoplay,
-        holdFrame: holdFrame,
-      );
+  }) => PlayerSource(
+    master: master,
+    video: source.video,
+    audio: source.audio,
+    headers: source.mode == PlaybackMode.direct ? source.mediaHeaders : const {},
+    startSeconds: startSeconds,
+    autoplay: autoplay,
+    holdFrame: holdFrame,
+  );
 
   /// Moves the player to the item [rate] wants: the file once its address is known, asked for the first time here,
   /// else the playlists; across the cap, a step to the stream on the other side, whose token alone is asked for a
@@ -2242,26 +2302,36 @@ class PlaybackController extends ChangeNotifier {
     final asked = _FastFile(token);
     _fast = asked;
     final askedAt = _nowMs();
-    unawaited(_engine.prepareFast(token).then((uri) {
-      if (_disposed || !identical(_fast, asked)) return;
-      asked.uri = uri;
-      // The rate may have dropped to 2× or below meanwhile: the address waits for this token's next 3×.
-      final switching = _switchDue;
-      _logger.info(LogCategory.player, 'fast file', {'ms': (_nowMs() - askedAt).round(), 'switch': switching});
-      // A load still on its way switches once it returns.
-      if (switching && _loadsOut == 0) unawaited(_switchItem());
-    }, onError: (Object error) {
-      if (_disposed || !identical(_fast, asked)) return;
-      final retry = error is PlaybackError && error.kind == PlaybackErrorKind.noSource;
-      final why = error is PlaybackError ? error.kind.name : 'engine';
-      if (retry) {
-        _fast = null;
-      } else {
-        asked.unavailable = why;
-      }
-      _logger.warn(LogCategory.player, 'fast file failed, staying at 2x', {'error': _logged(error), 'retry': retry});
-      if (token == _token) _fellBackFast(why);
-    }));
+    unawaited(
+      _engine
+          .prepareFast(token)
+          .then(
+            (uri) {
+              if (_disposed || !identical(_fast, asked)) return;
+              asked.uri = uri;
+              // The rate may have dropped to 2× or below meanwhile: the address waits for this token's next 3×.
+              final switching = _switchDue;
+              _logger.info(LogCategory.player, 'fast file', {'ms': (_nowMs() - askedAt).round(), 'switch': switching});
+              // A load still on its way switches once it returns.
+              if (switching && _loadsOut == 0) unawaited(_switchItem());
+            },
+            onError: (Object error) {
+              if (_disposed || !identical(_fast, asked)) return;
+              final retry = error is PlaybackError && error.kind == PlaybackErrorKind.noSource;
+              final why = error is PlaybackError ? error.kind.name : 'engine';
+              if (retry) {
+                _fast = null;
+              } else {
+                asked.unavailable = why;
+              }
+              _logger.warn(LogCategory.player, 'fast file failed, staying at 2x', {
+                'error': _logged(error),
+                'retry': retry,
+              });
+              if (token == _token) _fellBackFast(why);
+            },
+          ),
+    );
   }
 
   /// A switch now goes through [BiliPlayer.queue]: the player can hand over, the item in it has played, and nothing
@@ -2308,16 +2378,24 @@ class PlaybackController extends ChangeNotifier {
     );
   }
 
-  void _queueOn(PlayerSource source,
-      {required String kind, required double at, required bool toFile, _CapStep? step}) {
+  void _queueOn(PlayerSource source, {required String kind, required double at, required bool toFile, _CapStep? step}) {
     _cancelQueue('replaced');
-    final queued =
-        _Queued(id: ++_queueIds, epoch: _epoch, kind: kind, at: at, toFile: toFile, source: source, step: step);
+    final queued = _Queued(
+      id: ++_queueIds,
+      epoch: _epoch,
+      kind: kind,
+      at: at,
+      toFile: toFile,
+      source: source,
+      step: step,
+    );
     _queued = queued;
     final rate = _speedUp ?? (toFile ? _wantedRate : min(_wantedRate, playlistMaxRate));
-    unawaited(player.queue(source, at: at, rate: rate, id: queued.id).catchError((Object error) {
-      if (identical(_queued, queued)) _queueDropped(queued.id, '$error');
-    }));
+    unawaited(
+      player.queue(source, at: at, rate: rate, id: queued.id).catchError((Object error) {
+        if (identical(_queued, queued)) _queueDropped(queued.id, '$error');
+      }),
+    );
   }
 
   /// Forgets the queued switch, if any, and tells the player to drop it; it is kept in [_cancelled] until the player
@@ -2330,13 +2408,18 @@ class PlaybackController extends ChangeNotifier {
     queued.cancelledFor = why;
     _cancelled[queued.id] = queued;
     _logger.info(LogCategory.player, 'hand over cancelled', {'why': why, 'kind': queued.kind});
-    unawaited(Future.sync(player.cancelQueue).then((tookOver) {
-      if (_cancelled.remove(queued.id) == null) return;
-      tookOver ? _adopt(queued, 'cancel') : _letQueueGo(queued);
-    }, onError: (Object error) {
-      _logger.warn(LogCategory.player, 'cancel queue failed', {'error': '$error'});
-      if (_cancelled.remove(queued.id) != null) _letQueueGo(queued);
-    }));
+    unawaited(
+      Future.sync(player.cancelQueue).then(
+        (tookOver) {
+          if (_cancelled.remove(queued.id) == null) return;
+          tookOver ? _adopt(queued, 'cancel') : _letQueueGo(queued);
+        },
+        onError: (Object error) {
+          _logger.warn(LogCategory.player, 'cancel queue failed', {'error': '$error'});
+          if (_cancelled.remove(queued.id) != null) _letQueueGo(queued);
+        },
+      ),
+    );
   }
 
   /// A cancelled queue's item never played: a dropped step's token goes now.
@@ -2445,8 +2528,9 @@ class PlaybackController extends ChangeNotifier {
   void _startStep(_CapWay way, {int retry = 0, bool armed = true}) {
     final dash = _dash;
     final rate = armed ? _wantedRate : readyRate;
-    final choice =
-        dash == null ? null : _pick(dash, quality: _ceilingAt(_selectedQuality, dash, rate), skipHEV1: _skipHEV1);
+    final choice = dash == null
+        ? null
+        : _pick(dash, quality: _ceilingAt(_selectedQuality, dash, rate), skipHEV1: _skipHEV1);
     final from = _choice;
     if (dash == null || choice == null || from == null) return;
     final now = currentSeconds;
@@ -2460,7 +2544,11 @@ class PlaybackController extends ChangeNotifier {
     if (end > 0 && at >= end) {
       if (_stepEndNoted != _epoch) {
         _stepEndNoted = _epoch;
-        _logger.info(LogCategory.player, 'fast cap step dropped', {'why': 'end', 'to': choice.video.id, 'retry': retry});
+        _logger.info(LogCategory.player, 'fast cap step dropped', {
+          'why': 'end',
+          'to': choice.video.id,
+          'retry': retry,
+        });
       }
       return;
     }
@@ -2483,8 +2571,14 @@ class PlaybackController extends ChangeNotifier {
     final engine = step.engine;
     final began = _nowMs();
     try {
-      final source = await engine.prepare(PlaybackRequest(
-          choice: step.choice, mode: activeMode, mediaHeaders: BiliClient.mediaHeaders, startSeconds: step.at));
+      final source = await engine.prepare(
+        PlaybackRequest(
+          choice: step.choice,
+          mode: activeMode,
+          mediaHeaders: BiliClient.mediaHeaders,
+          startSeconds: step.at,
+        ),
+      );
       if (step.dropped) {
         _quietly(() => engine.release(source.token), 'release');
         return;
@@ -2734,10 +2828,12 @@ class PlaybackController extends ChangeNotifier {
     _logger.info(LogCategory.engine, 'engine replaced');
   }
 
-  StreamSubscription<EngineSnapshot> _listenToStats(PlaybackEngine engine) =>
-      engine.stats.listen(_onEngineStats, onError: (Object error) {
-        _logger.warn(LogCategory.engine, 'stats failed', {'error': '$error'});
-      });
+  StreamSubscription<EngineSnapshot> _listenToStats(PlaybackEngine engine) => engine.stats.listen(
+    _onEngineStats,
+    onError: (Object error) {
+      _logger.warn(LogCategory.engine, 'stats failed', {'error': '$error'});
+    },
+  );
 
   StreamSubscription<FatalReport> _listenToFatals(PlaybackEngine engine) => engine.fatals.listen(_onEngineFatal);
 
@@ -2819,8 +2915,12 @@ class PlaybackController extends ChangeNotifier {
   Future<void> _refuseFlac(String by, String how, String reason, double time) async {
     _flacRefused = true;
     _refusedAs = how;
-    _logger.warn(LogCategory.player, 'flac refused, playing aac',
-        {'by': by, 'how': how, 'reason': reason, 'mode': modeLabel});
+    _logger.warn(LogCategory.player, 'flac refused, playing aac', {
+      'by': by,
+      'how': how,
+      'reason': reason,
+      'mode': modeLabel,
+    });
     await _chooseAgain(time);
   }
 
@@ -2873,7 +2973,12 @@ class PlaybackController extends ChangeNotifier {
     final kind = TrackSelector.codecKind(choice.video);
     final source = _source;
     final unpatched = source != null && source.mode == PlaybackMode.direct && source.sourceEntry == 'hev1';
-    switch (reaction(failure, btr: activeMode == PlaybackMode.btr, servedUnpatchedHEV1: unpatched, played: _itemPlayed)) {
+    switch (reaction(
+      failure,
+      btr: activeMode == PlaybackMode.btr,
+      servedUnpatchedHEV1: unpatched,
+      played: _itemPlayed,
+    )) {
       case ItemFailureReaction.fallBackToDirect:
         await _fallBackToDirect('item failed in btr mode', current);
       case ItemFailureReaction.nextCodec:
@@ -2891,7 +2996,10 @@ class PlaybackController extends ChangeNotifier {
         // Unexplained failures are often expired URLs: one fresh start before the codec is blamed.
         if (!_unknownRetried.contains(kind) && _claimNetworkRestart()) {
           _unknownRetried.add(kind);
-          _logger.warn(LogCategory.player, 'unexplained failure, restarting with fresh urls', {'at': time, 'kind': kind});
+          _logger.warn(LogCategory.player, 'unexplained failure, restarting with fresh urls', {
+            'at': time,
+            'kind': kind,
+          });
           await _begin(time);
         } else {
           await _nextCodec(kind, remember: false, time: time);
@@ -2916,11 +3024,11 @@ class PlaybackController extends ChangeNotifier {
 
   /// What a cached part's failure tells the user: its codec, its files, or the local server.
   static Object _localFailure(Object error) => switch (error) {
-        PlaybackError(kind: PlaybackErrorKind.codecUnplayable) => PlaybackFailure.localUnplayable,
-        PlaybackError(kind: PlaybackErrorKind.serverDown) => error,
-        PlaybackError() || FileSystemException() => PlaybackFailure.localMissing,
-        _ => error,
-      };
+    PlaybackError(kind: PlaybackErrorKind.codecUnplayable) => PlaybackFailure.localUnplayable,
+    PlaybackError(kind: PlaybackErrorKind.serverDown) => error,
+    PlaybackError() || FileSystemException() => PlaybackFailure.localMissing,
+    _ => error,
+  };
 
   Future<void> _fallBackToDirect(String reason, int current) async {
     final choice = _choice;
@@ -3010,9 +3118,7 @@ class PlaybackController extends ChangeNotifier {
           .where((stream) => stream.id == choice.video.id && stream.codecid == choice.video.codecid)
           .firstOrNull;
       // The FLAC track isn't in the AAC list.
-      final audio = _choseFlac
-          ? dash?.flac
-          : dash?.audio.where((stream) => stream.id == choice.audio.id).firstOrNull;
+      final audio = _choseFlac ? dash?.flac : dash?.audio.where((stream) => stream.id == choice.audio.id).firstOrNull;
       // The FLAC addresses can't be renewed, and stop working at their deadline.
       final flacGone = _choseFlac && dash != null && dash.flac == null;
       if (flacGone) _flacGone = true;
@@ -3052,8 +3158,10 @@ class PlaybackController extends ChangeNotifier {
         return;
       }
     } catch (error) {
-      _logger.warn(LogCategory.player, 'url refresh failed, retrying',
-          {'error': '$error', 'seconds': refreshRetrySeconds});
+      _logger.warn(LogCategory.player, 'url refresh failed, retrying', {
+        'error': '$error',
+        'seconds': refreshRetrySeconds,
+      });
       if (current == _epoch && token == _token) _scheduleRefresh(choice, current, retry: true);
       return;
     }
@@ -3113,9 +3221,7 @@ class PlaybackController extends ChangeNotifier {
         _buffered = ranges;
         _checkComfort(clock.seconds);
       case PlayerLog(:final kind, :final fields):
-        _logger.info(LogCategory.player, kind, {
-          for (final MapEntry(:key, :value) in fields.entries) key: ?value,
-        });
+        _logger.info(LogCategory.player, kind, {for (final MapEntry(:key, :value) in fields.entries) key: ?value});
       // NowPlaying.swift logs both, with more than Dart knows.
       case RemoteCommand():
         _remoteCommands.add(event);
@@ -3236,8 +3342,13 @@ class PlaybackController extends ChangeNotifier {
       worstSeekMs: max(s.worstSeekMs ?? 0, ms),
       stalls: lag ? s.stalls + 1 : s.stalls,
     );
-    _logger.info(LogCategory.player, 'seek resumed',
-        {'ms': ms.round(), 'mode': modeLabel, 'via': via, 'lag': lag, 'precise': _seekPrecise});
+    _logger.info(LogCategory.player, 'seek resumed', {
+      'ms': ms.round(),
+      'mode': modeLabel,
+      'via': via,
+      'lag': lag,
+      'precise': _seekPrecise,
+    });
     _mark(SeekResumed(ms));
   }
 
@@ -3263,8 +3374,11 @@ class PlaybackController extends ChangeNotifier {
     _engine.updatePlayhead(token, seconds: seconds, rate: _reportedRate);
     if (token != _btrToken) return;
     final ahead = _bufferedRange(seconds);
-    _engine.reportBuffer(token,
-        aheadSeconds: ahead == null ? 0 : ahead.end - seconds, playing: _status == PlayerStatus.playing);
+    _engine.reportBuffer(
+      token,
+      aheadSeconds: ahead == null ? 0 : ahead.end - seconds,
+      playing: _status == PlayerStatus.playing,
+    );
   }
 
   ({double start, double end})? _bufferedRange(double seconds) =>
@@ -3292,7 +3406,9 @@ class PlaybackController extends ChangeNotifier {
 
   void _onEngineFatal(FatalReport report) {
     if (_disposed || report.token != _btrToken) return;
-    unawaited(_ripperFailed(report.message, _epoch).catchError((Object error, StackTrace stack) => _fail(error, stack)));
+    unawaited(
+      _ripperFailed(report.message, _epoch).catchError((Object error, StackTrace stack) => _fail(error, stack)),
+    );
   }
 
   void _onEngineStats(EngineSnapshot snapshot) {
@@ -3324,8 +3440,7 @@ class PlaybackController extends ChangeNotifier {
   }
 
   /// The player's rate as AVPlayer reports it: zero unless playing or waiting to play.
-  double get _reportedRate =>
-      _status == PlayerStatus.playing || _status == PlayerStatus.buffering ? _rate : 0;
+  double get _reportedRate => _status == PlayerStatus.playing || _status == PlayerStatus.buffering ? _rate : 0;
 
   void _stopPlayback() {
     _heldPosition = currentSeconds;
@@ -3366,12 +3481,12 @@ class PlaybackController extends ChangeNotifier {
   }
 
   static String userMessage(Object error) => switch (error) {
-        BiliError() => error.userMessage,
-        PlaybackError() => error.userMessage,
-        PlaybackFailure() => error.userMessage,
-        IOException() || TimeoutException() => '网络连接失败，请检查网络后重试',
-        _ => '播放失败，请稍后重试',
-      };
+    BiliError() => error.userMessage,
+    PlaybackError() => error.userMessage,
+    PlaybackFailure() => error.userMessage,
+    IOException() || TimeoutException() => '网络连接失败，请检查网络后重试',
+    _ => '播放失败，请稍后重试',
+  };
 
   void _teardownPlayback() {
     _cancelRefresh();
@@ -3414,9 +3529,11 @@ class PlaybackController extends ChangeNotifier {
   double _nowMs() => _monotonic.nowMs();
 
   void _quietly(Future<void> Function() action, String what) {
-    unawaited(Future.sync(action).catchError((Object error) {
-      _logger.warn(LogCategory.player, '$what failed', {'error': '$error'});
-    }));
+    unawaited(
+      Future.sync(action).catchError((Object error) {
+        _logger.warn(LogCategory.player, '$what failed', {'error': '$error'});
+      }),
+    );
   }
 
   void _notify() {

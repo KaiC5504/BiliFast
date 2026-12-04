@@ -4,7 +4,8 @@ import 'dart:math' show max;
 import 'package:bili_core/api.dart';
 import 'package:bili_core/devlog.dart';
 import 'package:bili_core/engine.dart' show PlaybackMode;
-import 'package:bili_core/logic.dart' as logic
+import 'package:bili_core/logic.dart'
+    as logic
     show Autoplay, LoopMode, NextPlay, NextReplay, NextStop, PlayItem, QualityRules;
 import 'package:bili_core/shared.dart' show MonotonicClock;
 import 'package:flutter/foundation.dart';
@@ -163,16 +164,16 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
     PeriodicTimer? periodic,
     StartTimer? startTimer,
     Logger? logger,
-  })  : _controller = controller,
-        _accountChanges = accountChanges,
-        _prefs = prefs ?? PlayerPrefs.shared,
-        _pageDanmaku = danmakuAtStart(prefs ?? PlayerPrefs.shared),
-        _playlist = playlist,
-        _coverFile = coverFile ?? cachedCoverFile,
-        _monotonic = clock ?? MonotonicClock.system,
-        _periodic = periodic ?? _systemPeriodic,
-        _startTimer = startTimer ?? Timer.new,
-        _logger = logger ?? Logger.shared {
+  }) : _controller = controller,
+       _accountChanges = accountChanges,
+       _prefs = prefs ?? PlayerPrefs.shared,
+       _pageDanmaku = danmakuAtStart(prefs ?? PlayerPrefs.shared),
+       _playlist = playlist,
+       _coverFile = coverFile ?? cachedCoverFile,
+       _monotonic = clock ?? MonotonicClock.system,
+       _periodic = periodic ?? _systemPeriodic,
+       _startTimer = startTimer ?? Timer.new,
+       _logger = logger ?? Logger.shared {
     readout = PlayerReadout(clock: controller.clock, events: controller.player.events);
     final state = WidgetsBinding.instance.lifecycleState;
     _background = state == AppLifecycleState.hidden || state == AppLifecycleState.paused;
@@ -437,8 +438,7 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
     final cid = part?.cid;
     if (_playlist case final playlist?) {
       return [
-        for (final episode in playlist.episodes)
-          episode.cid == cid ? _withCurrent(episode, current: true) : episode,
+        for (final episode in playlist.episodes) episode.cid == cid ? _withCurrent(episode, current: true) : episode,
       ];
     }
     final video = this.video;
@@ -455,39 +455,39 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
   static String _partTitle(VideoPage page) => 'P${page.page} ${page.part}';
 
   Episode _partEpisode(VideoView video, VideoPage page, {required bool current}) => Episode(
-        bvid: video.bvid,
-        cid: page.cid,
-        title: _inParts ? _partTitle(page) : video.title,
-        current: current,
-        duration: _known(page.duration),
-      );
+    bvid: video.bvid,
+    cid: page.cid,
+    title: _inParts ? _partTitle(page) : video.title,
+    current: current,
+    duration: _known(page.duration),
+  );
 
   static Episode _seasonEpisode(SeasonEpisode episode, {required bool current}) => Episode(
-        bvid: episode.bvid,
-        cid: episode.cid,
-        title: episode.title,
-        current: current,
-        cover: episode.cover.isEmpty ? null : episode.cover,
-        duration: _known(episode.duration),
-        pubdate: _known(episode.pubdate),
-        views: episode.views,
-        danmaku: episode.danmaku,
-      );
+    bvid: episode.bvid,
+    cid: episode.cid,
+    title: episode.title,
+    current: current,
+    cover: episode.cover.isEmpty ? null : episode.cover,
+    duration: _known(episode.duration),
+    pubdate: _known(episode.pubdate),
+    views: episode.views,
+    danmaku: episode.danmaku,
+  );
 
   /// The API models read a missing duration or date as 0.
   static int? _known(int value) => value > 0 ? value : null;
 
   static Episode _withCurrent(Episode episode, {required bool current}) => Episode(
-        bvid: episode.bvid,
-        cid: episode.cid,
-        title: episode.title,
-        current: current,
-        cover: episode.cover,
-        duration: episode.duration,
-        pubdate: episode.pubdate,
-        views: episode.views,
-        danmaku: episode.danmaku,
-      );
+    bvid: episode.bvid,
+    cid: episode.cid,
+    title: episode.title,
+    current: current,
+    cover: episode.cover,
+    duration: episode.duration,
+    pubdate: episode.pubdate,
+    views: episode.views,
+    danmaku: episode.danmaku,
+  );
 
   /// The 合集 section holding [video], else the first.
   SeasonSection? _section(VideoView video) {
@@ -502,14 +502,12 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
 
   /// Every section's episodes in order, as Swift's `episodeItems`; an offline page's cached videos.
   List<logic.PlayItem> get _episodeItems => switch (_playlist) {
-        final playlist? => [
-            for (final episode in playlist.episodes) logic.PlayItem(bvid: episode.bvid, cid: episode.cid),
-          ],
-        null => [
-            for (final section in _controller.season?.sections ?? const <SeasonSection>[])
-              for (final episode in section.episodes) logic.PlayItem(bvid: episode.bvid, cid: episode.cid),
-          ],
-      };
+    final playlist? => [for (final episode in playlist.episodes) logic.PlayItem(bvid: episode.bvid, cid: episode.cid)],
+    null => [
+      for (final section in _controller.season?.sections ?? const <SeasonSection>[])
+        for (final episode in section.episodes) logic.PlayItem(bvid: episode.bvid, cid: episode.cid),
+    ],
+  };
 
   /// While the page's queue plays one of its videos: the part after, then the queue's next, never the 合集's.
   @override
@@ -1028,11 +1026,7 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
     _hiResPending = offered && on;
     if (offered) notes.add(on ? 'Hi-Res无损音质开启中，请稍候' : 'Hi-Res无损音质已关闭');
     notifyListeners();
-    final failure = await _attempt(
-      () => _controller.setHiRes(_hiResWanted, reopen: offered),
-      'hi-res',
-      '切换音质失败',
-    );
+    final failure = await _attempt(() => _controller.setHiRes(_hiResWanted, reopen: offered), 'hi-res', '切换音质失败');
     // The stream may already have been the FLAC one, with nothing to reopen.
     if (!_disposed) _followHiRes();
     return failure;
@@ -1252,9 +1246,11 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
   Future<void> replay() async {
     _willPlay?.call();
     _setEnded(false);
-    unawaited(player.seek(0, precise: true).catchError((Object error) {
-      _logger.warn(LogCategory.player, 'seek failed', {'error': '$error'});
-    }));
+    unawaited(
+      player.seek(0, precise: true).catchError((Object error) {
+        _logger.warn(LogCategory.player, 'seek failed', {'error': '$error'});
+      }),
+    );
     _controller.userSeeked(0);
     _onSeeked?.call(0);
     readout.refresh();
@@ -1321,20 +1317,20 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
   }
 
   static Episode _queueEpisode(QueueItem item) => Episode(
-        bvid: item.bvid,
-        cid: item.cid ?? 0,
-        title: item.title,
-        current: false,
-        cover: item.cover.isEmpty ? null : item.cover,
-        duration: item.duration,
-        views: item.views,
-        danmaku: item.danmaku,
-      );
+    bvid: item.bvid,
+    cid: item.cid ?? 0,
+    title: item.title,
+    current: false,
+    cover: item.cover.isEmpty ? null : item.cover,
+    duration: item.duration,
+    views: item.views,
+    danmaku: item.danmaku,
+  );
 
   QueueItem? _queueItemOf(Episode episode) => switch (_queue?.itemOf(episode.bvid)) {
-        final item? when (item.cid ?? 0) == episode.cid => item,
-        _ => null,
-      };
+    final item? when (item.cid ?? 0) == episode.cid => item,
+    _ => null,
+  };
 
   /// The row playing is left as it is, as 选集's is.
   @override
@@ -1391,8 +1387,7 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
   bool get pictureInPictureSupported => player.capabilities.pictureInPicture;
 
   @override
-  Future<String?> startPictureInPicture() =>
-      _attempt(_controller.startPictureInPicture, 'pip start', '小窗播放启动失败');
+  Future<String?> startPictureInPicture() => _attempt(_controller.startPictureInPicture, 'pip start', '小窗播放启动失败');
 
   @override
   bool get canCaptureFrame => player.capabilities.frameCapture;
@@ -1568,14 +1563,15 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
   }
 
   VideoDetail? _detailOf(String bvid) => switch (_controller.detail) {
-        final detail? when detail.bvid == bvid => detail,
-        _ => null,
-      };
+    final detail? when detail.bvid == bvid => detail,
+    _ => null,
+  };
 
   /// The cover's file once [_coverFile] has it; the first ask for a cover starts fetching it.
   String? _coverOf(String bvid) {
     if (offline) return null;
-    final cover = _detailOf(bvid)?.cover ??
+    final cover =
+        _detailOf(bvid)?.cover ??
         _controller.season?.sections
             .expand((section) => section.episodes)
             .where((episode) => episode.bvid == bvid)
@@ -1741,9 +1737,11 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
   }
 
   void _quietly(Future<void> Function() action, String what) {
-    unawaited(Future.sync(action).catchError((Object error) {
-      _logger.warn(LogCategory.player, '$what failed', {'error': '$error'});
-    }));
+    unawaited(
+      Future.sync(action).catchError((Object error) {
+        _logger.warn(LogCategory.player, '$what failed', {'error': '$error'});
+      }),
+    );
   }
 
   @override

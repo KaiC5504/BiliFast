@@ -367,7 +367,11 @@ void main() {
 
     testWidgets('取消, the dim and back each close a confirm with nothing done', (tester) async {
       final pictures = FakeImageDiskCache(1024);
-      await show(tester, account: const LoggedIn(name: '小明', vip: false), imageCache: pictures);
+      await show(
+        tester,
+        account: const LoggedIn(name: '小明', vip: false),
+        imageCache: pictures,
+      );
       world.services.recents.add(sampleRecent);
       await tester.pump();
 
@@ -416,9 +420,7 @@ void main() {
     expect(find.text('版本'), findsNothing);
     expect(tester.widget<Text>(row('settings-version')).data, '版本 1.0.0 (10)');
     final list = find.descendant(of: find.byType(SettingsScaffold), matching: find.byType(ListView));
-    final texts = tester.widgetList<Text>(
-      find.descendant(of: list, matching: find.byType(Text), skipOffstage: false),
-    );
+    final texts = tester.widgetList<Text>(find.descendant(of: list, matching: find.byType(Text), skipOffstage: false));
     expect(texts.last.key, const ValueKey('settings-version'));
   });
 
@@ -441,8 +443,9 @@ void main() {
       expect(find.text('home'), findsOneWidget);
     });
 
-    testWidgets('a logout that left the login in the keychain stays on 设置, says so and offers 退出登录 again',
-        (tester) async {
+    testWidgets('a logout that left the login in the keychain stays on 设置, says so and offers 退出登录 again', (
+      tester,
+    ) async {
       await show(tester, account: const LoggedIn(name: '小明', vip: false));
       world.environment.logoutError = const LogoutIncomplete();
       await tapRow(tester, 'settings-logout');
@@ -504,7 +507,11 @@ void main() {
     ) async {
       final semantics = tester.ensureSemantics();
       final pictures = FakeImageDiskCache(1024);
-      await show(tester, developerPage: (_) => const Scaffold(body: Text('开发者页面')), imageCache: pictures);
+      await show(
+        tester,
+        developerPage: (_) => const Scaffold(body: Text('开发者页面')),
+        imageCache: pictures,
+      );
       world.services.recents.add(sampleRecent);
       await tester.pump();
 

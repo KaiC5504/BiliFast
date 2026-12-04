@@ -949,13 +949,8 @@ class PadCommentsHeader extends StatelessWidget {
   final ValueChanged<bool> onWrite;
   final VoidCallback onSeeAll;
 
-  TextStyle _style(double size, Color color) => TextStyle(
-    fontFamily: BiliFonts.family,
-    fontSize: size,
-    color: color,
-    height: 1.2,
-    letterSpacing: 0,
-  );
+  TextStyle _style(double size, Color color) =>
+      TextStyle(fontFamily: BiliFonts.family, fontSize: size, color: color, height: 1.2, letterSpacing: 0);
 
   @override
   Widget build(BuildContext context) {
@@ -1064,10 +1059,7 @@ class PadCommentsHeader extends StatelessWidget {
                       onTap: toggle,
                       child: Row(
                         children: [
-                          const CustomPaint(
-                            size: Size.square(PadPageTheme.headerSortGlyph),
-                            painter: _UpDownPainter(),
-                          ),
+                          const CustomPaint(size: Size.square(PadPageTheme.headerSortGlyph), painter: _UpDownPainter()),
                           const SizedBox(width: PadPageTheme.headerSortGap),
                           Text(label, maxLines: 1, softWrap: false, style: textStyle),
                         ],

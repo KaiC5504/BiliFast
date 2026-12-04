@@ -48,7 +48,11 @@ String registerHangingAsset(
   return router.register(PlaybackAssets(playlists: {}, media: {'hang.mp4': media}));
 }
 
-Future<({int status, HttpHeaders headers, List<int> body})> fetch(Uri url, {String method = 'GET', String? range}) async {
+Future<({int status, HttpHeaders headers, List<int> body})> fetch(
+  Uri url, {
+  String method = 'GET',
+  String? range,
+}) async {
   final client = HttpClient();
   try {
     final request = await client.openUrl(method, url);
@@ -71,7 +75,8 @@ Future<List<int>> exchange(int port, List<int> request) async {
   return bytes;
 }
 
-Future<String> exchangeText(int port, String request) async => latin1.decode(await exchange(port, latin1.encode(request)));
+Future<String> exchangeText(int port, String request) async =>
+    latin1.decode(await exchange(port, latin1.encode(request)));
 
 void main() {
   test('serves playlists and ranges', () async {
@@ -258,7 +263,10 @@ void main() {
       );
       final token = router.register(PlaybackAssets(playlists: {}, media: {'v.mp4': media}));
 
-      final bytes = await exchange(server.port, latin1.encode('GET /$token/v.mp4 HTTP/1.1\r\nRange: bytes=37-160\r\n\r\n'));
+      final bytes = await exchange(
+        server.port,
+        latin1.encode('GET /$token/v.mp4 HTTP/1.1\r\nRange: bytes=37-160\r\n\r\n'),
+      );
       final head = latin1.encode(
         'HTTP/1.1 206 Partial Content\r\nContent-Type: video/mp4\r\nAccept-Ranges: bytes\r\nContent-Length: 124\r\n'
         'Content-Range: bytes 37-160/10000\r\nConnection: close\r\n\r\n',
@@ -398,8 +406,10 @@ void main() {
       // cupertino_http's error text carries the signed URL.
       expect(await logged(StateError('https://upos.invalid/v.m4s?upsig=secret')), const LogString('StateError'));
       expect(await logged(const RipperError.badResponse(403)), const LogString('badResponse(403)'));
-      expect(await logged(const PlaybackError(PlaybackErrorKind.noSource, 'SocketException')),
-          const LogString('PlaybackError(noSource: SocketException)'));
+      expect(
+        await logged(const PlaybackError(PlaybackErrorKind.noSource, 'SocketException')),
+        const LogString('PlaybackError(noSource: SocketException)'),
+      );
       expect(await logged(null), const LogString('shorter(expected: 100, received: 30)'));
     });
 
@@ -449,8 +459,11 @@ void main() {
         await logged(() => Stream.error(_LookAlike('LocalReadError(https://upos.invalid/v.m4s?upsig=secret)'))),
         '_LookAlike',
       );
-      expect(await logged(() => Stream.error(const _LookAlike('LocalReadError(v.m4s: refused)'))), '_LookAlike',
-          reason: 'only the 离线缓存 read error itself gets through by its text');
+      expect(
+        await logged(() => Stream.error(const _LookAlike('LocalReadError(v.m4s: refused)'))),
+        '_LookAlike',
+        reason: 'only the 离线缓存 read error itself gets through by its text',
+      );
     });
 
     test('a client that stops reading pauses the media read', () async {

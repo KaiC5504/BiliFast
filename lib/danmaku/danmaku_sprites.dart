@@ -28,11 +28,7 @@ final class DanmakuSprites {
   final _cache = <String, DanmakuSprite>{};
 
   /// [outline] is how far it reaches past the glyph edges, in points.
-  DanmakuSprite of(
-    DisplayDanmaku danmaku, {
-    required double pointSize,
-    double outline = BiliMetrics.danmakuOutline,
-  }) {
+  DanmakuSprite of(DisplayDanmaku danmaku, {required double pointSize, double outline = BiliMetrics.danmakuOutline}) {
     final rgb = danmaku.elem.color & 0xFFFFFF;
     final key = '${BiliFonts.family}|$pointSize|$outline|$rgb|${danmaku.isOwn}|${danmaku.text}';
     final cached = _cache.remove(key);
@@ -72,10 +68,7 @@ final class DanmakuSprites {
 
     final padX = own ? BiliMetrics.danmakuOwnPadX : BiliMetrics.danmakuPad;
     final padY = own ? BiliMetrics.danmakuOwnPadY : BiliMetrics.danmakuPad;
-    final size = Size(
-      fill.maxIntrinsicWidth.ceilToDouble() + padX * 2,
-      fill.height.ceilToDouble() + padY * 2,
-    );
+    final size = Size(fill.maxIntrinsicWidth.ceilToDouble() + padX * 2, fill.height.ceilToDouble() + padY * 2);
     final recorder = ui.PictureRecorder();
     final canvas = Canvas(recorder);
     canvas.drawParagraph(stroke, Offset(padX, padY));

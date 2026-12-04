@@ -197,7 +197,10 @@ class FollowedSheet extends StatelessWidget {
         ),
         onTap: onUnfollow,
       ),
-      SizedBox(height: FriendsTheme.actionGap, child: ColoredBox(color: FriendsTheme.actionGapFill)),
+      SizedBox(
+        height: FriendsTheme.actionGap,
+        child: ColoredBox(color: FriendsTheme.actionGapFill),
+      ),
       const _Rule(),
       PressHighlight(
         onTap: onCancel,
@@ -226,8 +229,10 @@ class _Rule extends StatelessWidget {
   const _Rule();
 
   @override
-  Widget build(BuildContext context) =>
-      SizedBox(height: FriendsTheme.actionRule, child: ColoredBox(color: FriendsTheme.actionRuleInk));
+  Widget build(BuildContext context) => SizedBox(
+    height: FriendsTheme.actionRule,
+    child: ColoredBox(color: FriendsTheme.actionRuleInk),
+  );
 }
 
 class _ActionRow extends StatelessWidget {
@@ -432,11 +437,7 @@ class _GroupSheetState extends State<GroupSheet> {
       padding: EdgeInsets.zero,
       children: [
         for (final group in groups)
-          _GroupRow(
-            group: group,
-            ticked: _model.chosen.contains(group.id),
-            onTap: () => _model.toggle(group.id),
-          ),
+          _GroupRow(group: group, ticked: _model.chosen.contains(group.id), onTap: () => _model.toggle(group.id)),
       ],
     );
   }
@@ -494,7 +495,8 @@ class _GroupRow extends StatelessWidget {
               Positioned(
                 left: FriendsTheme.fieldInset,
                 right: textRight,
-                top: (hasTip ? FriendsTheme.groupNameCentre : FriendsTheme.groupRow / 2) -
+                top:
+                    (hasTip ? FriendsTheme.groupNameCentre : FriendsTheme.groupRow / 2) -
                     FriendsTheme.groupNameLine / 2,
                 height: FriendsTheme.groupNameLine,
                 child: Align(alignment: Alignment.centerLeft, child: friendsLine(group.name, name)),

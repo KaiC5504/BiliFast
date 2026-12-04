@@ -68,8 +68,7 @@ final class Rig {
 
   void status(PlayerStatus status) => player.emit(StatusChanged(status));
 
-  void position(double seconds) =>
-      player.emit(PositionChanged(seconds: seconds, hostMs: time.clock.nowMs(), rate: 1));
+  void position(double seconds) => player.emit(PositionChanged(seconds: seconds, hostMs: time.clock.nowMs(), rate: 1));
 
   Rect stage(WidgetTester tester) => tester.getRect(find.byType(PlayerStage));
 
@@ -417,7 +416,11 @@ void main() {
     final rig = Rig();
     final timeline = DanmakuTimeline()
       ..add([
-        const DisplayDanmaku(elem: DanmakuElem(progressMs: 500, content: '前面'), text: '前面', isOwn: false),
+        const DisplayDanmaku(
+          elem: DanmakuElem(progressMs: 500, content: '前面'),
+          text: '前面',
+          isOwn: false,
+        ),
       ]);
     await rig.mount(tester, danmaku: timeline);
     final layer = tester.state<DanmakuLayerState>(find.byType(DanmakuLayer));

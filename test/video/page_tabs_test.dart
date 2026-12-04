@@ -416,42 +416,45 @@ void main() {
       expect(tester.getTopLeft(find.text('评论 8')).dy, commentsTop);
     });
 
-    testWidgets('each tab\'s list scrolls with its own controller, which the page reads; only the shown one goes back to '
-        'its top', (tester) async {
-      await host(tester, page(comments: scrolling('评论')));
-      var heard = 0;
-      void hear() => heard++;
-      tabs.motion.addListener(hear);
-      addTearDown(() => tabs.motion.removeListener(hear));
-      expect(tabs.offsetOf(PageTab.intro), 0);
-      expect(tabs.offsetOf(PageTab.comments), 0, reason: 'not laid out yet');
+    testWidgets(
+      'each tab\'s list scrolls with its own controller, which the page reads; only the shown one goes back to '
+      'its top',
+      (tester) async {
+        await host(tester, page(comments: scrolling('评论')));
+        var heard = 0;
+        void hear() => heard++;
+        tabs.motion.addListener(hear);
+        addTearDown(() => tabs.motion.removeListener(hear));
+        expect(tabs.offsetOf(PageTab.intro), 0);
+        expect(tabs.offsetOf(PageTab.comments), 0, reason: 'not laid out yet');
 
-      await tester.drag(find.text('简介 3'), const Offset(0, -300));
-      await settle(tester);
-      final intro = tabs.offsetOf(PageTab.intro);
-      expect(intro, greaterThan(200));
-      expect(tabs.scrollOf(PageTab.intro).offset, intro);
-      expect(heard, greaterThan(0));
+        await tester.drag(find.text('简介 3'), const Offset(0, -300));
+        await settle(tester);
+        final intro = tabs.offsetOf(PageTab.intro);
+        expect(intro, greaterThan(200));
+        expect(tabs.scrollOf(PageTab.intro).offset, intro);
+        expect(heard, greaterThan(0));
 
-      tabs.select(PageTab.comments);
-      await settle(tester);
-      await tester.drag(find.text('评论 2'), const Offset(0, -200));
-      await settle(tester);
-      expect(tabs.offsetOf(PageTab.comments), greaterThan(100));
-      tabs.scrollToTop();
-      await tester.pump();
-      await tester.pump(CollapseTheme.resume ~/ 2);
-      expect(tabs.offsetOf(PageTab.comments), greaterThan(0), reason: 'on its way');
-      await tester.pump(CollapseTheme.resume);
-      expect(tabs.offsetOf(PageTab.comments), 0);
-      expect(tabs.offsetOf(PageTab.intro), intro, reason: 'the other tab stays where it was');
+        tabs.select(PageTab.comments);
+        await settle(tester);
+        await tester.drag(find.text('评论 2'), const Offset(0, -200));
+        await settle(tester);
+        expect(tabs.offsetOf(PageTab.comments), greaterThan(100));
+        tabs.scrollToTop();
+        await tester.pump();
+        await tester.pump(CollapseTheme.resume ~/ 2);
+        expect(tabs.offsetOf(PageTab.comments), greaterThan(0), reason: 'on its way');
+        await tester.pump(CollapseTheme.resume);
+        expect(tabs.offsetOf(PageTab.comments), 0);
+        expect(tabs.offsetOf(PageTab.intro), intro, reason: 'the other tab stays where it was');
 
-      tabs.select(PageTab.intro, animate: false);
-      await tester.pump();
-      tabs.scrollToTop(animate: false);
-      await tester.pump();
-      expect(tabs.offsetOf(PageTab.intro), 0);
-    });
+        tabs.select(PageTab.intro, animate: false);
+        await tester.pump();
+        tabs.scrollToTop(animate: false);
+        await tester.pump();
+        expect(tabs.offsetOf(PageTab.intro), 0);
+      },
+    );
 
     testWidgets('with reduced motion a tap jumps straight to the tab', (tester) async {
       await host(tester, page(), still: true);

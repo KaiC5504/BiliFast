@@ -102,7 +102,8 @@ class _QualityPickerState extends State<QualityPicker> with SingleTickerProvider
                 ],
               ),
             ),
-            if (size != null) Text('约 ${formatBytes(size)}', key: const ValueKey('download-quality-size'), style: _size),
+            if (size != null)
+              Text('约 ${formatBytes(size)}', key: const ValueKey('download-quality-size'), style: _size),
           ],
         ),
       ),

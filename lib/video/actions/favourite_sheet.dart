@@ -219,7 +219,9 @@ class _FavouriteSheetState extends State<FavouriteSheet> with SingleTickerProvid
     );
     return Stack(
       children: [
-        Positioned.fill(child: pad == null ? dim : PadSheetDim(player: pad.player, child: dim)),
+        Positioned.fill(
+          child: pad == null ? dim : PadSheetDim(player: pad.player, child: dim),
+        ),
         Positioned(
           key: const ValueKey('favourite-sheet'),
           left: 0,

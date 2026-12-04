@@ -196,7 +196,9 @@ void main() {
     await settle(tester);
     unawaited(
       services.navigator.currentState!.push(
-        MaterialPageRoute<void>(builder: (_) => const ColoredBox(key: ValueKey('over'), color: Colors.black)),
+        MaterialPageRoute<void>(
+          builder: (_) => const ColoredBox(key: ValueKey('over'), color: Colors.black),
+        ),
       ),
     );
     await settle(tester, 20);

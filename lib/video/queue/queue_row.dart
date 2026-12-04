@@ -390,7 +390,9 @@ class QueueFooter extends StatelessWidget {
           : queue.loading
           ? Center(child: spinner)
           : !queue.hasMore
-          ? Center(child: Text('内容到底啦', key: const ValueKey('queue-end'), style: style))
+          ? Center(
+              child: Text('内容到底啦', key: const ValueKey('queue-end'), style: style),
+            )
           : queue.stalled || queue.order != QueueOrder.forward
           ? Semantics(
               button: true,

@@ -529,13 +529,7 @@ class _ChapterTitle extends StatelessWidget {
       ),
       child: Center(
         widthFactor: 1,
-        child: Text(
-          title,
-          maxLines: 1,
-          softWrap: false,
-          style: _style,
-          strutStyle: BiliFonts.strutOf(context, _style),
-        ),
+        child: Text(title, maxLines: 1, softWrap: false, style: _style, strutStyle: BiliFonts.strutOf(context, _style)),
       ),
     );
   }
@@ -548,8 +542,11 @@ class _AboveThumb extends SingleChildLayoutDelegate {
   final double centre;
 
   @override
-  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
-      BoxConstraints(maxWidth: constraints.maxWidth, minHeight: constraints.maxHeight, maxHeight: constraints.maxHeight);
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) => BoxConstraints(
+    maxWidth: constraints.maxWidth,
+    minHeight: constraints.maxHeight,
+    maxHeight: constraints.maxHeight,
+  );
 
   @override
   Offset getPositionForChild(Size size, Size childSize) {
@@ -745,7 +742,9 @@ class HiddenProgressLine extends StatelessWidget {
       child: SizedBox(
         height: BiliMetrics.hiddenLine,
         width: double.infinity,
-        child: CustomPaint(painter: _LinePainter(position: position, duration: duration, repaint: repaint)),
+        child: CustomPaint(
+          painter: _LinePainter(position: position, duration: duration, repaint: repaint),
+        ),
       ),
     );
   }

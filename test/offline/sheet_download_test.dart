@@ -351,8 +351,16 @@ void main() {
           'id': 4001,
           'title': '星铁',
           'sections': [
-            {'id': 1, 'title': '上', 'episodes': [episode(0), episode(1)]},
-            {'id': 2, 'title': '下', 'episodes': [episode(2), episode(3), episode(4)]},
+            {
+              'id': 1,
+              'title': '上',
+              'episodes': [episode(0), episode(1)],
+            },
+            {
+              'id': 2,
+              'title': '下',
+              'episodes': [episode(2), episode(3), episode(4)],
+            },
           ],
         },
       })
@@ -367,11 +375,10 @@ void main() {
         inParts: false,
       );
       final entries = downloadEntries(session);
-      expect([for (final entry in entries) (entry.cid, entry.request.collection?.index)], [
-        (702, 2),
-        (703, 3),
-        (704, 4),
-      ]);
+      expect(
+        [for (final entry in entries) (entry.cid, entry.request.collection?.index)],
+        [(702, 2), (703, 3), (704, 4)],
+      );
     });
 
     test("is a multi-part episode's for each of its parts", () {
@@ -384,10 +391,10 @@ void main() {
         pages[0],
         inParts: true,
       );
-      expect([for (final entry in downloadEntries(session)) (entry.cid, entry.request.collection?.index)], [
-        (701, 1),
-        (711, 1),
-      ]);
+      expect(
+        [for (final entry in downloadEntries(session)) (entry.cid, entry.request.collection?.index)],
+        [(701, 1), (711, 1)],
+      );
     });
   });
 

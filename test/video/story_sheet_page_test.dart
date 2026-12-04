@@ -483,9 +483,7 @@ void main() {
       final inSheet = find.descendant(of: find.byType(StorySheetView), matching: find.byKey(const ValueKey(100)));
       expect(inSheet, findsOneWidget, reason: "评论's list in the sheet");
 
-      await tester.tap(
-        find.descendant(of: inSheet, matching: find.byKey(const ValueKey('comment-replies'))),
-      );
+      await tester.tap(find.descendant(of: inSheet, matching: find.byKey(const ValueKey('comment-replies'))));
       await frames(tester, 20);
       expect(find.byType(ThreadView), findsOneWidget);
       expect(
@@ -921,10 +919,7 @@ void main() {
   });
 
   group('look-alikes, saved for tools/screen_diff.py', () {
-    for (final (name, shape, tab) in [
-      ('264', _upright264, PageTab.comments),
-      ('269', _wide269, PageTab.intro),
-    ]) {
+    for (final (name, shape, tab) in [('264', _upright264, PageTab.comments), ('269', _wide269, PageTab.intro)]) {
       testWidgets('$name: the picture and the sheet', (tester) async {
         final saved = BiliFonts.family;
         addTearDown(() => BiliFonts.family = saved);

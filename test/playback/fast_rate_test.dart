@@ -459,10 +459,7 @@ void main() {
       player.sources.clear();
       await controller.setQuality(80);
       await settle();
-      expect(loads(), [
-        (FakeEngine.masterOf('tok2'), false),
-        (FakeEngine.fastOf('tok2'), true),
-      ]);
+      expect(loads(), [(FakeEngine.masterOf('tok2'), false), (FakeEngine.fastOf('tok2'), true)]);
     });
   });
 
@@ -494,8 +491,9 @@ void main() {
         {'why': 'noSidx'},
         {'why': 'noSidx'},
       ]);
-      expect(logs.events.where((event) => event.msg == 'fast file unavailable').map((event) => event.level).toSet(),
-          {LogLevel.info});
+      expect(logs.events.where((event) => event.msg == 'fast file unavailable').map((event) => event.level).toSet(), {
+        LogLevel.info,
+      });
     });
 
     test('a failed read: the next pick above 2.0 asks once more, and the file plays when it comes', () async {
@@ -625,54 +623,58 @@ void main() {
       expect(player.calls.last, 'rate 1.0');
     });
 
-    test('back above 2.0 while the switch to the playlists loads: the file again, never 3.0 on the playlists',
-        () async {
-      final controller = await onFile();
-      final loading = gated.gate = Completer<void>();
-      unawaited(controller.setRate(1.0));
-      await settle();
-      unawaited(controller.setRate(3.0));
-      await settle();
-      gated.gate = null;
-      loading.complete();
-      await settle();
-      final from = player.calls.indexOf(master('tok1'));
-      final to = player.calls.indexOf(fast('tok1'), from);
-      expect(to, greaterThan(from));
-      expect(player.calls.sublist(from, to), isNot(contains('rate 3.0')));
-      expect(player.loaded!.master, FakeEngine.fastOf('tok1'));
-      expect(player.calls.last, 'rate 3.0');
-    });
+    test(
+      'back above 2.0 while the switch to the playlists loads: the file again, never 3.0 on the playlists',
+      () async {
+        final controller = await onFile();
+        final loading = gated.gate = Completer<void>();
+        unawaited(controller.setRate(1.0));
+        await settle();
+        unawaited(controller.setRate(3.0));
+        await settle();
+        gated.gate = null;
+        loading.complete();
+        await settle();
+        final from = player.calls.indexOf(master('tok1'));
+        final to = player.calls.indexOf(fast('tok1'), from);
+        expect(to, greaterThan(from));
+        expect(player.calls.sublist(from, to), isNot(contains('rate 3.0')));
+        expect(player.loaded!.master, FakeEngine.fastOf('tok1'));
+        expect(player.calls.last, 'rate 3.0');
+      },
+    );
 
-    test('3.0X while a fallback to direct prepares: the failing source is never switched, the new one asks its own',
-        () async {
-      final controller = make();
-      await controller.openVideo(bv, cid: p1);
-      playing();
-      at(42);
-      await controller.setRate(3.0);
-      await settle();
-      await controller.setRate(1.0);
-      await settle();
-      expect(player.loaded!.master, FakeEngine.masterOf('tok1'));
-      playing();
-      final preparing = engine.prepareGate = Completer<void>();
-      player.calls.clear();
-      player.emit(const PlayerFailed('网络连接失败', domain: 'NSURLErrorDomain', code: -1005));
-      await settle();
-      await controller.setRate(3.0);
-      await settle();
-      expect(player.calls, ['rate 2.0'], reason: 'the address known for the failing token is not used');
-      expect(engine.fastAsked, ['tok1']);
+    test(
+      '3.0X while a fallback to direct prepares: the failing source is never switched, the new one asks its own',
+      () async {
+        final controller = make();
+        await controller.openVideo(bv, cid: p1);
+        playing();
+        at(42);
+        await controller.setRate(3.0);
+        await settle();
+        await controller.setRate(1.0);
+        await settle();
+        expect(player.loaded!.master, FakeEngine.masterOf('tok1'));
+        playing();
+        final preparing = engine.prepareGate = Completer<void>();
+        player.calls.clear();
+        player.emit(const PlayerFailed('网络连接失败', domain: 'NSURLErrorDomain', code: -1005));
+        await settle();
+        await controller.setRate(3.0);
+        await settle();
+        expect(player.calls, ['rate 2.0'], reason: 'the address known for the failing token is not used');
+        expect(engine.fastAsked, ['tok1']);
 
-      engine.prepareGate = null;
-      preparing.complete();
-      await settle();
-      expect(controller.fellBack, isTrue);
-      expect(player.calls, ['rate 2.0', master('tok2'), 'rate 2.0', fast('tok2'), 'rate 3.0']);
-      expect(engine.fastAsked, ['tok1', 'tok2']);
-      expect(engine.prepared, hasLength(2));
-    });
+        engine.prepareGate = null;
+        preparing.complete();
+        await settle();
+        expect(controller.fellBack, isTrue);
+        expect(player.calls, ['rate 2.0', master('tok2'), 'rate 2.0', fast('tok2'), 'rate 3.0']);
+        expect(engine.fastAsked, ['tok1', 'tok2']);
+        expect(engine.prepared, hasLength(2));
+      },
+    );
 
     test('2.0 or below while a reload from the file prepares: the source being replaced is left as it is', () async {
       final controller = await onFile();
@@ -689,21 +691,23 @@ void main() {
       expect(engine.fastAsked, ['tok1']);
     });
 
-    test('the file failing while a reload prepares: the reload replaces it, nothing goes back to its playlists',
-        () async {
-      final controller = await onFile();
-      final preparing = engine.prepareGate = Completer<void>();
-      unawaited(controller.setMode(PlaybackMode.direct));
-      await settle();
-      player.emit(const PlayerFailed('解码失败', formatRejected: true));
-      await settle();
-      expect(player.calls, isEmpty);
-      engine.prepareGate = null;
-      preparing.complete();
-      await settle();
-      expect(player.calls, isNot(contains(master('tok1'))));
-      expect(player.calls, [master('tok2'), 'rate 2.0', fast('tok2'), 'rate 3.0']);
-    });
+    test(
+      'the file failing while a reload prepares: the reload replaces it, nothing goes back to its playlists',
+      () async {
+        final controller = await onFile();
+        final preparing = engine.prepareGate = Completer<void>();
+        unawaited(controller.setMode(PlaybackMode.direct));
+        await settle();
+        player.emit(const PlayerFailed('解码失败', formatRejected: true));
+        await settle();
+        expect(player.calls, isEmpty);
+        engine.prepareGate = null;
+        preparing.complete();
+        await settle();
+        expect(player.calls, isNot(contains(master('tok1'))));
+        expect(player.calls, [master('tok2'), 'rate 2.0', fast('tok2'), 'rate 3.0']);
+      },
+    );
 
     test('direct mode: the load onto the file tells the engine its second', () async {
       final controller = make(mode: PlaybackMode.direct);

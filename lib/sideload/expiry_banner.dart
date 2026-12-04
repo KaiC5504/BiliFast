@@ -142,10 +142,7 @@ class _ExpiryBannerState extends State<ExpiryBanner> with SingleTickerProviderSt
           key: const ValueKey('expiry-banner'),
           height: ExpiryBannerTheme.height,
           clipBehavior: Clip.antiAlias,
-          decoration: BoxDecoration(
-            color: ExpiryBannerTheme.fill,
-            borderRadius: BorderRadius.circular(widget.radius),
-          ),
+          decoration: BoxDecoration(color: ExpiryBannerTheme.fill, borderRadius: BorderRadius.circular(widget.radius)),
           child: Stack(
             fit: StackFit.expand,
             children: [

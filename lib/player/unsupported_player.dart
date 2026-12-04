@@ -19,11 +19,11 @@ final class UnsupportedPlayer implements BiliPlayer {
 
   @override
   Widget buildView() => const ColoredBox(
-        color: BiliColors.videoBackground,
-        child: Center(
-          child: Text('这个平台还不能播放', style: TextStyle(color: BiliColors.onVideo, fontSize: 14)),
-        ),
-      );
+    color: BiliColors.videoBackground,
+    child: Center(
+      child: Text('这个平台还不能播放', style: TextStyle(color: BiliColors.onVideo, fontSize: 14)),
+    ),
+  );
 
   @override
   Future<void> load(PlayerSource source) async {

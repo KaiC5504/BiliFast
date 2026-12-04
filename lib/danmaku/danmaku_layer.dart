@@ -144,9 +144,7 @@ class DanmakuLayerState extends State<DanmakuLayer> with SingleTickerProviderSta
     if (!_active) {
       _ticker.stop();
       _scene.reset();
-    } else if (oldWidget.timeline != widget.timeline ||
-        oldWidget.enabled != widget.enabled ||
-        changed) {
+    } else if (oldWidget.timeline != widget.timeline || oldWidget.enabled != widget.enabled || changed) {
       _wake();
     }
   }
@@ -245,7 +243,11 @@ class DanmakuLayerState extends State<DanmakuLayer> with SingleTickerProviderSta
   Widget build(BuildContext context) {
     if (!widget.enabled) return const SizedBox.expand();
     // Always there, even at 1, so a 不透明度 change only sets the layer's alpha: nothing is laid out or repainted.
-    return IgnorePointer(child: RepaintBoundary(child: Opacity(opacity: _options.opacity, child: _layer)));
+    return IgnorePointer(
+      child: RepaintBoundary(
+        child: Opacity(opacity: _options.opacity, child: _layer),
+      ),
+    );
   }
 }
 

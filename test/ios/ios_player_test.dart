@@ -96,12 +96,14 @@ void main() {
     });
 
     test('load passes the master URL, headers, start and autoplay', () async {
-      await player.load(PlayerSource(
-        master: Uri.parse('http://127.0.0.1:8080/tok/master.m3u8'),
-        headers: const {'User-Agent': 'Safari', 'Referer': 'https://www.bilibili.com/'},
-        startSeconds: 12.5,
-        autoplay: false,
-      ));
+      await player.load(
+        PlayerSource(
+          master: Uri.parse('http://127.0.0.1:8080/tok/master.m3u8'),
+          headers: const {'User-Agent': 'Safari', 'Referer': 'https://www.bilibili.com/'},
+          startSeconds: 12.5,
+          autoplay: false,
+        ),
+      );
       expect(host.calls.last, 'load 7 http://127.0.0.1:8080/tok/master.m3u8 12.5 false');
       expect(host.headers, {'User-Agent': 'Safari', 'Referer': 'https://www.bilibili.com/'});
     });
@@ -358,10 +360,12 @@ void main() {
         tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform_views, null);
       });
 
-      await tester.pumpWidget(Directionality(
-        textDirection: TextDirection.ltr,
-        child: SizedBox(width: 400, height: 225, child: player.buildView()),
-      ));
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: SizedBox(width: 400, height: 225, child: player.buildView()),
+        ),
+      );
       debugDefaultTargetPlatformOverride = null;
 
       expect(created, hasLength(1));

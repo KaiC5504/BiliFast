@@ -44,7 +44,13 @@ final class FakePlayerHost extends PlayerHostApi {
 
   @override
   Future<void> queue(
-      int playerId, String url, Map<String, String> headers, double atSeconds, double rate, int queueId) async {
+    int playerId,
+    String url,
+    Map<String, String> headers,
+    double atSeconds,
+    double rate,
+    int queueId,
+  ) async {
     this.headers = headers;
     calls.add('queue $playerId $url $atSeconds ${rate}x #$queueId');
   }

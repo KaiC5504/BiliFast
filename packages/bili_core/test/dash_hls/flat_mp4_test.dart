@@ -541,10 +541,7 @@ void main() {
       final pair = _pair();
       final first = _videoRun(5, 1);
       final second = _videoRun(5, 2);
-      final segment = twoMoofs(
-        _videoFragment([first], 30),
-        _videoFragment([second], 31, tfdt: durationOf(first)),
-      );
+      final segment = twoMoofs(_videoFragment([first], 30), _videoFragment([second], 31, tfdt: durationOf(first)));
       final video = TrackFile(pair.video.track.init, [segment], const [0]);
       expect(video.track.fragments.single.length, 5);
       expect(

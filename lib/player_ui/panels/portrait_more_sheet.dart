@@ -212,11 +212,7 @@ class _PortraitMoreSheetState extends State<PortraitMoreSheet> {
         if (_ui.danmaku != null)
           _SheetRow(
             key: const ValueKey('more-danmaku-settings'),
-            icon: Icon(
-              CustomIcons.danmakuSettings,
-              size: BiliMetrics.panelRowIcon,
-              color: DownloadSheetTheme.ink,
-            ),
+            icon: Icon(CustomIcons.danmakuSettings, size: BiliMetrics.panelRowIcon, color: DownloadSheetTheme.ink),
             title: '弹幕设置',
             onTap: () => _ui.panels.open(PlayerPanel.danmakuSettings),
             trailing: const _Disclosure(),

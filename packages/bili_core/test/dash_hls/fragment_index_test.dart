@@ -371,8 +371,10 @@ void main() {
     test("the tfdt's decode time, version 1 and 0; null without one", () {
       Run run() => Run(_sizes([10]), flags: 0x201);
       expect(FragmentIndex.parse(fragment([run()], tfdt: 0x123456789).bytes).baseMediaDecodeTime, 0x123456789);
-      expect(FragmentIndex.parse(fragment([run()], tfdt: 0xfedcba98, tfdtVersion: 0).bytes).baseMediaDecodeTime,
-          0xfedcba98);
+      expect(
+        FragmentIndex.parse(fragment([run()], tfdt: 0xfedcba98, tfdtVersion: 0).bytes).baseMediaDecodeTime,
+        0xfedcba98,
+      );
       expect(FragmentIndex.parse(fragment([run()], tfdt: null).bytes).baseMediaDecodeTime, isNull);
     });
 

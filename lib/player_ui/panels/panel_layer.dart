@@ -86,10 +86,8 @@ final class PanelFrame {
       pad ? _pad(panel) : _phone(panel, queue: queue);
 
   static PanelFrame _phone(PlayerPanel panel, {bool queue = false}) => switch (panel) {
-    PlayerPanel.quality || PlayerPanel.codec => PanelFrame(
-      width: BiliMetrics.panelQualityWidth,
-      sheetHeight: BiliMetrics.panelSheetHeight,
-    ),
+    PlayerPanel.quality ||
+    PlayerPanel.codec => PanelFrame(width: BiliMetrics.panelQualityWidth, sheetHeight: BiliMetrics.panelSheetHeight),
     PlayerPanel.speed => PanelFrame(
       width: BiliMetrics.panelSpeedWidth,
       sheetHeight: BiliMetrics.panelSpeedSheetHeight,
@@ -679,7 +677,10 @@ class _PanelLayerState extends State<PanelLayer> with TickerProviderStateMixin {
 
   /// Over the whole screen; the content draws its own backdrop and takes every touch.
   Widget _full(Widget content) => Positioned.fill(
-    child: FadeTransition(opacity: _slide, child: _body(child: content)),
+    child: FadeTransition(
+      opacity: _slide,
+      child: _body(child: content),
+    ),
   );
 
   /// 倍速: no panel, a column of values on a dark strip at the right edge.

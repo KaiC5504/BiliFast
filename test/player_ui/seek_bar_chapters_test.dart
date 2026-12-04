@@ -186,7 +186,9 @@ void main() {
       expect(haptics, hasLength(2), reason: 'the lift ticks nothing');
     });
 
-    testWidgets("a finger jittering on a dot ticks once; leaving it back past the bar's 1 pt ticks again", (tester) async {
+    testWidgets("a finger jittering on a dot ticks once; leaving it back past the bar's 1 pt ticks again", (
+      tester,
+    ) async {
       final bar = _Bar()..position = 10;
       await bar.mount(tester);
       final finger = await bar.hold(tester);

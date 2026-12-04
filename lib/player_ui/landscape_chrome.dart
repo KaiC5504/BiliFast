@@ -131,11 +131,7 @@ class LandscapeChrome extends StatelessWidget {
               left: 0,
               right: 0,
               top: 0,
-              child: ChromeSlide(
-                shown: aside,
-                from: const Offset(0, -BiliMetrics.chromeSlide),
-                child: _topBar(insets),
-              ),
+              child: ChromeSlide(shown: aside, from: const Offset(0, -BiliMetrics.chromeSlide), child: _topBar(insets)),
             ),
             Positioned(
               left: insets.left + BiliMetrics.landscapeEdge,
@@ -190,7 +186,12 @@ class LandscapeChrome extends StatelessWidget {
     return Stack(
       children: [
         row,
-        Positioned(left: 0, right: 0, top: insets.top, child: LandscapeStatusBar(feed: feed)),
+        Positioned(
+          left: 0,
+          right: 0,
+          top: insets.top,
+          child: LandscapeStatusBar(feed: feed),
+        ),
       ],
     );
   }
@@ -301,10 +302,8 @@ class LandscapeChrome extends StatelessWidget {
               padding: const EdgeInsets.only(left: BiliMetrics.chromeTimeInset),
               child: ListenableBuilder(
                 listenable: bar,
-                builder: (context, _) => _TimeLine(
-                  session: session,
-                  onChapters: _touch(() => ui.panels.open(PlayerPanel.chapters)),
-                ),
+                builder: (context, _) =>
+                    _TimeLine(session: session, onChapters: _touch(() => ui.panels.open(PlayerPanel.chapters))),
               ),
             ),
           ),
@@ -401,9 +400,7 @@ class LandscapeChrome extends StatelessWidget {
                       ),
                     ),
                   ],
-                  SizedBox(
-                    width: session.hiResOffered ? HiResButtonTheme.qualityGap : BiliMetrics.chromeQualityGap,
-                  ),
+                  SizedBox(width: session.hiResOffered ? HiResButtonTheme.qualityGap : BiliMetrics.chromeQualityGap),
                   _TextButton(
                     key: const ValueKey('landscape-quality'),
                     label: '清晰度',
@@ -579,7 +576,12 @@ TextSpan latinSpacedFromChinese(String text) {
   for (final match in _latinBeforeChinese.allMatches(text)) {
     spans
       ..add(TextSpan(text: text.substring(start, match.start)))
-      ..add(TextSpan(text: match[0], style: const TextStyle(letterSpacing: HiResButtonTheme.latinGap)));
+      ..add(
+        TextSpan(
+          text: match[0],
+          style: const TextStyle(letterSpacing: HiResButtonTheme.latinGap),
+        ),
+      );
     start = match.end;
   }
   spans.add(TextSpan(text: text.substring(start)));
@@ -906,8 +908,7 @@ class _TopActions extends StatelessWidget {
     final actions = ui.details?.actions;
     return AnimatedSwitcher(
       duration: _motion(context),
-      layoutBuilder: (current, previous) =>
-          Stack(alignment: Alignment.centerRight, children: [...previous, ?current]),
+      layoutBuilder: (current, previous) => Stack(alignment: Alignment.centerRight, children: [...previous, ?current]),
       child: actions == null
           ? const SizedBox.shrink()
           : ListenableBuilder(
@@ -994,7 +995,9 @@ class _TopAction extends StatelessWidget {
       child: Stack(
         clipBehavior: Clip.none,
         children: [
-          Center(child: _fitted(glyph, ActionPop(glyph, active: active, stroke: LandscapeActionTheme.outline))),
+          Center(
+            child: _fitted(glyph, ActionPop(glyph, active: active, stroke: LandscapeActionTheme.outline)),
+          ),
           if (count case final count? when count > 0)
             Positioned(
               left: BiliMetrics.chromeButton / 2 + LandscapeActionTheme.countLead,
@@ -1333,8 +1336,7 @@ class LandscapeOnline extends StatelessWidget {
     valueListenable: online,
     builder: (context, count, _) => AnimatedSwitcher(
       duration: _motion(context),
-      layoutBuilder: (current, previous) =>
-          Stack(alignment: Alignment.centerLeft, children: [...previous, ?current]),
+      layoutBuilder: (current, previous) => Stack(alignment: Alignment.centerLeft, children: [...previous, ?current]),
       child: count == null
           ? const SizedBox.shrink()
           : Row(
@@ -1346,13 +1348,7 @@ class LandscapeOnline extends StatelessWidget {
                   painter: OnlinePainter(color: iconColor, stroke: LandscapeActionTheme.onlineIconStroke),
                 ),
                 const SizedBox(width: LandscapeActionTheme.onlineGap),
-                Text(
-                  '$count人正在看',
-                  maxLines: 1,
-                  softWrap: false,
-                  style: _style,
-                  strutStyle: fullScreenStrut(_style),
-                ),
+                Text('$count人正在看', maxLines: 1, softWrap: false, style: _style, strutStyle: fullScreenStrut(_style)),
               ],
             ),
     ),
@@ -1622,7 +1618,9 @@ class _MarkedTv extends StatelessWidget {
           child: Stack(
             children: [
               Positioned.fill(
-                child: CustomPaint(painter: _DanmakuTvPainter(rightEnd: rightEnd, bottomEnd: bottomEnd)),
+                child: CustomPaint(
+                  painter: _DanmakuTvPainter(rightEnd: rightEnd, bottomEnd: bottomEnd),
+                ),
               ),
               // The box's centre, below the antennae.
               const Positioned(
@@ -1777,8 +1775,7 @@ const _markGap = 1.8;
 /// A hexagon standing on a corner around [_nutCentre], each corner cut [round] along its edges and curved.
 Path _hexagon(Offset Function(double x, double y) p, double radius, {double round = 0}) {
   final corners = [
-    for (var i = 0; i < 6; i++)
-      _nutCentre + Offset.fromDirection(-math.pi / 2 + i * math.pi / 3, radius),
+    for (var i = 0; i < 6; i++) _nutCentre + Offset.fromDirection(-math.pi / 2 + i * math.pi / 3, radius),
   ];
   final path = Path();
   for (var i = 0; i < 6; i++) {

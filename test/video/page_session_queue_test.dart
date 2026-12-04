@@ -381,8 +381,7 @@ void main() {
       expect(messages().where((message) => message == 'queue page failed'), hasLength(1));
     });
 
-    test('under 列表循环 a failed page stops the last loaded there: no going round, no replay, ▶▶ does nothing',
-        () async {
+    test('under 列表循环 a failed page stops the last loaded there: no going round, no replay, ▶▶ does nothing', () async {
       final queue = makeQueue(
         [_item(a), _item(b)],
         playing: b,
@@ -405,8 +404,7 @@ void main() {
       expect(messages().where((message) => message == 'queue page failed'), hasLength(1), reason: 'never asked again');
     });
 
-    test('under 列表循环 ⏭ does not go round to the first while the next is on a later page; it is that page\'s',
-        () async {
+    test('under 列表循环 ⏭ does not go round to the first while the next is on a later page; it is that page\'s', () async {
       final gate = Completer<void>();
       final queue = makeQueue(
         [_item(a), _item(b)],
@@ -695,15 +693,14 @@ void main() {
       final page = PagePlayback(
         services: services,
         route: VideoRoute(bvid: a, start: 0, queue: queue),
-        createSession:
-            ({
-              required controller,
-              required services,
-              required open,
-              required onSeeked,
-              required requestLogin,
-              required willPlay,
-            }) => fake,
+        createSession: ({
+          required controller,
+          required services,
+          required open,
+          required onSeeked,
+          required requestLogin,
+          required willPlay,
+        }) => fake,
         restorePage: (_) => const SizedBox(),
       )..start();
       await frames(tester);

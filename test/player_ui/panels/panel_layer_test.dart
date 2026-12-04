@@ -465,7 +465,13 @@ void main() {
     });
 
     testWidgets('自动 with nothing offered the account may play does nothing, and the panel stays', (tester) async {
-      final rig = await quality(tester, offered: [for (final option in _qualities) if (option.id >= 112) option]);
+      final rig = await quality(
+        tester,
+        offered: [
+          for (final option in _qualities)
+            if (option.id >= 112) option,
+        ],
+      );
       await tapText(tester, '自动');
       expect(rig.session.calls, isEmpty);
       expect(rig.panels.value, PlayerPanel.quality);
@@ -1238,11 +1244,12 @@ void main() {
       expect(find.text('已收藏'), findsNothing);
       expect(fillOf(tester, favourite), VerticalActionTheme.sheetPill);
       expect(iconIn(tester, favourite).solid, isFalse);
-      expect(find.descendant(of: favourite, matching: find.byType(AnimatedOpacity)), findsNothing, reason: 'undimmed');
       expect(
-        tester.getSemantics(favourite),
-        isSemantics(label: '收藏', isButton: true, hasTapAction: true),
+        find.descendant(of: favourite, matching: find.byType(AnimatedOpacity)),
+        findsNothing,
+        reason: 'undimmed',
       );
+      expect(tester.getSemantics(favourite), isSemantics(label: '收藏', isButton: true, hasTapAction: true));
       // The actions decide: logged out they ask for a login, otherwise they subscribe.
       await tester.tap(favourite);
       await tester.pumpAndSettle();
@@ -1275,7 +1282,12 @@ void main() {
     testWidgets('a 合集 with no description still has them, above 选集', (tester) async {
       final details = withActions();
       addTearDown(details.dispose);
-      final rig = await pumpLayer(tester, Shape.portrait, session: season(intro: ''), details: details);
+      final rig = await pumpLayer(
+        tester,
+        Shape.portrait,
+        session: season(intro: ''),
+        details: details,
+      );
       await open(tester, rig, PlayerPanel.episodes);
       expect(find.text('展开'), findsNothing);
       expect(share, findsOneWidget);

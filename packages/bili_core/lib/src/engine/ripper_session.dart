@@ -1246,11 +1246,11 @@ final class RipperSession {
   /// fail with it ([onFatal]).
   void _readFailed(TrackKind track, ByteRange range, _Request request, Object error, CancelToken token) {
     if (token.isCancelled || error is CancelledException) return;
-    _ctx.logger.error(
-      LogCategory.engine,
-      'range failed',
-      {'track': track.name, 'range': '$range', 'error': loggableError(error)},
-    );
+    _ctx.logger.error(LogCategory.engine, 'range failed', {
+      'track': track.name,
+      'range': '$range',
+      'error': loggableError(error),
+    });
     if (_claimFatal(request.number)) onFatal?.call(error);
   }
 

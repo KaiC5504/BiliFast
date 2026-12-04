@@ -133,10 +133,16 @@ void main() {
     final ruler = '弹' * 100;
     Map<String, Rect> laidOut(Presentation presentation, {required double lane}) {
       final timeline = DanmakuTimeline()
-        ..add([for (final text in ['今夕是何年', '快带上耳机', '首页通知书', ruler]) item(text, 4500, mode: 5)]);
+        ..add([
+          for (final text in ['今夕是何年', '快带上耳机', '首页通知书', ruler]) item(text, 4500, mode: 5),
+        ]);
       final scene = DanmakuScene()..size = const Size(440, 422.5);
       addTearDown(scene.dispose);
-      scene.step(5, timeline: timeline, options: DanmakuOptions(presentation: presentation));
+      scene.step(
+        5,
+        timeline: timeline,
+        options: DanmakuOptions(presentation: presentation),
+      );
       expect(scene.laneHeight, lane);
       return {for (final danmaku in scene.visible) danmaku.text: danmaku.rect};
     }
@@ -146,7 +152,9 @@ void main() {
     final vertical = laidOut(Presentation.vertical, lane: BiliMetrics.danmakuLaneVertical);
     expect(vertical, hasLength(4));
     expect(fontOf(vertical), closeTo(BiliMetrics.danmakuFontVertical, 0.011));
-    final centres = [for (final text in ['今夕是何年', '快带上耳机', '首页通知书']) vertical[text]!.center.dy]..sort();
+    final centres = [
+      for (final text in ['今夕是何年', '快带上耳机', '首页通知书']) vertical[text]!.center.dy,
+    ]..sort();
     expect(centres, [11.5, 34.5, 57.5], reason: '23 apart from the top of the area');
 
     final landscape = laidOut(Presentation.landscape, lane: BiliMetrics.danmakuLaneFullScreen);
@@ -159,7 +167,11 @@ void main() {
     DanmakuScene laidOut(Presentation presentation, double scale) {
       final scene = DanmakuScene()..size = const Size(956, 440);
       addTearDown(scene.dispose);
-      scene.step(5, timeline: DanmakuTimeline(), options: DanmakuOptions(presentation: presentation, scale: scale));
+      scene.step(
+        5,
+        timeline: DanmakuTimeline(),
+        options: DanmakuOptions(presentation: presentation, scale: scale),
+      );
       return scene;
     }
 
@@ -168,7 +180,8 @@ void main() {
     for (final presentation in Presentation.values) {
       for (final scale in [0.5, 1.0, 2.0]) {
         final scene = laidOut(presentation, scale);
-        final font = scale *
+        final font =
+            scale *
             switch (presentation) {
               Presentation.inline => BiliMetrics.danmakuFont,
               Presentation.landscape => BiliMetrics.danmakuFontFullScreen,
@@ -180,9 +193,7 @@ void main() {
     }
   });
 
-  testWidgets('the layer follows the store, and nothing rebuilds per frame or for a change but 不透明度', (
-    tester,
-  ) async {
+  testWidgets('the layer follows the store, and nothing rebuilds per frame or for a change but 不透明度', (tester) async {
     final rig = Rig()..fill();
     await rig.mount(tester);
     rig.play(0);
@@ -335,7 +346,9 @@ void main() {
         item('${'密集' * (1 + i % 5)}$i', 250 + i * every, mode: i % 9 == 4 ? 5 : (i % 9 == 7 ? 4 : 1)),
     ]);
 
-    Future<void> grow(WidgetTester tester, Rig rig, {
+    Future<void> grow(
+      WidgetTester tester,
+      Rig rig, {
       required double area,
       required double scale,
       required int every,
@@ -429,7 +442,11 @@ void main() {
         ..shareOf = shareOf;
       addTearDown(scene.dispose);
       final timeline = DanmakuTimeline()..add([for (var i = 0; i < 40; i++) item('顶部$i', 4500, mode: 5)]);
-      scene.step(5, timeline: timeline, options: DanmakuOptions(area: area, presentation: presentation));
+      scene.step(
+        5,
+        timeline: timeline,
+        options: DanmakuOptions(area: area, presentation: presentation),
+      );
       return [for (final shown in scene.visible) shown.rect]..sort((a, b) => a.top.compareTo(b.top));
     }
 
