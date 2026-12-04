@@ -760,8 +760,9 @@ final class _EngineHost {
         window: SessionFlatWindow(session),
       );
       session.onFatal = (error) {
-        if (identical(_sessions[token], session))
+        if (identical(_sessions[token], session)) {
           _boot.events.send(FatalReport(token: token, message: loggableError(error)));
+        }
       };
       _lastDelivered[token] = session.deliveredBytes;
       if (request.warm) {

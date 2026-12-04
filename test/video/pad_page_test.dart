@@ -863,8 +863,9 @@ void main() {
     () {
       Future<void> shot(WidgetTester tester, String name) async {
         final shots = Platform.environment['BILIFAST_SHOTS'];
-        if (shots != null)
+        if (shots != null) {
           await saveShot(tester, find.byKey(const ValueKey('screen')), '$shots/$name.png', pixelRatio: 2);
+        }
       }
 
       testWidgets('03: the columns, the player box and the 热门评论 header', (tester) async {
