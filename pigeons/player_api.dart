@@ -66,9 +66,10 @@ abstract class PlayerHostApi {
 
   /// Readies [url] at [atSeconds] behind the item playing, which plays on; when its playhead reaches [atSeconds] the
   /// player goes over to the new item without the picture or the sound stopping (`onHandedOver`), or says why it
-  /// can't (`onQueueDropped`), and the caller loads instead. Both events carry [queueId]. A load, unload or
-  /// [cancelQueue] before then drops it without a word; a seek in flight holds it until the seek lands.
-  void queue(int playerId, String url, Map<String, String> headers, double atSeconds, int queueId);
+  /// can't (`onQueueDropped`), and the caller loads instead. The new item starts at [rate]. Both events carry
+  /// [queueId]. A load, unload or [cancelQueue] before then drops it without a word; a seek in flight holds it until
+  /// the seek lands.
+  void queue(int playerId, String url, Map<String, String> headers, double atSeconds, double rate, int queueId);
 
   /// Drops the queued item, if any; true when it had already taken over, so the caller adopts it (its `onHandedOver`
   /// is sent or on its way).

@@ -36,7 +36,7 @@ final class UnsupportedPlayer implements BiliPlayer {
   Future<void> unload() async => _check();
 
   @override
-  Future<void> queue(PlayerSource source, {required double at, required int id}) async {
+  Future<void> queue(PlayerSource source, {required double at, required double rate, required int id}) async {
     _check();
     _events.add(QueueDropped(id, 'unsupported'));
   }

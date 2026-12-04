@@ -402,16 +402,17 @@ class PlayerHostApi {
 
   /// Readies [url] at [atSeconds] behind the item playing, which plays on; when its playhead reaches [atSeconds] the
   /// player goes over to the new item without the picture or the sound stopping (`onHandedOver`), or says why it
-  /// can't (`onQueueDropped`), and the caller loads instead. Both events carry [queueId]. A load, unload or
-  /// [cancelQueue] before then drops it without a word; a seek in flight holds it until the seek lands.
-  Future<void> queue(int playerId, String url, Map<String, String> headers, double atSeconds, int queueId) async {
+  /// can't (`onQueueDropped`), and the caller loads instead. The new item starts at [rate]. Both events carry
+  /// [queueId]. A load, unload or [cancelQueue] before then drops it without a word; a seek in flight holds it until
+  /// the seek lands.
+  Future<void> queue(int playerId, String url, Map<String, String> headers, double atSeconds, double rate, int queueId) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.bilifast.PlayerHostApi.queue$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
       binaryMessenger: pigeonVar_binaryMessenger,
     );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[playerId, url, headers, atSeconds, queueId]);
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[playerId, url, headers, atSeconds, rate, queueId]);
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
 
     _extractReplyValueOrThrow(

@@ -2294,7 +2294,8 @@ class PlaybackController extends ChangeNotifier {
     _cancelQueue('replaced');
     final queued = _Queued(id: ++_queueIds, epoch: _epoch, kind: kind, at: at, toFile: toFile, step: step);
     _queued = queued;
-    unawaited(player.queue(source, at: at, id: queued.id).catchError((Object error) {
+    final rate = toFile ? _wantedRate : min(_wantedRate, playlistMaxRate);
+    unawaited(player.queue(source, at: at, rate: rate, id: queued.id).catchError((Object error) {
       if (identical(_queued, queued)) _queueDropped(queued.id, '$error');
     }));
   }

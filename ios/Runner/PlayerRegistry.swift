@@ -251,8 +251,8 @@ final class NativePlayer {
   /// players never sound together.
   static let handOverSwapLate: CFTimeInterval = 0.01
 
-  func queue(url: URL, headers: [String: String], atSeconds: Double, id queueId: Int64) {
-    run(QueueRequest(url: url, headers: headers, seconds: atSeconds, id: queueId))
+  func queue(url: URL, headers: [String: String], atSeconds: Double, rate: Double, id queueId: Int64) {
+    run(QueueRequest(url: url, headers: headers, seconds: atSeconds, rate: Float(rate), id: queueId))
   }
 
   private func run(_ request: QueueRequest) {
@@ -370,8 +370,6 @@ final class NativePlayer {
   func setRate(_ rate: Double) {
     let value = Float(rate)
     player.defaultRate = value
-    // A start already scheduled at the old rate takes this one at the swap.
-    if let pending, !pending.tookOver { pending.next.defaultRate = value }
     if player.timeControlStatus == .playing {
       // Setting `rate` is a new play request: waiting to minimize stalls, AVPlayer holds the picture while it judges
       // the buffer at the new rate, a hitch on every hold to 2× and every release. Already playing, the data is there.
@@ -861,7 +859,8 @@ final class NativePlayer {
     queued.seekLanded = true
     let next = queued.next
     guard next.status == .readyToPlay, next.rate == 0 else { return }
-    next.preroll(atRate: player.rate > 0 ? player.rate : player.defaultRate) { [weak self, weak queued] finished in
+    let target = queued.request.rate > 0 ? queued.request.rate : (player.rate > 0 ? player.rate : player.defaultRate)
+    next.preroll(atRate: target) { [weak self, weak queued] finished in
       onMainActor { self?.queuedPrerolled(queued, finished: finished) }
     }
   }
@@ -932,12 +931,13 @@ final class NativePlayer {
   private func startNext(_ queued: PendingHandOver, at due: CFTimeInterval) {
     guard queued.prerolled else { return notReady(queued, by: "tick") }
     if host.pipBusy { return dropQueue("pip") }
-    let rate = player.rate
-    guard rate > 0 else { return dropQueue("paused") }
+    guard player.rate > 0 else { return dropQueue("paused") }
+    let rate = queued.request.rate > 0 ? queued.request.rate : player.rate
     guard due - CACurrentMediaTime() >= Self.handOverStartMin else { return dropQueue("late") }
     queued.scheduled = true
     queued.startHost = due
     queued.rate = rate
+    queued.next.defaultRate = rate
     stopObservingQueued(queued)
     queued.next.setRate(rate, time: queued.at, atHostTime: CMTime(seconds: due, preferredTimescale: 1_000_000_000))
     measure?.newFrom = due
@@ -1325,6 +1325,8 @@ private struct QueueRequest {
   let url: URL
   let headers: [String: String]
   let seconds: Double
+  /// What the new item plays at from the start, so no rate change follows the swap; 0 keeps the old item's.
+  let rate: Float
   let id: Int64
 }
 

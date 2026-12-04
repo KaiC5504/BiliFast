@@ -399,9 +399,10 @@ protocol PlayerHostApi {
   func unload(playerId: Int64) throws
   /// Readies [url] at [atSeconds] behind the item playing, which plays on; when its playhead reaches [atSeconds] the
   /// player goes over to the new item without the picture or the sound stopping (`onHandedOver`), or says why it
-  /// can't (`onQueueDropped`), and the caller loads instead. Both events carry [queueId]. A load, unload or
-  /// [cancelQueue] before then drops it without a word; a seek in flight holds it until the seek lands.
-  func queue(playerId: Int64, url: String, headers: [String: String], atSeconds: Double, queueId: Int64) throws
+  /// can't (`onQueueDropped`), and the caller loads instead. The new item starts at [rate]. Both events carry
+  /// [queueId]. A load, unload or [cancelQueue] before then drops it without a word; a seek in flight holds it until
+  /// the seek lands.
+  func queue(playerId: Int64, url: String, headers: [String: String], atSeconds: Double, rate: Double, queueId: Int64) throws
   /// Drops the queued item, if any; true when it had already taken over, so the caller adopts it (its `onHandedOver`
   /// is sent or on its way).
   func cancelQueue(playerId: Int64) throws -> Bool
@@ -507,8 +508,9 @@ class PlayerHostApiSetup {
     }
     /// Readies [url] at [atSeconds] behind the item playing, which plays on; when its playhead reaches [atSeconds] the
     /// player goes over to the new item without the picture or the sound stopping (`onHandedOver`), or says why it
-    /// can't (`onQueueDropped`), and the caller loads instead. Both events carry [queueId]. A load, unload or
-    /// [cancelQueue] before then drops it without a word; a seek in flight holds it until the seek lands.
+    /// can't (`onQueueDropped`), and the caller loads instead. The new item starts at [rate]. Both events carry
+    /// [queueId]. A load, unload or [cancelQueue] before then drops it without a word; a seek in flight holds it until
+    /// the seek lands.
     let queueChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.bilifast.PlayerHostApi.queue\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {
       queueChannel.setMessageHandler { message, reply in
@@ -517,9 +519,10 @@ class PlayerHostApiSetup {
         let urlArg = args[1] as! String
         let headersArg = args[2] as! [String: String]
         let atSecondsArg = args[3] as! Double
-        let queueIdArg = args[4] as! Int64
+        let rateArg = args[4] as! Double
+        let queueIdArg = args[5] as! Int64
         do {
-          try api.queue(playerId: playerIdArg, url: urlArg, headers: headersArg, atSeconds: atSecondsArg, queueId: queueIdArg)
+          try api.queue(playerId: playerIdArg, url: urlArg, headers: headersArg, atSeconds: atSecondsArg, rate: rateArg, queueId: queueIdArg)
           reply(wrapResult(nil))
         } catch {
           reply(wrapError(error))

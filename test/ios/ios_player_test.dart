@@ -71,7 +71,7 @@ void main() {
       expect(player.capabilities.handOver, isTrue);
     });
 
-    test('queue passes the URL, headers and second; cancelQueue goes to the same player', () async {
+    test('queue passes the URL, headers, second and rate; cancelQueue goes to the same player', () async {
       await player.queue(
         PlayerSource(
           master: Uri.parse('http://127.0.0.1:8080/tok/fast.mp4'),
@@ -80,15 +80,16 @@ void main() {
           holdFrame: true,
         ),
         at: 42.5,
+        rate: 3,
         id: 3,
       );
       expect(await player.cancelQueue(), isFalse);
-      expect(host.calls.skip(1), ['queue 7 http://127.0.0.1:8080/tok/fast.mp4 42.5 #3', 'cancel queue 7']);
+      expect(host.calls.skip(1), ['queue 7 http://127.0.0.1:8080/tok/fast.mp4 42.5 3.0x #3', 'cancel queue 7']);
       expect(host.headers, {'User-Agent': 'Safari'});
     });
 
     test('cancelQueue answers true when the queued item had already taken over', () async {
-      await player.queue(PlayerSource(master: Uri.parse('http://127.0.0.1:8080/tok/fast.mp4')), at: 10, id: 4);
+      await player.queue(PlayerSource(master: Uri.parse('http://127.0.0.1:8080/tok/fast.mp4')), at: 10, rate: 3, id: 4);
       host.cancelAdopts = true;
       expect(await player.cancelQueue(), isTrue);
       expect(host.calls.last, 'cancel queue 7');

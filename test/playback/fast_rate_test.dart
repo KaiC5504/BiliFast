@@ -56,8 +56,8 @@ final class GatedPlayer implements BiliPlayer {
   Future<void> unload() => inner.unload();
 
   @override
-  Future<void> queue(PlayerSource source, {required double at, required int id}) =>
-      inner.queue(source, at: at, id: id);
+  Future<void> queue(PlayerSource source, {required double at, required double rate, required int id}) =>
+      inner.queue(source, at: at, rate: rate, id: id);
 
   @override
   Future<bool> cancelQueue() => inner.cancelQueue();

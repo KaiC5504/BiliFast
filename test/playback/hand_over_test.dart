@@ -139,6 +139,7 @@ void main() {
       await settle();
       expect(player.calls, ['rate 2.0', queueFile('tok1', 44)], reason: '2 s of video: 1 s at 2.0');
       expect(player.queued!.source.master, FakeEngine.fastOf('tok1'));
+      expect(player.queued!.rate, 3.0, reason: 'the file starts at its own rate');
       expect(player.sources, hasLength(1), reason: 'nothing loaded');
       expect(controller.playerRate, 2.0, reason: 'the playlists stay the controller\'s until the hand-over');
 
@@ -158,6 +159,7 @@ void main() {
       await controller.setRate(1.0);
       await settle();
       expect(player.calls, ['rate 1.0', queueMaster('tok1', 45.25)], reason: 'the file plays on at 1.0 meanwhile');
+      expect(player.queued!.rate, 1.0);
       handOver(45.25);
       expect(player.calls.last, 'rate 1.0');
       expect(controller.playerRate, 1.0);

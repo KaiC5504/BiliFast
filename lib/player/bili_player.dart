@@ -240,8 +240,9 @@ abstract interface class BiliPlayer {
   /// or emits [QueueDropped] when it can't (the caller then [load]s); both carry [id], so an answer for an older queue
   /// is told apart. [load], [unload] and [cancelQueue] drop a queued item without an event; a [seek] in flight holds
   /// it until the seek lands. Where [PlayerCapabilities.handOver] is false it emits `QueueDropped(id, 'unsupported')`.
-  /// [PlayerSource.startSeconds] and [PlayerSource.holdFrame] are not used.
-  Future<void> queue(PlayerSource source, {required double at, required int id});
+  /// The new item starts at [rate], so no rate change follows the hand-over. [PlayerSource.startSeconds] and
+  /// [PlayerSource.holdFrame] are not used.
+  Future<void> queue(PlayerSource source, {required double at, required double rate, required int id});
 
   /// Drops the queued item; true when it had already taken over (its [HandedOver] sent or on its way), so the caller
   /// adopts it rather than going on as if the old item played.
