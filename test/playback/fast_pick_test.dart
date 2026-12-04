@@ -339,6 +339,20 @@ void main() {
   });
 
   group('no switch under the small window or with the app away', () {
+    test('the file failing under the small window loads the playlists at once: nothing else would', () async {
+      final controller = await playingAt();
+      await controller.setRate(3.0);
+      await settle();
+      handOver(44);
+      expect(controller.playerRate, 3.0);
+      pip(true);
+      player.sources.clear();
+      player.emit(const PlayerFailed('网络连接失败', domain: 'NSURLErrorDomain', code: -1005));
+      await settle();
+      expect(player.sources, hasLength(1));
+      expect(controller.playerRate, 2.0);
+    });
+
     test('a rate switch the player drops for the small window waits for it to close: no held load', () async {
       final controller = await playingAt();
       await controller.setRate(3.0);

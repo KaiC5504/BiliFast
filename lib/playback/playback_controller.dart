@@ -2484,9 +2484,10 @@ class PlaybackController extends ChangeNotifier {
   /// reload, not a new start, so nothing is prepared, the play state is kept, the frame on screen is held until the
   /// new item draws, and the first frame isn't timed again (nor at all when the switch comes before it: that time would
   /// cover two loads and the file's index).
-  Future<void> _switchItem({bool held = false}) async {
+  Future<void> _switchItem({bool held = false, bool failed = false}) async {
     final source = _source;
-    if (source == null || _token == null || _loadEpoch != _epoch || _switchHold != null) return;
+    // A failed item has no picture to blink, and nothing would load it again once the hold ends.
+    if (source == null || _token == null || _loadEpoch != _epoch || (_switchHold != null && !failed)) return;
     if (!held) {
       if (_queued != null) return;
       if (_canQueue) return _queueSwitch(source);
@@ -3115,7 +3116,7 @@ class PlaybackController extends ChangeNotifier {
       _fellBackFast('player');
       // Out of the failure's own event first: a player that reports synchronously would fire the load's inside it.
       await Future<void>.value();
-      if (current == _epoch) await _switchItem(held: true);
+      if (current == _epoch) await _switchItem(held: true, failed: true);
       return;
     }
     if (_local != null) {
