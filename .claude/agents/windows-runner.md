@@ -25,4 +25,4 @@ do not read that file again.
 
 Every control and state the brief lists, operated and confirmed from a fresh `read` or `screenshot`, as a table:
 control | worked | evidence. A control that fails is a finding with what you saw; one ghosthand could not reach is
-listed with why. Add the idle CPU you measured. Under 500 words.
+listed with why. Add the idle CPU you measured. The table is the report: no account of the run beyond it.

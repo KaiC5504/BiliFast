@@ -25,16 +25,23 @@ Run only the tests you need: `python scripts/low.py fvm flutter test --concurren
 
 ## Report
 
-In the review format of `AGENTS.md`, within the brief's word cap (500 words when it names none):
+In the review format of `AGENTS.md`, so it can be posted as it is. Give every verified finding in full; say nothing
+about how you looked beyond the two lists at the end. The lead reads every checker's report in one context.
 
-```
+```markdown
 ## Review
-Verdict: <pass | pass with fixes | fail>
-Reviewed: <the range and the aspect>
-Findings:
-- [blocker|should-fix|nit] file:line: what is wrong
-  Goes wrong when: <the concrete case>
-  Fix: <the change>
-Checked, no problem found: <list>
-Not checked: <list, with why>
+
+**Verdict:** merge | merge after fixes | don't merge
+**Reviewed:** <the range and the aspect>
+
+### Findings
+1. **[blocker | should-fix | nit] One line saying what is wrong** (`path/file.dart:123`)
+   - Goes wrong when: <the concrete case>
+   - Fix: <the change>
+
+### Checked, no problem found
+- <what was read or run, and for what>
+
+### Not checked
+- <what, with why>
 ```

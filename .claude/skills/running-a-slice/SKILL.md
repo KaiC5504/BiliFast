@@ -19,7 +19,8 @@ touch) skips the plan screen, the worktrees and the rounds. It keeps every check
    a time; a change of a few lines the lead makes itself. A widget test per behaviour.
 3. Press every control it touched on Windows (step 5's Windows run), or say why Windows can't reach it.
 4. One fresh, read-only review agent on the diff after it lands locally; fix what it verifies.
-5. `python scripts/gate.py`, then push, the release-notes line, and CLAUDE.md's Next entry (step 7.2).
+5. `python scripts/gate.py`, then push, the release-notes line, and its entry in `local/notes/held-unreleased.md`
+   (step 7.2).
 6. His phone (`mac.py phone`) when the change needs the device or the account; otherwise it rides the next build.
 
 When it turns out to need a second builder or a shared piece, stop and plan it as a slice.
@@ -138,7 +139,7 @@ the agent branch's name into public history); don't wait for all of them. Apply 
 
 All in ONE message, background, as `subagent_type: "slice-checker"` (`.claude/agents/slice-checker.md`: it reports
 verified findings only, in `AGENTS.md`'s review format, and leaves the tree as it found it). Each prompt gives the
-diff range, the area, what to look for and a word cap. Leave out a checker with nothing to check in this slice, but
+diff range, the area and what to look for. Leave out a checker with nothing to check in this slice, but
 never thin the round to save usage: the checks are where the quality comes from.
 
 - Code review: the player and lifecycle side.
@@ -182,7 +183,7 @@ Fix small findings directly.
 
 1. A dev build on KaiC's phone, when he's on the Mac's Wi-Fi: `python scripts/mac.py phone` (about 3 minutes,
    his login kept), then his numbered steps. If his phone can't be reached, stop and tell him.
-2. Update the layout section for any new folders. Remove the slice's worktrees and branches (step 6 below). Add the
+2. Add any new folder to `local/notes/layout.md`. Remove the slice's worktrees and branches (step 6 below). Add the
    slice's user-facing line(s) to `docs/release-notes.md` (short native Chinese, what a user notices; nothing for a
    change no user sees) in the same commit: the file always lists everything on main since the last shipped build,
    so it builds up across held slices and is ready when KaiC says ship (2026-11-19). Writing it releases nothing.
@@ -190,9 +191,9 @@ Fix small findings directly.
    or contributed, one blank line and a single last line `感谢 @name 的反馈（#5 #7）和 @name 的贡献（#15）`, which shows on
    the release page only. A slice that answers an issue or lands someone's pull request adds them to that line in
    this commit. `scripts/testflight.py`'s `notes_problems` holds the rules; the gate checks the file against them.
-   Held (the default): list the slice under CLAUDE.md's Next as on main, not released, push main, report and stop
-   here. The rest of this section runs only when KaiC says ship; the CLAUDE.md status entry is written then, covering
-   every held slice, and `docs/release-notes.md` is only read over and trimmed: against its format, and against what
+   Held (the default): add the slice's entry to `local/notes/held-unreleased.md` as on main, not released, push
+   main, report and stop here. The rest of this section runs only when KaiC says ship; the build's entry in
+   `local/notes/status.md` is written then, covering every held slice (CLAUDE.md's Status names the new build), and `docs/release-notes.md` is only read over and trimmed: against its format, and against what
    main holds since the last release (a line per thing a user notices, nobody missing from the 感谢 line); show KaiC
    the final text before starting the release.
    By pull request instead: run `python scripts/gate.py` on the branch first (ours is always checked locally
@@ -202,7 +203,8 @@ Fix small findings directly.
    reader catches what the builders and their checkers took for granted. It reports in `AGENTS.md`'s review format;
    fix what it verifies on the branch, and put its result, with each finding's answer, in the description's
    Self-review section. If the check on GitHub fails, read its log once and fix it; ask KaiC to turn Auto-fix on
-   rather than polling. List the slice under Next as in a pull request, not merged, and stop: KaiC merges it, or
+   rather than polling. Record the slice in `local/notes/held-unreleased.md` as in a pull request, not merged, and
+   stop: KaiC merges it, or
    says to (then as CLAUDE.md's Shipping section has it: the gate on the merged tree first). Never leave it open
    long enough to drift from main (merge main into it when another pull request lands first).
 3. Run `python scripts/gate.py` on the committed tree.

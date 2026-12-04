@@ -44,7 +44,8 @@ Ask the code map before opening a large file or grepping for callers:
 
 Committed on your branch, `fvm flutter analyze` clean, format clean, a test per behaviour, your tests green.
 
-## Report (under 600 words)
+## Report
 
 Branch and commits; the change for each item of the brief; the tests you added and ran; what is not done; what you need
-outside your files; every Swift change, listed exactly.
+outside your files; every Swift change, listed exactly. The lead reads every builder's report in one context: say each
+thing once, and leave out how you got there.
