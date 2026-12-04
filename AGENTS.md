@@ -44,8 +44,9 @@ Before opening a pull request: analyze is clean, the tests pass, the code is for
 - Text styles read `BiliFonts.family` where they are built, never in a `const`.
 - UI text is Simplified Chinese in the official app's wording. Layout and behaviour follow the official Bilibili
   iPhone app.
-- Loading shows `LoadingTv`, not a spinner. Pull to refresh is `ReleaseRefreshControl`. Panels, sheets and dialogs
-  are overlays in the page's `Stack`, not routes.
+- A page or list that is loading shows `LoadingTv`; the small system spinner is only for loading more under a list
+  and inside a button. Pull to refresh is `ReleaseRefreshControl`. Panels, sheets and dialogs are overlays in the
+  page's `Stack`, not routes.
 - A control wrapped in `Semantics(excludeSemantics: true)` carries its own `onTap` on the `Semantics`.
 - Comments say why, and only where the code can't. No narration, no section banners.
 - Each behaviour has a test. Tests never touch the network: use the fakes (`Fake*Api`, `FakePlayer`, ...).
