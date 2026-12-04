@@ -521,8 +521,8 @@ Future<void> _engineMain(_Boot boot) async {
 
 typedef _FastInput = ({PlaybackMode mode, PreparedPlayback prepared, FlatReader reader, FlatWindow? window});
 
-/// A [PlaybackEngine.warmFast] running: the files it reads, by path and stream id, the playback it reads through
-/// (none on headers of its own), and why it was stopped, for the log.
+/// A [PlaybackEngine.warmFast] running: the files it reads, by path and stream id, the playback it reads through or
+/// whose build it waits on (none on headers of its own), and why it was stopped, for the log.
 final class _FastWarm {
   _FastWarm(this.cancel, this.streams, this.through);
 
@@ -969,11 +969,18 @@ final class _EngineHost {
 
   /// [PlaybackEngine.warmFast]: through a playback of the same files when there is one, its heads read as the build
   /// reads them, behind the playback's own reads and ahead of its prefetch; else from headers of its own, on a warm
-  /// session with a connection for each head read at once or the 直连 transport, let go once done.
+  /// session with a connection for each head read at once or the 直连 transport, let go once done. Beside a build of
+  /// any of its files, it reads nothing ([_warmBeside]).
   Future<void> _warmFast(PlaybackRequest request) async {
     _warming?.stop('replaced');
     final choice = request.choice;
     final streams = {_streamOf(choice.video), _streamOf(choice.audio)};
+    for (final token in _fastBuilds.keys) {
+      if ((_fastInputs[token], _fast[token]) case (final input?, final build?)
+          when _readsAny(streams, input.prepared)) {
+        return _warmBeside(token, input, build, streams);
+      }
+    }
     final playing = _fastInputs.entries
         .where(
           (entry) =>
@@ -1094,6 +1101,40 @@ final class _EngineHost {
       if (identical(_warming, warming)) _warming = null;
       cancel.dispose();
     }
+  }
+
+  /// [token]'s build fetches the heads already: a warm reading beside it would fetch again each one the build hasn't
+  /// kept yet, on the build's own connections. It waits for the build instead, and ends as kept whatever the build's
+  /// end, since a failure is the build's to log and a later ask builds again. A build its playback's release dropped
+  /// drops the warm as released, as a warm through that playback is, so the app asks again for the heads left.
+  Future<void> _warmBeside(String token, _FastInput input, Future<Uri> build, Set<(String, int)> streams) async {
+    final warming = _warming = _FastWarm(CancelToken(_root), streams, token);
+    final cancel = warming.cancel;
+    final started = MonotonicClock.system.nowMs();
+    double ms() => (MonotonicClock.system.nowMs() - started).roundToDouble();
+    try {
+      await cancel.guard(build);
+    } catch (error) {
+      if (!cancel.isCancelled && error == const RipperError(RipperErrorKind.closed)) warming.stop('released');
+    } finally {
+      if (identical(_warming, warming)) _warming = null;
+      cancel.dispose();
+    }
+    if (cancel.isCancelled) {
+      Logger.shared.debug(LogCategory.engine, 'fast warm dropped', {
+        'mode': input.mode.name,
+        'through': 'build',
+        'reason': warming.stoppedFor ?? 'closed',
+        'ms': ms(),
+      });
+      throw const RipperError(RipperErrorKind.closed);
+    }
+    Logger.shared.info(LogCategory.engine, 'fast warm', {
+      'mode': input.mode.name,
+      'through': 'build',
+      'segments': input.prepared.video.segments.length + input.prepared.audio.segments.length,
+      'ms': ms(),
+    });
   }
 
   /// 直连 and 离线缓存 prime nothing.

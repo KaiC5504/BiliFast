@@ -1110,6 +1110,132 @@ void main() {
         expect(dropped.f['kept'], isA<LogInt>(), reason: 'it was reading heads');
       });
 
+      test('beside a build of the same files it reads nothing, and ends with the build', () async {
+        final source = await fast.prepare(request(PlaybackMode.btr));
+        final gate = first.hold = second.hold = Completer<void>();
+        addTearDown(() {
+          if (!gate.isCompleted) gate.complete();
+        });
+        int reading() => first.mediaRequests + second.mediaRequests;
+        final building = fast.prepareFast(source.token);
+        expect(await _eventually(() => reading() > 0), isTrue);
+        var warmed = false;
+        final warming = fast.warmFast(request(PlaybackMode.btr)).then((_) => warmed = true);
+        // Commands are handled in order, so the warm has started once this answer is in.
+        expect(await fast.ensureServing(), isFalse);
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+        expect(warmed, isFalse, reason: 'it ends with the build');
+        first.hold = second.hold = null;
+        gate.complete();
+        final address = await building;
+        await warming;
+        expect(reading(), 2 * _segments, reason: 'each head read once, by the build');
+        expect(await _eventually(() => named('fast index').isNotEmpty && named('fast warm').isNotEmpty), isTrue);
+        final index = single('fast index');
+        expect(index.f['fetched'], const LogInt(2 * _segments));
+        expect(index.f['reused'], const LogInt(0));
+        final warm = single('fast warm');
+        expect(warm.f['mode'], const LogString('btr'));
+        expect(warm.f['through'], const LogString('build'));
+        expect(named('fast warm start'), isEmpty);
+        expect((await _get(address)).body, flat());
+        expectNoAddress(log.events.where((event) => event.msg.startsWith('fast')));
+      });
+
+      test('after a build of the same files it finds every head kept and reads nothing', () async {
+        final source = await fast.prepare(request(PlaybackMode.btr));
+        await fast.prepareFast(source.token);
+        int reading() => first.mediaRequests + second.mediaRequests;
+        final heads = reading();
+        await fast.warmFast(request(PlaybackMode.btr));
+        expect(reading(), heads);
+        expect(await _eventually(() => named('fast warm').isNotEmpty), isTrue);
+        final warm = single('fast warm');
+        expect(warm.f['through'], const LogString('playback'));
+        expect(warm.f['reused'], const LogInt(2 * _segments));
+        expect(warm.f['fetched'], const LogInt(0));
+        expect(warm.f['headBytes'], const LogInt(0));
+      });
+
+      test('a build that fails ends the warm waiting on it as kept: the failure is the build\'s to log', () async {
+        final source = await fast.prepare(request(PlaybackMode.btr));
+        final gate = first.hold = second.hold = Completer<void>();
+        addTearDown(() {
+          if (!gate.isCompleted) gate.complete();
+        });
+        first.refuseMedia = second.refuseMedia = true;
+        final building = expectLater(fast.prepareFast(source.token), throwsKind(PlaybackErrorKind.noSource));
+        expect(await _eventually(() => first.mediaRequests + second.mediaRequests > 0), isTrue);
+        final warming = fast.warmFast(request(PlaybackMode.btr));
+        expect(await fast.ensureServing(), isFalse);
+        first.hold = second.hold = null;
+        gate.complete();
+        await building;
+        await warming;
+        expect(await _eventually(() => named('fast warm').isNotEmpty), isTrue);
+        expect(single('fast warm').f['through'], const LogString('build'));
+        expect(named('fast warm failed'), isEmpty);
+        expect(named('fast index failed'), hasLength(1));
+      });
+
+      test('waiting on a build, a newer warm replaces it and cancelWarmFast stops it; the build goes on', () async {
+        await fast.dispose();
+        fast = await start(debugLogs: true);
+        final source = await fast.prepare(request(PlaybackMode.btr));
+        final gate = first.hold = second.hold = Completer<void>();
+        addTearDown(() {
+          if (!gate.isCompleted) gate.complete();
+        });
+        int reading() => first.mediaRequests + second.mediaRequests;
+        final building = fast.prepareFast(source.token);
+        expect(await _eventually(() => reading() > 0), isTrue);
+        const closed = RipperError(RipperErrorKind.closed);
+        final replaced = expectLater(fast.warmFast(request(PlaybackMode.btr)), throwsA(closed));
+        final cancelled = expectLater(fast.warmFast(request(PlaybackMode.btr)), throwsA(closed));
+        await replaced;
+        fast.cancelWarmFast();
+        await cancelled;
+        first.hold = second.hold = null;
+        gate.complete();
+        final address = await building;
+        expect(reading(), 2 * _segments);
+        expect((await _get(address)).body, flat());
+        expect(await _eventually(() => named('fast warm dropped').length == 2), isTrue);
+        expect(named('fast warm dropped').map((event) => event.f['reason']), const [
+          LogString('replaced'),
+          LogString('cancelled'),
+        ]);
+        expect(named('fast warm dropped').map((event) => event.f['through']), everyElement(const LogString('build')));
+        expect(named('fast warm'), isEmpty);
+      });
+
+      for (final mode in [PlaybackMode.btr, PlaybackMode.direct]) {
+        test('${mode.name}: the release of the playback whose build it waits on drops it as released', () async {
+          await fast.dispose();
+          fast = await start(debugLogs: true);
+          final source = await fast.prepare(request(mode));
+          final gate = first.hold = second.hold = Completer<void>();
+          addTearDown(() {
+            if (!gate.isCompleted) gate.complete();
+          });
+          const closed = RipperError(RipperErrorKind.closed);
+          final building = expectLater(fast.prepareFast(source.token), throwsA(closed));
+          expect(await _eventually(() => first.mediaRequests + second.mediaRequests > 0), isTrue);
+          final warming = expectLater(fast.warmFast(request(mode)), throwsA(closed));
+          expect(await fast.ensureServing(), isFalse);
+          await fast.release(source.token);
+          await building;
+          await warming;
+          first.hold = second.hold = null;
+          gate.complete();
+          expect(await _eventually(() => named('fast warm dropped').isNotEmpty), isTrue);
+          final dropped = single('fast warm dropped');
+          expect(dropped.f['reason'], const LogString('released'));
+          expect(dropped.f['through'], const LogString('build'));
+          expect(dropped.f['mode'], LogString(mode.name));
+        });
+      }
+
       test('the release of the playback it reads through drops it as released', () async {
         await fast.dispose();
         fast = await start(debugLogs: true);
