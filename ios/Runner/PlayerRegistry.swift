@@ -270,6 +270,9 @@ final class NativePlayer {
   /// The tick whose frame is due this close to the second swaps the layers and stops the old player. Without that tick
   /// (gone to the background just then) a timer swaps as early: a few milliseconds' hole beats both players sounding.
   static let handOverSwapSlack: CFTimeInterval = 0.004
+  /// A prerolled playlist standing this close to the second starts from where it stands (`startNext`): half a 60 fps
+  /// frame.
+  static let handOverStoodSlack = 0.008
 
   func queue(url: URL, headers: [String: String], atSeconds: Double, rate: Double, id queueId: Int64) {
     run(QueueRequest(url: url, headers: headers, seconds: atSeconds, rate: Float(rate), id: queueId))
@@ -416,7 +419,8 @@ final class NativePlayer {
       if player.rate != value {
         let from = Double(player.rate)
         let by = changeRatePlaying(to: value)
-        probeFrames("rate", rate: rate, fields: ["by": by, "from": from])
+        let kind = item.map { Self.mediaKind(of: $0).rawValue } ?? "none"
+        probeFrames("rate", rate: rate, fields: ["by": by, "from": from, "kind": kind])
       }
     } else if player.rate > 0 {
       player.rate = value
@@ -427,9 +431,11 @@ final class NativePlayer {
   /// Setting `rate` is a new play request: waiting to minimize stalls, AVPlayer holds the picture while it judges the
   /// buffer at the new rate, a hitch on every hold to 2× and every release. playImmediately(atRate:) skips the judging
   /// but still anchors the current second at a host time a little ahead, and the clock stands until then: about 33 ms
-  /// on every change (frame probe, phone). Anchored at the host time of the call, it runs on from where it is.
+  /// on every change (frame probe, phone). Anchored at the host time of the call, it runs on from where it is: on the
+  /// 3× file only, smooth there every time. On a 4K playlist the anchored clock stood about 1.25 s (phone).
   private func changeRatePlaying(to value: Float) -> String {
-    guard let item, player.currentItem === item, anchorsRate(of: item, to: value) else {
+    guard let item, player.currentItem === item, Self.mediaKind(of: item) == .file,
+          anchorsRate(of: item, to: value) else {
       player.playImmediately(atRate: value)
       return "immediate"
     }
@@ -452,6 +458,20 @@ final class NativePlayer {
       return false
     }
     return (high <= 2 || item.canPlayFastForward) && (low >= 1 || item.canPlaySlowForward)
+  }
+
+  /// The engine's two kinds of address: its playlists end in .m3u8, its 3× file in .mp4.
+  private enum MediaKind: String {
+    case playlist, file, other
+  }
+
+  private static func mediaKind(of item: AVPlayerItem) -> MediaKind {
+    guard let url = (item.asset as? AVURLAsset)?.url else { return .other }
+    switch url.pathExtension.lowercased() {
+    case "m3u8": return .playlist
+    case "mp4": return .file
+    default: return .other
+    }
   }
 
   func setMuted(_ muted: Bool) {
@@ -1076,7 +1096,15 @@ final class NativePlayer {
     queued.next.defaultRate = rate
     stopObservingQueued(queued)
     measure?.noteStart(rate: rate, due: due)
-    queued.next.setRate(rate, time: queued.at, atHostTime: CMTime(seconds: due, preferredTimescale: 1_000_000_000))
+    // A valid item time is a seek to it with zero tolerance, even to where the item already stands. With one, a
+    // playlist's first frames came 40–90 ms late though primed and its clock exact (phone), a file's within a tick.
+    // The precise seek and the preroll already stand a playlist at the second, so it starts from where it is.
+    let stood = queued.item.currentTime().seconds
+    let fromCurrent = Self.mediaKind(of: queued.item) == .playlist
+      && abs(stood - queued.seconds) < Self.handOverStoodSlack
+    measure?.startTime = fromCurrent ? "current" : "second"
+    queued.next.setRate(rate, time: fromCurrent ? CMTime.invalid : queued.at,
+                        atHostTime: CMTime(seconds: due, preferredTimescale: 1_000_000_000))
     measure?.setMs = Self.startMs(of: queued.item, at: CACurrentMediaTime(), seconds: queued.seconds)
     measure?.newFrom = due
     measure?.deadline = due + Self.handOverWait
@@ -1264,6 +1292,9 @@ final class NativePlayer {
     let shownAt = link.targetTimestamp
     if let queued = pending { stepHandOver(queued, shownAt: shownAt) }
     if var watched = measure, watched.measured == nil {
+      if watched.movingAt == nil, watched.calledAt != nil, Self.moving(watched.newItem) {
+        watched.movingAt = CACurrentMediaTime()
+      }
       let newDue = shownAt >= watched.newFrom - (link.targetTimestamp - link.timestamp) / 2
       if !newDue {
         // From the second on, the old layer is covered: its frames are no longer what is seen.
@@ -1328,6 +1359,11 @@ final class NativePlayer {
     if let loaded = watched.loadedMs { fields["loadedMs"] = loaded.rounded() }
     if let ahead = watched.aheadMs { fields["aheadMs"] = Self.tenth(ahead) }
     if let set = watched.setMs { fields["setMs"] = Self.tenth(set) }
+    fields["kind"] = watched.kind
+    if let time = watched.startTime { fields["startTime"] = time }
+    if let moving = watched.movingAt, watched.newFrom.isFinite {
+      fields["movingMs"] = Self.tenth((moving - watched.newFrom) * 1000)
+    }
     // Frames decoded for the new clock but late for it are dropped; none dropped and none shown were never decoded.
     if let dropped = Self.playedTotals(watched.newItem)?.dropped { fields["newDroppedFrames"] = dropped }
     log("hand over", fields)
@@ -1551,6 +1587,11 @@ final class NativePlayer {
     var loadedMs: Double?
     var aheadMs: Double?
     var setMs: Double?
+    /// Whether the start passed the second as its item time or the item's current one, and the first tick that saw
+    /// the new item's clock run: a clock set late shows there even when its anchor, read afterwards, is exact.
+    var startTime: String?
+    var movingAt: CFTimeInterval?
+    let kind: String
 
     @MainActor
     init(_ queued: PendingHandOver) {
@@ -1561,6 +1602,7 @@ final class NativePlayer {
       oldOutput = PlayerHostView.videoOutput(of: queued.from)
       newItem = queued.item
       newOutput = PlayerHostView.videoOutput(of: queued.item)
+      kind = NativePlayer.mediaKind(of: queued.item).rawValue
       transfer = queued.transfer
       oldTransfer = queued.oldTransfer
     }
