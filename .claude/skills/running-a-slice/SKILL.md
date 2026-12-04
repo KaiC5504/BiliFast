@@ -1,6 +1,6 @@
 ---
 name: running-a-slice
-description: Use when starting a BiliFast slice from docs/flutter-move-spec.md section 6, when KaiC says "start slice N" or approves a slice plan, or before any milestone-sized feature work in BiliFast.
+description: Use before any feature-sized work in BiliFast, when KaiC says to start a slice or approves a slice plan, and for a smaller change to see how it is built, checked and landed.
 ---
 
 # Running a slice
@@ -9,13 +9,27 @@ KaiC's words: efficiency and speed. Every build and every check is done by paral
 shared pieces, merges and ships. Building a slice alone in the main session is the failure this skill prevents
 (slice 3 was built solo and had to be redone this way).
 
+## Smaller than a slice
+
+A fix or a small feature that one agent can build (a few files, no shared piece, nothing two builders would both
+touch) skips the plan screen, the worktrees and the rounds. It keeps every check:
+
+1. Say in a line what will change, and ask only what is truly KaiC's (a product choice, a missing screenshot).
+2. One builder with an exact brief (the files, the behaviour, the tests), working in the main checkout, one writer at
+   a time; a change of a few lines the lead makes itself. A widget test per behaviour.
+3. Press every control it touched on Windows (step 5's Windows run), or say why Windows can't reach it.
+4. One fresh, read-only review agent on the diff after it lands locally; fix what it verifies.
+5. `python scripts/gate.py`, then push, the release-notes line, and CLAUDE.md's Next entry (step 7.2).
+6. His phone (`mac.py phone`) when the change needs the device or the account; otherwise it rides the next build.
+
+When it turns out to need a second builder or a shared piece, stop and plan it as a slice.
+
 ## 1. Plan: KaiC's only stop
 
-Read the spec's section 0 and the slice's entry, `docs/reference/app-inventory.md` for the Swift paths (open the
-Swift only where the plan needs a detail), PiliPlus through `docs/reference/piliplus-map.md` where the spec says it
-helps (GPL: read only), the slice's items in `D:\Repos\Apps\BiliNative\docs\m2-phone-checklist.md`, and for
-anything on screen the official app's screenshots in `local/official-app-reference/iphone/` (iPhone 17 Pro Max at 3×: 440×956
-pt portrait, 956×440 landscape). KaiC wants the layout identical to them, and they are the only source of layout:
+Read CLAUDE.md's Next and Rules that bite, the record of any shipped feature the slice touches, the spec or issue
+the slice comes from, PiliPlus through `docs/reference/piliplus-map.md` for the APIs and behaviour (GPL: read
+only), and for anything on screen the official app's screenshots in `local/official-app-reference/iphone/` (iPhone
+17 Pro Max at 3×: 440×956 pt portrait, 956×440 landscape). KaiC wants the layout identical to them, and they are the only source of layout:
 PiliPlus gives APIs, behaviour and assets, never layout. `local/` is
 gitignored: never copy, commit or embed them. For every icon or picture the slice draws, look in the official APK
 first (`uv run tools/apk_asset.py find <words>`, CLAUDE.md's Art rule), then PiliPlus's assets, before planning to
@@ -94,7 +108,7 @@ Analyze and tests green. Every brief names this commit.
 ## 3. Build round
 
 All builders in ONE message: `isolation: "worktree"`, background, one agent per independent piece (as many as there
-are pieces). Each brief contains, in order:
+are pieces), on `model: "opus"` when the brief says exactly what to build. Each brief contains, in order:
 
 1. First command: `git log --oneline -1`; if it isn't the contracts commit, `git merge --ff-only <id>`. Worktrees
    start on an old commit. Then `fvm flutter pub get --offline`: a worktree has no `.dart_tool`, and without it
@@ -108,8 +122,10 @@ are pieces). Each brief contains, in order:
    `theme.dart`, name the exact spot to insert.
 5. Format what it wrote with `fvm dart format` on its own files (120 columns, set in `analysis_options.yaml`); the
    gate fails on unformatted code.
-6. **Done:** committed on the branch, analyze clean, the whole suite green, a test per behaviour, `swiftc -parse` for
-   Swift.
+6. **Done:** committed on the branch with a `<type>: <what changes>` subject, analyze clean, a test per behaviour,
+   and its own tests green: only the test files it wrote or that cover its files, through
+   `python scripts/low.py fvm flutter test --concurrency=4 <paths>`, never the whole suite (several agents running
+   it at once swamp the PC; the lead runs it once per merge). `swiftc -parse` for Swift.
 7. **Report** under 600 words: branch, commits, the change per item, tests, what's not done, needs outside its files,
    every Swift change listed exactly.
 
@@ -138,7 +154,7 @@ slice.
   `saveShot`. A verdict per screen: PASS when the layout matches (positions, sizes, icons, colours,
   fonts, text; the video frame itself differs), FAIL with every difference listed.
 - Swift review of every Swift change (only when Swift changed).
-- The Mac mini (KaiC's own Apple machine, `ssh mac`; CLAUDE.md "How to test"): `python scripts/mac.py sim` builds the
+- The Mac (CLAUDE.md "How to test"): `python scripts/mac.py sim` builds the
   committed HEAD for the iOS simulator with the real SF and PingFang, fake account and muted, launches it and saves a
   screenshot. Use it on every slice: it compiles the real Swift (the PC only parses it) and catches what Windows and
   the stand-in fonts can't. It can't be touched, so anything behind a tap waits for the phone. A Mac that runs no
@@ -181,12 +197,16 @@ Fix small findings directly.
    every held slice, and `docs/release-notes.md` is only read over and trimmed: against its format, and against what
    main holds since the last release (a line per thing a user notices, nobody missing from the 感谢 line); show KaiC
    the final text before starting the release.
-   By pull request instead: push the branch and open the pull request against main (what changed, the phone steps,
-   `Fixes #n` for each issue it answers), then run one review agent that is given only the pull request's diff and
-   CLAUDE.md, none of the slice's own reasoning: a fresh reader catches what the builders and their checkers took
-   for granted. Fix what it verifies on the branch. List the slice under Next as in a pull request, not merged, and
-   stop: KaiC merges it. Never merge it yourself, and never leave it open long enough to drift from main (merge
-   main into it when another pull request lands first).
+   By pull request instead: run `python scripts/gate.py` on the branch first (ours is always checked locally
+   before it is pushed; GitHub's check is on top, never instead), push it and open the pull request against main
+   with the template filled in (what changed, how it was tested, `Fixes #n` for each issue it answers). Then run one
+   review agent that is given only the pull request's diff and the rules, none of the slice's own reasoning: a fresh
+   reader catches what the builders and their checkers took for granted. It reports in `AGENTS.md`'s review format;
+   fix what it verifies on the branch, and put its result, with each finding's answer, in the description's
+   Self-review section. If the check on GitHub fails, read its log once and fix it; ask KaiC to turn Auto-fix on
+   rather than polling. List the slice under Next as in a pull request, not merged, and stop: KaiC merges it, or
+   says to (then as CLAUDE.md's Shipping section has it: the gate on the merged tree first). Never leave it open
+   long enough to drift from main (merge main into it when another pull request lands first).
 3. Run `python scripts/gate.py` on the committed tree.
 4. Push main, then `python scripts/testflight.py start` (the GitHub release and public IPA); add `--testflight`
    only when KaiC asks for TestFlight too (opt-in since 2026-11-19: he installs `mac.py phone` builds).
@@ -214,3 +234,6 @@ Fix small findings directly.
 | Asking KaiC between rounds | He approves the plan; then run through |
 | A pull request for a two-line fix, or a big slice on main beside other work | Judge where it lands in the plan (step 1) |
 | Pushing `claude/…` or a generated branch name | `<type>/<what-it-is>`, renamed before the first push (step 1) |
+| Running the whole plan for a two-file fix | "Smaller than a slice": one builder, every check kept |
+| Builders each running the whole test suite | Their own test files at `--concurrency=4`; the lead runs the suite once per merge |
+| Waiting on GitHub's check to find what the gate would | Gate locally first; the check is for what only Linux shows |
