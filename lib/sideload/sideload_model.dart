@@ -53,8 +53,8 @@ abstract interface class ReminderHost {
   Future<void> cancel();
 }
 
-/// What 设置's 签名 section and the launch alerts show for a sideloaded install. Not sideloaded (TestFlight, the
-/// App Store, Windows without `--fake-sideload`), it stays empty and shows nothing.
+/// What 设置's 签名 section, the launch alerts and 首页's expiry banner show for a sideloaded install. Not sideloaded
+/// (TestFlight, the App Store, Windows without `--fake-sideload`), it stays empty and shows nothing.
 class SideloadModel extends ChangeNotifier {
   /// An install that isn't sideloaded: everything empty, nothing asked.
   SideloadModel.none()
@@ -80,12 +80,13 @@ class SideloadModel extends ChangeNotifier {
        _logger = logger ?? Logger.shared;
 
   static const reminderTitle = 'BiliFast 签名明天到期';
-  static const reminderBody = '记得在 SideStore 或电脑上重新签名，过期后会打不开。已经续签过可以忽略。';
+  static const reminderBody = '记得重新签名，已续签可忽略。';
 
-  static const reminderLead = Duration(hours: 24);
+  /// How long before the expiry the day-before notification goes out and 首页's banner starts showing.
+  static const expiryLead = Duration(hours: 24);
 
-  /// From this many days left, the launch alert warns and 签名到期 turns red.
-  static const warnDays = 2;
+  /// From this many days left 签名到期 turns red.
+  static const warnDays = 1;
 
   final SignatureSource _source;
   final ReleaseFeed _feed;
@@ -252,7 +253,7 @@ class SideloadModel extends ChangeNotifier {
   Future<bool> _scheduleReminder() async {
     final expires = _signature?.expires;
     if (expires == null) return true;
-    final at = expires.subtract(reminderLead);
+    final at = expires.subtract(expiryLead);
     if (!at.isAfter(_now())) return true;
     var allowed = true;
     try {
@@ -280,15 +281,20 @@ class SideloadModel extends ChangeNotifier {
   void _hostFailed(String call, Object error) =>
       _logger.warn(LogCategory.app, 'sideload reminder failed', {'call': call, 'error': '${error.runtimeType}'});
 
-  /// [warnDays] or less left, and not warned yet today.
-  bool get shouldWarnExpiry {
-    final days = daysLeft;
-    return days != null && days <= warnDays && _store.warnedOn != _today();
+  /// Within [expiryLead] of the expiry, or past it, until its ✕ closes it for this signature: a re-sign moves the
+  /// expiry, so it gets a banner of its own. Read again by the banner whenever it builds or the app comes back.
+  bool get showsExpiryBanner {
+    final expires = _signature?.expires;
+    if (expires == null || _store.warnedFor == _signing()) return false;
+    return !expires.subtract(expiryLead).isAfter(_now());
   }
 
-  void expiryWarned() {
+  /// The banner's words, by the expiry's calendar day.
+  String get expiryBannerTitle => daysLeft == 0 ? '签名今天到期' : '签名明天到期';
+
+  void expiryBannerClosed() {
     if (!sideloaded) return;
-    _store.warnedOn = _today();
+    _store.warnedFor = _signing();
     _changed();
   }
 
@@ -331,11 +337,7 @@ class SideloadModel extends ChangeNotifier {
 
   static String _key(ReleaseInfo release) => '${release.version}-${release.build}';
 
-  String _today() {
-    final day = _now().toLocal();
-    String two(int value) => value.toString().padLeft(2, '0');
-    return '${day.year}-${two(day.month)}-${two(day.day)}';
-  }
+  String? _signing() => _signature?.expires.toUtc().toIso8601String();
 
   void _changed() {
     if (!_disposed) notifyListeners();

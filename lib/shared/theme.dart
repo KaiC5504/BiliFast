@@ -722,13 +722,10 @@ abstract final class BiliMetrics {
   static const panelWheelItem = 32.0;
   static const panelButtonHeight = 40.0;
 
-  /// The dark portrait sheet's grabber, and how far (or how fast, in points a second) a drag on it must go before
-  /// the sheet lets go.
+  /// The dark portrait sheet's grabber; a drag on it lets go by [SheetPullTheme]'s rule.
   static const panelGrabberWidth = 36.0;
   static const panelGrabberHeight = 4.0;
   static const panelGrabberPad = 8.0;
-  static const panelDismissDrag = 40.0;
-  static const panelDismissVelocity = 700.0;
 
   /// How far a row slides while it fades in as the panel opens.
   static const panelRevealShift = 18.0;
@@ -878,6 +875,18 @@ abstract final class BiliMetrics {
   /// The iPad's outline, whatever the size, and its lane spacing per point of the font size (`PadDanmakuTheme`).
   static const danmakuOutline = 1.0;
   static const danmakuLaneHeight = 1.44;
+}
+
+/// A sheet pulled down by its grabber, or by its list from the list's top (`sheetPullCloses`): let go moving down
+/// faster than [flingClose] points a second, or more than [closeShare] of its height down, it closes; else it springs
+/// back. The official ⋮ sheet (difference 38) sprang back from flicks of 500-700 pt/s and closed after one of about
+/// 800, so the app's old 700 holds; the half is KaiC's.
+abstract final class SheetPullTheme {
+  static const flingClose = 700.0;
+  static const closeShare = 0.5;
+
+  /// How long a sheet let go short of closing takes to spring back, where it has no spring of its own.
+  static const springBack = Duration(milliseconds: 200);
 }
 
 /// The tab row under the player (简介 / 评论 N, the 弹 toggle and 点我发弹幕) and the 简介 page's spacing (03, 18).
@@ -4390,11 +4399,8 @@ abstract final class UploaderSheetTheme {
   static const rise = Duration(milliseconds: 300);
   static const fall = Duration(milliseconds: 220);
 
-  /// Let go dragged down past this share of its height, or flung faster than [flingClose] points a second, the sheet
-  /// closes; short of both it springs back over [dragBack].
-  static const dragClose = 0.25;
-  static const flingClose = 700.0;
-  static const dragBack = Duration(milliseconds: 200);
+  /// Let go short of closing (`sheetPullCloses`), the sheet springs back over [dragBack].
+  static const dragBack = SheetPullTheme.springBack;
 
   /// An edge swipe closes it as one closes 评论详情.
   static const edgeCloseShare = CommentOverlayTheme.threadCloseShare;
@@ -6105,6 +6111,28 @@ abstract final class FeedBatchTheme {
   /// glyph's ink centre and the icon's (296.38, 731.44) land within a pixel of the recording's.
   static const right = 0.5;
   static const drop = 1 / 3;
+}
+
+/// A sideloaded install's 签名今天到期 / 签名明天到期 row over 推荐's cards (ours: the official app has none). Its sides,
+/// corners and the gaps around it are the feed's own.
+abstract final class ExpiryBannerTheme {
+  static const height = 36.0;
+  static Color get fill => tone(0xFFFFF0F5, 0xFF3A222C);
+  static const text = 14.0;
+  static Color get message => BiliColors.text;
+  static Color get action => BiliColors.pink;
+
+  /// The words start this far in, and the ✕ ends as far from the other end.
+  static const inset = 12.0;
+  static const actionGap = 16.0;
+  static const cross = 10.0;
+  static const crossStroke = 4 / 3;
+  static Color get crossInk => BiliColors.secondaryText;
+
+  /// The ✕'s tap box, the banner's whole height from where the action's words end.
+  static const closeTarget = inset + cross + actionGap;
+  static const fold = Duration(milliseconds: 200);
+  static const foldCurve = Curves.easeInOut;
 }
 
 /// 推荐's big card: the official feed's `large_cover_v9`, full width and playing inline (122; KaiC's screenshot of it

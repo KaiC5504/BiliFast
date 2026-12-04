@@ -2,6 +2,7 @@ import 'package:bili_core/api.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../app/app_scope.dart';
+import '../../shared/sheet_pull.dart';
 import '../../shared/sideways_pager.dart';
 import '../../shared/theme.dart';
 import '../../shared/toast.dart';
@@ -102,7 +103,14 @@ class _LiveRankSheetState extends State<LiveRankSheet> with SingleTickerProvider
           Expanded(child: outside),
           SlideTransition(
             position: Tween(begin: const Offset(1, 0), end: Offset.zero).animate(curve),
-            child: SizedBox(width: LiveRankTheme.panelWidth, child: body),
+            child: SizedBox(
+              width: LiveRankTheme.panelWidth,
+              // The lists bounce at both ends on every platform; in portrait the sheet's pull holds their top.
+              child: ScrollConfiguration(
+                behavior: ScrollConfiguration.of(context).copyWith(physics: const BouncingScrollPhysics()),
+                child: body,
+              ),
+            ),
           ),
         ],
       );
@@ -115,9 +123,16 @@ class _LiveRankSheetState extends State<LiveRankSheet> with SingleTickerProvider
           position: Tween(begin: const Offset(0, 1), end: Offset.zero).animate(curve),
           child: SizedBox(
             height: media.size.height * LiveRankTheme.sheetShare,
-            child: ClipRRect(
-              borderRadius: const BorderRadius.vertical(top: Radius.circular(LiveRankTheme.sheetRadius)),
-              child: body,
+            // Each page's list sits in the sideways pager.
+            child: SheetPullDown(
+              open: true,
+              onClose: _close,
+              physics: const BouncingScrollPhysics(),
+              depth: 1,
+              child: ClipRRect(
+                borderRadius: const BorderRadius.vertical(top: Radius.circular(LiveRankTheme.sheetRadius)),
+                child: body,
+              ),
             ),
           ),
         ),

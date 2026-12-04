@@ -328,6 +328,7 @@ class _FriendsPageState extends State<FriendsPage> {
                         FriendsSheetLayer(
                           open: _groupSheet,
                           name: 'groups',
+                          pullable: true,
                           builder: (context, user, close) => GroupSheet(
                             api: _api!,
                             mid: user.mid,

@@ -7,7 +7,6 @@ import 'package:url_launcher/url_launcher.dart' show canLaunchUrl;
 import '../app/route_observer.dart';
 import '../settings/settings_confirm.dart';
 import '../shared/theme.dart';
-import 'sideload_links.dart';
 import 'sideload_model.dart';
 import 'sideload_section.dart';
 
@@ -15,12 +14,13 @@ import 'sideload_section.dart';
 /// again doesn't ask again.
 final _prompted = Expando<bool>('sideload prompted');
 
-enum SideloadPrompt { expiry, release, reminder }
+enum SideloadPrompt { release, reminder }
 
-/// A sideloaded install's launch alert over the shell, 设置's alert (51): the signature running out, else a newer
-/// release, else whether to remind before the signature runs out. At most one a launch; the release and the question
-/// wait for the launch's release check to end ([SideloadModel.settled]). Only while the shell is the route showing: a
-/// page or a popup over it holds the alert until it leaves.
+/// A sideloaded install's launch alert over the shell, 设置's alert (51): a newer release, else whether to remind
+/// before the signature runs out. At most one a launch, once the launch's release check has ended
+/// ([SideloadModel.settled]). Only while the shell is the route showing: a page or a popup over it holds the alert
+/// until it leaves. The release's 在哪里更新, when it asks one, is drawn here too. The signature running out is
+/// 首页's banner, not an alert.
 class SideloadPrompts extends StatefulWidget {
   const SideloadPrompts({
     super.key,
@@ -45,18 +45,20 @@ class _Alert {
     this.lines = const [],
     required this.action,
     required this.cancel,
-    this.link,
+    this.release,
+    this.apps = const [],
   });
 
   final SideloadPrompt prompt;
   final String title;
   final String? message;
   final List<String> lines;
-  final String? action;
+  final String action;
   final String cancel;
 
-  /// Opened by [action].
-  final Uri? link;
+  /// The release [action] takes the user to, through [sendToUpdate] with the signers found as the alert was built.
+  final ReleaseInfo? release;
+  final List<SourceApp> apps;
 }
 
 class _SideloadPromptsState extends State<SideloadPrompts> with RouteAware, SingleTickerProviderStateMixin {
@@ -74,6 +76,7 @@ class _SideloadPromptsState extends State<SideloadPrompts> with RouteAware, Sing
   PageRoute<dynamic>? _route;
   bool _covered = false;
   Timer? _decision;
+  final _choice = SourceChoiceController();
 
   /// The alert up and unanswered, or null once answered (it may still be fading out as [_shown]).
   _Alert? _asked;
@@ -120,6 +123,7 @@ class _SideloadPromptsState extends State<SideloadPrompts> with RouteAware, Sing
     _decision?.cancel();
     pageRoutes.unsubscribe(this);
     _model.removeListener(_changed);
+    _choice.dispose();
     _curve.dispose();
     _motion.dispose();
     super.dispose();
@@ -150,9 +154,7 @@ class _SideloadPromptsState extends State<SideloadPrompts> with RouteAware, Sing
     // Covered by a page or a popup: its leaving decides again, through didPopNext or didChangeDependencies.
     if (_covered || !(ModalRoute.of(context)?.isCurrent ?? true)) return;
     final SideloadPrompt? prompt;
-    if (model.shouldWarnExpiry) {
-      prompt = SideloadPrompt.expiry;
-    } else if (!model.settled || model.checking) {
+    if (!model.settled || model.checking) {
       // The check's end notifies, and a release beats the reminder question.
       return;
     } else if (model.shouldAnnounceRelease) {
@@ -173,27 +175,18 @@ class _SideloadPromptsState extends State<SideloadPrompts> with RouteAware, Sing
 
   Future<_Alert?> _alert(SideloadPrompt prompt) async {
     switch (prompt) {
-      case SideloadPrompt.expiry:
-        final days = _model.daysLeft ?? 0;
-        final sideStore = await tryLink(sideStoreOpen, widget.canOpenLink);
-        return _Alert(
-          prompt,
-          title: '签名快过期了',
-          message: '${days == 0 ? '今天到期' : '还剩 $days 天'}，过期后 BiliFast 会打不开，记得在 SideStore 或电脑上重新签名。',
-          action: sideStore ? '打开 SideStore' : null,
-          cancel: '知道了',
-          link: sideStore ? sideStoreOpen : null,
-        );
       case SideloadPrompt.release:
         final newer = _model.newer;
         if (newer == null) return null;
+        final apps = await installedSourceApps(widget.canOpenLink);
         return _Alert(
           prompt,
           title: '有新版本 ${releaseLabel(newer)}',
           lines: newer.notes,
-          action: '下载',
+          action: apps.isEmpty ? '下载' : '更新',
           cancel: '稍后',
-          link: newer.page,
+          release: newer,
+          apps: apps,
         );
       case SideloadPrompt.reminder:
         return _Alert(
@@ -211,18 +204,26 @@ class _SideloadPromptsState extends State<SideloadPrompts> with RouteAware, Sing
     if (_asked != alert) return;
     Logger.shared.info(LogCategory.ui, 'sideload prompt answered', {'prompt': alert.prompt.name, 'yes': yes});
     switch (alert.prompt) {
-      case SideloadPrompt.expiry:
-        _model.expiryWarned();
       case SideloadPrompt.release:
         _model.releaseAnnounced();
       case SideloadPrompt.reminder:
         unawaited(_model.answerReminder(yes));
     }
-    if (alert.link case final link? when yes) unawaited(openOrToast(context, link, widget.openLink));
     setState(() => _asked = null);
     unawaited(
       _motion.reverse().then((_) {
-        if (mounted && _asked == null) setState(() => _shown = null);
+        if (!mounted) return;
+        if (_asked == null) setState(() => _shown = null);
+        // After the fade, so 在哪里更新 follows the alert rather than rising through it.
+        if (alert.release case final release? when yes) {
+          sendToUpdate(
+            context,
+            offer: (release: release, from: UpdateFrom.alert),
+            apps: alert.apps,
+            choice: _choice,
+            openLink: widget.openLink,
+          );
+        }
       }),
     );
   }
@@ -230,35 +231,44 @@ class _SideloadPromptsState extends State<SideloadPrompts> with RouteAware, Sing
   @override
   Widget build(BuildContext context) {
     final shown = _shown;
-    if (shown == null) return const SizedBox.shrink();
     final up = _asked != null;
-    return PopScope(
-      canPop: !up,
-      onPopInvokedWithResult: (didPop, _) {
-        if (didPop) return;
-        if (_asked case final asked?) _answer(asked, false);
-      },
-      child: IgnorePointer(
-        ignoring: !up,
-        child: ExcludeSemantics(
-          excluding: !up,
-          // Up, it is modal: VoiceOver reads only it, not the page under it.
-          child: BlockSemantics(
-            blocking: up,
-            child: SettingsConfirm(
-              key: ValueKey('sideload-prompt-${shown.prompt.name}'),
-              title: shown.title,
-              message: shown.message,
-              lines: shown.lines,
-              action: shown.action,
-              onConfirm: shown.action == null ? null : () => _answer(shown, true),
-              cancel: shown.cancel,
-              onCancel: () => _answer(shown, false),
-              motion: _curve,
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: SourceChoiceLayer(controller: _choice, openLink: widget.openLink),
+        ),
+        if (shown != null)
+          Positioned.fill(
+            child: PopScope(
+              canPop: !up,
+              onPopInvokedWithResult: (didPop, _) {
+                if (didPop) return;
+                if (_asked case final asked?) _answer(asked, false);
+              },
+              child: IgnorePointer(
+                ignoring: !up,
+                child: ExcludeSemantics(
+                  excluding: !up,
+                  // Up, it is modal: VoiceOver reads only it, not the page under it.
+                  child: BlockSemantics(
+                    blocking: up,
+                    child: SettingsConfirm(
+                      key: ValueKey('sideload-prompt-${shown.prompt.name}'),
+                      title: shown.title,
+                      message: shown.message,
+                      lines: shown.lines,
+                      action: shown.action,
+                      onConfirm: () => _answer(shown, true),
+                      cancel: shown.cancel,
+                      onCancel: () => _answer(shown, false),
+                      motion: _curve,
+                    ),
+                  ),
+                ),
+              ),
             ),
           ),
-        ),
-      ),
+      ],
     );
   }
 }

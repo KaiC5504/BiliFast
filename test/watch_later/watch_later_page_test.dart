@@ -288,6 +288,33 @@ void main() {
     await toastGone(tester);
   });
 
+  testWidgets("复制到's list pulled down closes it only when the drag began at the list's top", (tester) async {
+    await show(tester);
+    api.folderList.addAll([
+      for (var id = 1; id <= 12; id++)
+        FavFolder(id: 9200 + id, title: '收藏夹$id', count: id, isPrivate: false, contains: false, isDefault: false),
+    ]);
+    await chooseFirst(tester);
+    await tap(tester, 'later-edit-copy');
+    final sheet = find.byKey(const ValueKey('later-folder-sheet-false'));
+    final top = tester.getRect(sheet).top;
+    final list = tester.state<ScrollableState>(find.descendant(of: sheet, matching: find.byType(Scrollable))).position;
+    expect(list.maxScrollExtent, greaterThan(60));
+    list.jumpTo(60);
+    await tester.pump();
+    await tester.timedDrag(find.text('收藏夹3'), const Offset(0, 400), const Duration(milliseconds: 130));
+    await settle(tester, 20);
+    expect(sheet, findsOneWidget, reason: 'a drag begun down the list moves no sheet');
+    expect(tester.getRect(sheet).top, top);
+    expect(list.pixels, 0);
+
+    await tester.timedDrag(find.text('收藏夹3'), const Offset(0, 300), const Duration(milliseconds: 200));
+    await settle(tester, 20);
+    expect(find.text('选择收藏夹'), findsNothing);
+    expect(api.calls.where((call) => call.startsWith('copy')), isEmpty);
+    expect(editing(tester), isTrue, reason: 'closed as the dim closes it');
+  });
+
   testWidgets('移动到 moves the chosen videos out of 稍后再看', (tester) async {
     await show(tester);
     await chooseFirst(tester);

@@ -24,6 +24,7 @@ import '../shared/release_refresh.dart';
 import '../shared/sideways_pager.dart';
 import '../shared/theme.dart';
 import '../shared/toast.dart';
+import '../sideload/expiry_banner.dart';
 import '../skin/skin.dart';
 import '../video/intro/collection_row.dart' show PlayingBars;
 import '../video/link_opener.dart';
@@ -1242,6 +1243,21 @@ class _FeedGridState extends State<_FeedGrid> with SingleTickerProviderStateMixi
                               child: Center(child: RefreshLoading(room: pull.refreshIndicatorExtent)),
                             ),
                           ),
+                        ),
+                      ),
+                      // No card of the feed's: refreshes, their hand-off and 刚刚看到这里 leave it where it is.
+                      SliverToBoxAdapter(
+                        child: ExpiryBanner(
+                          model: AppScope.of(context).sideload,
+                          padding: pad
+                              ? EdgeInsets.fromLTRB(
+                                  PadHomeTheme.margin,
+                                  PadHomeTheme.firstRow,
+                                  PadHomeTheme.rightMargin(constraints.maxWidth),
+                                  0,
+                                )
+                              : const EdgeInsets.fromLTRB(spacing, spacing, spacing, 0),
+                          radius: pad ? PadHomeTheme.coverRadius : BiliMetrics.cardRadius,
                         ),
                       ),
                       if (cards.isEmpty)
