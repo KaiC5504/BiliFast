@@ -487,7 +487,11 @@ void main() {
       expect((queue.title, queue.creator, queue.total, queue.playing), ('私密的', '测试账号', 65, bvidOf(7003)));
       expect([for (final item in queue.items) item.bvid], [for (var i = 0; i < pages * 20; i++) bvidOf(7000 + i)]);
       expect(queue.hasMore, isTrue);
-      await queue.loadMore();
+      final paging = queue.loadMore();
+      await tester.pump();
+      expect(api.calls, hasLength(pages), reason: 'the folder’s own last page is fresh: the queue waits its gap out');
+      await tester.pump(PlayQueue.pageGap);
+      await paging;
       expect(api.calls.last, 'folderVideos folder=2 page=${pages + 1} size=20');
       expect(
         [for (final item in queue.items) item.bvid],

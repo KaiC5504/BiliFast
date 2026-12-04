@@ -5,6 +5,7 @@ import 'package:bili_core/devlog.dart';
 import 'package:bilifast/favourites/fake_favourites_api.dart';
 import 'package:bilifast/favourites/favourites_model.dart';
 import 'package:bilifast/video/queue/play_queue.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'favourites_support.dart';
@@ -323,6 +324,30 @@ void main() {
       expect(await folder.firstPlayable(), isNull);
       expect(gone.calls, hasLength(2), reason: 'the first page, then one more');
       expect(folder.isEnd, isFalse);
+    });
+
+    test('the page asked on for a row that plays comes a second after the one before, as a queue’s would', () {
+      fakeAsync((async) {
+        final api = FakeFavouritesApi(
+          contents: {
+            2: [for (var i = 0; i < 45; i++) favVideo(i, invalid: i < 25)],
+          },
+        );
+        final folder = model(api);
+        unawaited(folder.start());
+        async.flushMicrotasks();
+        expect(folder.pageCooling, isTrue);
+        FavouriteRow? found;
+        unawaited(folder.firstPlayable().then((row) => found = row));
+        async.flushMicrotasks();
+        expect(api.calls, hasLength(1), reason: 'page 2 waits out page 1’s gap');
+        async.elapse(PlayQueue.pageGap);
+        expect(api.calls, hasLength(2));
+        expect(found?.aid, 7025);
+        async.elapse(PlayQueue.pageGap);
+        expect(folder.pageCooling, isFalse);
+        folder.dispose();
+      });
     });
 
     test('logged out, the first row that plays asks nothing', () async {

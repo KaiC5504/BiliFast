@@ -3762,6 +3762,10 @@ abstract final class SettingsTheme {
   static Color get confirmMessage => BiliColors.secondaryText;
   static const confirmMessageGap = 74.4 - 35.8 - (confirmTitleLine + confirmMessageLine) / 2;
   static const confirmMessageBottom = 28.0 - confirmMessageLine / 2;
+
+  /// A bulleted message (a release's notes): each line's wrap hangs under its text, not its •.
+  static const confirmBulletIndent = 12.0;
+  static const confirmBulletGap = 4.0;
   static const confirmSide = 20.0;
   static const confirmRule = 2 / 3;
   static Color get confirmRuleColor => BiliColors.divider;

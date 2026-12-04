@@ -19,11 +19,14 @@ class SignatureInfo {
 /// The newest published release, as GitHub names it (`v1.3.0-8`).
 @immutable
 class ReleaseInfo {
-  const ReleaseInfo({required this.version, required this.build, required this.page});
+  const ReleaseInfo({required this.version, required this.build, required this.page, this.notes = const []});
 
   final String version;
   final int build;
   final Uri page;
+
+  /// What it changed, a line each, for the launch alert; empty when its page says nothing we can read.
+  final List<String> notes;
 }
 
 /// Reads this install's signature; null when it isn't sideloaded or the profile can't be read.

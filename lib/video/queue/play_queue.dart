@@ -94,13 +94,17 @@ class PlayQueue extends ChangeNotifier {
     Random? random,
     Logger? logger,
     Timer Function(Duration delay, void Function() callback)? startTimer,
+    bool cooling = false,
   }) : _source = List.of(items),
        _hasMore = hasMore && loader != null,
        _loader = loader,
        _pages = loadedPages,
        _random = random ?? Random(),
        _logger = logger ?? Logger.shared,
-       _startTimer = startTimer ?? Timer.new;
+       _startTimer = startTimer ?? Timer.new {
+    // The list's own last page was answered less than [pageGap] ago: the queue's first page waits a gap out too.
+    if (_hasMore && cooling) _cool();
+  }
 
   /// 倒序 and 随机 load the rest of the list, at most this many pages a run and one call a second.
   static const restPagesPerRun = 10;

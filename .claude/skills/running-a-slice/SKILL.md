@@ -154,9 +154,15 @@ Fix small findings directly.
    slice's user-facing line(s) to `docs/release-notes.md` (short native Chinese, what a user notices; nothing for a
    change no user sees) in the same commit: the file always lists everything on main since the last shipped build,
    so it builds up across held slices and is ready when KaiC says ship (2026-11-19). Writing it releases nothing.
+   Its format never varies: `- ` lines with no issue number and no name in them, then, when someone outside reported
+   or contributed, one blank line and a single last line `感谢 @name 的反馈（#5 #7）和 @name 的贡献（#15）`, which shows on
+   the release page only. A slice that answers an issue or lands someone's pull request adds them to that line in
+   this commit. `scripts/testflight.py`'s `notes_problems` holds the rules; the gate checks the file against them.
    Held (the default): list the slice under CLAUDE.md's Next as on main, not released, push main, report and stop
    here. The rest of this section runs only when KaiC says ship; the CLAUDE.md status entry is written then, covering
-   every held slice, and `docs/release-notes.md` is only read over and trimmed.
+   every held slice, and `docs/release-notes.md` is only read over and trimmed: against its format, and against what
+   main holds since the last release (a line per thing a user notices, nobody missing from the 感谢 line); show KaiC
+   the final text before starting the release.
    By pull request instead: push the branch and open the pull request against main (what changed, the phone steps,
    `Fixes #n` for each issue it answers), then run one review agent that is given only the pull request's diff and
    CLAUDE.md, none of the slice's own reasoning: a fresh reader catches what the builders and their checkers took

@@ -201,14 +201,22 @@ void main() {
             side: BorderSide(color: GlassBarTheme.plainRim, width: GlassBarTheme.plainRimWidth),
           ),
         );
+        // The pill and the counts are the row's own; anything else painted would be a fill or a hairline.
         expect(
           find.descendant(of: find.byType(HomeTabBar), matching: find.byType(DecoratedBox)).evaluate().where((box) {
-            final decoration = (box.widget as DecoratedBox).decoration;
-            return decoration is BoxDecoration && (decoration.color != null || decoration.border != null);
+            final widget = box.widget as DecoratedBox;
+            if (widget.key == const ValueKey('home-tab-pill')) return false;
+            if (box.findAncestorWidgetOfExactType<TabCount>() != null) return false;
+            return switch (widget.decoration) {
+              BoxDecoration(:final color, :final border) => color != null || border != null,
+              ShapeDecoration(:final color) => color != null,
+              _ => true,
+            };
           }),
           isEmpty,
           reason: 'no fill and no hairline',
         );
+        expect(find.descendant(of: find.byType(HomeTabBar), matching: find.byType(ColoredBox)), findsNothing);
       },
     );
   }
@@ -605,6 +613,34 @@ void main() {
     await tester.pump();
     expect(find.byKey(const ValueKey('face-sheet-frost')), findsNothing);
     expect(plain(tester), isFalse);
+  });
+
+  testWidgets('the bar gone as the window stops reading as a phone, then back: the row shows until the new bar '
+      'stands', (tester) async {
+    await show(tester);
+    await settle(tester);
+    bool rowHidden() => tester
+        .widget<Offstage>(
+          find
+              .ancestor(
+                of: find.byType(HomeTabBar, skipOffstage: false),
+                matching: find.byType(Offstage, skipOffstage: false),
+              )
+              .first,
+        )
+        .offstage;
+    tester.widget<GlassBarSurface>(find.byType(GlassBarSurface)).onNative!();
+    await tester.pump();
+    expect(rowHidden(), isTrue);
+
+    tester.view.physicalSize = const Size(834, 1194);
+    await tester.pump();
+    await tester.pump();
+    expect(find.byType(GlassBarSurface), findsNothing);
+    tester.view.physicalSize = const Size(440, 956);
+    await tester.pump();
+    expect(find.byType(GlassBarSurface), findsOneWidget);
+    expect(rowHidden(), isFalse);
   });
 
   testWidgets('beside, above and below the capsule the tap reaches 推荐, not only misses the bar', (tester) async {

@@ -227,6 +227,32 @@ void main() {
     });
   }
 
+  testWidgets('every page listed and the next one all 已失效, with more to come: it says to tap again, and that '
+      'tap plays', (tester) async {
+    final folder = favFolder(7, '大半失效', count: 85);
+    final api = FakeFavouritesApi(
+      folders: [folder],
+      contents: {
+        7: [for (var i = 0; i < 85; i++) favVideo(300 + i, invalid: i < 60)],
+      },
+    );
+    await show(tester, api: api, folder: folder);
+    expect(api.calls, hasLength(2), reason: 'the page lists two pages of these short rows');
+    await openMore(tester);
+    await tester.tap(find.byKey(const ValueKey('fav-more-play')));
+    await settle(tester, 30);
+    expect(api.calls, hasLength(3));
+    expect(find.text('前面的视频已失效，再点一次继续找'), findsOneWidget);
+    expect(find.text('没有可播放的视频'), findsNothing);
+    expect(opened, isEmpty);
+    await toastGone(tester);
+
+    await openMore(tester);
+    await tester.tap(find.byKey(const ValueKey('fav-more-play')));
+    await settle(tester, 30);
+    expect(opened.single.bvid, bvidOf(7360));
+  });
+
   testWidgets('a first page that failed says why instead', (tester) async {
     final api = demo()..failures['folderVideos'] = const BiliError.http(500);
     await show(tester, api: api);

@@ -184,6 +184,12 @@ class _MainShellState extends State<MainShell> with SingleTickerProviderStateMix
     final media = MediaQuery.of(context);
     _still = MediaQuery.disableAnimationsOf(context);
     final glass = GlassBar.shows(AppScope.of(context).interfacePrefs, FormFactor.of(context));
+    // Gone for a reason other than its switch (the window stopped reading as a phone), the next bar is a new one too.
+    if (!glass && _nativeBar.value) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _nativeBar.value = false;
+      });
+    }
     final dressed = !glass && HomeTabBar.dresses(skin);
     final bar = glass
         ? GlassBarTheme.extent(media.padding.bottom)
