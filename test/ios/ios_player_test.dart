@@ -68,6 +68,22 @@ void main() {
       expect(player.nativeId, 7);
       expect(player.capabilities.pictureInPicture, isTrue);
       expect(player.capabilities.frameCapture, isTrue);
+      expect(player.capabilities.handOver, isTrue);
+    });
+
+    test('queue passes the URL, headers and second; cancelQueue goes to the same player', () async {
+      await player.queue(
+        PlayerSource(
+          master: Uri.parse('http://127.0.0.1:8080/tok/fast.mp4'),
+          headers: const {'User-Agent': 'Safari'},
+          startSeconds: 3,
+          holdFrame: true,
+        ),
+        at: 42.5,
+      );
+      await player.cancelQueue();
+      expect(host.calls.skip(1), ['queue 7 http://127.0.0.1:8080/tok/fast.mp4 42.5', 'cancel queue 7']);
+      expect(host.headers, {'User-Agent': 'Safari'});
     });
 
     test('load passes the master URL, headers, start and autoplay', () async {
@@ -257,6 +273,24 @@ void main() {
       ]);
       expect((seen[1] as StatusChanged).status, PlayerStatus.loading);
       expect((seen.last as DurationChanged).seconds, 90);
+    });
+
+    test('a hand-over and a dropped queue reach the caller, even while a load runs', () async {
+      await hub.onHandedOver(7, 42.5, 16.7);
+      host.holdLoad = Completer<void>();
+      final loading = player.load(PlayerSource(master: Uri.parse('http://127.0.0.1:1/t/master.m3u8')));
+      await hub.onQueueDropped(7, 'notReady');
+      await hub.onHandedOver(7, 50, 8.3);
+      host.holdLoad!.complete();
+      await loading;
+      await settle();
+
+      final outcomes = seen.where((event) => event is HandedOver || event is QueueDropped).toList();
+      expect(outcomes, hasLength(3));
+      final first = outcomes[0] as HandedOver;
+      expect((first.seconds, first.gapMs), (42.5, 16.7));
+      expect((outcomes[1] as QueueDropped).why, 'notReady');
+      expect((outcomes[2] as HandedOver).seconds, 50);
     });
 
     test('events for another player stay with that player', () async {

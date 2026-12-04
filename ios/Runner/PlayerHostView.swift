@@ -53,6 +53,10 @@ final class PlayerHostView: UIView, AVPictureInPictureControllerDelegate {
   private var heldLink: CADisplayLink?
   private static let heldFrameLimit: CFTimeInterval = 2
 
+  /// A `players` hand-over's second player on its own layer: under the video while it waits at the second, over it from
+  /// the start until the video's layer shows the same player.
+  private var nextView: VideoView?
+
   var playerLayer: AVPlayerLayer { videoView.playerLayer }
 
   var player: AVPlayer? {
@@ -72,6 +76,7 @@ final class PlayerHostView: UIView, AVPictureInPictureControllerDelegate {
     didSet {
       guard fit != oldValue else { return }
       playerLayer.videoGravity = Self.gravity(for: fit)
+      nextView?.playerLayer.videoGravity = playerLayer.videoGravity
       heldView.contentMode = Self.contentMode(for: fit)
       setNeedsLayout()
     }
@@ -81,6 +86,7 @@ final class PlayerHostView: UIView, AVPictureInPictureControllerDelegate {
     didSet {
       guard mirrored != oldValue else { return }
       videoView.transform = mirrored ? CGAffineTransform(scaleX: -1, y: 1) : .identity
+      nextView?.transform = videoView.transform
       heldView.transform = videoView.transform
     }
   }
@@ -120,8 +126,42 @@ final class PlayerHostView: UIView, AVPictureInPictureControllerDelegate {
     // bounds and center, not frame: frame is undefined while the mirror transform is set.
     videoView.bounds = CGRect(origin: .zero, size: frame.size)
     videoView.center = CGPoint(x: frame.midX, y: frame.midY)
+    nextView?.bounds = videoView.bounds
+    nextView?.center = videoView.center
     heldView.bounds = videoView.bounds
     heldView.center = videoView.center
+  }
+
+  func prepareNext(_ player: AVPlayer) {
+    dropNext()
+    let view = VideoView()
+    view.backgroundColor = .black
+    view.isUserInteractionEnabled = false
+    view.playerLayer.videoGravity = playerLayer.videoGravity
+    view.transform = videoView.transform
+    view.bounds = videoView.bounds
+    view.center = videoView.center
+    view.playerLayer.player = player
+    insertSubview(view, belowSubview: videoView)
+    nextView = view
+  }
+
+  func raiseNext() {
+    guard let nextView else { return }
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    insertSubview(nextView, aboveSubview: videoView)
+    CATransaction.commit()
+  }
+
+  func dropNext() {
+    guard let view = nextView else { return }
+    nextView = nil
+    view.removeFromSuperview()
+    // Letting a layer's player go is slow on the main thread (PlayerRegistry); not at the switch.
+    DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+      MainActor.assumeIsolated { view.playerLayer.player = nil }
+    }
   }
 
   func attach(to container: UIView) {
@@ -187,8 +227,7 @@ final class PlayerHostView: UIView, AVPictureInPictureControllerDelegate {
   }
 
   private func newItemHasFrame() -> Bool {
-    guard let item = player?.currentItem, item !== heldFrom,
-          let output = item.outputs.lazy.compactMap({ $0 as? AVPlayerItemVideoOutput }).first else { return false }
+    guard let item = player?.currentItem, item !== heldFrom, let output = Self.videoOutput(of: item) else { return false }
     return output.hasNewPixelBuffer(forItemTime: item.currentTime())
   }
 
@@ -342,13 +381,17 @@ final class PlayerHostView: UIView, AVPictureInPictureControllerDelegate {
     item.add(AVPlayerItemVideoOutput(pixelBufferAttributes: nil))
   }
 
+  static func videoOutput(of item: AVPlayerItem) -> AVPlayerItemVideoOutput? {
+    item.outputs.lazy.compactMap { $0 as? AVPlayerItemVideoOutput }.first
+  }
+
   private static let heldContext = CIContext(options: [.cacheIntermediates: false])
 
   /// `item`'s current frame at its presentation aspect (which carries any non-square pixels, as the layer draws it),
   /// scaled down to just cover `pixels`: a 4K or 8K frame copied whole would cost tens of megabytes for 0.3 s. A PQ or
   /// HLG frame stays HDR.
   static func heldPicture(of item: AVPlayerItem, covering pixels: CGSize) -> (image: UIImage, hdr: Bool)? {
-    guard let output = item.outputs.lazy.compactMap({ $0 as? AVPlayerItemVideoOutput }).first,
+    guard let output = videoOutput(of: item),
           let buffer = output.copyPixelBuffer(forItemTime: item.currentTime(), itemTimeForDisplay: nil) else {
       return nil
     }
