@@ -6,7 +6,8 @@ import 'play_queue.dart';
 
 /// A 收藏夹 as a queue (296). [loaded] is what its page already lists, pages 1 to [loadedPages] of the folder's
 /// videos at [pageSize] a page (the page's own size, so the next page asked is the one after them); the rest come
-/// from [api] as the sheet is scrolled.
+/// from [api] as the sheet is scrolled, the first of them a gap from now while the
+/// page's own last one is that fresh ([cooling]).
 PlayQueue folderQueue({
   required FavouritesApi api,
   required int folderId,
@@ -18,8 +19,10 @@ PlayQueue folderQueue({
   String? creator,
   int loadedPages = 1,
   int pageSize = 20,
+  bool cooling = false,
 }) => PlayQueue(
   kind: QueueKind.folder,
+  cooling: cooling,
   title: title,
   creator: creator,
   total: total,

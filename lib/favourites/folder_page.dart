@@ -233,6 +233,7 @@ class _FolderPageState extends State<FolderPage> {
       loadedPages: model.loadedPages,
       pageSize: model.pageSize,
       playing: playing.bvid,
+      cooling: model.pageCooling,
     );
   }
 
@@ -258,7 +259,8 @@ class _FolderPageState extends State<FolderPage> {
     } else if (model.needsLogin) {
       await _login();
     } else {
-      showToast(context, model.error ?? '没有可播放的视频');
+      // One tap asks one more page at most, so 已失效 rows may be all it saw of a folder with more to come.
+      showToast(context, model.error ?? (model.canLoadMore ? '前面的视频已失效，再点一次继续找' : '没有可播放的视频'));
     }
   }
 

@@ -328,6 +328,13 @@ class FolderVideosModel extends FavouriteRowsModel<FolderCursor> {
   FavFolderInfo _info;
   int _removedHere = 0;
 
+  /// Runs for [PlayQueue.pageGap] from a page's answer: the folder's next page waits it out, whether [firstPlayable]
+  /// or a queue made from these rows asks it.
+  Completer<void>? _cooling;
+  Timer? _coolingTimer;
+
+  bool get pageCooling => _cooling?.isCompleted == false;
+
   FavFolderInfo get info => _info;
 
   /// The rows a queue plays (303), in the page's order: all but the 已失效.
@@ -349,9 +356,26 @@ class FolderVideosModel extends FavouriteRowsModel<FolderCursor> {
     await _settled();
     final row = playable();
     if (row != null || !canLoadMore) return row;
+    if (_cooling case final cooling? when !cooling.isCompleted) {
+      await cooling.future;
+      if (_disposed || !canLoadMore) return playable();
+    }
     await loadMore();
     await _settled();
     return playable();
+  }
+
+  void _cool() {
+    _coolingTimer?.cancel();
+    final cooling = _cooling = Completer<void>();
+    _coolingTimer = Timer(PlayQueue.pageGap, cooling.complete);
+  }
+
+  @override
+  void dispose() {
+    _coolingTimer?.cancel();
+    if (_cooling case final cooling? when !cooling.isCompleted) cooling.complete();
+    super.dispose();
   }
 
   Future<void> _settled() {
@@ -379,7 +403,12 @@ class FolderVideosModel extends FavouriteRowsModel<FolderCursor> {
     final removed = _removedHere;
     final start = _startOf(cursor);
     final page = start ~/ pageSize + 1;
-    final answer = await api.folderVideos(folderId: _info.id, page: page, pageSize: pageSize);
+    final FavFolderPage answer;
+    try {
+      answer = await api.folderVideos(folderId: _info.id, page: page, pageSize: pageSize);
+    } finally {
+      if (!_disposed) _cool();
+    }
     if (answer.info case final info?) {
       _info = cursor == null ? info : info.withCount(_info.count);
     }

@@ -173,6 +173,31 @@ void main() {
     expect(await queue.fetchNext(loop: true), isNull, reason: 'the last loaded is not the list’s last: no going round');
   });
 
+  test('made while its list’s own last page is fresh, the queue waits a gap before its first page', () async {
+    final timers = FakeTimers();
+    final asked = <int>[];
+    final queue = PlayQueue(
+      kind: QueueKind.folder,
+      title: 'Test',
+      items: [_item(1)],
+      playing: 'BV1',
+      hasMore: true,
+      cooling: true,
+      startTimer: timers.start,
+      loader: (page) async {
+        asked.add(page);
+        return (items: [_item(2)], hasMore: false);
+      },
+    );
+    addTearDown(queue.dispose);
+    final paging = queue.loadMore();
+    await settle();
+    expect(asked, isEmpty);
+    timers.activeWith(PlayQueue.pageGap)!.fire();
+    await paging;
+    expect(asked, [2]);
+  });
+
   test('retry asks the failed page once, a second after the failure, then paging goes on; a copy keeps the '
       'failure', () async {
     final timers = FakeTimers();
