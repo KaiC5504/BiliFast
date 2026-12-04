@@ -78,9 +78,11 @@ final class PanelFrame {
   /// switch stays in reach down a long list.
   final bool ownScroll;
 
-  static PanelFrame of(PlayerPanel panel, {bool pad = false}) => pad ? _pad(panel) : _phone(panel);
+  /// [queue]: the phone's page plays through a queue, whose 选集 is 298's strip.
+  static PanelFrame of(PlayerPanel panel, {bool pad = false, bool queue = false}) =>
+      pad ? _pad(panel) : _phone(panel, queue: queue);
 
-  static PanelFrame _phone(PlayerPanel panel) => switch (panel) {
+  static PanelFrame _phone(PlayerPanel panel, {bool queue = false}) => switch (panel) {
     PlayerPanel.quality || PlayerPanel.codec => PanelFrame(
       width: BiliMetrics.panelQualityWidth,
       sheetHeight: BiliMetrics.panelSheetHeight,
@@ -96,6 +98,16 @@ final class PanelFrame {
       sheetHeight: DownloadSheetTheme.verticalHeight,
       light: true,
       sheetColor: DownloadSheetTheme.sheet,
+    ),
+    // 298: an opaque strip from the screen's edge, the list scrolling under its header.
+    PlayerPanel.episodes when queue => PanelFrame(
+      width: QueueTheme.panelWidth,
+      sheetHeight: BiliMetrics.panelSheetHeight,
+      light: true,
+      shade: QueueTheme.panelFill,
+      lead: 0,
+      edge: true,
+      ownScroll: true,
     ),
     PlayerPanel.episodes => PanelFrame(
       width: BiliMetrics.panelWidth,
@@ -304,6 +316,9 @@ class _PanelLayerState extends State<PanelLayer> with TickerProviderStateMixin {
   /// Whether the last build was the iPad's full screen, for comparing frames outside a build.
   bool _padStrip = false;
 
+  /// Likewise whether it was the phone's page playing through a queue.
+  bool _queueStrip = false;
+
   @override
   void initState() {
     super.initState();
@@ -399,7 +414,9 @@ class _PanelLayerState extends State<PanelLayer> with TickerProviderStateMixin {
     }
     final previous = _shown;
     final slideIn =
-        previous == null || PanelFrame.of(previous, pad: _padStrip) != PanelFrame.of(next, pad: _padStrip);
+        previous == null ||
+        PanelFrame.of(previous, pad: _padStrip, queue: _queueStrip) !=
+            PanelFrame.of(next, pad: _padStrip, queue: _queueStrip);
     setState(() => _shown = next);
     if (slideIn) {
       _dragBack.stop();
@@ -429,7 +446,8 @@ class _PanelLayerState extends State<PanelLayer> with TickerProviderStateMixin {
     final landscape = widget.ui.presentation == Presentation.landscape;
     final pad = FormFactor.of(context).isPad;
     _padStrip = pad && landscape;
-    final frame = PanelFrame.of(shown, pad: _padStrip);
+    _queueStrip = !pad && widget.ui.session.queue != null;
+    final frame = PanelFrame.of(shown, pad: _padStrip, queue: _queueStrip);
     final light = frame.light && !landscape;
     return IgnorePointer(
       ignoring: widget.ui.panels.value == null,

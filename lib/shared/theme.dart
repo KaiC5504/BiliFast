@@ -852,24 +852,31 @@ abstract final class BiliMetrics {
   static const glassShadowBlur = 24.0;
   static const glassShadowDrop = 8.0;
 
-  /// Danmaku text at an elem's normal fontSize of 25, which other sizes scale. 44's full screen is 22 pt, as in Swift;
-  /// the small player's, read off 10 (CJK advances of 37–38 px), is 12.5 pt where Swift had 17: the official app
-  /// sizes them about by the player's height (22 × 247.5 / 440).
-  static const danmakuFont = 12.5;
-  static const danmakuFontFullScreen = 22.0;
+  /// Danmaku text at an elem's normal fontSize of 25, which other sizes scale, so each presentation's CJK advance at
+  /// 字体大小 100% is the official one: the small player's 45.0 px (290; 推荐's big card on 126 the same), 竖屏's 45.35
+  /// (291) and landscape's 65.1 (289). Flutter draws PingFang 2% wider than its size on the phone (differences 33, 35
+  /// and 37: 67.3, 38.2 and 45.9 px at 22, 12.5 and 15 pt), so each is its advance over 3.06 px a point.
+  static const danmakuFont = 14.7;
+  static const danmakuFontFullScreen = 21.3;
 
-  /// 竖屏's danmaku are smaller than landscape's (118: CJK advances of 45.25 px, identical lines 69 px apart), and
-  /// run from under the top row over the black above the video, down to the video's bottom.
-  static const danmakuFontVertical = 15.0;
+  /// 291's 45.35 px advance over 3.06, a hair larger than the small player's.
+  static const danmakuFontVertical = 14.8;
+
+  /// Lane pitch at 字体大小 100%, which scales it, tighter than PingFang's line: 290's lanes are 72 px apart, 291's
+  /// 69, and 289's 94 then 99 (192 over the two).
+  static const danmakuLane = 24.0;
+  static const danmakuLaneFullScreen = 32.0;
   static const danmakuLaneVertical = 23.0;
-  static const danmakuOutline = 1.0;
+
+  /// The outline past the glyph edges grows with the text: 2.9 px around 289's 65 px characters, 1.9 around 290's 45.
+  static const danmakuOutlineShare = 0.044;
   static const danmakuPad = 1.0;
   static const danmakuOwnPadX = 5.0;
   static const danmakuOwnPadY = 1.5;
   static const danmakuOwnRadius = 3.0;
 
-  /// Lane spacing per point of the font size: 44's lanes are about 95 px apart at 22 pt, as Swift's 1.2 line
-  /// heights of the system font are.
+  /// The iPad's outline, whatever the size, and its lane spacing per point of the font size (`PadDanmakuTheme`).
+  static const danmakuOutline = 1.0;
   static const danmakuLaneHeight = 1.44;
 }
 
@@ -2943,8 +2950,8 @@ abstract final class RotationTheme {
   static const takeoverWait = Duration(milliseconds: 250);
 }
 
-/// 弹幕设置 (07, 08, 24, 29, 33, 40, 41). Landscape is a hard-edged dark strip at the right, portrait the light
-/// sheet; both lay out the same, measured from the top of the scrolling content and the left of the cards.
+/// 弹幕设置 (07, 08, 24, 29, 33, 40, 41, 292-295). Landscape is a hard-edged dark strip at the right, portrait the
+/// light sheet; both lay out the same, measured from the top of the scrolling content and the left of the cards.
 abstract final class DanmakuPanelTheme {
   /// The strip's share of the screen's width (382 of 956 pt) and the portrait sheet's height when it isn't hung
   /// from the small player (497 of 956).
@@ -2970,15 +2977,15 @@ abstract final class DanmakuPanelTheme {
   static const moreTrailing = 2.0;
 
   /// A slider row: label and value centred [sliderLabelCentre] down, the track centred [sliderTrackCentre] down,
-  /// [sliderTrackInset] in from the card, the thumb's centre travelling to [sliderThumbInset] from the track's
-  /// ends and the stop dots [sliderDotInset].
+  /// [sliderTrackInset] in from the card, the thumb's edge travelling to the track's ends and the stop dots
+  /// [sliderDotInset] in (292-295).
   static const sliderRow = 68.0;
   static const sliderLabelCentre = 22.0;
-  static const sliderTrackCentre = 46.3;
-  static const sliderTrackInset = 14.0;
+  static const sliderTrackCentre = 46.0;
+  static const sliderTrackInset = 16.0;
   static const sliderTrack = 6.0;
   static const sliderThumb = 14.0;
-  static const sliderThumbInset = 4.0;
+  static const sliderThumbInset = sliderThumb / 2;
   static const sliderDot = 3.7;
   static const sliderDotInset = 5.6;
 
@@ -3078,6 +3085,9 @@ abstract final class DanmakuPanelTheme {
   static Color get lightHairline => tone(0xFFE3E5E7, 0xFF2F3134);
   static Color get lightText => BiliColors.text;
   static Color get lightSecondary => BiliColors.secondaryText;
+
+  /// 查看更多 ⌄ on the sheet (293): Ga7, darker than the subtitles.
+  static Color get lightMore => tone(0xFF61666D, 0xFFA2A7AE);
   static Color get lightReset => tone(0xFF61666D, 0xFFA2A7AE);
   static Color get lightSwitchOff => tone(0xFFE9E9EA, 0xFF5F6065);
   static const lightKnobShadow = Color(0x29000000);
@@ -7977,7 +7987,7 @@ abstract final class PadPanelTheme {
 /// The iPad's danmaku, on the page's player and in full screen (ipad/09, 25).
 abstract final class PadDanmakuTheme {
   /// Full screen's text at an elem's fontSize of 25: 09's CJK advances are 43.4 px (9 of them over 391 px) and 25's
-  /// lanes 62.6 px apart, which the phone's 1.44 lane spacing and 1 pt outline give at 21.75 pt. Lanes run from the
+  /// lanes 62.6 px apart, which a 1.44 lane spacing and a 1 pt outline give at 21.75 pt. Lanes run from the
   /// screen's top edge, 25's six of them filling 25% of the whole 834 pt height, pillarbox included.
   static const fontFullScreen = 21.75;
 
@@ -10755,4 +10765,166 @@ abstract final class ChapterPanelTheme {
   static const barsCentre = 27.0;
   static const barsLead = 1.77;
   static const barsGap = 8.2;
+}
+
+/// The play queue's sheet, its folded bar and landscape's 选集 rows (296-298), measured in px / 3.
+abstract final class QueueTheme {
+  /// The sheet (296): white, its 12 pt corners at the player's bottom, over the body dimmed as 19 dims it (its corners
+  /// show the body at 127 of 255).
+  static Color get fill => BiliColors.sheetFill;
+  static const radius = 12.0;
+  static const dim = BiliColors.sheetDim;
+
+  /// The title row, pinned (296, 305): the name 17 pt black, its caps' middle 40.33 under the sheet's top, and ⌄ in a
+  /// 24 pt #F1F2F3 disc 12 from the right, centred 41 down; its glyph 12 × 6.33, #9499A0.
+  static const titleRowHeight = 63.0;
+  static const titleCentre = 40.33;
+  static const titleText = 17.0;
+  static Color get titleInk => tone(0xFF000000, 0xFFE7E9EB);
+  static const button = 24.0;
+  static const buttonTouch = 44.0;
+  static const buttonRight = 12.0;
+  static const buttonCentre = 41.0;
+  static Color get buttonFill => BiliColors.sheetCloseFill;
+  static const foldGlyph = Size(12, 19 / 3);
+  static const foldStroke = 1.1;
+
+  /// A 收藏夹's count and 创建者 lines, which scroll away under the title row and float back on a scroll down (305):
+  /// 48 tall, 12 pt #9499A0 lines centred 6 and 27 into it, 👍 (`ic_hand_thumbsup_line`, 14 pt wide) in a disc as ⌄'s,
+  /// centred 24 in.
+  static const infoHeight = 48.0;
+  static const countCentre = 6.0;
+  static const creatorCentre = 27.0;
+  static const infoText = 12.0;
+  static Color get infoInk => BiliColors.secondaryText;
+  static const thumbCentre = 24.0;
+  static const thumbWidth = 14.0;
+  static const thumbAsset = 'assets/images/live/tab_thumb.png';
+  static Color get thumbInk => BiliColors.text;
+
+  /// 选集 and the order control, pinned under the title row (296: 选集 14 pt centred 21 into the 42; 正序 12 pt #9499A0,
+  /// its box ending 12.67 from the right and 4 after the glyph's, which puts its ink 13.33 from the right and 4.33
+  /// after the glyph's).
+  static const sectionHeight = 42.0;
+  static const sectionText = BiliMetrics.sheetSectionText;
+  static const orderText = 12.0;
+  static const orderGap = 4.0;
+  static const orderRight = 12.67;
+  static Color get orderInk => BiliColors.secondaryText;
+
+  /// 随机's glyph: the icon font's `arrow-shuffleplay-line@500`, as wide as 正序's.
+  static const shuffleAsset = 'assets/images/player/queue_shuffle.png';
+
+  /// 稍后再看's header (304): `稍后再看 (5个视频)` on the title row, the name 16 pt medium (its glyphs 16 apart, heavier
+  /// than a folder's name), the count 12 pt #9499A0 with its ( from 88.33, and the order control before ⌄, its text
+  /// ending 17.33 before the disc. Its rows start 61 under the sheet's top.
+  static const watchLaterTitleText = 16.0;
+  static const watchLaterTitleWeight = FontWeight.w500;
+  static const watchLaterCountGap = 11.0;
+  static const watchLaterOrderGap = 17.33;
+  static const watchLaterListTop = 61.0;
+
+  /// The rows, as 19's: 12 above and below a 134.7 × 76 cover, a hairline between rows from the cover's left to the
+  /// edge. The uploader line takes 19's date line's place, its `UP` icon 13.33 × 11.33 and 4 before the name; ⋮ is three
+  /// 2.67 pt #C9CCD0 dots 4.33 apart, centred 20 from the right on the counts' line.
+  static const rowExtent = 2 * BiliMetrics.sheetRowPad + BiliMetrics.sheetCoverHeight + BiliMetrics.panelHairline;
+  static const upCentre = BiliMetrics.sheetDateCentre;
+  static const upWidth = 40 / 3;
+  static const upHeight = 34 / 3;
+  static const upGap = 4.0;
+  static const upAsset = 'assets/images/card/up_badge.png';
+  static const moreDot = 8 / 3;
+  static const morePitch = 13 / 3;
+  static const moreRight = 20.0;
+  static Color get moreInk => BiliColors.sheetHint;
+
+  /// The playing row's title in pink after the moving bars (296): three 2 pt bars 4.67 apart standing on one bottom 2
+  /// above the title's baseline, 8.33 tall at full stretch, their ink from 1.33 into the text box and 4 before the
+  /// first glyph's (whose own side bearing is about 0.97 of it).
+  static Color get playing => BiliColors.pink;
+  static Color get barsInk => tone(0xFFFB7299, 0xFFD44E7D);
+  static const barsHeight = 25 / 3;
+  static const barWidth = 2.0;
+  static const barPitch = 14 / 3;
+  static const barsLead = 4 / 3;
+  static const barsLift = 2.0;
+  static const barsGap = 3.03;
+
+  /// The duration's badge is taller and tighter than the other sheets' (296, 298: 47.5 px over 10 pt digits).
+  static const badgeHeight = 47.5 / 3;
+  static const badgePad = 1.75;
+
+  /// What of the video has been watched, a 2 pt line along the cover's bottom over a half-black track (296).
+  static const progressHeight = 2.0;
+  static Color get progress => tone(0xFFFD6598, 0xFFD44E7D);
+  static const progressTrack = Color(0x80000000);
+
+  /// 内容到底啦, 12 pt #C9CCD0, centred 40.33 under the last cover's bottom (296, 298).
+  static const footerCentre = 40.33;
+  static Color get footerInk => BiliColors.sheetHint;
+
+  /// Near the end, the next page: a scroll this close to the end asks for it.
+  static const loadMoreReach = 3 * rowExtent;
+
+  /// Folding and unfolding (303): a tap folds over 250 ms ease-in-out, the sheet sliding whole until its top is the
+  /// bar's; unfolding rises 230 ms, decelerating, as the page opening does. A let-go springs at the finger's speed, at
+  /// 竖屏's sheet's frequency but damped 0.75 (its 0.69), so the bounce at its stop is a little smaller.
+  static const fold = Duration(milliseconds: 250);
+  static const foldCurve = Curves.easeInOut;
+  static const unfold = Duration(milliseconds: 230);
+  static const unfoldCurve = Curves.decelerate;
+  static const snapFrequency = StorySheetTheme.snapFrequency;
+  static const snapDampingRatio = 0.75;
+  static const flingVelocity = StorySheetTheme.flingVelocity;
+
+  /// The share of the way left to fold over which the sheet gives way to the bar.
+  static const handOver = 0.12;
+
+  /// The folded bar (297): a white card 12 in from each side, 48 tall over the home indicator, 12 pt corners, a soft
+  /// shadow; the name 15 pt 12 in (its caps 10.33 tall), the moving bars, `N个视频` 12 pt #9499A0 and ⌃ (15.33 × 7.67)
+  /// ending 14.33 in, the row centred a point above the card's middle.
+  static const barHeight = 48.0;
+  static const barInset = 12.0;
+  static const barRadius = 12.0;
+  static const barShadow = Color(0x14000000);
+  static const barShadowBlur = 24.0;
+  static const barRise = 1.0;
+  static const barTitleText = 15.0;
+  static const barTitleLead = 12.0;
+  static const barCountText = 12.0;
+
+  /// What a tab's list keeps clear at its end while the bar is folded over it: the bar and a gap as its side insets
+  /// (ours; 297 shows no list's end).
+  static const barRoom = barHeight + barInset;
+
+  /// The bar's moving bars (297): 2 pt, 4 apart, their ink 330 to 340 pt across and ending 1 below the count's baseline.
+  static const barBarsPitch = 4.0;
+  static const barBarsDrop = 5 / 3;
+  static const barBarsGap = 3.8;
+  static const barChevronGap = 11.33;
+  static const barChevronRight = 14.33;
+  static const barChevron = Size(46 / 3, 23 / 3);
+  static const barChevronStroke = 1.4;
+
+  /// Landscape's 选集 with a queue (298): an opaque #17181A strip 444 of 956 pt wide under a black 40 pt header
+  /// (选集 14 pt white 16.67 in, centred 19 down); the rows as the sheet's in the night palette, from 12 in, without
+  /// the danmaku count or ⋮, their text ending 16 before the screen's edge and the hairline at it.
+  static const panelWidth = 444 / 956;
+  static const panelFill = Color(0xFF17181A);
+  static const panelHeader = Color(0xFF000000);
+  static const panelHeaderHeight = 40.0;
+  static const panelTitleLead = 50 / 3;
+  static const panelTitleCentre = 19.0;
+  static const panelTitleText = 14.0;
+  static const panelTitleInk = Color(0xFFFFFFFF);
+  static const panelTextRight = 16.0;
+  static const panelText = Color(0xFFE7E9EB);
+  static const panelMeta = Color(0xFF757A81);
+  static const panelPlaying = Color(0xFFD44E7D);
+  static const panelRule = Color(0xFF2F3134);
+  static const panelFooter = Color(0xFF46494D);
+  static const panelProgress = Color(0xFFD44E7D);
+
+  /// 点击重试 under a failed page, in the night palette's link blue.
+  static const panelLink = Color(0xFF58B1D4);
 }

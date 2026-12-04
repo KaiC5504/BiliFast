@@ -159,7 +159,7 @@ void main() {
     expect(callCount(api, 'fans'), 1);
 
     await tester.fling(byKey('friends-pager'), const Offset(300, 0), 1500);
-    await settle(tester);
+    await settle(tester, 20);
     expect(_underlineX(tester), closeTo(followingX, 0.01));
     expect(_tabColour(tester, FriendsTab.following), FriendsTheme.tabChosen);
     expect(byKey('friends-row-1'), findsOneWidget);
