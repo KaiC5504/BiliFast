@@ -236,6 +236,19 @@ final class PlayerHostView: UIView, AVPictureInPictureControllerDelegate {
     }
   }
 
+  /// For the playback trace, what covers the video: 0 nothing, 1 a hand-over's layer waiting under it, 2 that layer
+  /// raised over it, 3 its cover left after the hand-over; 10 more while a held frame is over them all.
+  var layerOnTop: Int {
+    let layer = cover != nil ? 3 : nextView == nil ? 0 : nextRaisedAt == nil ? 1 : 2
+    return heldSince == nil ? layer : layer + 10
+  }
+
+  /// Whether a hand-over's own layer (waiting, raised or left as the cover) has a frame; nil without one.
+  var secondLayerReady: Bool? { (nextView ?? cover?.view)?.playerLayer.isReadyForDisplay }
+
+  /// The held frame waits for a frame of the new item no one has taken from its output (`newItemHasFrame`).
+  var holdsFrame: Bool { heldSince != nil }
+
   /// A frame is on screen: the video's own, or a hand-over's raised layer's.
   private var showsFrame: Bool {
     if playerLayer.isReadyForDisplay { return true }
@@ -255,8 +268,9 @@ final class PlayerHostView: UIView, AVPictureInPictureControllerDelegate {
   }
 
   /// Called before `item` is replaced. Nothing is held while nothing shows yet, off screen, or in picture in picture
-  /// (the small window draws the player layer itself, not this view).
-  func holdFrame(from item: AVPlayerItem) {
+  /// (the small window draws the player layer itself, not this view). `taken` is the frame on screen if the playback
+  /// trace took it from the output first.
+  func holdFrame(from item: AVPlayerItem, taken: CVPixelBuffer? = nil) {
     if heldSince != nil {
       // A switch before the last one drew: the held picture is still what is on screen.
       heldSawBlank = !playerLayer.isReadyForDisplay
@@ -267,7 +281,7 @@ final class PlayerHostView: UIView, AVPictureInPictureControllerDelegate {
     guard showsFrame, window != nil, !bounds.isEmpty, !pipUp else { return }
     let scale = max(traitCollection.displayScale, 1)
     let pixels = CGSize(width: bounds.width * scale, height: bounds.height * scale)
-    guard let picture = Self.heldPicture(of: item, covering: pixels) else { return }
+    guard let picture = Self.heldPicture(of: item, covering: pixels, taken: taken) else { return }
     heldView.image = picture.image
     heldView.preferredImageDynamicRange = picture.hdr ? .high : .unspecified
     heldView.isHidden = false
@@ -471,9 +485,10 @@ final class PlayerHostView: UIView, AVPictureInPictureControllerDelegate {
   /// `item`'s current frame at its presentation aspect (which carries any non-square pixels, as the layer draws it),
   /// scaled down to just cover `pixels`: a 4K or 8K frame copied whole would cost tens of megabytes for 0.3 s. A PQ or
   /// HLG frame stays HDR.
-  static func heldPicture(of item: AVPlayerItem, covering pixels: CGSize) -> (image: UIImage, hdr: Bool)? {
+  static func heldPicture(of item: AVPlayerItem, covering pixels: CGSize,
+                          taken: CVPixelBuffer? = nil) -> (image: UIImage, hdr: Bool)? {
     guard let output = videoOutput(of: item),
-          let buffer = output.copyPixelBuffer(forItemTime: item.currentTime(), itemTimeForDisplay: nil) else {
+          let buffer = output.copyPixelBuffer(forItemTime: item.currentTime(), itemTimeForDisplay: nil) ?? taken else {
       return nil
     }
     let frame = CIImage(cvPixelBuffer: buffer)
