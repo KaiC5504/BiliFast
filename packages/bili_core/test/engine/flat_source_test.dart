@@ -8,6 +8,7 @@ import 'package:bili_core/devlog.dart';
 import 'package:bili_core/engine.dart';
 import 'package:bili_core/local_http.dart';
 import 'package:bili_core/shared.dart';
+import 'package:bili_core/src/engine/connection_pool.dart';
 import 'package:bili_core/src/engine/flat_source.dart';
 import 'package:bili_core/src/engine/fragment_cache.dart';
 import 'package:test/test.dart';
@@ -716,17 +717,17 @@ void main() {
       expect(source.layout.pieces, hasLength(2 * FlatSource.concurrency));
     });
 
-    test('a warm reads four heads at a time and lays nothing out', () async {
+    test('a warm reads as many heads at a time as a build and lays nothing out', () async {
       prepareLong();
       final gate = reader.gate = Completer<void>();
       final warming = FlatSource.warm(prepared, reader, kept: kept, format: format.format);
-      expect(await eventually(() => reader.running == FlatSource.warmConcurrency), isTrue);
+      expect(await eventually(() => reader.running == FlatSource.concurrency), isTrue);
       await Future<void>.delayed(const Duration(milliseconds: 20));
-      expect(reader.running, FlatSource.warmConcurrency);
+      expect(reader.running, FlatSource.concurrency);
       reader.gate = null;
       gate.complete();
       final heads = await warming;
-      expect(reader.peak, FlatSource.warmConcurrency);
+      expect(reader.peak, FlatSource.concurrency);
       expect(heads.segments, 2 * FlatSource.concurrency);
       expect(heads.fetched, 2 * FlatSource.concurrency);
       expect(heads.reused, 0);
@@ -739,20 +740,20 @@ void main() {
 
     test('a warm cancelled on its way fails as closed; the heads it had read stay kept', () async {
       prepareLong();
-      final firstFour = reader.gate = Completer<void>();
+      final firstBatch = reader.gate = Completer<void>();
       final cancel = CancelToken();
       final warming = expectLater(
         FlatSource.warm(prepared, reader, kept: kept, format: format.format, cancel: cancel),
         throwsA(const RipperError(RipperErrorKind.closed)),
       );
-      expect(await eventually(() => reader.running == FlatSource.warmConcurrency), isTrue);
+      expect(await eventually(() => reader.running == FlatSource.concurrency), isTrue);
       final rest = reader.gate = Completer<void>();
       addTearDown(rest.complete);
-      firstFour.complete();
-      expect(await eventually(() => keptFragments() == FlatSource.warmConcurrency), isTrue);
+      firstBatch.complete();
+      expect(await eventually(() => keptFragments() == FlatSource.concurrency), isTrue);
       cancel.cancel();
       await warming;
-      expect(keptFragments(), FlatSource.warmConcurrency);
+      expect(keptFragments(), FlatSource.concurrency);
     });
 
     test(
@@ -1063,6 +1064,69 @@ void main() {
       expect(await b, Uint8List.sublistView(cdn.content, p.segment.range.start + 1000, p.segment.range.end + 1));
       expect(transport.requestedBytes(p.segment.range) - before, segmentLength);
     });
+  });
+
+  test('a warm through the playing session reads after the player\'s reads and before prefetch', () async {
+    const segmentLength = 65536;
+    const headerEnd = 1023;
+    final all = [
+      for (var index = 0; index < 4; index++)
+        MediaSegment(
+          index: index,
+          range: ByteRange(headerEnd + 1 + index * segmentLength, headerEnd + (index + 1) * segmentLength),
+          startTime: index * 2.0,
+          duration: 2,
+        ),
+    ];
+    final cdn = SimCDN(size: 1 << 20);
+    final transport = _Recording(cdn);
+    final session = RipperSession(
+      sources: {
+        TrackKind.video: (primary: TestEngine.primary, backups: const []),
+        TrackKind.audio: (primary: TestEngine.primary, backups: const []),
+      },
+      mode: NodeMode.overseas,
+      transport: transport,
+      config: TestEngine.config.copyWith(fixedConcurrency: 1),
+      logger: Logger(session: 'test'),
+    );
+    addTearDown(session.close);
+    session
+      ..setSegments(TrackKind.video, all)
+      ..setSegments(TrackKind.audio, all);
+    final headers = Uint8List.sublistView(cdn.content, 0, headerEnd + 1);
+    PreparedTrack track(int id) => PreparedTrack(
+      stream: _stream(id),
+      mediaUrl: '',
+      headers: headers,
+      totalSize: cdn.content.length,
+      segments: all,
+    );
+    final playback = PreparedPlayback(video: track(80), audio: track(30280), rewroteHEV1: false, sourceEntry: 'avc1');
+
+    final pool = session.context.pool;
+    final held = await pool.acquire(priority: 0, queueClass: QueueClass.ordinary);
+    final warming = FlatSource.warm(
+      playback,
+      SessionFlatReader(session),
+      kept: {TrackKind.video: KeptStream(), TrackKind.audio: KeptStream()},
+      format: fakeFlatFormat,
+    );
+    final player = pool.acquire(priority: TestEngine.config.priority, queueClass: QueueClass.ordinary);
+    int? headsBeforePrefetch;
+    final prefetch = pool.acquire(priority: 10, queueClass: QueueClass.ordinary).then((permit) {
+      headsBeforePrefetch = transport.ranges.length;
+      return permit;
+    });
+    expect(await eventually(() => pool.queued == 2 * all.length + 2), isTrue, reason: 'every head waits');
+    held.release();
+    final playerPermit = await player;
+    expect(transport.ranges, isEmpty, reason: 'the player\'s read goes first');
+    playerPermit.release();
+    final heads = await warming;
+    (await prefetch).release();
+    expect(heads.fetched, 2 * all.length);
+    expect(headsBeforePrefetch, 2 * all.length, reason: 'every head goes before prefetch');
   });
 
   group('直连 reads', () {

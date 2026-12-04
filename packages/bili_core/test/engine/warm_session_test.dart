@@ -126,6 +126,38 @@ void main() {
     expect(next.stats().concurrency, RipperSession.warmConcurrency);
   });
 
+  test(
+    'one given more connections, for the 3× index\'s heads, reads that many at once and leaves the count alone',
+    () async {
+      final auto = AutoConcurrency();
+      final threads = auto.threads;
+      final transport = _Recorder(SimCDN(size: _size));
+      final session = RipperSession(
+        sources: {TrackKind.video: (primary: TestEngine.primary, backups: const <String>[])},
+        mode: NodeMode.overseas,
+        transport: transport,
+        auto: auto,
+        config: _automatic,
+        logger: Logger(session: 'test'),
+        warm: true,
+        warmConnections: 12,
+      );
+      addTearDown(session.close);
+      session.setSegments(TrackKind.video, all);
+      expect(session.stats().concurrency, 12);
+      expect(auto.onChange, isNull);
+      expect(auto.threads, threads);
+      final pool = session.context.pool;
+      final reads = [
+        for (final segment in all)
+          session.readAside(TrackKind.video, ByteRange(segment.range.start, segment.range.start + 8191)),
+      ];
+      expect(pool.active, 12, reason: 'one connection for each');
+      await Future.wait(reads);
+      expect(transport.ranges, hasLength(all.length));
+    },
+  );
+
   test('promoted, it takes the handler and the count over as a new session does; a fixed count is its own', () {
     final auto = AutoConcurrency();
     final threads = auto.threads;

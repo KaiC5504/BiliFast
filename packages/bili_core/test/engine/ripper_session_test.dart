@@ -1234,30 +1234,6 @@ void main() {
       expect(transport.ranges, [head]);
     });
 
-    test('readAside last waits behind prefetch too, and behind the player\'s reads', () async {
-      final transport = ScriptedTransport(SimCDN(size: size), open: false);
-      final session = makeSession(transport, config: TestEngine.config.copyWith(fixedConcurrency: 1));
-      addTearDown(session.close);
-      session.setSegments(TrackKind.video, segments());
-      final pool = session.context.pool;
-      final held = await pool.acquire(priority: 0, queueClass: QueueClass.ordinary);
-      final head = headOf(segments()[3]);
-      final last = session.readAside(TrackKind.video, head, last: true);
-      final player = pool.acquire(priority: TestEngine.config.priority, queueClass: QueueClass.ordinary);
-      final prefetch = pool.acquire(priority: 10, queueClass: QueueClass.ordinary);
-      held.release();
-      final playerPermit = await player;
-      expect(transport.ranges, isEmpty, reason: 'the player\'s read goes first');
-      playerPermit.release();
-      final prefetchPermit = await prefetch;
-      expect(transport.ranges, isEmpty, reason: 'prefetch goes before it too');
-      prefetchPermit.release();
-      await waitUntil(() => transport.ranges.isNotEmpty);
-      transport.open = true;
-      expect((await last).bytes, bytesOf(transport.cdn, head));
-      expect(transport.ranges, [head]);
-    });
-
     test('readAside races no copies, and moves on to the next node when one fails', () async {
       final nodes = [...NodeCatalog.overseas, slowNode];
       final slow = SimCDN(

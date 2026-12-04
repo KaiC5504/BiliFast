@@ -145,12 +145,9 @@ final class PlayheadWindow implements FlatWindow {
 /// BTR: through the session, whose cache, prefetch and hints are keyed on whole segments, so they serve `fast.mp4` as
 /// they serve the playlists.
 final class SessionFlatReader implements FlatReader {
-  const SessionFlatReader(this.session, {this.last = false});
+  const SessionFlatReader(this.session);
 
   final RipperSession session;
-
-  /// Heads behind prefetch too ([RipperSession.readAside]), for an index made before anyone asked for it.
-  final bool last;
 
   @override
   Future<({Uint8List bytes, bool fetched})> head(
@@ -158,7 +155,7 @@ final class SessionFlatReader implements FlatReader {
     MediaSegment segment,
     ByteRange range,
     CancelToken cancel,
-  ) => session.readAside(track, range, cancel: cancel, last: last);
+  ) => session.readAside(track, range, cancel: cancel);
 
   @override
   Stream<List<int>> read(TrackKind track, MediaSegment segment, ByteRange slice) =>
@@ -289,9 +286,6 @@ final class FlatSource {
   /// video's 621 heads 13–19 s on the phone. They queue behind the player's reads in the session.
   static const concurrency = 12;
 
-  /// [warm]'s head reads at once: it runs while the playback plays, before anyone asked for the index.
-  static const warmConcurrency = 4;
-
   /// How much of each track's first segment [KeptStream.opening] holds. Every new player item of `fast.mp4` opens at
   /// the file's start and reads about this far before it seeks: 70–260 ms from the CDN on the phone, each time.
   static const openingBytes = 1024 * 1024;
@@ -372,8 +366,9 @@ final class FlatSource {
     }
   }
 
-  /// Reads the heads [kept] lacks for [prepared]'s segments into it, [warmConcurrency] at a time, and lays nothing
-  /// out; what was read stays in [kept] whatever happens after. Throws as [build] does.
+  /// Reads the heads [kept] lacks for [prepared]'s segments into it, [concurrency] at a time as [build] does: a pick
+  /// a few seconds after the open needs them all by then. Lays nothing out; what was read stays in [kept] whatever
+  /// happens after. Throws as [build] does.
   static Future<FlatHeads> warm(
     PreparedPlayback prepared,
     FlatReader reader, {
@@ -383,7 +378,7 @@ final class FlatSource {
   }) async {
     final group = CancelToken(cancel);
     try {
-      return (await _heads(prepared, reader, format, kept, warmConcurrency, group)).counts;
+      return (await _heads(prepared, reader, format, kept, concurrency, group)).counts;
     } catch (error) {
       throw _failure(error, closed: cancel?.isCancelled ?? false);
     } finally {

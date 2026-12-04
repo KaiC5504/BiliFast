@@ -239,13 +239,13 @@ abstract interface class PlaybackEngine {
   Future<Uri> prepareFast(String token);
 
   /// The index [prepareFast] needs for [request]'s streams, made before any token plays them: heads only, nothing
-  /// registered, primed or prefetched, behind every player's own reads. It is kept per stream (across tokens, refreshed
-  /// URLs and releases) for the last few streams, so a later [prepareFast] over the same streams reads only the heads
-  /// it lacks, and each new player item of `fast.mp4` reads its opening MiB from memory. A newer call replaces one
-  /// still running, which then fails with [RipperError] closed, as [cancelWarmFast] does, and as a [prepareFast] over
-  /// any of its streams does, which reads the rest at its own pace. Reads through a playback of the same streams when
-  /// there is one (released, it fails closed); else loads the headers itself. Throws [PlaybackError] as [prepareFast]
-  /// does.
+  /// registered, primed or prefetched, as many at once as [prepareFast] reads and behind every player's own reads. It
+  /// is kept per stream (across tokens, refreshed URLs and releases) for the last few streams, so a later
+  /// [prepareFast] over the same streams reads only the heads it lacks, and each new player item of `fast.mp4` reads
+  /// its opening MiB from memory. A newer call replaces one still running, which then fails with [RipperError] closed,
+  /// as [cancelWarmFast] does, and as a [prepareFast] over any of its streams does, which reads the rest at its own
+  /// pace. Reads through a playback of the same streams when there is one (a BTR one released, it fails closed); else
+  /// loads the headers itself, on connections of its own. Throws [PlaybackError] as [prepareFast] does.
   Future<void> warmFast(PlaybackRequest request);
 
   /// Stops a [warmFast] still running; what it had read stays kept.

@@ -10,6 +10,7 @@ import 'package:bili_core/api.dart';
 import 'package:bili_core/devlog.dart';
 import 'package:bili_core/engine.dart';
 import 'package:bili_core/shared.dart';
+import 'package:bili_core/src/engine/flat_source.dart' show FlatSource;
 import 'package:test/test.dart';
 
 import 'support/fake_flat.dart';
@@ -18,6 +19,9 @@ const _segments = 6;
 const _segmentBytes = 200 * 1024;
 
 RangeTransport _ioTransport() => IoRangeTransport();
+
+/// Room on one node for every head read a warm makes at once.
+RangeTransport _wideTransport() => IoRangeTransport(connectionsPerHost: 2 * FlatSource.concurrency);
 
 typedef _Track = ({Uint8List bytes, ByteRange init, ByteRange index});
 
@@ -790,26 +794,29 @@ void main() {
   group('prepareFast', () {
     late IsolatePlaybackEngine fast;
 
-    Future<IsolatePlaybackEngine> start({double aheadSeconds = 45, bool debugLogs = false}) =>
-        IsolatePlaybackEngine.start(
-          transportFactory: _ioTransport,
-          options: EngineOptions(
-            nodeMode: CustomNodes([
-              NodeAddress('127.0.0.1', port: first.port),
-              NodeAddress('127.0.0.1', port: second.port),
-            ]),
-            policy: MediaURLPolicy.any,
-            config: RipperConfig(
-              fixedConcurrency: 8,
-              pieceRounds: 2,
-              firstByteTimeoutMs: 2000,
-              prefetchAheadSeconds: aheadSeconds,
-            ),
-            statsInterval: const Duration(milliseconds: 200),
-            forwardDebugLogs: debugLogs,
-            flatFormat: fakeFlatFormat,
-          ),
-        );
+    Future<IsolatePlaybackEngine> start({
+      double aheadSeconds = 45,
+      bool debugLogs = false,
+      RangeTransport Function() transport = _ioTransport,
+    }) => IsolatePlaybackEngine.start(
+      transportFactory: transport,
+      options: EngineOptions(
+        nodeMode: CustomNodes([
+          NodeAddress('127.0.0.1', port: first.port),
+          NodeAddress('127.0.0.1', port: second.port),
+        ]),
+        policy: MediaURLPolicy.any,
+        config: RipperConfig(
+          fixedConcurrency: 8,
+          pieceRounds: 2,
+          firstByteTimeoutMs: 2000,
+          prefetchAheadSeconds: aheadSeconds,
+        ),
+        statsInterval: const Duration(milliseconds: 200),
+        forwardDebugLogs: debugLogs,
+        flatFormat: fakeFlatFormat,
+      ),
+    );
 
     setUp(() async {
       fast = await start();
@@ -1000,13 +1007,45 @@ void main() {
         },
       );
 
+      test('on its own session it reads as many heads at once as a build, and no more; its start is logged', () async {
+        await fast.dispose();
+        fast = await start(transport: _wideTransport);
+        const segments = FlatSource.concurrency;
+        video = _mp4(seed: 7, segments: segments);
+        audio = _mp4(seed: 11, segments: segments);
+        for (final node in [first, second]) {
+          node.files['/upgcxcode/v.m4s'] = video.bytes;
+          node.files['/upgcxcode/a.m4s'] = audio.bytes;
+          node.mediaFrom = video.index.end + 1;
+        }
+        final gate = first.hold = second.hold = Completer<void>();
+        addTearDown(() {
+          if (!gate.isCompleted) gate.complete();
+        });
+        int reading() => first.mediaRequests + second.mediaRequests;
+        final warming = fast.warmFast(request(PlaybackMode.btr));
+        expect(await _eventually(() => reading() == FlatSource.concurrency), isTrue, reason: '${reading()}');
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+        expect(reading(), FlatSource.concurrency);
+        first.hold = second.hold = null;
+        gate.complete();
+        await warming;
+        expect(await _eventually(() => named('fast warm').isNotEmpty), isTrue);
+        final started = single('fast warm start');
+        expect(started.f['mode'], const LogString('btr'));
+        expect(started.f['through'], const LogString('own'));
+        expect(started.f['segments'], const LogInt(2 * segments));
+        expect(single('fast warm').f['fetched'], const LogInt(2 * segments));
+      });
+
       test(
-        'through a playback of the same files, its heads go behind its prefetch and the build reuses them',
+        'through a playback of the same files, it reads with the playback\'s session and the build reuses them',
         () async {
           final source = await fast.prepare(request(PlaybackMode.btr));
           await fast.warmFast(request(PlaybackMode.btr, signed: true));
           expect(await _eventually(() => named('fast warm').isNotEmpty), isTrue);
           expect(single('fast warm').f['through'], const LogString('playback'));
+          expect(single('fast warm start').f['through'], const LogString('playback'));
           await fast.prepareFast(source.token);
           expect(await _eventually(() => named('fast index').isNotEmpty), isTrue);
           expect(single('fast index').f['fetched'], const LogInt(0));
@@ -1030,6 +1069,10 @@ void main() {
         first.hold = second.hold = null;
         gate.complete();
         expect(await _eventually(() => named('fast warm dropped').length == 2), isTrue);
+        expect(named('fast warm dropped').map((event) => event.f['reason']), const [
+          LogString('replaced'),
+          LogString('cancelled'),
+        ]);
         expect(named('fast warm failed'), isEmpty);
 
         await fast.warmFast(request(PlaybackMode.btr));
@@ -1037,6 +1080,8 @@ void main() {
       });
 
       test('a prepareFast over the same files takes over a warm still running', () async {
+        await fast.dispose();
+        fast = await start(debugLogs: true);
         final gate = first.hold = second.hold = Completer<void>();
         addTearDown(() {
           if (!gate.isCompleted) gate.complete();
@@ -1059,6 +1104,51 @@ void main() {
           2 * _segments,
           reason: 'one head each, whoever read it',
         );
+        final dropped = single('fast warm dropped');
+        expect(dropped.f['reason'], const LogString('prepare'));
+        expect(dropped.f['through'], const LogString('own'));
+        expect(dropped.f['kept'], isA<LogInt>(), reason: 'it was reading heads');
+      });
+
+      test('the release of the playback it reads through drops it as released', () async {
+        await fast.dispose();
+        fast = await start(debugLogs: true);
+        final source = await fast.prepare(request(PlaybackMode.btr));
+        final gate = first.hold = second.hold = Completer<void>();
+        addTearDown(() {
+          if (!gate.isCompleted) gate.complete();
+        });
+        final warming = expectLater(
+          fast.warmFast(request(PlaybackMode.btr, signed: true)),
+          throwsA(const RipperError(RipperErrorKind.closed)),
+        );
+        expect(await _eventually(() => first.mediaRequests + second.mediaRequests > 0), isTrue);
+        await fast.release(source.token);
+        await warming;
+        first.hold = second.hold = null;
+        gate.complete();
+        expect(await _eventually(() => named('fast warm dropped').isNotEmpty), isTrue);
+        final dropped = single('fast warm dropped');
+        expect(dropped.f['reason'], const LogString('released'));
+        expect(dropped.f['through'], const LogString('playback'));
+      });
+
+      test('the engine\'s end drops it as disposed', () async {
+        await fast.dispose();
+        fast = await start(debugLogs: true);
+        final gate = first.hold = second.hold = Completer<void>();
+        addTearDown(() {
+          if (!gate.isCompleted) gate.complete();
+        });
+        final warming = expectLater(
+          fast.warmFast(request(PlaybackMode.btr)),
+          throwsA(const RipperError(RipperErrorKind.closed)),
+        );
+        expect(await _eventually(() => first.mediaRequests + second.mediaRequests > 0), isTrue);
+        await fast.dispose();
+        await warming;
+        expect(await _eventually(() => named('fast warm dropped').isNotEmpty), isTrue);
+        expect(single('fast warm dropped').f['reason'], const LogString('disposed'));
       });
 
       test('heads the CDN refuses fail the warm as noSource, logged without the transport\'s text', () async {
