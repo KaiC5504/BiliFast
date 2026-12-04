@@ -127,12 +127,28 @@ void main() {
     return sheetKey.currentState!;
   }
 
+  // The pointer's clock: moves without timestamps would all lift at no speed.
+  var clock = Duration.zero;
+  setUp(() => clock = Duration.zero);
+
   /// A drag of [steps] moves of [step] each, one a frame (16 ms): 20 pt a frame is 1250 pt/s.
   Future<void> move(WidgetTester tester, TestGesture gesture, Offset step, int steps) async {
     for (var i = 0; i < steps; i++) {
-      await gesture.moveBy(step);
+      clock += const Duration(milliseconds: 16);
+      await gesture.moveBy(step, timeStamp: clock);
       await tester.pump(const Duration(milliseconds: 16));
     }
+  }
+
+  /// The finger rests [rest] before it lifts, so it lifts at no speed; none, and it lifts at the drag's.
+  Future<void> lift(WidgetTester tester, TestGesture gesture, {Duration rest = Duration.zero}) async {
+    if (rest > Duration.zero) {
+      clock += rest;
+      await gesture.moveBy(Offset.zero, timeStamp: clock);
+      await tester.pump(rest);
+    }
+    await gesture.up(timeStamp: clock);
+    await tester.pumpAndSettle();
   }
 
   testWidgets('a drag begun at the top moves the sheet by the finger\'s distance, the list not at all', (tester) async {
@@ -154,30 +170,78 @@ void main() {
     expect(sheet.offset, 0);
     expect(scroll.offset, moreOrLessEquals(60));
 
-    // Back down to the top in the same drag, which began there: the sheet follows again.
+    // Back down to the top in the same drag, which began there: the sheet follows again, as a new pull.
     await move(tester, gesture, const Offset(0, 20), 6);
     expect(scroll.offset, 0);
     expect(sheet.offset, moreOrLessEquals(60));
-    await gesture.up();
-    await tester.pumpAndSettle();
+    expect(sheet.starts, 2);
+    await lift(tester, gesture, rest: const Duration(milliseconds: 300));
+    expect(sheet.closed, isFalse);
   });
+
+  testWidgets('a pull taken back, then the list let go moving down fast, closes nothing and the list flings', (
+    tester,
+  ) async {
+    final sheet = await host(tester);
+    final gesture = await tester.startGesture(const Offset(220, _top + 100));
+    await move(tester, gesture, const Offset(0, 20), 3);
+    expect(sheet.offset, greaterThan(0));
+    await move(tester, gesture, const Offset(0, -40), 8);
+    expect(sheet.offset, 0);
+    final scrolled = scroll.offset;
+    expect(scrolled, greaterThan(200));
+    // 1250 pt/s down for longer than the velocity's 100 ms window, lifted with the list still part-way.
+    await move(tester, gesture, const Offset(0, 20), 8);
+    expect(scroll.offset, moreOrLessEquals(scrolled - 160));
+    expect(scroll.offset, greaterThan(0));
+    await gesture.up(timeStamp: clock);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(scroll.offset, lessThan(scrolled - 160), reason: 'the list keeps its fling');
+    await tester.pumpAndSettle();
+    expect(sheet.closed, isFalse);
+    expect(sheet.offset, 0);
+    expect(scroll.offset, greaterThanOrEqualTo(0));
+  }, variant: const TargetPlatformVariant({TargetPlatform.android, TargetPlatform.iOS}));
+
+  testWidgets('a short list pushed up past the sheet\'s place comes to rest in range', (tester) async {
+    final sheet = await host(tester, rows: 3);
+    final gesture = await tester.startGesture(const Offset(220, _top + 100));
+    await move(tester, gesture, const Offset(0, 20), 3);
+    expect(sheet.offset, greaterThan(0));
+    await move(tester, gesture, const Offset(0, -30), 8);
+    expect(sheet.offset, 0);
+    await lift(tester, gesture, rest: const Duration(milliseconds: 300));
+    expect(scroll.offset, 0, reason: 'iOS rubber-bands past the end and must come back');
+    expect(sheet.closed, isFalse);
+  }, variant: const TargetPlatformVariant({TargetPlatform.android, TargetPlatform.iOS}));
 
   testWidgets('let go early, slowly, it stays open; past half it closes', (tester) async {
     final sheet = await host(tester);
     var gesture = await tester.startGesture(const Offset(220, _top + 100));
     await move(tester, gesture, const Offset(0, 10), 20);
-    await tester.pump(const Duration(milliseconds: 300));
-    await gesture.up();
-    await tester.pumpAndSettle();
+    await lift(tester, gesture, rest: const Duration(milliseconds: 300));
     expect(sheet.closed, isFalse);
     expect(sheet.offset, 0);
 
     gesture = await tester.startGesture(const Offset(220, _top + 100));
     await move(tester, gesture, const Offset(0, 10), 40);
     expect(sheet.offset, greaterThan(_height / 2));
-    await tester.pump(const Duration(milliseconds: 300));
-    await gesture.up();
-    await tester.pumpAndSettle();
+    await lift(tester, gesture, rest: const Duration(milliseconds: 300));
+    expect(sheet.closed, isTrue);
+  });
+
+  testWidgets('a short pull let go at the drag\'s own speed: 1250 pt/s closes, 500 pt/s springs back', (tester) async {
+    final sheet = await host(tester);
+    var gesture = await tester.startGesture(const Offset(220, _top + 100));
+    await move(tester, gesture, const Offset(0, 8), 8);
+    await lift(tester, gesture);
+    expect(sheet.closed, isFalse);
+    expect(sheet.offset, 0);
+
+    gesture = await tester.startGesture(const Offset(220, _top + 100));
+    await move(tester, gesture, const Offset(0, 20), 4);
+    await lift(tester, gesture);
     expect(sheet.closed, isTrue);
   });
 
@@ -194,13 +258,14 @@ void main() {
     await tester.pump();
     final gesture = await tester.startGesture(const Offset(220, _top + 100));
     for (var i = 0; i < 12; i++) {
-      await gesture.moveBy(const Offset(0, 48));
+      clock += const Duration(milliseconds: 16);
+      await gesture.moveBy(const Offset(0, 48), timeStamp: clock);
       await tester.pump(const Duration(milliseconds: 16));
       expect(sheet.offset, 0);
       expect(scroll.offset, greaterThanOrEqualTo(0), reason: 'no bounce at the top');
     }
     expect(scroll.offset, 0);
-    await gesture.up();
+    await gesture.up(timeStamp: clock);
     await tester.pumpAndSettle();
     expect(sheet.starts, 0);
     expect(sheet.closed, isFalse);

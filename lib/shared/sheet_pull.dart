@@ -17,8 +17,9 @@ bool sheetPullCloses({required double pulled, required double height, required d
 ///
 /// The lists under it never bounce at their top. A drag that begins further down stops there, and a fling's
 /// momentum reaching the top stops there too: neither moves the sheet. While the sheet is below its place the list
-/// holds still, so the same finger pushing back up brings the sheet back before the list scrolls. Horizontal lists,
-/// and lists nested in another, are left alone.
+/// holds still, so the same finger pushing back up brings the sheet back before the list scrolls; that ends the pull
+/// ([onEnd] with no velocity), and the rest of the drag is the list's, its fling included, unless it pulls down from
+/// the top again. Horizontal lists, and lists nested in another, are left alone.
 class SheetPull extends StatefulWidget {
   const SheetPull({
     super.key,
@@ -89,9 +90,13 @@ class _SheetPullState extends State<SheetPull> {
         final delta = -overscroll;
         if (pull.offset + delta <= 0) {
           widget.onUpdate(-pull.offset);
+          // Over here rather than at the lift: a finger that then scrolls the list and lets go moving down must
+          // not close the sheet, and the list keeps its own fling and bounce.
           pull
             ..offset = 0
-            ..holding = false;
+            ..holding = false
+            ..pulled = false;
+          widget.onEnd(0);
         } else {
           widget.onUpdate(delta);
           pull.offset += delta;
@@ -226,7 +231,7 @@ class _Pull {
   /// The drag began with the list at its top, so a pull down there is the sheet's.
   bool armed = false;
 
-  /// The drag has moved the sheet: its end lets the sheet go.
+  /// The drag has the sheet below its place: its end lets the sheet go.
   bool pulled = false;
 
   /// The sheet is below its place, so the list holds still and every move is the sheet's.
@@ -244,8 +249,8 @@ class _Pull {
 }
 
 /// A vertical list's physics under a [SheetPull]: it never bounces at its top, so a pull there reaches the sheet as
-/// overscroll, it holds still while the sheet is below its place, and it doesn't fling after a drag that moved the
-/// sheet. Always scrollable, so a short list still hands its pulls over. The rest is [parent]'s.
+/// overscroll, it holds still while the sheet is below its place, and it doesn't fling when let go there. Always
+/// scrollable, so a short list still hands its pulls over. The rest is [parent]'s.
 class SheetPullPhysics extends ScrollPhysics {
   const SheetPullPhysics._({required this._pull, super.parent});
 

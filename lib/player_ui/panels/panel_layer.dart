@@ -425,7 +425,9 @@ class _PanelLayerState extends State<PanelLayer> with TickerProviderStateMixin {
       _drag.value = 0;
       _motion.forward(from: 0);
     } else {
-      // Reopened while sliding out: it turns around where it is.
+      // Reopened while sliding out: it turns around where it is, and a pull it was closed from comes back up.
+      _dragFrom = _drag.value;
+      _dragBack.forward(from: 0);
       _motion.forward();
     }
   }

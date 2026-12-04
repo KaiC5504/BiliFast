@@ -342,6 +342,51 @@ void main() {
       expect(rig.panels.value, PlayerPanel.download);
       handle.dispose();
     });
+
+    testWidgets('pulled closed by its list and opened again while it slides out, it comes back to its place', (
+      tester,
+    ) async {
+      final rig = await pumpSheetRig(tester, session: singleVideo());
+      rig.panels.open(PlayerPanel.more);
+      await tester.pumpAndSettle();
+      final frame = find.byKey(const ValueKey('panel-frame'));
+      final top = tester.getTopLeft(frame).dy;
+      await tester.timedDragFrom(
+        tester.getCenter(find.text('定时关闭')),
+        const Offset(0, 300),
+        const Duration(milliseconds: 200),
+      );
+      await tester.pump();
+      expect(rig.panels.value, isNull);
+      await tester.pump(const Duration(milliseconds: 60));
+      rig.panels.open(PlayerPanel.more);
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(frame).dy, top);
+    });
+
+    testWidgets('a pull taken back, then the list let go moving down fast, leaves it open', (tester) async {
+      final rig = await pumpSheetRig(tester, session: singleVideo());
+      rig.panels.open(PlayerPanel.more);
+      await tester.pumpAndSettle();
+      final list = sheetList(tester);
+      var clock = Duration.zero;
+      Future<void> steps(TestGesture gesture, Offset step, int count) async {
+        for (var i = 0; i < count; i++) {
+          clock += const Duration(milliseconds: 16);
+          await gesture.moveBy(step, timeStamp: clock);
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+      }
+
+      final gesture = await tester.startGesture(tester.getCenter(find.text('定时关闭')));
+      await steps(gesture, const Offset(0, 20), 2);
+      await steps(gesture, const Offset(0, -25), 10);
+      await steps(gesture, const Offset(0, 25), 2);
+      expect(list.pixels, greaterThan(0));
+      await gesture.up(timeStamp: clock + const Duration(milliseconds: 8));
+      await tester.pumpAndSettle();
+      expect(rig.panels.value, PlayerPanel.more);
+    });
   });
 
   group('in 竖屏', () {

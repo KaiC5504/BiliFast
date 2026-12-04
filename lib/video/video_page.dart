@@ -2931,7 +2931,7 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
     },
   };
 
-  /// 竖屏's 简介/评论 sheet over the player, and the picture above it, which plays or pauses on a tap (KaiC) and moves
+  /// 竖屏's 简介/评论 sheet over the player, and the picture above it, which closes the sheet on a tap (KaiC) and moves
   /// nothing on a drag: the player under both takes no touches while the sheet is up. The left edge of both is the back
   /// swipe. A page sliding out still draws it, untouchable: a second link there would push another page.
   Widget _storySheetLayer(PlayerUi ui) {
