@@ -6123,8 +6123,8 @@ abstract final class ExpiryBannerTheme {
   static const crossStroke = 4 / 3;
   static Color get crossInk => BiliColors.secondaryText;
 
-  /// The ✕'s tap box, the banner's whole height at its end.
-  static const closeTarget = 44.0;
+  /// The ✕'s tap box, the banner's whole height from where the action's words end.
+  static const closeTarget = inset + cross + actionGap;
   static const fold = Duration(milliseconds: 200);
   static const foldCurve = Curves.easeInOut;
 }

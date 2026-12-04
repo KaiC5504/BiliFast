@@ -139,7 +139,8 @@ void main() {
     expect(action.right, cross.left - ExpiryBannerTheme.actionGap);
     expect(action.center.dy, moreOrLessEquals(banner.center.dy, epsilon: 0.5));
     expect(tester.getRect(find.text('签名今天到期')).center.dy, moreOrLessEquals(banner.center.dy, epsilon: 0.5));
-    expect(tester.getRect(_close), const Rect.fromLTRB(390, 6, 434, 42));
+    // From the action's last word to the banner's end: a tap on the words never closes it.
+    expect(tester.getRect(_close), Rect.fromLTRB(action.right, 6, 434, 42));
     expect(tester.getTopLeft(find.byKey(_below)).dy, 42);
     await tester.pumpWidget(const SizedBox());
 
