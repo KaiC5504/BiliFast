@@ -87,6 +87,13 @@ void main() {
       expect(host.headers, {'User-Agent': 'Safari'});
     });
 
+    test('cancelQueue answers true when the queued item had already taken over', () async {
+      await player.queue(PlayerSource(master: Uri.parse('http://127.0.0.1:8080/tok/fast.mp4')), at: 10, id: 4);
+      host.cancelAdopts = true;
+      expect(await player.cancelQueue(), isTrue);
+      expect(host.calls.last, 'cancel queue 7');
+    });
+
     test('load passes the master URL, headers, start and autoplay', () async {
       await player.load(PlayerSource(
         master: Uri.parse('http://127.0.0.1:8080/tok/master.m3u8'),
@@ -289,9 +296,22 @@ void main() {
       final outcomes = seen.where((event) => event is HandedOver || event is QueueDropped).toList();
       expect(outcomes, hasLength(3));
       final first = outcomes[0] as HandedOver;
-      expect((first.seconds, first.gapMs), (42.5, 16.7));
-      expect((outcomes[1] as QueueDropped).why, 'notReady');
-      expect((outcomes[2] as HandedOver).seconds, 50);
+      expect((first.id, first.seconds, first.gapMs), (1, 42.5, 16.7));
+      final dropped = outcomes[1] as QueueDropped;
+      expect((dropped.id, dropped.why), (2, 'notReady'));
+      final last = outcomes[2] as HandedOver;
+      expect((last.id, last.seconds), (3, 50));
+    });
+
+    test('an older queue answering after a newer one keeps its own id', () async {
+      await hub.onQueueDropped(7, 5, 'late');
+      await hub.onHandedOver(7, 4, 30.2, -1);
+      await settle();
+
+      final outcomes = seen.where((event) => event is HandedOver || event is QueueDropped).toList();
+      expect((outcomes[0] as QueueDropped).id, 5);
+      final older = outcomes[1] as HandedOver;
+      expect((older.id, older.seconds, older.gapMs), (4, 30.2, -1));
     });
 
     test('events for another player stay with that player', () async {
