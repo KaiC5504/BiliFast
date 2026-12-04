@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import '../api/track_selector.dart';
+import 'cancel.dart';
 import 'engine_isolate.dart';
 import 'node_catalog.dart';
 import 'offline_types.dart';
@@ -31,6 +34,13 @@ enum PlaybackErrorKind {
 }
 
 /// Port of PlaybackBuilder.swift's `PlaybackError`.
+/// [error]'s text for a log line or a report: the engine's own errors in full, anything else by its type alone, since
+/// a transport's text can carry the signed URL (cupertino_http's does).
+String loggableError(Object error) => switch (error) {
+  RipperError() || PlaybackError() || CancelledException() || TimeoutException() => '$error',
+  _ => '${error.runtimeType}',
+};
+
 final class PlaybackError implements Exception {
   const PlaybackError(this.kind, [this.detail]);
 

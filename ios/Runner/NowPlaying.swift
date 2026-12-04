@@ -184,6 +184,8 @@ enum NowPlaying {
 
     private func rebind(to newPlayer: AVPlayer) {
       retireOld()
+      // Another player's session may be the one iOS shows: the new session takes over only from an active one.
+      let wasActive = session.isActive
       session.delegate = nil
       retiring = (session: session, targets: targets)
       targets = []
@@ -191,6 +193,7 @@ enum NowPlaying {
       setUpSession()
       enableTrackButtons()
       refreshPlayback()
+      guard wasActive else { return retireOld() }
       session.becomeActiveIfPossible { @Sendable [weak self] active in
         onMainActor {
           self?.activeChanged(active)

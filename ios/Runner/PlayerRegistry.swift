@@ -136,6 +136,8 @@ final class NativePlayer {
   private var generation = 0
   /// Whether playback should run once the start seek lands; a pause during it wins.
   private var wantsPlay = false
+  /// A stall [recoverStall] caught: reported as buffering, not paused, until it plays or the user acts.
+  private var stallResuming = false
   private var ended = false
   private var failed = false
   /// The current item reached playing; a format failure after that is not a refusal at load.
@@ -199,6 +201,7 @@ final class NativePlayer {
     starting = true
     pendingSeeks = 0
     wantsPlay = autoplay
+    stallResuming = false
     reportedDuration = nil
     reportedSize = nil
     reportedRanges = nil
@@ -318,6 +321,7 @@ final class NativePlayer {
     generation += 1
     pendingSeeks = 0
     wantsPlay = false
+    stallResuming = false
     // Detached first, so the pause doesn't report a status for the item being dropped.
     detachItem()
     player.pause()
@@ -335,6 +339,7 @@ final class NativePlayer {
     wantsPlay = true
     ended = false
     guard item != nil else { return }
+    if player.timeControlStatus != .playing { waitOutStalls() }
     player.play()
     updateStatus()
   }
@@ -349,6 +354,7 @@ final class NativePlayer {
       interruptHandOver()
     }
     wantsPlay = false
+    stallResuming = false
     player.pause()
     waitOutStalls()
     updateStatus()
@@ -365,6 +371,7 @@ final class NativePlayer {
     }
     ended = false
     starting = true
+    stallResuming = false
     pendingSeeks += 1
     let current = generation
     let target = CMTime(seconds: max(0, seconds), preferredTimescale: 600)
@@ -462,6 +469,7 @@ final class NativePlayer {
     generation += 1
     pendingSeeks = 0
     wantsPlay = false
+    stallResuming = false
     PlayerTeardown.step("observers off") {
       unobservePlayer()
       detachItem()
@@ -508,6 +516,7 @@ final class NativePlayer {
     playerObservations = [
       player.observe(\.timeControlStatus, options: [.new]) { [weak self] _, _ in
         onMainActor {
+          self?.recoverStall(notified: false)
           self?.controlChanged()
           self?.updateStatus()
           self?.startIfBuffered()
@@ -568,6 +577,12 @@ final class NativePlayer {
         let error = note.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error
         let failure = NativePlayer.failure(error, log: NativePlayer.logEntries(item))
         MainActor.assumeIsolated { self?.itemFailed(failure, generation: current) }
+      },
+      center.addObserver(forName: AVPlayerItem.playbackStalledNotification, object: item, queue: .main) { [weak self] _ in
+        MainActor.assumeIsolated {
+          guard current == self?.generation else { return }
+          self?.recoverStall(notified: true)
+        }
       },
       center.addObserver(forName: AVPlayerItem.newAccessLogEntryNotification, object: item, queue: .main) { [weak self] _ in
         MainActor.assumeIsolated { self?.accessLogged(current) }
@@ -706,14 +721,17 @@ final class NativePlayer {
         switch player.timeControlStatus {
         case .playing: next = .playing
         case .waitingToPlayAtSpecifiedRate: next = .buffering
-        case .paused: next = .paused
+        case .paused: next = stallResuming ? .buffering : .paused
         @unknown default: next = .paused
         }
       }
     } else {
       next = .idle
     }
-    if next == .playing { played = true }
+    if next == .playing {
+      played = true
+      stallResuming = false
+    }
     guard next != status else { return }
     status = next
     live?.onStatus(playerId: id, status: next, completion: ignoreReply)
@@ -846,7 +864,8 @@ final class NativePlayer {
     let item = queued.item
     let next = queued.next
     if next.status == .failed {
-      log("queued player failed", ["error": next.error.map { String(describing: $0) } ?? "none"])
+      let failure = NativePlayer.failure(next.error, log: [])
+      log("queued player failed", ["error": failure.description, "chain": failure.chain])
       dropQueue("failed")
       return
     }
@@ -1074,6 +1093,21 @@ final class NativePlayer {
   /// or load.
   private func waitOutStalls() {
     if !player.automaticallyWaitsToMinimizeStalling { player.automaticallyWaitsToMinimizeStalling = true }
+  }
+
+  /// Not waiting on stalls, a player whose buffer runs dry stops at rate 0 (paused) instead of waiting, which Dart
+  /// would take for the user's pause. Caught by the item's stall notice, or a stop with the buffer empty (an audio
+  /// interruption stops it with data in hand): from here it waits on stalls and plays on once it has enough, reported
+  /// as buffering meanwhile.
+  private func recoverStall(notified: Bool) {
+    guard !player.automaticallyWaitsToMinimizeStalling, wantsPlay, pendingSeeks == 0, !ended, !failed,
+          let item, player.currentItem === item, item.status == .readyToPlay,
+          player.timeControlStatus == .paused, notified || item.isPlaybackBufferEmpty else { return }
+    waitOutStalls()
+    stallResuming = true
+    log("stall caught", ["at": item.currentTime().seconds, "by": notified ? "notice" : "empty"])
+    player.play()
+    updateStatus()
   }
 
   private func startLink() {

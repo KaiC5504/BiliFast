@@ -614,10 +614,8 @@ class PlaybackController extends ChangeNotifier {
   /// The part whose `fast cap rule` line is out: the rule is logged once a part.
   int? _ruleCid;
 
-  /// The token [readyFast] asked the file for.
   String? _readied;
 
-  /// The token [fastFellBack] fired for.
   String? _fellBackFor;
 
   /// The switch [BiliPlayer.queue] readied behind the item playing, until [HandedOver] or [QueueDropped].
@@ -640,6 +638,9 @@ class PlaybackController extends ChangeNotifier {
 
   /// The step across the cap under way in the background ([_startStep]); null when none is.
   _CapStep? _step;
+
+  /// The page's held finger: this rate plays over [playerRate] until let go ([speedUp]).
+  double? _speedUp;
 
   /// The rate the capped file plays on at until the step back over the cap takes the new one over; null when none is
   /// held ([_holdRateForStep]).
@@ -762,6 +763,17 @@ class PlaybackController extends ChangeNotifier {
     if (_step case final step? when step.wait != null) _waitFor(step);
   }
 
+  /// The page's held finger plays [rate] over [playerRate] until null; the page puts it on the player. A switch the
+  /// player hands over meanwhile starts its item at it and keeps it; one queued before the finger, still more than
+  /// [handOverLeadSeconds] away, is queued again at the same second with it.
+  void speedUp(double? rate) {
+    if (rate == _speedUp) return;
+    _speedUp = rate;
+    final queued = _queued;
+    if (queued == null || queued.at - currentSeconds <= handOverLeadSeconds * (rate ?? playerRate)) return;
+    _queueOn(queued.source, kind: queued.kind, at: queued.at, toFile: queued.toFile, step: queued.step);
+  }
+
   /// A step the rate no longer wants is dropped: the rate crossed back before its switch.
   void _keepStep() {
     final step = _step;
@@ -790,7 +802,7 @@ class PlaybackController extends ChangeNotifier {
     if (!put || _disposed) return;
     final rate = playerRate;
     _putRate = rate;
-    _quietly(() => player.setRate(rate), 'rate');
+    _quietly(() => player.setRate(_speedUp ?? rate), 'rate');
     if (_step case final step? when step.wait != null) _waitFor(step);
   }
 
@@ -2342,9 +2354,10 @@ class PlaybackController extends ChangeNotifier {
   void _queueOn(PlayerSource source,
       {required String kind, required double at, required bool toFile, _CapStep? step}) {
     _cancelQueue('replaced');
-    final queued = _Queued(id: ++_queueIds, epoch: _epoch, kind: kind, at: at, toFile: toFile, step: step);
+    final queued =
+        _Queued(id: ++_queueIds, epoch: _epoch, kind: kind, at: at, toFile: toFile, source: source, step: step);
     _queued = queued;
-    final rate = toFile ? _wantedRate : min(_wantedRate, playlistMaxRate);
+    final rate = _speedUp ?? (toFile ? _wantedRate : min(_wantedRate, playlistMaxRate));
     unawaited(player.queue(source, at: at, rate: rate, id: queued.id).catchError((Object error) {
       if (identical(_queued, queued)) _queueDropped(queued.id, '$error');
     }));
@@ -2442,11 +2455,12 @@ class PlaybackController extends ChangeNotifier {
     _onFile = queued.toFile;
     _buffered = const [];
     final rate = playerRate;
-    if (seconds == null || !clock.handle(PositionChanged(seconds: seconds, hostMs: _nowMs(), rate: rate))) {
-      clock.handle(RateChanged(rate));
+    final put = _speedUp ?? rate;
+    if (seconds == null || !clock.handle(PositionChanged(seconds: seconds, hostMs: _nowMs(), rate: put))) {
+      clock.handle(RateChanged(put));
     }
     _putRate = rate;
-    _quietly(() => player.setRate(rate), 'rate');
+    _quietly(() => player.setRate(put), 'rate');
     _jumpedTo(currentSeconds);
   }
 
@@ -3622,6 +3636,7 @@ final class _Queued {
     required this.kind,
     required this.at,
     required this.toFile,
+    required this.source,
     this.step,
   });
 
@@ -3634,8 +3649,8 @@ final class _Queued {
   final String kind;
   final double at;
 
-  /// The queued item is a file, not playlists.
   final bool toFile;
+  final PlayerSource source;
   final _CapStep? step;
 
   /// Why it was cancelled, for the log of an adoption.

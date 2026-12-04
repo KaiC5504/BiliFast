@@ -761,7 +761,7 @@ final class _EngineHost {
         window: SessionFlatWindow(session),
       );
       session.onFatal = (error) {
-        if (identical(_sessions[token], session)) _boot.events.send(FatalReport(token: token, message: '$error'));
+        if (identical(_sessions[token], session)) _boot.events.send(FatalReport(token: token, message: loggableError(error)));
       };
       _lastDelivered[token] = session.deliveredBytes;
       if (request.warm) {
@@ -824,7 +824,8 @@ final class _EngineHost {
       mode: PlaybackMode.direct,
       prepared: prepared,
       reader: DirectFlatReader(transport, prepared, reads: reads),
-      window: _directWindows[token] = PlayheadWindow(_options.config),
+      // From the load's second until the first playhead report, or the player would read the file through at once.
+      window: _directWindows[token] = PlayheadWindow(_options.config)..jumped(request.startSeconds),
     );
     return PreparedSource(
       token: token,
@@ -901,7 +902,7 @@ final class _EngineHost {
       } else {
         Logger.shared.warn(LogCategory.engine, 'fast index failed', {
           'mode': input.mode.name,
-          'error': '$error',
+          'error': loggableError(error),
           'ms': ms(),
         });
       }

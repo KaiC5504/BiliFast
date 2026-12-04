@@ -563,6 +563,52 @@ void main() {
     });
   });
 
+  group('a held 2.0X through a switch', () {
+    test('a switch queued under the finger starts and commits at it', () async {
+      final controller = await playingAt();
+      await controller.setRate(3.0);
+      await settle();
+      handOver(44);
+      controller.speedUp(2.0);
+      player.calls.clear();
+      await controller.setRate(1.0);
+      await settle();
+      expect(player.queued!.rate, 2.0, reason: 'the playlists start at the rate of the finger');
+      handOver(45.25);
+      expect(player.calls.last, 'rate 2.0');
+      expect(controller.playerRate, 1.0);
+      controller.speedUp(null);
+    });
+
+    test('a step queued under the finger: its item starts at 2.0 and the commit keeps 2.0', () async {
+      final controller = await stepQueued();
+      handOver(47);
+      await controller.setRate(1.0);
+      await settle();
+      expect(player.queued!.rate, 1.0);
+      controller.speedUp(2.0);
+      expect(player.queued!.rate, 2.0, reason: 'queued again at the same second, more than 1 s away');
+      expect(player.queued!.at, 54.5);
+      handOver(54.5);
+      expect(player.calls.last, 'rate 2.0');
+      expect(controller.playerRate, 1.0);
+      controller.speedUp(null);
+    });
+
+    test('a switch under 1 s away is left as queued', () async {
+      final controller = await stepQueued();
+      handOver(47);
+      await controller.setRate(1.0);
+      await settle();
+      at(54);
+      final id = player.queued!.id;
+      controller.speedUp(2.0);
+      expect(player.queued!.id, id);
+      handOver(54.5);
+      expect(player.calls.last, 'rate 2.0', reason: 'the commit puts the finger\'s rate');
+    });
+  });
+
   group('ids', () {
     test('a stale QueueDropped for a cancelled queue neither drops the next nor loads', () async {
       final controller = await playingAt();

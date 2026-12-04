@@ -779,6 +779,7 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
   @override
   Future<String?> setRate(double rate) {
     _speedingUp = false;
+    _controller.speedUp(null);
     return _attempt(() => _controller.setRate(rate), 'rate', '切换倍速失败');
   }
 
@@ -786,6 +787,7 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
   void speedUp(bool on) {
     if (on == _speedingUp) return;
     _speedingUp = on;
+    _controller.speedUp(on ? speedUpRate : null);
     // Let go, the item takes back its own rate: 2× on the playlists while the file for 3× is still being made.
     _quietly(() => player.setRate(on ? speedUpRate : _controller.playerRate), 'speed up');
     notifyListeners();
@@ -1764,7 +1766,10 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
     unawaited(_toasts.close());
     _sleepTicker?.cancel();
     _stopBackgroundChecks();
-    if (_speedingUp) _quietly(() => player.setRate(_controller.playerRate), 'speed up');
+    if (_speedingUp) {
+      _controller.speedUp(null);
+      _quietly(() => player.setRate(_controller.playerRate), 'speed up');
+    }
     if (_nowPlaying != null) {
       _nowPlaying = null;
       _quietly(() => _controller.setNowPlaying(null), 'now playing');

@@ -1246,7 +1246,11 @@ final class RipperSession {
   /// fail with it ([onFatal]).
   void _readFailed(TrackKind track, ByteRange range, _Request request, Object error, CancelToken token) {
     if (token.isCancelled || error is CancelledException) return;
-    _ctx.logger.error(LogCategory.engine, 'range failed', {'track': track.name, 'range': '$range', 'error': '$error'});
+    _ctx.logger.error(
+      LogCategory.engine,
+      'range failed',
+      {'track': track.name, 'range': '$range', 'error': loggableError(error)},
+    );
     if (_claimFatal(request.number)) onFatal?.call(error);
   }
 
@@ -1493,7 +1497,7 @@ final class RipperSession {
       _ctx.logger.warn(LogCategory.engine, 'prefetch failed', {
         'track': key.$1.name,
         'range': '${key.$2}',
-        'error': '$error',
+        'error': loggableError(error),
       });
     }
   }
