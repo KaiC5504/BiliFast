@@ -608,6 +608,10 @@ class PlaybackController extends ChangeNotifier {
   _Queued? _queued;
   int _queueIds = 0;
 
+  /// Queues cancelled by id until [BiliPlayer.cancelQueue] answers: the player may have gone over to one just before
+  /// the cancel, and then it is adopted ([_adopt]).
+  final _cancelled = <int, _Queued>{};
+
   /// The token in the player was loaded while the rate already wanted the file, and no rate was picked since: its
   /// switch to the file is an open's (`open`), not a rate's (`rate`).
   bool _loadedWanting = false;
@@ -1270,8 +1274,9 @@ class PlaybackController extends ChangeNotifier {
     clock.jump(seconds, precise: precise);
     _jumpedTo(seconds);
     danmaku.seeked((seconds * 1000).round());
-    // The step's stream was readied where the playhead was heading, and a queued item was dropped by the seek: both
-    // start again from the new second, as does a step dropped earlier (it failed).
+    // The step's stream was readied where the playhead was heading, and a queued item's second is the old spot's: both
+    // start again from the new second (the player holds the new queue until the seek lands), as does a step dropped
+    // earlier (it failed).
     _dropStep('seek');
     _cancelQueue('seek');
     _followFast();
@@ -2123,6 +2128,7 @@ class PlaybackController extends ChangeNotifier {
     // The load drops a queued item in the player: a step's is readied again from here.
     if (_queued?.step != null) _dropStep('load');
     _cancelQueue('load');
+    _forgetCancelled();
     _seekTimer.reloadBegan();
     _itemPlayed = false;
     _comfortable = false;
@@ -2276,37 +2282,108 @@ class PlaybackController extends ChangeNotifier {
     if (master == null) return;
     final at = currentSeconds + handOverLeadSeconds * playerRate;
     _queueOn(
-      _Queued(kind: toFile && _loadedWanting ? 'open' : 'rate', at: at, toFile: toFile),
       _sourceFor(source, master, startSeconds: at),
+      kind: toFile && _loadedWanting ? 'open' : 'rate',
+      at: at,
+      toFile: toFile,
     );
   }
 
-  void _queueOn(_Queued queued, PlayerSource source) {
+  void _queueOn(PlayerSource source,
+      {required String kind, required double at, required bool toFile, _CapStep? step}) {
     _cancelQueue('replaced');
+    final queued = _Queued(id: ++_queueIds, epoch: _epoch, kind: kind, at: at, toFile: toFile, step: step);
     _queued = queued;
-    unawaited(player.queue(source, at: queued.at, id: ++_queueIds).catchError((Object error) {
-      if (identical(_queued, queued)) _queueDropped('$error');
+    unawaited(player.queue(source, at: at, id: queued.id).catchError((Object error) {
+      if (identical(_queued, queued)) _queueDropped(queued.id, '$error');
     }));
   }
 
-  /// Forgets the queued switch, if any, and tells the player to drop it. A step's is dropped by [_dropStep], which
-  /// releases its token.
+  /// Forgets the queued switch, if any, and tells the player to drop it; it is kept in [_cancelled] until the player
+  /// answers whether it had already gone over to it. A step's is dropped by [_dropStep], and its token released once
+  /// that answer says it never played.
   void _cancelQueue(String why) {
     final queued = _queued;
     if (queued == null) return;
     _queued = null;
-    _quietly(player.cancelQueue, 'cancel queue');
+    queued.cancelledFor = why;
+    _cancelled[queued.id] = queued;
     _logger.info(LogCategory.player, 'hand over cancelled', {'why': why, 'kind': queued.kind});
+    unawaited(Future.sync(player.cancelQueue).then((tookOver) {
+      if (_cancelled.remove(queued.id) == null) return;
+      tookOver ? _adopt(queued, 'cancel') : _letQueueGo(queued);
+    }, onError: (Object error) {
+      _logger.warn(LogCategory.player, 'cancel queue failed', {'error': '$error'});
+      if (_cancelled.remove(queued.id) != null) _letQueueGo(queued);
+    }));
   }
 
-  /// The queued item took over at [HandedOver.seconds]: what a held load would have committed is committed here, with
-  /// no reload, no new first frame and the play state as it is.
+  /// A cancelled queue's item never played: a dropped step's token goes now.
+  void _letQueueGo(_Queued queued) {
+    final step = queued.step;
+    final token = step?.source?.token;
+    if (step == null || !step.dropped || token == null || token == _token) return;
+    _quietly(() => step.engine.release(token), 'release');
+  }
+
+  /// A load replaces whatever the player went over to, so no cancel's answer is waited for.
+  void _forgetCancelled() {
+    final cancelled = [..._cancelled.values];
+    _cancelled.clear();
+    cancelled.forEach(_letQueueGo);
+  }
+
+  /// The live queue's item took over: committed with the playhead the player sent. A cancelled queue's [HandedOver],
+  /// come before its cancel's answer, adopts it. Any other is an older queue's, and ignored.
   void _handedOver(HandedOver event) {
     final queued = _queued;
-    if (queued == null) return;
+    if (queued == null || queued.id != event.id) {
+      if (_cancelled.remove(event.id) case final cancelled?) _adopt(cancelled, 'event');
+      return;
+    }
     _queued = null;
+    if (queued.step case final step? when !identical(_step, step)) return;
+    // The player's playhead as the event left it; the clock may already be past it, and must not step back.
+    final seconds = max(event.seconds, currentSeconds);
+    _commitQueued(queued, seconds: seconds);
+    _logger.info(LogCategory.player, 'hand over', {
+      'kind': queued.kind,
+      'gapMs': event.gapMs.round(),
+      'at': (queued.at * 10).round() / 10,
+      'seconds': (event.seconds * 100).round() / 100,
+      'late': ((event.seconds - queued.at) * 1000).round(),
+    });
+    _notify();
+    _followFast();
+  }
+
+  /// A queue cancelled just as the player went over to it: it is what plays, so it is committed as a hand-over would
+  /// be, and the action that cancelled it (a seek, a rate) is followed from it. A queue of an older playback, or one
+  /// a load has since replaced, is only let go.
+  void _adopt(_Queued queued, String by) {
+    if (_disposed || queued.epoch != _epoch || _loadEpoch != _epoch) return _letQueueGo(queued);
+    if (queued.step != null) {
+      // Started or queued from the item the controller took to be playing; they follow the adopted one again below.
+      _dropStep('adopted');
+      _cancelQueue('adopted');
+    } else if (_queued?.step == null) {
+      _cancelQueue('adopted');
+    }
+    // The seconds a HandedOver carries may predate a seek since, so the clock only takes the rate.
+    _commitQueued(queued);
+    // A step up committed at a rate that no longer caps clears the cap, yet its stream is the capped one: the cap
+    // stands, so the step back down follows.
+    if (queued.step case final step? when step.way == _CapWay.up && _cap == null && step.from > step.choice.video.id) {
+      _noteCap(step.from, step.choice.video.id);
+    }
+    _logger.info(LogCategory.player, 'hand over adopted', {'kind': queued.kind, 'by': by, 'why': ?queued.cancelledFor});
+    _notify();
+    _followFast();
+  }
+
+  /// What a held load would have committed, with no reload, no new first frame and the play state as it is.
+  void _commitQueued(_Queued queued, {double? seconds}) {
     if (queued.step case final step?) {
-      if (!identical(_step, step)) return;
       final current = _commitStep(step);
       _loadEpoch = current;
       _scheduleRefresh(step.choice, current);
@@ -2314,25 +2391,19 @@ class PlaybackController extends ChangeNotifier {
     _onFile = queued.toFile;
     _buffered = const [];
     final rate = playerRate;
-    clock.handle(PositionChanged(seconds: event.seconds, hostMs: _nowMs(), rate: rate));
+    if (seconds == null || !clock.handle(PositionChanged(seconds: seconds, hostMs: _nowMs(), rate: rate))) {
+      clock.handle(RateChanged(rate));
+    }
     _putRate = rate;
     _quietly(() => player.setRate(rate), 'rate');
-    _jumpedTo(event.seconds);
-    _logger.info(LogCategory.player, 'hand over', {
-      'kind': queued.kind,
-      'gapMs': event.gapMs.round(),
-      'at': (queued.at * 10).round() / 10,
-      'late': ((event.seconds - queued.at) * 1000).round(),
-    });
-    _notify();
-    _followFast();
+    _jumpedTo(currentSeconds);
   }
 
-  /// The player won't hand over ([why]): today's held load instead, at once for the token's other item, at its
-  /// second for a step.
-  void _queueDropped(String why) {
+  /// The player won't hand over queue [id] ([why]): today's held load instead, at once for the token's other item, at
+  /// its second for a step. An older queue's answer changes nothing.
+  void _queueDropped(int id, String why) {
     final queued = _queued;
-    if (queued == null) return;
+    if (queued == null || queued.id != id) return;
     _queued = null;
     _logger.info(LogCategory.player, 'hand over dropped', {'why': why, 'kind': queued.kind});
     // Out of the event's own delivery: a player that reports synchronously would fire the load's inside it.
@@ -2472,8 +2543,11 @@ class PlaybackController extends ChangeNotifier {
     final source = step.source!;
     final file = _fileWanted ? step.fastUri : null;
     _queueOn(
-      _Queued(kind: 'step', at: at, toFile: file != null, step: step),
       _sourceFor(source, file ?? source.master, startSeconds: at),
+      kind: 'step',
+      at: at,
+      toFile: file != null,
+      step: step,
     );
   }
 
@@ -2550,7 +2624,8 @@ class PlaybackController extends ChangeNotifier {
   }
 
   /// Drops the step under way, if any, saying [why]: its queued item is cancelled, and its source released, now or as
-  /// it lands. A step up that failed leaves the rate at 2×, which the page hears.
+  /// it lands, or once the cancel answers that its item never played. A step up that failed leaves the rate at 2×,
+  /// which the page hears.
   void _dropStep(String why, {Object? error, String? stage}) {
     final step = _step;
     if (step == null) return;
@@ -2558,7 +2633,10 @@ class PlaybackController extends ChangeNotifier {
     step.dropped = true;
     step.wait?.cancel();
     if (identical(_queued?.step, step)) _cancelQueue(why);
-    if (step.source case final source?) _quietly(() => step.engine.release(source.token), 'release');
+    final awaitingCancel = _cancelled.values.any((queued) => identical(queued.step, step));
+    if (step.source case final source? when !awaitingCancel) {
+      _quietly(() => step.engine.release(source.token), 'release');
+    }
     if (step.armed && step.way == _CapWay.up && (why == 'failed' || why == 'hev1')) _fellBackFast(why);
     final fields = <String, Object>{
       'why': why,
@@ -3019,8 +3097,8 @@ class PlaybackController extends ChangeNotifier {
         _interruptions.add(event);
       case HandedOver():
         _handedOver(event);
-      case QueueDropped(:final why):
-        _queueDropped(why);
+      case QueueDropped(:final id, :final why):
+        _queueDropped(id, why);
     }
   }
 
@@ -3324,6 +3402,7 @@ class PlaybackController extends ChangeNotifier {
     _disposed = true;
     _dropStep('disposed');
     _cancelQueue('disposed');
+    _forgetCancelled();
     _advance();
     _teardownPlayback();
     _dropWarm('closed');
@@ -3477,7 +3556,20 @@ final class _CapStep {
 /// A switch [BiliPlayer.queue] readied behind the item playing, to take over at [at]: the token's other item (`rate`,
 /// or `open` when its load came at a rate that already wanted the file), or a [step]'s stream (`step`).
 final class _Queued {
-  _Queued({required this.kind, required this.at, required this.toFile, this.step});
+  _Queued({
+    required this.id,
+    required this.epoch,
+    required this.kind,
+    required this.at,
+    required this.toFile,
+    this.step,
+  });
+
+  /// The id [BiliPlayer.queue] was given, which [HandedOver] and [QueueDropped] echo.
+  final int id;
+
+  /// The playback it was queued in; adopted only within it.
+  final int epoch;
 
   final String kind;
   final double at;
@@ -3485,6 +3577,9 @@ final class _Queued {
   /// The queued item is a file, not playlists.
   final bool toFile;
   final _CapStep? step;
+
+  /// Why it was cancelled, for the log of an adoption.
+  String? cancelledFor;
 }
 
 /// Work of an older epoch; dropped without a word.

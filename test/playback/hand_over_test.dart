@@ -150,7 +150,7 @@ void main() {
       expect(engine.prepared, hasLength(1));
       expect(engine.released, isEmpty);
       expect(lines('hand over'), [
-        {'kind': 'rate', 'gapMs': 8, 'at': 44.0, 'late': 250},
+        {'kind': 'rate', 'gapMs': 8, 'at': 44.0, 'seconds': 44.25, 'late': 250},
       ]);
       expect(lines('load'), hasLength(1), reason: 'no reload, no first frame again');
 
@@ -178,7 +178,7 @@ void main() {
       expect(engine.released, ['tok1']);
       expect(player.sources, hasLength(1));
       expect(lines('fast cap step').single['to'], 116);
-      expect(lines('hand over').single, {'kind': 'step', 'gapMs': 0, 'at': 50.0, 'late': 0});
+      expect(lines('hand over').single, {'kind': 'step', 'gapMs': 0, 'at': 50.0, 'seconds': 50.0, 'late': 0});
 
       player.calls.clear();
       await controller.setRate(1.0);
@@ -299,16 +299,28 @@ void main() {
       });
     }
 
-    test('a hand-over the player reports after a cancel commits nothing', () async {
+    test('a hand-over the player reports after its cancel answered that nothing took over commits nothing', () async {
       final controller = await stepQueued();
       await controller.setRate(1.0);
       handOver(50);
       expect(controller.playing!.quality, 120);
       expect(engine.released, ['tok2']);
       expect(lines('hand over'), isEmpty);
+      expect(lines('hand over adopted'), isEmpty);
     });
 
-    test('a seek queues again from the new second', () async {
+    test('a step\'s token is kept until the cancel answers', () async {
+      final controller = await stepQueued();
+      final answer = player.cancelAnswer = Completer<bool>();
+      await controller.setRate(1.0);
+      await settle();
+      expect(engine.released, isEmpty, reason: 'the player may be playing it');
+      answer.complete(false);
+      await settle();
+      expect(engine.released, ['tok2']);
+    });
+
+    test('a seek queues again from the new second, never the held load', () async {
       final controller = await playingAt();
       await controller.setRate(3.0);
       await settle();
@@ -316,6 +328,171 @@ void main() {
       controller.userSeeked(100);
       await settle();
       expect(player.calls, ['cancelQueue', queueFile('tok1', 102)]);
+      expect(player.sources, hasLength(1));
+      expect(lines('hand over dropped'), isEmpty);
+      handOver(102);
+      expect(controller.playerRate, 3.0);
+      expect(player.sources, hasLength(1));
+    });
+
+    test('a seek under a step readies the step again at the new second and queues it, never the held load', () async {
+      final controller = await stepQueued();
+      controller.userSeeked(100);
+      await settle();
+      expect(preparedQualities(), [120, 116, 116]);
+      expect(engine.prepared.last.startSeconds, 108);
+      expect(player.calls, ['cancelQueue', queueFile('tok3', 108)]);
+      expect(engine.released, ['tok2']);
+      expect(player.sources, hasLength(1));
+      handOver(108);
+      expect(controller.playing!.quality, 116);
+      expect(engine.released, ['tok2', 'tok1']);
+    });
+  });
+
+  group('a cancel just as the player went over: the item playing is adopted', () {
+    test('a step that took over just before a seek: kept, committed, the seek followed from it', () async {
+      final controller = await stepQueued();
+      player.cancelAdopts = true;
+      controller.userSeeked(100);
+      await settle();
+      expect(controller.playing!.quality, 116);
+      expect(controller.playerRate, 3.0);
+      expect(engine.released, containsAll(['tok1', 'tok3']), reason: 'the 4K token, and the step the seek began');
+      expect(engine.released, isNot(contains('tok2')));
+      expect(player.sources, hasLength(1), reason: 'nothing loaded');
+      expect(player.calls, ['cancelQueue', 'rate 3.0']);
+      expect(controller.clock.seconds, closeTo(100, 1e-9));
+      expect(lines('hand over adopted'), [
+        {'kind': 'step', 'by': 'cancel', 'why': 'seek'},
+      ]);
+      expect(lines('fast cap step').single['to'], 116);
+    });
+
+    test('its HandedOver before the cancel answers adopts it, and its older second never moves the clock', () async {
+      final controller = await stepQueued();
+      final id = player.queued!.id;
+      final answer = player.cancelAnswer = Completer<bool>();
+      controller.userSeeked(20);
+      player.emit(HandedOver(id: id, seconds: 50.1, gapMs: 5));
+      expect(controller.playing!.quality, 116);
+      expect(controller.clock.seconds, closeTo(20, 1e-9));
+      answer.complete(true);
+      await settle();
+      expect(lines('hand over adopted'), [
+        {'kind': 'step', 'by': 'event', 'why': 'seek'},
+      ]);
+      expect(lines('hand over'), isEmpty);
+      expect(engine.released, isNot(contains('tok2')));
+      expect(player.sources, hasLength(1));
+    });
+
+    test('a step adopted after the rate went back: the rate picked plays on it, and the step down follows', () async {
+      final controller = await stepQueued();
+      final id = player.queued!.id;
+      final answer = player.cancelAnswer = Completer<bool>();
+      final picked = controller.setRate(1.0);
+      player.emit(HandedOver(id: id, seconds: 50, gapMs: 0));
+      await picked;
+      answer.complete(true);
+      await settle();
+      expect(controller.playing!.quality, 116);
+      expect(controller.playerRate, 1.0);
+      expect(engine.released, ['tok1']);
+      expect(lines('hand over adopted'), [
+        {'kind': 'step', 'by': 'event', 'why': 'rate'},
+      ]);
+      expect(lines('fast cap').last, {'on': true, 'from': 120, 'to': 116});
+      expect(player.calls.last, queueMaster('tok3', 50));
+      handOver(50);
+      expect(controller.playing!.quality, 120);
+      expect(engine.released, ['tok1', 'tok2']);
+    });
+
+    test('the playlists that took over before 3.0X was picked again: 2.0 on them, then the file again', () async {
+      final controller = await playingAt();
+      await controller.setRate(3.0);
+      await settle();
+      handOver(44);
+      await controller.setRate(1.0);
+      await settle();
+      expect(player.calls.last, queueMaster('tok1', 45));
+      player.calls.clear();
+      player.cancelAdopts = true;
+      await controller.setRate(3.0);
+      await settle();
+      expect(controller.playerRate, 2.0, reason: 'the playlists play, which show keyframes only above 2.0');
+      expect(player.calls, ['cancelQueue', 'rate 3.0', 'rate 2.0', queueFile('tok1', 46)]);
+      expect(lines('hand over adopted'), [
+        {'kind': 'rate', 'by': 'cancel', 'why': 'rate'},
+      ]);
+      handOver(46);
+      expect(controller.playerRate, 3.0);
+      expect(player.calls.last, 'rate 3.0');
+      expect(player.sources, hasLength(1));
+    });
+
+    test('a load since the cancel: nothing adopted, the step\'s token let go', () async {
+      final controller = await stepQueued();
+      final answer = player.cancelAnswer = Completer<bool>();
+      await controller.setQuality(80);
+      await settle();
+      expect(engine.released, contains('tok2'));
+      answer.complete(true);
+      await settle();
+      expect(lines('hand over adopted'), isEmpty);
+      expect(controller.playing!.quality, 80);
+    });
+  });
+
+  group('ids', () {
+    test('a stale QueueDropped for a cancelled queue neither drops the next nor loads', () async {
+      final controller = await playingAt();
+      await controller.setRate(3.0);
+      await settle();
+      final first = player.queued!.id;
+      controller.userSeeked(100);
+      await settle();
+      final second = player.queued!.id;
+      expect(second, isNot(first));
+      player.calls.clear();
+      player.emit(QueueDropped(first, 'late'));
+      await settle();
+      expect(player.calls, isEmpty);
+      expect(player.sources, hasLength(1));
+      expect(lines('hand over dropped'), isEmpty);
+      handOver(102);
+      expect(controller.playerRate, 3.0);
+      expect(lines('hand over').single['kind'], 'rate');
+    });
+
+    test('a stale HandedOver for a queue whose cancel answered is ignored', () async {
+      final controller = await playingAt();
+      await controller.setRate(3.0);
+      await settle();
+      final first = player.queued!.id;
+      controller.userSeeked(100);
+      await settle();
+      player.emit(HandedOver(id: first, seconds: 44, gapMs: 0));
+      expect(controller.playerRate, 2.0);
+      expect(lines('hand over'), isEmpty);
+      expect(lines('hand over adopted'), isEmpty);
+    });
+  });
+
+  group('the clock at the hand-over', () {
+    test('a playhead behind the clock never moves it back; the new rate is taken', () async {
+      final controller = await playingAt();
+      await controller.setRate(3.0);
+      await settle();
+      player.emit(PositionChanged(seconds: 43.9, hostMs: time.clock.nowMs(), rate: 2));
+      time.advance(100);
+      expect(controller.clock.seconds, closeTo(44.1, 1e-9));
+      handOver(44.0);
+      expect(controller.clock.seconds, closeTo(44.1, 1e-9));
+      expect(controller.clock.rate, 3.0);
+      time.advance(100);
+      expect(controller.clock.seconds, closeTo(44.4, 1e-9));
     });
   });
 
