@@ -238,6 +238,21 @@ abstract interface class PlaybackEngine {
   /// [token] is released.
   Future<Uri> prepareFast(String token);
 
+  /// The index [prepareFast] needs for [request]'s streams, made before any token plays them: heads only, nothing
+  /// registered, primed or prefetched, as many at once as [prepareFast] reads and behind every player's own reads. It
+  /// is kept per stream (across tokens, refreshed URLs and releases) for the last few streams, so a later
+  /// [prepareFast] over the same streams reads only the heads it lacks, and each new player item of `fast.mp4` reads
+  /// its opening MiB from memory. A newer call replaces one still running, which then fails with [RipperError] closed,
+  /// as [cancelWarmFast] does, and as a [prepareFast] over any of its streams does, which reads the rest at its own
+  /// pace. Reads through a playback of the same streams when there is one (a BTR one released, it fails closed); else
+  /// loads the headers itself, on connections of its own. While a [prepareFast] over any of its streams is running, it
+  /// reads nothing and completes once that build ends, whatever its end, unless the build's playback is released, when
+  /// it fails closed. Throws [PlaybackError] as [prepareFast] does.
+  Future<void> warmFast(PlaybackRequest request);
+
+  /// Stops a [warmFast] still running; what it had read stays kept.
+  void cancelWarmFast();
+
   /// Completes once [token]'s start (the segments [PlaybackRequest.startSeconds] primed, both tracks) is downloaded,
   /// so a load there shows its first frame at once; at once for a playback with nothing primed (直连, 离线缓存, priming
   /// off). Fails with [RipperError] once [token] is released.

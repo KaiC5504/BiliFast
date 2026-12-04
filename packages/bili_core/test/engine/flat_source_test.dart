@@ -8,7 +8,9 @@ import 'package:bili_core/devlog.dart';
 import 'package:bili_core/engine.dart';
 import 'package:bili_core/local_http.dart';
 import 'package:bili_core/shared.dart';
+import 'package:bili_core/src/engine/connection_pool.dart';
 import 'package:bili_core/src/engine/flat_source.dart';
+import 'package:bili_core/src/engine/fragment_cache.dart';
 import 'package:test/test.dart';
 
 import '../dash_hls/fmp4_fixture.dart';
@@ -668,6 +670,140 @@ void main() {
     });
   });
 
+  // Kept per file across tokens ([FragmentCache]): what a warm or an earlier build read is not read again.
+  group('kept', () {
+    late Map<TrackKind, KeptStream> kept;
+
+    Uint8List bytesOf(Uint8List file, ByteRange range) => Uint8List.sublistView(file, range.start, range.end + 1);
+    int keptFragments() => kept.values.fold(0, (sum, stream) => sum + stream.fragments);
+
+    setUp(() => kept = {TrackKind.video: KeptStream(), TrackKind.audio: KeptStream()});
+
+    test('a build over kept files reads no head; each first segment is read whole into its opening', () async {
+      prepare();
+      final first = await FlatSource.build(prepared, reader, format: format.format, kept: kept);
+      expect(first.reused, 0);
+      expect(first.fetched, 8);
+      final videoFirst = prepared.video.segments.first.range;
+      expect(reader.heads, contains((TrackKind.video, videoFirst)), reason: 'shorter than an opening: all of it');
+      expect(kept[TrackKind.video]!.opening, bytesOf(videoFile, videoFirst));
+      expect(kept[TrackKind.audio]!.opening, bytesOf(audioFile, prepared.audio.segments.first.range));
+      expect(keptFragments(), 8);
+
+      final again = _Reader({TrackKind.video: videoFile, TrackKind.audio: audioFile});
+      final second = await FlatSource.build(prepared, again, format: format.format, kept: kept);
+      expect(again.heads, isEmpty);
+      expect(second.reused, 8);
+      expect(second.fetched, 0);
+      expect(second.fetchedBytes, 0);
+      expect(expected(second), expected(first));
+    });
+
+    test('a build reads only the heads a failed warm left out, and the warm fails as noSource', () async {
+      prepareLong();
+      reader.failures[(TrackKind.audio, 6)] = const RipperError(RipperErrorKind.stalled);
+      await expectLater(
+        FlatSource.warm(prepared, reader, kept: kept, format: format.format),
+        throwsA(isA<PlaybackError>().having((error) => error.kind, 'kind', PlaybackErrorKind.noSource)),
+      );
+      final warmed = keptFragments();
+      expect(warmed, inInclusiveRange(1, 2 * FlatSource.concurrency - 1));
+      reader.failures.clear();
+      final before = reader.heads.length;
+      final source = await FlatSource.build(prepared, reader, format: format.format, kept: kept);
+      expect(source.reused, warmed);
+      expect(source.fetched, 2 * FlatSource.concurrency - warmed);
+      expect(reader.heads.length - before, source.fetched);
+      expect(source.layout.pieces, hasLength(2 * FlatSource.concurrency));
+    });
+
+    test('a warm reads as many heads at a time as a build and lays nothing out', () async {
+      prepareLong();
+      final gate = reader.gate = Completer<void>();
+      final warming = FlatSource.warm(prepared, reader, kept: kept, format: format.format);
+      expect(await eventually(() => reader.running == FlatSource.concurrency), isTrue);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(reader.running, FlatSource.concurrency);
+      reader.gate = null;
+      gate.complete();
+      final heads = await warming;
+      expect(reader.peak, FlatSource.concurrency);
+      expect(heads.segments, 2 * FlatSource.concurrency);
+      expect(heads.fetched, 2 * FlatSource.concurrency);
+      expect(heads.reused, 0);
+      expect(format.video, isNull);
+      expect(keptFragments(), 2 * FlatSource.concurrency);
+      final again = await FlatSource.warm(prepared, reader, kept: kept, format: format.format);
+      expect(again.reused, 2 * FlatSource.concurrency);
+      expect(again.fetched, 0);
+    });
+
+    test('a warm cancelled on its way fails as closed; the heads it had read stay kept', () async {
+      prepareLong();
+      final firstBatch = reader.gate = Completer<void>();
+      final cancel = CancelToken();
+      final warming = expectLater(
+        FlatSource.warm(prepared, reader, kept: kept, format: format.format, cancel: cancel),
+        throwsA(const RipperError(RipperErrorKind.closed)),
+      );
+      expect(await eventually(() => reader.running == FlatSource.concurrency), isTrue);
+      final rest = reader.gate = Completer<void>();
+      addTearDown(rest.complete);
+      firstBatch.complete();
+      expect(await eventually(() => keptFragments() == FlatSource.concurrency), isTrue);
+      cancel.cancel();
+      await warming;
+      expect(keptFragments(), FlatSource.concurrency);
+    });
+
+    test(
+      'reads of a first segment come from its opening, a later token\'s too; past it, only the rest is read',
+      () async {
+        prepare(videoSegments: const [FlatSource.openingBytes + 5000, 12000, 30000, 5000]);
+        await FlatSource.build(prepared, reader, format: format.format, kept: kept);
+        final videoFirst = prepared.video.segments.first.range;
+        expect(
+          kept[TrackKind.video]!.opening,
+          bytesOf(videoFile, ByteRange(videoFirst.start, videoFirst.start + FlatSource.openingBytes - 1)),
+        );
+
+        final later = _Reader({TrackKind.video: videoFile, TrackKind.audio: audioFile});
+        final source = await FlatSource.build(prepared, later, format: format.format, kept: kept);
+        expect(later.heads, isEmpty);
+        final all = expected(source);
+        final video = source.layout.pieces[0];
+        final audio = source.layout.pieces[1];
+        expect(video.video, isTrue);
+        for (final range in [
+          ByteRange(video.offset, video.offset + 300000),
+          ByteRange(video.offset + 1000, video.offset + FlatSource.openingBytes - 1),
+          ByteRange(audio.offset, audio.end - 1),
+        ]) {
+          expect(await _collect(source.read(range)), bytesOf(all, range), reason: '$range');
+        }
+        expect(later.reads, isEmpty);
+
+        final whole = ByteRange(video.offset + 10, video.end - 1);
+        expect(await _collect(source.read(whole)), bytesOf(all, whole));
+        expect(later.reads.single.slice, ByteRange(videoFirst.start + FlatSource.openingBytes, videoFirst.end));
+      },
+    );
+
+    test('a consumer that stops inside the opening opens no read', () async {
+      prepare(videoSegments: const [FlatSource.openingBytes + 5000, 12000, 30000, 5000]);
+      final source = await FlatSource.build(prepared, reader, format: format.format, kept: kept);
+      final video = source.layout.pieces[0];
+      late final StreamSubscription<List<int>> subscription;
+      subscription = source.read(ByteRange(video.offset, source.layout.totalSize - 1)).listen((_) {
+        subscription.pause();
+      });
+      expect(await eventually(() => subscription.isPaused), isTrue);
+      await subscription.cancel();
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      expect(reader.reads, isEmpty);
+    });
+  });
+
   group('reads', () {
     late FlatSource source;
 
@@ -928,6 +1064,69 @@ void main() {
       expect(await b, Uint8List.sublistView(cdn.content, p.segment.range.start + 1000, p.segment.range.end + 1));
       expect(transport.requestedBytes(p.segment.range) - before, segmentLength);
     });
+  });
+
+  test('a warm through the playing session reads after the player\'s reads and before prefetch', () async {
+    const segmentLength = 65536;
+    const headerEnd = 1023;
+    final all = [
+      for (var index = 0; index < 4; index++)
+        MediaSegment(
+          index: index,
+          range: ByteRange(headerEnd + 1 + index * segmentLength, headerEnd + (index + 1) * segmentLength),
+          startTime: index * 2.0,
+          duration: 2,
+        ),
+    ];
+    final cdn = SimCDN(size: 1 << 20);
+    final transport = _Recording(cdn);
+    final session = RipperSession(
+      sources: {
+        TrackKind.video: (primary: TestEngine.primary, backups: const []),
+        TrackKind.audio: (primary: TestEngine.primary, backups: const []),
+      },
+      mode: NodeMode.overseas,
+      transport: transport,
+      config: TestEngine.config.copyWith(fixedConcurrency: 1),
+      logger: Logger(session: 'test'),
+    );
+    addTearDown(session.close);
+    session
+      ..setSegments(TrackKind.video, all)
+      ..setSegments(TrackKind.audio, all);
+    final headers = Uint8List.sublistView(cdn.content, 0, headerEnd + 1);
+    PreparedTrack track(int id) => PreparedTrack(
+      stream: _stream(id),
+      mediaUrl: '',
+      headers: headers,
+      totalSize: cdn.content.length,
+      segments: all,
+    );
+    final playback = PreparedPlayback(video: track(80), audio: track(30280), rewroteHEV1: false, sourceEntry: 'avc1');
+
+    final pool = session.context.pool;
+    final held = await pool.acquire(priority: 0, queueClass: QueueClass.ordinary);
+    final warming = FlatSource.warm(
+      playback,
+      SessionFlatReader(session),
+      kept: {TrackKind.video: KeptStream(), TrackKind.audio: KeptStream()},
+      format: fakeFlatFormat,
+    );
+    final player = pool.acquire(priority: TestEngine.config.priority, queueClass: QueueClass.ordinary);
+    int? headsBeforePrefetch;
+    final prefetch = pool.acquire(priority: 10, queueClass: QueueClass.ordinary).then((permit) {
+      headsBeforePrefetch = transport.ranges.length;
+      return permit;
+    });
+    expect(await eventually(() => pool.queued == 2 * all.length + 2), isTrue, reason: 'every head waits');
+    held.release();
+    final playerPermit = await player;
+    expect(transport.ranges, isEmpty, reason: 'the player\'s read goes first');
+    playerPermit.release();
+    final heads = await warming;
+    (await prefetch).release();
+    expect(heads.fetched, 2 * all.length);
+    expect(headsBeforePrefetch, 2 * all.length, reason: 'every head goes before prefetch');
   });
 
   group('直连 reads', () {

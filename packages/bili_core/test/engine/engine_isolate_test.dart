@@ -10,6 +10,7 @@ import 'package:bili_core/api.dart';
 import 'package:bili_core/devlog.dart';
 import 'package:bili_core/engine.dart';
 import 'package:bili_core/shared.dart';
+import 'package:bili_core/src/engine/flat_source.dart' show FlatSource;
 import 'package:test/test.dart';
 
 import 'support/fake_flat.dart';
@@ -18,6 +19,9 @@ const _segments = 6;
 const _segmentBytes = 200 * 1024;
 
 RangeTransport _ioTransport() => IoRangeTransport();
+
+/// Room on one node for every head read a warm makes at once.
+RangeTransport _wideTransport() => IoRangeTransport(connectionsPerHost: 2 * FlatSource.concurrency);
 
 typedef _Track = ({Uint8List bytes, ByteRange init, ByteRange index});
 
@@ -105,9 +109,16 @@ final class _CdnNode {
   }
 }
 
-DashStream _stream(_CdnNode node, String path, _Track track, {required int id, required String codecs}) => DashStream(
+DashStream _stream(
+  _CdnNode node,
+  String path,
+  _Track track, {
+  required int id,
+  required String codecs,
+  String query = 'deadline=1&os=test',
+}) => DashStream(
   id: id,
-  baseURL: 'http://127.0.0.1:${node.port}$path?deadline=1&os=test',
+  baseURL: 'http://127.0.0.1:${node.port}$path?$query',
   backupURLs: const [],
   bandwidth: 1000000,
   mimeType: id < 1000 ? 'video/mp4' : 'audio/mp4',
@@ -144,14 +155,30 @@ void main() {
   late IsolatePlaybackEngine engine;
   late MemorySink log;
 
-  PlaybackRequest request(PlaybackMode mode, {String videoPath = '/upgcxcode/v.m4s'}) => PlaybackRequest(
-    choice: TrackChoice(
-      video: _stream(first, videoPath, video, id: 80, codecs: 'avc1.640032'),
-      audio: _stream(first, '/upgcxcode/a.m4s', audio, id: 30280, codecs: 'mp4a.40.2'),
-    ),
-    mode: mode,
-    mediaHeaders: const {'User-Agent': 'test', 'Referer': 'https://www.bilibili.com/'},
-  );
+  /// [signed] stands for a refreshed playurl: the files' addresses on another host, signed again.
+  PlaybackRequest request(PlaybackMode mode, {String videoPath = '/upgcxcode/v.m4s', bool signed = false}) =>
+      PlaybackRequest(
+        choice: TrackChoice(
+          video: _stream(
+            signed ? second : first,
+            videoPath,
+            video,
+            id: 80,
+            codecs: 'avc1.640032',
+            query: signed ? 'deadline=2&os=again' : 'deadline=1&os=test',
+          ),
+          audio: _stream(
+            signed ? second : first,
+            '/upgcxcode/a.m4s',
+            audio,
+            id: 30280,
+            codecs: 'mp4a.40.2',
+            query: signed ? 'deadline=2&os=again' : 'deadline=1&os=test',
+          ),
+        ),
+        mode: mode,
+        mediaHeaders: const {'User-Agent': 'test', 'Referer': 'https://www.bilibili.com/'},
+      );
 
   setUp(() async {
     video = _mp4(seed: 7);
@@ -767,26 +794,29 @@ void main() {
   group('prepareFast', () {
     late IsolatePlaybackEngine fast;
 
-    Future<IsolatePlaybackEngine> start({double aheadSeconds = 45, bool debugLogs = false}) =>
-        IsolatePlaybackEngine.start(
-          transportFactory: _ioTransport,
-          options: EngineOptions(
-            nodeMode: CustomNodes([
-              NodeAddress('127.0.0.1', port: first.port),
-              NodeAddress('127.0.0.1', port: second.port),
-            ]),
-            policy: MediaURLPolicy.any,
-            config: RipperConfig(
-              fixedConcurrency: 8,
-              pieceRounds: 2,
-              firstByteTimeoutMs: 2000,
-              prefetchAheadSeconds: aheadSeconds,
-            ),
-            statsInterval: const Duration(milliseconds: 200),
-            forwardDebugLogs: debugLogs,
-            flatFormat: fakeFlatFormat,
-          ),
-        );
+    Future<IsolatePlaybackEngine> start({
+      double aheadSeconds = 45,
+      bool debugLogs = false,
+      RangeTransport Function() transport = _ioTransport,
+    }) => IsolatePlaybackEngine.start(
+      transportFactory: transport,
+      options: EngineOptions(
+        nodeMode: CustomNodes([
+          NodeAddress('127.0.0.1', port: first.port),
+          NodeAddress('127.0.0.1', port: second.port),
+        ]),
+        policy: MediaURLPolicy.any,
+        config: RipperConfig(
+          fixedConcurrency: 8,
+          pieceRounds: 2,
+          firstByteTimeoutMs: 2000,
+          prefetchAheadSeconds: aheadSeconds,
+        ),
+        statsInterval: const Duration(milliseconds: 200),
+        forwardDebugLogs: debugLogs,
+        flatFormat: fakeFlatFormat,
+      ),
+    );
 
     setUp(() async {
       fast = await start();
@@ -830,7 +860,9 @@ void main() {
         expect(event.f['segments'], const LogInt(2 * _segments));
         expect(event.f['fetched'], const LogInt(2 * _segments));
         expect(event.f['cached'], const LogInt(0));
-        expect(event.f['headBytes'], const LogInt(2 * _segments * 8192));
+        expect(event.f['reused'], const LogInt(0));
+        // Each track's first segment is read whole, for the openings kept in memory.
+        expect(event.f['headBytes'], const LogInt(2 * (_segmentBytes + (_segments - 1) * 8192)));
         expect(
           (await _get(source.video, range: 'bytes=0-${video.bytes.length - 1}')).body,
           video.bytes,
@@ -924,13 +956,345 @@ void main() {
       expect(await fast.ensureServing(), isFalse);
       final heads = first.mediaRequests;
       final reading = _get(address);
-      // Segments are 2 s long: both tracks' at 0 s and 2 s are within 3 s; those at 4 s wait.
-      expect(await _eventually(() => first.mediaRequests == heads + 4), isTrue);
+      // Segments are 2 s long: both tracks' at 0 s and 2 s are within 3 s; those at 4 s wait. Those at 0 s come from
+      // the openings the index kept, with no request.
+      expect(await _eventually(() => first.mediaRequests == heads + 2), isTrue);
       await Future<void>.delayed(const Duration(milliseconds: 300));
-      expect(first.mediaRequests, heads + 4);
+      expect(first.mediaRequests, heads + 2);
       fast.updatePlayhead(source.token, seconds: 10, rate: 1);
       expect((await reading).body, flat());
-      expect(first.mediaRequests, heads + 2 * _segments);
+      expect(first.mediaRequests, heads + 2 * _segments - 2);
+    });
+
+    // 3.0× before anyone picks it: the heads are read while 1× plays, and kept per file across tokens.
+    group('warmFast', () {
+      LogEvent single(String msg) => named(msg).single;
+
+      void expectNoAddress(Iterable<LogEvent> events) {
+        for (final event in events) {
+          for (final value in event.f.values) {
+            expect('$value', isNot(anyOf(contains('127.0.0.1'), contains('deadline'), contains('upgcxcode'))));
+          }
+        }
+      }
+
+      test(
+        'a later token over refreshed addresses reuses every head the warm read, and no address is logged',
+        () async {
+          await fast.warmFast(request(PlaybackMode.btr));
+          expect(await _eventually(() => named('fast warm').isNotEmpty), isTrue);
+          final warm = single('fast warm');
+          expect(warm.f['through'], const LogString('own'));
+          expect(warm.f['segments'], const LogInt(2 * _segments));
+          expect(warm.f['fetched'], const LogInt(2 * _segments));
+          expect(warm.f['reused'], const LogInt(0));
+          expect(warm.f['headBytes'], const LogInt(2 * (_segmentBytes + (_segments - 1) * 8192)));
+
+          final source = await fast.prepare(request(PlaybackMode.btr, signed: true));
+          final address = await fast.prepareFast(source.token);
+          expect(await _eventually(() => named('fast index').isNotEmpty), isTrue);
+          final index = single('fast index');
+          expect(index.f['reused'], const LogInt(2 * _segments));
+          expect(index.f['fetched'], const LogInt(0));
+          expect(index.f['headBytes'], const LogInt(0));
+          expect((await _get(address)).body, flat());
+
+          await fast.release(source.token);
+          await fast.warmFast(request(PlaybackMode.btr));
+          expect(await _eventually(() => named('fast warm').length == 2), isTrue);
+          expect(named('fast warm').last.f['fetched'], const LogInt(0), reason: 'kept past the release');
+          expectNoAddress(log.events.where((event) => event.msg.startsWith('fast')));
+        },
+      );
+
+      test('on its own session it reads as many heads at once as a build, and no more; its start is logged', () async {
+        await fast.dispose();
+        fast = await start(transport: _wideTransport);
+        const segments = FlatSource.concurrency;
+        video = _mp4(seed: 7, segments: segments);
+        audio = _mp4(seed: 11, segments: segments);
+        for (final node in [first, second]) {
+          node.files['/upgcxcode/v.m4s'] = video.bytes;
+          node.files['/upgcxcode/a.m4s'] = audio.bytes;
+          node.mediaFrom = video.index.end + 1;
+        }
+        final gate = first.hold = second.hold = Completer<void>();
+        addTearDown(() {
+          if (!gate.isCompleted) gate.complete();
+        });
+        int reading() => first.mediaRequests + second.mediaRequests;
+        final warming = fast.warmFast(request(PlaybackMode.btr));
+        expect(await _eventually(() => reading() == FlatSource.concurrency), isTrue, reason: '${reading()}');
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+        expect(reading(), FlatSource.concurrency);
+        first.hold = second.hold = null;
+        gate.complete();
+        await warming;
+        expect(await _eventually(() => named('fast warm').isNotEmpty), isTrue);
+        final started = single('fast warm start');
+        expect(started.f['mode'], const LogString('btr'));
+        expect(started.f['through'], const LogString('own'));
+        expect(started.f['segments'], const LogInt(2 * segments));
+        expect(single('fast warm').f['fetched'], const LogInt(2 * segments));
+      });
+
+      test(
+        'through a playback of the same files, it reads with the playback\'s session and the build reuses them',
+        () async {
+          final source = await fast.prepare(request(PlaybackMode.btr));
+          await fast.warmFast(request(PlaybackMode.btr, signed: true));
+          expect(await _eventually(() => named('fast warm').isNotEmpty), isTrue);
+          expect(single('fast warm').f['through'], const LogString('playback'));
+          expect(single('fast warm start').f['through'], const LogString('playback'));
+          await fast.prepareFast(source.token);
+          expect(await _eventually(() => named('fast index').isNotEmpty), isTrue);
+          expect(single('fast index').f['fetched'], const LogInt(0));
+        },
+      );
+
+      test('a newer warm replaces one still running and cancelWarmFast stops one: both fail closed', () async {
+        await fast.dispose();
+        fast = await start(debugLogs: true);
+        final gate = first.hold = second.hold = Completer<void>();
+        addTearDown(() {
+          if (!gate.isCompleted) gate.complete();
+        });
+        const closed = RipperError(RipperErrorKind.closed);
+        final replaced = expectLater(fast.warmFast(request(PlaybackMode.btr)), throwsA(closed));
+        expect(await _eventually(() => first.mediaRequests + second.mediaRequests > 0), isTrue);
+        final cancelled = expectLater(fast.warmFast(request(PlaybackMode.btr)), throwsA(closed));
+        await replaced;
+        fast.cancelWarmFast();
+        await cancelled;
+        first.hold = second.hold = null;
+        gate.complete();
+        expect(await _eventually(() => named('fast warm dropped').length == 2), isTrue);
+        expect(named('fast warm dropped').map((event) => event.f['reason']), const [
+          LogString('replaced'),
+          LogString('cancelled'),
+        ]);
+        expect(named('fast warm failed'), isEmpty);
+
+        await fast.warmFast(request(PlaybackMode.btr));
+        expect(await _eventually(() => named('fast warm').isNotEmpty), isTrue);
+      });
+
+      test('a prepareFast over the same files takes over a warm still running', () async {
+        await fast.dispose();
+        fast = await start(debugLogs: true);
+        final gate = first.hold = second.hold = Completer<void>();
+        addTearDown(() {
+          if (!gate.isCompleted) gate.complete();
+        });
+        final warming = expectLater(
+          fast.warmFast(request(PlaybackMode.btr)),
+          throwsA(const RipperError(RipperErrorKind.closed)),
+        );
+        expect(await _eventually(() => first.mediaRequests + second.mediaRequests > 0), isTrue);
+        final source = await fast.prepare(request(PlaybackMode.btr));
+        final building = fast.prepareFast(source.token);
+        await warming;
+        first.hold = second.hold = null;
+        gate.complete();
+        expect((await _get(await building)).body, flat());
+        expect(await _eventually(() => named('fast index').isNotEmpty), isTrue);
+        final index = single('fast index');
+        expect(
+          (index.f['reused']! as LogInt).value + (index.f['fetched']! as LogInt).value,
+          2 * _segments,
+          reason: 'one head each, whoever read it',
+        );
+        final dropped = single('fast warm dropped');
+        expect(dropped.f['reason'], const LogString('prepare'));
+        expect(dropped.f['through'], const LogString('own'));
+        expect(dropped.f['kept'], isA<LogInt>(), reason: 'it was reading heads');
+      });
+
+      test('beside a build of the same files it reads nothing, and ends with the build', () async {
+        final source = await fast.prepare(request(PlaybackMode.btr));
+        final gate = first.hold = second.hold = Completer<void>();
+        addTearDown(() {
+          if (!gate.isCompleted) gate.complete();
+        });
+        int reading() => first.mediaRequests + second.mediaRequests;
+        final building = fast.prepareFast(source.token);
+        expect(await _eventually(() => reading() > 0), isTrue);
+        var warmed = false;
+        final warming = fast.warmFast(request(PlaybackMode.btr)).then((_) => warmed = true);
+        // Commands are handled in order, so the warm has started once this answer is in.
+        expect(await fast.ensureServing(), isFalse);
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+        expect(warmed, isFalse, reason: 'it ends with the build');
+        first.hold = second.hold = null;
+        gate.complete();
+        final address = await building;
+        await warming;
+        expect(reading(), 2 * _segments, reason: 'each head read once, by the build');
+        expect(await _eventually(() => named('fast index').isNotEmpty && named('fast warm').isNotEmpty), isTrue);
+        final index = single('fast index');
+        expect(index.f['fetched'], const LogInt(2 * _segments));
+        expect(index.f['reused'], const LogInt(0));
+        final warm = single('fast warm');
+        expect(warm.f['mode'], const LogString('btr'));
+        expect(warm.f['through'], const LogString('build'));
+        expect(named('fast warm start'), isEmpty);
+        expect((await _get(address)).body, flat());
+        expectNoAddress(log.events.where((event) => event.msg.startsWith('fast')));
+      });
+
+      test('after a build of the same files it finds every head kept and reads nothing', () async {
+        final source = await fast.prepare(request(PlaybackMode.btr));
+        await fast.prepareFast(source.token);
+        int reading() => first.mediaRequests + second.mediaRequests;
+        final heads = reading();
+        await fast.warmFast(request(PlaybackMode.btr));
+        expect(reading(), heads);
+        expect(await _eventually(() => named('fast warm').isNotEmpty), isTrue);
+        final warm = single('fast warm');
+        expect(warm.f['through'], const LogString('playback'));
+        expect(warm.f['reused'], const LogInt(2 * _segments));
+        expect(warm.f['fetched'], const LogInt(0));
+        expect(warm.f['headBytes'], const LogInt(0));
+      });
+
+      test('a build that fails ends the warm waiting on it as kept: the failure is the build\'s to log', () async {
+        final source = await fast.prepare(request(PlaybackMode.btr));
+        final gate = first.hold = second.hold = Completer<void>();
+        addTearDown(() {
+          if (!gate.isCompleted) gate.complete();
+        });
+        first.refuseMedia = second.refuseMedia = true;
+        final building = expectLater(fast.prepareFast(source.token), throwsKind(PlaybackErrorKind.noSource));
+        expect(await _eventually(() => first.mediaRequests + second.mediaRequests > 0), isTrue);
+        final warming = fast.warmFast(request(PlaybackMode.btr));
+        expect(await fast.ensureServing(), isFalse);
+        first.hold = second.hold = null;
+        gate.complete();
+        await building;
+        await warming;
+        expect(await _eventually(() => named('fast warm').isNotEmpty), isTrue);
+        expect(single('fast warm').f['through'], const LogString('build'));
+        expect(named('fast warm failed'), isEmpty);
+        expect(named('fast index failed'), hasLength(1));
+      });
+
+      test('waiting on a build, a newer warm replaces it and cancelWarmFast stops it; the build goes on', () async {
+        await fast.dispose();
+        fast = await start(debugLogs: true);
+        final source = await fast.prepare(request(PlaybackMode.btr));
+        final gate = first.hold = second.hold = Completer<void>();
+        addTearDown(() {
+          if (!gate.isCompleted) gate.complete();
+        });
+        int reading() => first.mediaRequests + second.mediaRequests;
+        final building = fast.prepareFast(source.token);
+        expect(await _eventually(() => reading() > 0), isTrue);
+        const closed = RipperError(RipperErrorKind.closed);
+        final replaced = expectLater(fast.warmFast(request(PlaybackMode.btr)), throwsA(closed));
+        final cancelled = expectLater(fast.warmFast(request(PlaybackMode.btr)), throwsA(closed));
+        await replaced;
+        fast.cancelWarmFast();
+        await cancelled;
+        first.hold = second.hold = null;
+        gate.complete();
+        final address = await building;
+        expect(reading(), 2 * _segments);
+        expect((await _get(address)).body, flat());
+        expect(await _eventually(() => named('fast warm dropped').length == 2), isTrue);
+        expect(named('fast warm dropped').map((event) => event.f['reason']), const [
+          LogString('replaced'),
+          LogString('cancelled'),
+        ]);
+        expect(named('fast warm dropped').map((event) => event.f['through']), everyElement(const LogString('build')));
+        expect(named('fast warm'), isEmpty);
+      });
+
+      for (final mode in [PlaybackMode.btr, PlaybackMode.direct]) {
+        test('${mode.name}: the release of the playback whose build it waits on drops it as released', () async {
+          await fast.dispose();
+          fast = await start(debugLogs: true);
+          final source = await fast.prepare(request(mode));
+          final gate = first.hold = second.hold = Completer<void>();
+          addTearDown(() {
+            if (!gate.isCompleted) gate.complete();
+          });
+          const closed = RipperError(RipperErrorKind.closed);
+          final building = expectLater(fast.prepareFast(source.token), throwsA(closed));
+          expect(await _eventually(() => first.mediaRequests + second.mediaRequests > 0), isTrue);
+          final warming = expectLater(fast.warmFast(request(mode)), throwsA(closed));
+          expect(await fast.ensureServing(), isFalse);
+          await fast.release(source.token);
+          await building;
+          await warming;
+          first.hold = second.hold = null;
+          gate.complete();
+          expect(await _eventually(() => named('fast warm dropped').isNotEmpty), isTrue);
+          final dropped = single('fast warm dropped');
+          expect(dropped.f['reason'], const LogString('released'));
+          expect(dropped.f['through'], const LogString('build'));
+          expect(dropped.f['mode'], LogString(mode.name));
+        });
+      }
+
+      test('the release of the playback it reads through drops it as released', () async {
+        await fast.dispose();
+        fast = await start(debugLogs: true);
+        final source = await fast.prepare(request(PlaybackMode.btr));
+        final gate = first.hold = second.hold = Completer<void>();
+        addTearDown(() {
+          if (!gate.isCompleted) gate.complete();
+        });
+        final warming = expectLater(
+          fast.warmFast(request(PlaybackMode.btr, signed: true)),
+          throwsA(const RipperError(RipperErrorKind.closed)),
+        );
+        expect(await _eventually(() => first.mediaRequests + second.mediaRequests > 0), isTrue);
+        await fast.release(source.token);
+        await warming;
+        first.hold = second.hold = null;
+        gate.complete();
+        expect(await _eventually(() => named('fast warm dropped').isNotEmpty), isTrue);
+        final dropped = single('fast warm dropped');
+        expect(dropped.f['reason'], const LogString('released'));
+        expect(dropped.f['through'], const LogString('playback'));
+      });
+
+      test('the engine\'s end drops it as disposed', () async {
+        await fast.dispose();
+        fast = await start(debugLogs: true);
+        final gate = first.hold = second.hold = Completer<void>();
+        addTearDown(() {
+          if (!gate.isCompleted) gate.complete();
+        });
+        final warming = expectLater(
+          fast.warmFast(request(PlaybackMode.btr)),
+          throwsA(const RipperError(RipperErrorKind.closed)),
+        );
+        expect(await _eventually(() => first.mediaRequests + second.mediaRequests > 0), isTrue);
+        await fast.dispose();
+        await warming;
+        expect(await _eventually(() => named('fast warm dropped').isNotEmpty), isTrue);
+        expect(single('fast warm dropped').f['reason'], const LogString('disposed'));
+      });
+
+      test('heads the CDN refuses fail the warm as noSource, logged without the transport\'s text', () async {
+        first.refuseMedia = second.refuseMedia = true;
+        await expectLater(fast.warmFast(request(PlaybackMode.btr)), throwsKind(PlaybackErrorKind.noSource));
+        expect(await _eventually(() => named('fast warm failed').isNotEmpty), isTrue);
+        expect(single('fast warm failed').level, LogLevel.warn);
+        expectNoAddress(named('fast warm failed'));
+      });
+
+      test('direct: the warm reads the heads from the address that answers, and the build reuses them', () async {
+        await fast.warmFast(request(PlaybackMode.direct));
+        expect(await _eventually(() => named('fast warm').isNotEmpty), isTrue);
+        expect(single('fast warm').f['mode'], const LogString('direct'));
+        final source = await fast.prepare(request(PlaybackMode.direct, signed: true));
+        final address = await fast.prepareFast(source.token);
+        expect(await _eventually(() => named('fast index').isNotEmpty), isTrue);
+        expect(single('fast index').f['reused'], const LogInt(2 * _segments));
+        expect((await _get(address)).body, flat());
+      });
     });
   });
 }

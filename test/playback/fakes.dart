@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:bili_core/api.dart';
 import 'package:bili_core/engine.dart';
+import 'package:bilifast/playback/playback_controller.dart';
 import 'package:bilifast/player/bili_player.dart';
 import 'package:flutter/widgets.dart';
 
@@ -152,6 +153,29 @@ final class FakeEngine implements PlaybackEngine {
     if (released.contains(token)) throw const RipperError(RipperErrorKind.closed);
     return fastOf(token);
   }
+
+  /// The requests [warmFast] was asked for, in order.
+  final warmedFast = <PlaybackRequest>[];
+
+  /// Holds [warmFast] until the test completes it.
+  Completer<void>? warmGate;
+
+  /// Thrown by the next warmFast calls, in order.
+  final warmErrors = <Object>[];
+
+  /// How many times [cancelWarmFast] was called.
+  var warmCancels = 0;
+
+  @override
+  Future<void> warmFast(PlaybackRequest request) async {
+    warmedFast.add(request);
+    await warmGate?.future;
+    if (closed) throw const RipperError(RipperErrorKind.closed);
+    if (warmErrors.isNotEmpty) throw warmErrors.removeAt(0);
+  }
+
+  @override
+  void cancelWarmFast() => warmCancels += 1;
 
   /// The tokens [primed] was asked for, in order.
   final primedAsked = <String>[];
@@ -442,6 +466,9 @@ final class FakeTimers {
   List<FakeTimer> get active => all.where((timer) => timer.isActive).toList();
 
   FakeTimer? activeWith(Duration delay) => active.where((timer) => timer.delay == delay).lastOrNull;
+
+  /// A paused report with a switch pending lasts long enough to count ([PlaybackController.pauseSettleMs]).
+  void pauseLasts() => activeWith(const Duration(milliseconds: PlaybackController.pauseSettleMs))!.fire();
 }
 
 const _qualityNames = {
