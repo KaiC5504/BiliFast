@@ -20,6 +20,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../../playback/fakes.dart';
 import '../../support/fake_player_session.dart';
+import 'sheet_rig.dart' show expectPullAtTopOnly;
 
 /// Everything the panel reaches, and what it asked for.
 class SettingsRig {
@@ -506,6 +507,11 @@ void main() {
   });
 
   group('portrait', () {
+    testWidgets("pulled down by its list, it closes only when the drag began at the list's top", (tester) async {
+      final rig = await pumpSettings(tester, landscape: false, playerBottom: 459);
+      await expectPullAtTopOnly(tester, rig.panels, PlayerPanel.danmakuSettings, find.text('按弹幕类型屏蔽'), down: 20);
+    });
+
     testWidgets("under the small player, 293's sheet: 显示区域 and 不透明度 folded under 查看更多 ⌄", (tester) async {
       await pumpSettings(tester, landscape: false, playerBottom: 459);
       expect(tester.getRect(panelFrame).top, 459);

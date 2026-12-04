@@ -722,13 +722,10 @@ abstract final class BiliMetrics {
   static const panelWheelItem = 32.0;
   static const panelButtonHeight = 40.0;
 
-  /// The dark portrait sheet's grabber, and how far (or how fast, in points a second) a drag on it must go before
-  /// the sheet lets go.
+  /// The dark portrait sheet's grabber; a drag on it lets go by [SheetPullTheme]'s rule.
   static const panelGrabberWidth = 36.0;
   static const panelGrabberHeight = 4.0;
   static const panelGrabberPad = 8.0;
-  static const panelDismissDrag = 40.0;
-  static const panelDismissVelocity = 700.0;
 
   /// How far a row slides while it fades in as the panel opens.
   static const panelRevealShift = 18.0;

@@ -272,6 +272,17 @@ void main() {
     expect((request.ownerMid, request.ownerName), (9, '问寒不留白'));
   });
 
+  testWidgets("pulled down by its list, it closes only when the drag began at the list's top", (tester) async {
+    final rig = await pumpSheetRig(tester, session: collectionVideo(playing: 4));
+    await expectPullAtTopOnly(
+      tester,
+      rig.panels,
+      PlayerPanel.download,
+      find.byKey(const ValueKey('download-list')),
+      down: 40,
+    );
+  });
+
   group("a 合集 episode's place", () {
     Map<String, Object?> episode(int n) => {
       'aid': 800 + n,

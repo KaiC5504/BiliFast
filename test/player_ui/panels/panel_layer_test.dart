@@ -22,6 +22,7 @@ import 'package:flutter_test/flutter_test.dart';
 import '../../support/fake_player_session.dart';
 import '../../support/fake_video_actions.dart';
 import '../../support/system_font.dart';
+import 'sheet_rig.dart' show expectPullAtTopOnly;
 
 const landscapeSize = Size(956, 440);
 const portraitSize = Size(440, 956);
@@ -206,19 +207,29 @@ void main() {
       await tester.pumpAndSettle();
       expect(rig.panels.value, PlayerPanel.quality);
       expect(tester.getBottomLeft(frame).dy, portraitSize.height);
-      await tester.drag(grabber, const Offset(0, 120));
+      final height = portraitSize.height * BiliMetrics.panelSheetHeight;
+      // Slowly, under half its height: back. Past half: closed.
+      await tester.timedDrag(grabber, Offset(0, height * 0.4), const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      expect(rig.panels.value, PlayerPanel.quality);
+      await tester.timedDrag(grabber, Offset(0, height * 0.6), const Duration(seconds: 2));
       await tester.pumpAndSettle();
       expect(rig.panels.value, isNull);
     });
 
-    testWidgets('a quick flick of the grabber closes the sheet short of the distance', (tester) async {
+    testWidgets("the dark sheet's body pulled down closes it only when the drag began at its top", (tester) async {
+      final many = [for (var id = 1; id <= 16; id++) QualityOption(id: id, name: '画质 $id')];
+      final rig = await pumpLayer(tester, Shape.portrait, session: FakePlayerSession()..qualities = many);
+      await expectPullAtTopOnly(tester, rig.panels, PlayerPanel.quality, find.text('画质 14'));
+    });
+
+    testWidgets('a quick flick of the grabber closes the sheet however short', (tester) async {
       final rig = await pumpLayer(tester, Shape.portrait);
       await open(tester, rig, PlayerPanel.quality);
-      // The sheet follows from the end of the touch slop, so this moves it about 31, short of the 40.
       await tester.fling(
         find.byKey(const ValueKey('panel-grabber')),
-        const Offset(0, BiliMetrics.panelDismissDrag + 10),
-        BiliMetrics.panelDismissVelocity * 2,
+        const Offset(0, 50),
+        SheetPullTheme.flingClose * 2,
         frameInterval: const Duration(milliseconds: 1),
       );
       await tester.pumpAndSettle();
@@ -886,6 +897,14 @@ void main() {
         expect(rig.panels.value, isNull);
       });
     }
+
+    testWidgets("portrait: pulled down by its list, it closes only when the drag began at the list's top", (
+      tester,
+    ) async {
+      final many = [for (var n = 1; n <= 30; n++) Episode(bvid: 'BV1', cid: n, title: 'P$n 第$n段', current: n == 1)];
+      final rig = await pumpLayer(tester, Shape.portrait, session: FakePlayerSession()..episodes = many);
+      await expectPullAtTopOnly(tester, rig.panels, PlayerPanel.episodes, find.text('P5 第5段'));
+    });
 
     testWidgets('the current one only closes', (tester) async {
       final rig = await pumpLayer(tester, Shape.landscape, session: FakePlayerSession()..episodes = episodes);

@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import '../../app/form_factor.dart';
 import '../../device/orientation.dart';
 import '../../offline/download_sheet.dart';
+import '../../shared/sheet_pull.dart';
 import '../../shared/theme.dart';
 import '../../shared/toast.dart';
 import '../player_ui.dart';
@@ -297,12 +298,13 @@ class _PanelLayerState extends State<PanelLayer> with TickerProviderStateMixin {
     reverseCurve: Curves.easeInCubic,
   );
 
-  /// A grabber drag pulling the sheet down, and the spring back when it lets go short of closing.
+  /// A drag pulling the sheet down, by its grabber or its list from the list's top, and the spring back when it lets
+  /// go short of closing.
   final _drag = ValueNotifier<double>(0);
-  late final AnimationController _dragBack = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 200),
-  );
+  late final AnimationController _dragBack = AnimationController(vsync: this, duration: SheetPullTheme.springBack);
+
+  /// The portrait sheet's height as last laid out, for its release rule.
+  double _sheetHeight = 0;
 
   /// What shows: the open panel, or the one sliding out after a close.
   PlayerPanel? _shown;
@@ -739,25 +741,33 @@ class _PanelLayerState extends State<PanelLayer> with TickerProviderStateMixin {
     ),
   );
 
+  void _dragBy(double delta) => _drag.value = math.max(0, _drag.value + delta);
+
+  void _dragEnded(double velocity) {
+    if (sheetPullCloses(pulled: _drag.value, height: _sheetHeight, velocity: velocity)) {
+      _close();
+    } else {
+      _dragFrom = _drag.value;
+      _dragBack.forward(from: 0);
+    }
+  }
+
   Widget _grabber({required Widget child}) => GestureDetector(
     key: const ValueKey('panel-grabber'),
     behavior: HitTestBehavior.opaque,
     onVerticalDragStart: (_) => _dragBack.stop(),
-    onVerticalDragUpdate: (details) => _drag.value = math.max(0, _drag.value + details.delta.dy),
-    onVerticalDragEnd: (details) {
-      if (_drag.value > BiliMetrics.panelDismissDrag ||
-          (details.primaryVelocity ?? 0) > BiliMetrics.panelDismissVelocity) {
-        _close();
-      } else {
-        _dragFrom = _drag.value;
-        _dragBack.forward(from: 0);
-      }
-    },
+    onVerticalDragUpdate: (details) => _dragBy(details.delta.dy),
+    onVerticalDragEnd: (details) => _dragEnded(details.primaryVelocity ?? 0),
     child: child,
   );
 
+  /// The sheet's body, whose lists pulled down from their top move the sheet as the grabber does.
+  Widget _pulled(Widget child) =>
+      SheetPull(onStart: _dragBack.stop, onUpdate: _dragBy, onEnd: _dragEnded, child: child);
+
   List<Widget> _sheet(Size size, EdgeInsets insets, PanelFrame frame, Widget content, {required bool pad}) {
     final height = pad ? _padSheetHeight(size, insets, frame.sheetHeight) : size.height * frame.sheetHeight;
+    _sheetHeight = height;
     const reach = BiliMetrics.panelFadeHeight;
     final padFrame = _padFrame(pad: pad);
     final hidden = height + reach + insets.bottom;
@@ -803,16 +813,18 @@ class _PanelLayerState extends State<PanelLayer> with TickerProviderStateMixin {
                     ),
                     Expanded(
                       // Content scrolling itself needs a bounded box: 章节, here only as it slides out after a turn upright.
-                      child: frame.ownScroll
-                          ? content
-                          : SingleChildScrollView(
-                              padding: EdgeInsets.only(
-                                left: insets.left + BiliMetrics.gutter,
-                                right: insets.right + BiliMetrics.gutter,
-                                bottom: insets.bottom + BiliMetrics.gutter,
+                      child: _pulled(
+                        frame.ownScroll
+                            ? content
+                            : SingleChildScrollView(
+                                padding: EdgeInsets.only(
+                                  left: insets.left + BiliMetrics.gutter,
+                                  right: insets.right + BiliMetrics.gutter,
+                                  bottom: insets.bottom + BiliMetrics.gutter,
+                                ),
+                                child: content,
                               ),
-                              child: content,
-                            ),
+                      ),
                     ),
                   ],
                 ),
@@ -837,6 +849,7 @@ class _PanelLayerState extends State<PanelLayer> with TickerProviderStateMixin {
         : pad
         ? _padSheetHeight(size, insets, frame.sheetHeight)
         : size.height * frame.sheetHeight;
+    _sheetHeight = height;
     final hidden = height + insets.bottom;
     return [
       if (padFrame != null)
@@ -884,7 +897,7 @@ class _PanelLayerState extends State<PanelLayer> with TickerProviderStateMixin {
                     ),
                   ),
                 ),
-                Expanded(child: content),
+                Expanded(child: _pulled(content)),
               ],
             ),
           ),

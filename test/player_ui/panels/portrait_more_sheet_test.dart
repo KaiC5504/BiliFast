@@ -33,6 +33,21 @@ void main() {
   Finder listenRow() => find.byKey(const ValueKey('more-background-listen'));
 
   group('in the small player', () {
+    testWidgets("pulled down by its list, it closes only when the drag began at the list's top (38)", (tester) async {
+      final rig = await pumpSheetRig(tester, session: singleVideo());
+      await expectPullAtTopOnly(tester, rig.panels, PlayerPanel.more, find.text('定时关闭'));
+    });
+
+    testWidgets('a tap on the dim above it closes it, the list scrolled or not', (tester) async {
+      final rig = await pumpSheetRig(tester, session: singleVideo());
+      await openSheet(tester, rig, PlayerPanel.more);
+      sheetList(tester).jumpTo(80);
+      await tester.pump();
+      await tester.tapAt(const Offset(220, SheetRig.playerBottom - 40));
+      await tester.pumpAndSettle();
+      expect(rig.panels.value, isNull);
+    });
+
     testWidgets('is the light sheet from the player down: the squares with 分享 last, then the rows of 42', (
       tester,
     ) async {
