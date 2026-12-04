@@ -28,9 +28,17 @@ Flutter is pinned in `.fvmrc` and run through [fvm](https://fvm.app): always `fv
 | Format | `fvm dart format lib test integration_test pigeons tool packages/bili_core` |
 | All of it | `python scripts/gate.py --quick` (needs `fvm`, `uv` and `swiftc` on PATH, or it stops before it starts) |
 | Run it on Windows | `fvm flutter build windows --release`, then `build\windows\x64\runner\Release\bilifast.exe --mute --fake-account` |
+| Code map | `fvm dart run tool/codemap.dart outline\|find\|uses\|impact\|feature ...` (`--help` for the rest) |
 
 The Windows build opens an iPhone-sized window with a made-up account and no account traffic: the quickest way to
 see a change.
+
+`codemap` maps the Dart code with Dart's own analyzer, for a fraction of the tokens reading files costs. Run
+`outline <file>` (`--match <name>` for one member) before reading a large file, then read only the lines you need.
+Use `uses <Name>` or `uses <Type>.<member>` instead of grep for callers: it resolves each candidate, keeps same-named
+members, comments and strings out, and lists a member's overrides and the calls made through them. `impact <file>...`
+prints the command for the near tests (within `--hops`, 2 imports) and counts the farther ones. The first run
+compiles the tool (about 30 s) and the first `uses` fills a cache (about 20 s); then answers take a second or a few.
 
 Before opening a pull request: analyze is clean, the tests pass, the code is formatted.
 
