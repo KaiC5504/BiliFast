@@ -51,16 +51,13 @@ void main() {
         'BILIFAST_STEP_LEAD_FILE': '0.8',
         'BILIFAST_STEP_LEAD_PLAYLIST': ' 1.5 ',
         'BILIFAST_STEP_READY': '0',
-        'BILIFAST_ALIGN': '1',
       });
       expect(tuning.trace, isTrue);
       expect(tuning.hold, isFalse);
       expect(tuning.fileStepLeadSeconds, 0.8);
       expect(tuning.playlistsStepLeadSeconds, 1.5);
       expect(tuning.stepReadySeconds, 0.0);
-      expect(tuning.align, isTrue);
       expect(PlaybackTuning.fromEnvironment(const {'BILIFAST_HOLD': '1'}).hold, isTrue);
-      expect(const PlaybackTuning().align, isFalse, reason: 'off by default');
     });
 
     test('a value it can\'t take keeps the default', () {
@@ -70,7 +67,6 @@ void main() {
         'BILIFAST_STEP_LEAD_FILE': '-1',
         'BILIFAST_STEP_LEAD_PLAYLIST': 'NaN',
         'BILIFAST_STEP_READY': 'soon',
-        'BILIFAST_ALIGN': 'on',
       });
       expect(tuning, const PlaybackTuning());
     });
@@ -85,7 +81,7 @@ void main() {
       expect(logs.events.single.msg, 'trace variants');
       expect(
         {for (final MapEntry(:key, :value) in logs.events.single.f.entries) key: value.toJson()},
-        {'trace': false, 'hold': 0, 'leadFile': 0.8, 'leadPlaylist': 2.0, 'ready': 0.5, 'align': 0},
+        {'trace': false, 'hold': 0, 'leadFile': 0.8, 'leadPlaylist': 2.0, 'ready': 0.5},
       );
     });
   });
@@ -107,11 +103,11 @@ void main() {
     test('come from Swift\'s channel, become the launch\'s tuning and are logged', () async {
       messenger.setMockMethodCallHandler(PlaybackTuning.launchChannel, (call) async {
         calls.add(call);
-        return {'BILIFAST_TRACE': '1', 'BILIFAST_HOLD': '0', 'BILIFAST_STEP_LEAD_FILE': '0.8', 'BILIFAST_ALIGN': '1'};
+        return {'BILIFAST_TRACE': '1', 'BILIFAST_HOLD': '0', 'BILIFAST_STEP_LEAD_FILE': '0.8'};
       });
       final tuning = await PlaybackTuning.load(isIOS: true, logger: logger());
       expect(calls.single.method, 'env');
-      expect(tuning, const PlaybackTuning(trace: true, hold: false, fileStepLeadSeconds: 0.8, align: true));
+      expect(tuning, const PlaybackTuning(trace: true, hold: false, fileStepLeadSeconds: 0.8));
       expect(PlaybackTuning.launch, same(tuning), reason: 'what the first controller is made with');
       expect(logs.events.single.msg, 'trace variants');
     });
@@ -279,67 +275,6 @@ void main() {
       });
     });
 
-    group('the alignment', () {
-      test('on: the file\'s hand-over at the next segment start after its lead, planned and queued there', () async {
-        final controller = await pickedReady(const PlaybackTuning(align: true, trace: true));
-        expect(engine.prepared.last.startSeconds, 45.0, reason: '43.1 moved on to the 45 s keyframe');
-        expect(player.calls, [queueFile('tok2', 45.0)]);
-        expect(decisions('queue').single, containsPair('offset', 0.0));
-        expect(decisions('lead').single, containsPair('offset', 0.0));
-        expect(controller.playerRate, 1.0, reason: 'the hold keeps 1.0 the longer wait');
-        expect(holdTimer()!.delay, const Duration(seconds: 4), reason: '3 s to its second, then 1 s spare');
-
-        handOver(45.0);
-        expect(lines('hand over').single, containsPair('offset', 0.0));
-        expect(controller.playing!.quality, 116);
-      });
-
-      test('on: a requeue goes on to the segment start after twice its lead', () async {
-        await pickedReady(const PlaybackTuning(align: true));
-        at(43);
-        player.emit(QueueDropped(player.queued!.id, 'notReady'));
-        await settle();
-        expect(player.calls.last, queueFile('tok2', 50.0), reason: '47.4 (from 43, 2.2 s at 2.0) moved on to 50');
-      });
-
-      test('on: a second already on a segment start stays', () async {
-        final controller = await playingAt(const PlaybackTuning(align: true, fileStepLeadSeconds: 0.9));
-        at(44.1);
-        controller.readyFast();
-        await settle();
-        await controller.setRate(3.0);
-        expect(player.calls, [queueFile('tok2', 45.0)], reason: '44.1 + 0.9 is 45, not on to 50');
-        expect(engine.prepared.last.startSeconds, 45.0);
-      });
-
-      test('on: near the end the second stays where the lead put it', () async {
-        final controller = await playingAt(const PlaybackTuning(align: true));
-        player.emit(const DurationChanged(45.8));
-        controller.readyFast();
-        await settle();
-        await controller.setRate(3.0);
-        expect(player.calls, [queueFile('tok2', 43.1)], reason: '45 is within the end margin of 45.8');
-      });
-
-      test('on: a step down onto the playlists is not moved', () async {
-        final controller = await playingAt(const PlaybackTuning(align: true));
-        await controller.setRate(3.0);
-        await settle();
-        expect(player.queued!.at, 50.0, reason: '45.2 (from 42, 1.6 s at 2.0) moved on to 50');
-        handOver(50.0);
-        at(51);
-        player.calls.clear();
-        await controller.setRate(1.0);
-        await settle();
-        expect(player.calls, ['rate 1.0', queueMaster('tok3', 53.5)], reason: '51 + 1.0 x (2.0 + 0.5), not moved');
-      });
-
-      test('off: the second the lead gives', () async {
-        await pickedReady();
-        expect(player.calls, [queueFile('tok2', 43.1)]);
-      });
-    });
-
     group('the trace', () {
       test('off: no trace lines, and the lines a decision already has stay as they are', () async {
         await pickedReady();
@@ -375,7 +310,6 @@ void main() {
         expect(lead, containsPair('kind', 'file'));
         expect(lead, containsPair('lead', 1.1));
         expect(lead, containsPair('at', 43.6));
-        expect(lead, containsPair('offset', 3.6), reason: 'seconds past the 40 s segment start');
         expect(lead, containsPair('plan', 43.1));
         expect(lead, containsPair('pos', 42.5));
         expect(lead, containsPair('rate', 1.0));
@@ -388,7 +322,6 @@ void main() {
           'kind': 'step',
           'item': 'file',
           'at': 43.6,
-          'offset': 3.6,
           'rate': 3.0,
           'pos': 42.5,
           'ahead': 1.1,

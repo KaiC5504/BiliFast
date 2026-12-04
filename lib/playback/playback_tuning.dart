@@ -17,7 +17,6 @@ final class PlaybackTuning {
     this.fileStepLeadSeconds = PlaybackController.fileStepLeadSeconds,
     this.playlistsStepLeadSeconds = PlaybackController.playlistsStepLeadSeconds,
     this.stepReadySeconds = PlaybackController.stepReadySeconds,
-    this.align = false,
   });
 
   /// `BILIFAST_TRACE=1`: one `trace decision` line per decision around rates and steps.
@@ -36,17 +35,12 @@ final class PlaybackTuning {
   /// `BILIFAST_STEP_READY`, wall seconds.
   final double stepReadySeconds;
 
-  /// `BILIFAST_ALIGN=1`: a step's hand-over onto the file lands on a segment's start, its keyframe. The file's picture
-  /// stops for longer the further its first second is from the keyframe before it.
-  final bool align;
-
   /// Names this reads; a value it can't take keeps the default.
   static const traceName = 'BILIFAST_TRACE';
   static const holdName = 'BILIFAST_HOLD';
   static const fileLeadName = 'BILIFAST_STEP_LEAD_FILE';
   static const playlistLeadName = 'BILIFAST_STEP_LEAD_PLAYLIST';
   static const readyName = 'BILIFAST_STEP_READY';
-  static const alignName = 'BILIFAST_ALIGN';
 
   /// AppDelegate's channel: `env` answers the launch's `BILIFAST_*` variables.
   static const launchChannel = MethodChannel('bilifast/launch');
@@ -68,7 +62,6 @@ final class PlaybackTuning {
       fileStepLeadSeconds: seconds(fileLeadName, defaults.fileStepLeadSeconds),
       playlistsStepLeadSeconds: seconds(playlistLeadName, defaults.playlistsStepLeadSeconds),
       stepReadySeconds: seconds(readyName, defaults.stepReadySeconds),
-      align: values[alignName]?.trim() == '1',
     );
   }
 
@@ -108,7 +101,6 @@ final class PlaybackTuning {
       'leadFile': fileStepLeadSeconds,
       'leadPlaylist': playlistsStepLeadSeconds,
       'ready': stepReadySeconds,
-      'align': align ? 1 : 0,
     });
   }
 
@@ -119,9 +111,8 @@ final class PlaybackTuning {
       other.hold == hold &&
       other.fileStepLeadSeconds == fileStepLeadSeconds &&
       other.playlistsStepLeadSeconds == playlistsStepLeadSeconds &&
-      other.stepReadySeconds == stepReadySeconds &&
-      other.align == align;
+      other.stepReadySeconds == stepReadySeconds;
 
   @override
-  int get hashCode => Object.hash(trace, hold, fileStepLeadSeconds, playlistsStepLeadSeconds, stepReadySeconds, align);
+  int get hashCode => Object.hash(trace, hold, fileStepLeadSeconds, playlistsStepLeadSeconds, stepReadySeconds);
 }
