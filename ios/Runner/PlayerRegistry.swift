@@ -24,7 +24,7 @@ final class PlayerRegistry {
     player.log("native player created", ["live": players.count])
     if !variantsLogged {
       variantsLogged = true
-      if !PlaybackVariants.shipped { player.log("trace variants", PlaybackVariants.fields) }
+      if PlaybackVariants.trace { player.log("trace variants", ["trace": true]) }
     }
     return id
   }
@@ -183,9 +183,11 @@ final class NativePlayer {
   private var dropFloor = DropFloor()
   private var frameProbe: FrameProbe?
   private var frameProbeLink: CADisplayLink?
-  /// The frame the probe took last: once taken, the output may not give it again, and a switch's held frame needs it.
+  /// The frame the probe took last, only with the trace: once taken, the output may not give it again, and a switch's
+  /// held frame and the screenshot need it.
   private var probeTaken: (output: ObjectIdentifier, pts: Double, buffer: CVPixelBuffer)?
-  /// The hand-over watch's answer on its latest tick, for the frame probe on an output the watch takes from.
+  /// The hand-over watch's answer on its latest tick, for the frame probe on an output the watch takes from. Only with
+  /// the trace.
   private var lastWatched: (output: ObjectIdentifier, shownAt: CFTimeInterval, new: Bool)?
   private var backgroundToken: NSObjectProtocol?
   /// Only with BILIFAST_TRACE=1.
@@ -478,19 +480,9 @@ final class NativePlayer {
   /// but still anchors the current second at a host time a little ahead, and the clock stands until then: about 33 ms
   /// on every change (frame probe, phone). Anchored at the host time of the call, it runs on from where it is: on the
   /// 3× file only, smooth there every time. On a 4K playlist the anchored clock stood about 1.25 s (phone).
-  /// BILIFAST_RATE_METHOD picks another way for a trace run to compare (`PlaybackVariants`).
   private func changeRatePlaying(to value: Float) -> String {
-    let method = PlaybackVariants.rateMethod
-    if method == .plain {
-      trace?.call(player, "rate", .rate(value))
-      player.rate = value
-      return "plain"
-    }
-    var anchors = false
-    if let item, player.currentItem === item, method != .immediate {
-      anchors = (method != .auto || Self.mediaKind(of: item) == .file) && anchorsRate(of: item, to: value)
-    }
-    guard anchors, let item else {
+    guard let item, player.currentItem === item, Self.mediaKind(of: item) == .file,
+          anchorsRate(of: item, to: value) else {
       trace?.call(player, "playImmediately", .rate(value))
       player.playImmediately(atRate: value)
       return "immediate"
@@ -501,23 +493,13 @@ final class NativePlayer {
       trace?.call(player, "waits", .flag(false))
       player.automaticallyWaitsToMinimizeStalling = false
     }
+    // An invalid item time keeps the current one. A valid one is the time to start from, taken with zero tolerance
+    // like a precise seek, which would decode again from the keyframe before it. The host time is now, not ahead as a
+    // hand-over's: AVPlayer starts the new rate at once from wherever that anchor puts it, behind or past the playhead.
     let now = CMClockGetTime(CMClockGetHostTimeClock())
-    guard method == .anchorAhead else {
-      // An invalid item time keeps the current one. A valid one is the time to start from, taken with zero tolerance
-      // like a precise seek, which would decode again from the keyframe before it. The host time is now, not ahead as
-      // a hand-over's: AVPlayer starts the new rate at once from wherever that anchor puts it, behind or past the
-      // playhead.
-      trace?.call(player, "setRate", .rate(value), .null, .host(now.seconds))
-      player.setRate(value, time: .invalid, atHostTime: now)
-      return "anchor"
-    }
-    // Two display frames ahead, at the item time the old rate reaches by then, as a hand-over's start is aimed: no jump
-    // in the clock if AVPlayer makes it, and a little time to get the new rate ready.
-    let ahead = CMTimeAdd(now, CMTime(seconds: 2 / screenRefresh, preferredTimescale: 1_000_000_000))
-    let time = item.timebase.map { CMSyncConvertTime(ahead, from: CMClockGetHostTimeClock(), to: $0) } ?? .invalid
-    trace?.call(player, "setRate", .rate(value), .time(time), .host(ahead.seconds))
-    player.setRate(value, time: time, atHostTime: ahead)
-    return "anchorAhead"
+    trace?.call(player, "setRate", .rate(value), .null, .host(now.seconds))
+    player.setRate(value, time: .invalid, atHostTime: now)
+    return "anchor"
   }
 
   /// Not across a rate the item plays only the keyframes of (an HLS item above 2×): that change of mode is no clock
@@ -1190,17 +1172,9 @@ final class NativePlayer {
     // A valid item time is a seek to it with zero tolerance, even to where the item already stands. With one, a
     // playlist's first frames came 40–90 ms late though primed and its clock exact (phone), a file's within a tick.
     // The precise seek and the preroll already stand a playlist at the second, so it starts from where it is.
-    // BILIFAST_PLAYLIST_START sets one way for every item, for a trace run to compare. BILIFAST_FILE_START=current
-    // starts the file from where it stands too: from a valid time its picture stopped for about 0.3 s per second past
-    // the keyframe, as if decoded again from there (phone trace).
     let stood = queued.item.currentTime().seconds
-    let kind = Self.mediaKind(of: queued.item)
-    var fromCurrent = switch PlaybackVariants.playlistStart {
-    case .auto: kind == .playlist && abs(stood - queued.seconds) < Self.handOverStoodSlack
-    case .second: false
-    case .current: true
-    }
-    if kind == .file, PlaybackVariants.fileStart == .current { fromCurrent = true }
+    let fromCurrent = Self.mediaKind(of: queued.item) == .playlist
+      && abs(stood - queued.seconds) < Self.handOverStoodSlack
     measure?.startTime = fromCurrent ? "current" : "second"
     let startTime = fromCurrent ? CMTime.invalid : queued.at
     trace?.call(queued.next, "setRate", .rate(rate), .time(startTime), .host(due))
@@ -1454,8 +1428,10 @@ final class NativePlayer {
         measureFinished("timeout")
       }
     }
-    sampleFrameProbe(shownAt: shownAt)
-    if let trace { traceTick(trace, shownAt: shownAt) }
+    if let trace {
+      sampleFrameProbe(shownAt: shownAt)
+      traceTick(trace, shownAt: shownAt)
+    }
     stopLinkIfIdle()
   }
 
@@ -1463,8 +1439,10 @@ final class NativePlayer {
   /// take the output's frame first.
   private func watchFrame(_ output: AVPlayerItemVideoOutput, shownAt: CFTimeInterval) -> CMTime? {
     let taken = Self.takeFrame(output, shownAt: shownAt)
-    lastWatched = (output: ObjectIdentifier(output), shownAt: shownAt, new: taken != nil)
-    trace?.watched(output, shownAt: shownAt, shown: taken?.time, buffer: taken?.buffer)
+    if let trace {
+      lastWatched = (output: ObjectIdentifier(output), shownAt: shownAt, new: taken != nil)
+      trace.watched(output, shownAt: shownAt, shown: taken?.time, buffer: taken?.buffer)
+    }
     return taken?.time
   }
 
@@ -1548,8 +1526,9 @@ final class NativePlayer {
       return stopFrameProbe()
     }
     let shown = link.targetTimestamp
-    // While the hand-over's link runs, its tick samples instead, after its watch has taken the frames it needs.
-    if handOverLink == nil { sampleFrameProbe(shownAt: shown) }
+    // With the trace, while the hand-over's link runs, its tick samples instead, after its watch has taken the frames
+    // it needs.
+    if trace == nil || handOverLink == nil { sampleFrameProbe(shownAt: shown) }
     guard let probe = frameProbe, shown - probe.start >= Self.frameProbeWindow else { return }
     stopFrameProbe()
     // A stop that lasts to the end of the window is a gap too.
@@ -1575,11 +1554,12 @@ final class NativePlayer {
   }
 
   /// One sample a display frame, from whichever link gets there first and before the trace's, which then reads the
-  /// probe's answer instead of taking the frame itself.
+  /// probe's answer instead of taking the frame itself. Only the trace takes the output's frames: the last one kept for
+  /// the held frame is up to 12 MB at 4K.
   fileprivate func sampleFrameProbe(shownAt: CFTimeInterval) {
     guard var probe = frameProbe, probe.generation == generation, let item, player.currentItem === item else { return }
     if let last = probe.lastShown, shownAt <= last + 0.0005 { return }
-    let output = PlayerHostView.videoOutput(of: item)
+    let output = trace == nil ? nil : PlayerHostView.videoOutput(of: item)
     probe.step(shown: shownAt, media: Self.mediaTime(of: item, atHost: shownAt),
                newFrame: output.map { probeFrame($0, of: item, shownAt: shownAt) })
     frameProbe = probe
@@ -1825,7 +1805,7 @@ final class NativePlayer {
   }
 
   /// One window after a rate change, a swap or a seek, judged on each display tick from the item's clock (a frame is
-  /// the one the clock stands in) and from the new frames its video output gives.
+  /// the one the clock stands in) and, with the trace, from the new frames its video output gives.
   private struct FrameProbe {
     let why: String
     let rate: Double
@@ -2071,40 +2051,9 @@ private final class FrameProbeTick: NSObject {
 }
 
 /// What an automated run sets in the app's environment (`XCUIApplication.launchEnvironment`), read once: the playback
-/// trace, and other ways to change the rate and to start a hand-over, so one build compares them. Unset, everything is
-/// as shipped.
+/// trace. Unset, everything is as shipped.
 private enum PlaybackVariants {
-  /// `auto` anchors on the file and plays immediately on playlists; `anchor` anchors wherever `anchorsRate` allows,
-  /// playlists too; `anchorAhead` anchors two display frames ahead; `plain` sets `rate`.
-  enum RateMethod: String {
-    case auto, immediate, anchor, plain, anchorAhead
-  }
-
-  /// `auto` starts a playlist standing at the second from where it stands and anything else from the second.
-  enum PlaylistStart: String {
-    case auto, second, current
-  }
-
-  /// `auto` starts a hand-over onto the 3× file from the second; `current` from where its prerolled item stands.
-  enum FileStart: String {
-    case auto, current
-  }
-
-  static let trace = value("BILIFAST_TRACE") == "1"
-  static let rateMethod = RateMethod(rawValue: value("BILIFAST_RATE_METHOD") ?? "") ?? .auto
-  static let playlistStart = PlaylistStart(rawValue: value("BILIFAST_PLAYLIST_START") ?? "") ?? .auto
-  static let fileStart = FileStart(rawValue: value("BILIFAST_FILE_START") ?? "") ?? .auto
-
-  static var shipped: Bool { !trace && rateMethod == .auto && playlistStart == .auto && fileStart == .auto }
-
-  static var fields: [String: Any] {
-    ["trace": trace, "rateMethod": rateMethod.rawValue, "playlistStart": playlistStart.rawValue,
-     "fileStart": fileStart.rawValue]
-  }
-
-  private static func value(_ name: String) -> String? {
-    ProcessInfo.processInfo.environment[name]
-  }
+  static let trace = ProcessInfo.processInfo.environment["BILIFAST_TRACE"] == "1"
 }
 
 /// BILIFAST_TRACE=1's record of what AVFoundation does around each rate change, queue, hand-over, seek and load: from
@@ -2519,13 +2468,7 @@ private struct TraceWindow {
     TraceJSON.number(ms(closedAt), 1, &out)
     out += ",\"end\":"
     TraceJSON.text(closedBy, &out)
-    out += ",\"var\":{\"rate\":"
-    TraceJSON.text(PlaybackVariants.rateMethod.rawValue, &out)
-    out += ",\"start\":"
-    TraceJSON.text(PlaybackVariants.playlistStart.rawValue, &out)
-    out += ",\"file\":"
-    TraceJSON.text(PlaybackVariants.fileStart.rawValue, &out)
-    out += "},\"th\":\(thermal),\"hz\":"
+    out += ",\"var\":{\"trace\":\(PlaybackVariants.trace)},\"th\":\(thermal),\"hz\":"
     TraceJSON.number(screenHz, 0, &out)
     out += ",\"cols\":" + Self.columns + ",\"pk\":{"
     for (index, serial) in kinds.keys.sorted().enumerated() {
