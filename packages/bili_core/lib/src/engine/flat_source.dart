@@ -8,6 +8,7 @@ import '../local_http/playback_router.dart';
 import '../shared/byte_range.dart';
 import '../shared/media_segment.dart';
 import 'cancel.dart';
+import 'fragment_cache.dart';
 import 'local_source.dart';
 import 'offline_types.dart';
 import 'playback_builder.dart';
@@ -17,6 +18,10 @@ import 'ripper_session.dart';
 import 'transport.dart';
 
 typedef FlatSlice = ({FlatPiece piece, ByteRange source});
+
+/// What reading a playback's heads took: segments in all, those [KeptStream]s already had, head requests made, the
+/// segments that needed none, and the bytes those requests brought.
+typedef FlatHeads = ({int segments, int reused, int fetched, int cached, int fetchedBytes});
 
 /// What `fast.mp4` is made with: [FragmentIndex] and [FlatMp4], unless a test gives fakes.
 final class FlatFormat {
@@ -140,9 +145,12 @@ final class PlayheadWindow implements FlatWindow {
 /// BTR: through the session, whose cache, prefetch and hints are keyed on whole segments, so they serve `fast.mp4` as
 /// they serve the playlists.
 final class SessionFlatReader implements FlatReader {
-  const SessionFlatReader(this.session);
+  const SessionFlatReader(this.session, {this.last = false});
 
   final RipperSession session;
+
+  /// Heads behind prefetch too ([RipperSession.readAside]), for an index made before anyone asked for it.
+  final bool last;
 
   @override
   Future<({Uint8List bytes, bool fetched})> head(
@@ -150,7 +158,7 @@ final class SessionFlatReader implements FlatReader {
     MediaSegment segment,
     ByteRange range,
     CancelToken cancel,
-  ) => session.readAside(track, range, cancel: cancel);
+  ) => session.readAside(track, range, cancel: cancel, last: last);
 
   @override
   Stream<List<int>> read(TrackKind track, MediaSegment segment, ByteRange slice) =>
@@ -266,9 +274,11 @@ final class FlatSource {
     this.layout,
     this._reader,
     this._slices,
-    this._window, {
+    this._window,
+    this._openings, {
     required this.fetched,
     required this.cached,
+    required this.reused,
     required this.fetchedBytes,
   }) : _reached = layout.head.length;
 
@@ -278,6 +288,15 @@ final class FlatSource {
   /// Head reads at once, both tracks together. Each is a few KiB, so time goes to round trips: 4 at once took a 53 min
   /// video's 621 heads 13–19 s on the phone. They queue behind the player's reads in the session.
   static const concurrency = 12;
+
+  /// [warm]'s head reads at once: it runs while the playback plays, before anyone asked for the index.
+  static const warmConcurrency = 4;
+
+  /// How much of each track's first segment [KeptStream.opening] holds. Every new player item of `fast.mp4` opens at
+  /// the file's start and reads about this far before it seeks: 70–260 ms from the CDN on the phone, each time.
+  static const openingBytes = 1024 * 1024;
+
+  static const _memoryChunk = 64 * 1024;
 
   final FlatLayout layout;
   final FlatReader _reader;
@@ -289,27 +308,98 @@ final class FlatSource {
   /// The end of the furthest slice any read has opened, in the plain file.
   int _reached;
 
-  /// Head reads that took a request, the segments that needed none, and the bytes those requests brought.
+  /// Each track's [KeptStream.opening], by its first segment's first byte in the track's file.
+  final Map<TrackKind, ({int start, Uint8List bytes})> _openings;
+
+  /// Head reads that took a request, the segments that needed none, those [KeptStream]s had, and the bytes the
+  /// requests brought.
   final int fetched;
   final int cached;
+  final int reused;
   final int fetchedBytes;
 
   int get segments => layout.pieces.length;
 
   MediaResource get media => MediaResource(totalSize: layout.totalSize, prefix: layout.head, read: read);
 
-  /// Reads each segment's `moof` through [reader] and lays the file out; its reads then keep within [window]. Throws
-  /// [PlaybackError] ([PlaybackErrorKind.noSidx] for a `moof` or init segment the format can't use, or segments it
-  /// can't lay out, [PlaybackErrorKind.noSource] when a read fails), or [RipperError] ([RipperErrorKind.closed]) once
-  /// [cancel] is cancelled or the playback closed.
+  /// Reads each segment's `moof` through [reader] and lays the file out; its reads then keep within [window]. Segments
+  /// [kept] has need no read, and what is read goes into it. Throws [PlaybackError] ([PlaybackErrorKind.noSidx] for a
+  /// `moof` or init segment the format can't use, or segments it can't lay out, [PlaybackErrorKind.noSource] when a
+  /// read fails), or [RipperError] ([RipperErrorKind.closed]) once [cancel] is cancelled or the playback closed.
   static Future<FlatSource> build(
     PreparedPlayback prepared,
     FlatReader reader, {
     FlatWindow? window,
     FlatFormat format = const FlatFormat(),
     CancelToken? cancel,
+    Map<TrackKind, KeptStream>? kept,
   }) async {
     final group = CancelToken(cancel);
+    try {
+      final (:fragments, :counts) = await _heads(prepared, reader, format, kept, concurrency, group);
+      FlatTrack track(TrackKind kind, PreparedTrack prepared) =>
+          FlatTrack(init: prepared.headers, segments: prepared.segments, fragments: fragments[kind]!);
+      final FlatLayout layout;
+      try {
+        layout = format.build(
+          video: track(TrackKind.video, prepared.video),
+          audio: track(TrackKind.audio, prepared.audio),
+        );
+      } on ArgumentError catch (error) {
+        throw PlaybackError(PlaybackErrorKind.noSidx, '$error');
+      } on StateError catch (error) {
+        throw PlaybackError(PlaybackErrorKind.noSidx, '$error');
+      }
+      return FlatSource._(
+        layout,
+        reader,
+        format.slices,
+        window,
+        {
+          for (final (kind, track) in [(TrackKind.video, prepared.video), (TrackKind.audio, prepared.audio)])
+            if ((kept?[kind]?.opening, track.segments.firstOrNull) case (final bytes?, final first?))
+              kind: (start: first.range.start, bytes: bytes),
+        },
+        fetched: counts.fetched,
+        cached: counts.cached,
+        reused: counts.reused,
+        fetchedBytes: counts.fetchedBytes,
+      );
+    } catch (error) {
+      throw _failure(error, closed: cancel?.isCancelled ?? false);
+    } finally {
+      group.dispose();
+    }
+  }
+
+  /// Reads the heads [kept] lacks for [prepared]'s segments into it, [warmConcurrency] at a time, and lays nothing
+  /// out; what was read stays in [kept] whatever happens after. Throws as [build] does.
+  static Future<FlatHeads> warm(
+    PreparedPlayback prepared,
+    FlatReader reader, {
+    required Map<TrackKind, KeptStream> kept,
+    FlatFormat format = const FlatFormat(),
+    CancelToken? cancel,
+  }) async {
+    final group = CancelToken(cancel);
+    try {
+      return (await _heads(prepared, reader, format, kept, warmConcurrency, group)).counts;
+    } catch (error) {
+      throw _failure(error, closed: cancel?.isCancelled ?? false);
+    } finally {
+      group.dispose();
+    }
+  }
+
+  /// Each segment's `moof`, [concurrency] head reads at a time; the first failure cancels [group] and is thrown.
+  static Future<({Map<TrackKind, List<FragmentSamples>> fragments, FlatHeads counts})> _heads(
+    PreparedPlayback prepared,
+    FlatReader reader,
+    FlatFormat format,
+    Map<TrackKind, KeptStream>? kept,
+    int concurrency,
+    CancelToken group,
+  ) async {
     final tracks = {TrackKind.video: prepared.video, TrackKind.audio: prepared.audio};
     final fragments = {
       for (final MapEntry(key: kind, value: track) in tracks.entries)
@@ -323,69 +413,66 @@ final class FlatSource {
     ];
     var fetched = 0;
     var cached = 0;
+    var reused = 0;
     var fetchedBytes = 0;
     Object? failure;
-    try {
-      final defaults = {
-        for (final MapEntry(key: kind, value: track) in tracks.entries) kind: format.defaultsOf(track.headers),
-      };
-      var next = 0;
-      Future<void> work() async {
-        try {
-          while (next < jobs.length && failure == null) {
-            final (kind, index) = jobs[next++];
-            final segment = tracks[kind]!.segments[index];
-            var requests = 0;
-            Future<Uint8List> head(ByteRange range) async {
-              final read = await reader.head(kind, segment, range, group);
-              if (read.fetched) {
-                requests += 1;
-                fetchedBytes += read.bytes.length;
-              }
-              return read.bytes;
+    final defaults = {
+      for (final MapEntry(key: kind, value: track) in tracks.entries) kind: format.defaultsOf(track.headers),
+    };
+    var next = 0;
+    Future<void> work() async {
+      try {
+        while (next < jobs.length && failure == null) {
+          final (kind, index) = jobs[next++];
+          final segment = tracks[kind]!.segments[index];
+          final keeper = kept?[kind];
+          if (keeper?.fragmentAt(segment.range.start) case final samples?) {
+            fragments[kind]![index] = samples;
+            reused += 1;
+            continue;
+          }
+          var requests = 0;
+          Future<Uint8List> head(ByteRange range) async {
+            final read = await reader.head(kind, segment, range, group);
+            if (read.fetched) {
+              requests += 1;
+              fetchedBytes += read.bytes.length;
             }
+            return read.bytes;
+          }
 
-            fragments[kind]![index] = await _fragment(segment, head, format, defaults[kind]!);
-            fetched += requests;
-            if (requests == 0) cached += 1;
-          }
-        } catch (error) {
-          if (failure == null) {
-            failure = error;
-            group.cancel();
-          }
+          final opens = keeper != null && index == 0 && keeper.opening == null;
+          final fragment = await _fragment(
+            segment,
+            head,
+            format,
+            defaults[kind]!,
+            first: opens ? openingBytes : firstHead,
+            // A copy: the session's bytes can be a view of the whole segment.
+            opened: opens ? (bytes) => keeper.opening = Uint8List.fromList(bytes) : null,
+          );
+          keeper?.keep(segment.range.start, fragment);
+          fragments[kind]![index] = fragment;
+          fetched += requests;
+          if (requests == 0) cached += 1;
+        }
+      } catch (error) {
+        if (failure == null) {
+          failure = error;
+          group.cancel();
         }
       }
-
-      await Future.wait([for (var worker = 0; worker < min(concurrency, jobs.length); worker++) work()]);
-      if (failure case final error?) throw error;
-      FlatTrack track(TrackKind kind) => FlatTrack(
-        init: tracks[kind]!.headers,
-        segments: tracks[kind]!.segments,
-        fragments: [for (final fragment in fragments[kind]!) fragment!],
-      );
-      final FlatLayout layout;
-      try {
-        layout = format.build(video: track(TrackKind.video), audio: track(TrackKind.audio));
-      } on ArgumentError catch (error) {
-        throw PlaybackError(PlaybackErrorKind.noSidx, '$error');
-      } on StateError catch (error) {
-        throw PlaybackError(PlaybackErrorKind.noSidx, '$error');
-      }
-      return FlatSource._(
-        layout,
-        reader,
-        format.slices,
-        window,
-        fetched: fetched,
-        cached: cached,
-        fetchedBytes: fetchedBytes,
-      );
-    } catch (error) {
-      throw _failure(error, closed: cancel?.isCancelled ?? false);
-    } finally {
-      group.dispose();
     }
+
+    await Future.wait([for (var worker = 0; worker < min(concurrency, jobs.length); worker++) work()]);
+    if (failure case final error?) throw error;
+    return (
+      fragments: {
+        for (final MapEntry(key: kind, value: list) in fragments.entries)
+          kind: [for (final fragment in list) fragment!],
+      },
+      counts: (segments: jobs.length, reused: reused, fetched: fetched, cached: cached, fetchedBytes: fetchedBytes),
+    );
   }
 
   /// [range] past the layout's head, as the local server asks for it: one segment's read open at a time, the next
@@ -417,20 +504,18 @@ final class FlatSource {
       }
       next += 1;
       _reached = max(_reached, piece.offset + source.end - piece.segment.range.start + 1);
-      upstream = _reader
-          .read(piece.video ? TrackKind.video : TrackKind.audio, piece.segment, source)
-          .listen(
-            controller.add,
-            onError: (Object error, StackTrace stack) {
-              controller.addError(error, stack);
-              controller.close();
-            },
-            onDone: () {
-              upstream = null;
-              open();
-            },
-            cancelOnError: true,
-          );
+      upstream = _open(piece.video ? TrackKind.video : TrackKind.audio, piece.segment, source).listen(
+        controller.add,
+        onError: (Object error, StackTrace stack) {
+          controller.addError(error, stack);
+          controller.close();
+        },
+        onDone: () {
+          upstream = null;
+          open();
+        },
+        cancelOnError: true,
+      );
     }
 
     // Synchronous, so a consumer that pauses on each chunk has paused before the segment's read can end.
@@ -456,17 +541,42 @@ final class FlatSource {
     return controller.stream;
   }
 
-  /// [head] reads the segment's bytes from its first on: [firstHead] of them, then the rest of the `moof` when it
-  /// runs longer.
+  /// [source] of [kind]'s [segment], from the track's [KeptStream.opening] as far as it reaches.
+  Stream<List<int>> _open(TrackKind kind, MediaSegment segment, ByteRange source) {
+    final opening = _openings[kind];
+    if (opening == null ||
+        opening.start != segment.range.start ||
+        source.start >= opening.start + opening.bytes.length) {
+      return _reader.read(kind, segment, source);
+    }
+    return _fromOpening(kind, segment, source, opening.bytes);
+  }
+
+  /// The rest past [opening] is opened only once the consumer has taken all of it, which a player item that seeks
+  /// away seldom does.
+  Stream<List<int>> _fromOpening(TrackKind kind, MediaSegment segment, ByteRange source, Uint8List opening) async* {
+    final start = segment.range.start;
+    final end = min(source.end, start + opening.length - 1);
+    for (var at = source.start; at <= end; at += _memoryChunk) {
+      yield Uint8List.sublistView(opening, at - start, min(end + 1, at + _memoryChunk) - start);
+    }
+    if (end < source.end) yield* _reader.read(kind, segment, ByteRange(end + 1, source.end));
+  }
+
+  /// [head] reads the segment's bytes from its first on: [first] of them, handed to [opened], then the rest of the
+  /// `moof` when it runs longer.
   static Future<FragmentSamples> _fragment(
     MediaSegment segment,
     Future<Uint8List> Function(ByteRange range) head,
     FlatFormat format,
-    SampleDefaults defaults,
-  ) async {
+    SampleDefaults defaults, {
+    int first = firstHead,
+    void Function(Uint8List bytes)? opened,
+  }) async {
     final start = segment.range.start;
     final length = segment.range.length;
-    var bytes = await head(ByteRange(start, start + min<int>(firstHead, length) - 1));
+    var bytes = await head(ByteRange(start, start + min<int>(first, length) - 1));
+    opened?.call(bytes);
     while (true) {
       final end = format.moofEnd(bytes);
       if (end != null) {
