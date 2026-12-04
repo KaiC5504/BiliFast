@@ -159,7 +159,7 @@ void main() {
       expect(engine.prepared, hasLength(1));
       expect(engine.released, isEmpty);
       expect(lines('hand over'), [
-        {'kind': 'rate', 'gapMs': 8, 'at': 44.0, 'seconds': 44.25, 'late': 250},
+        {'kind': 'rate', 'gapMs': 8, 'at': 44.0, 'offset': 4.0, 'seconds': 44.25, 'late': 250},
       ]);
       expect(lines('load'), hasLength(1), reason: 'no reload, no first frame again');
 
@@ -188,7 +188,14 @@ void main() {
       expect(engine.released, ['tok1']);
       expect(player.sources, hasLength(1));
       expect(lines('fast cap step').single['to'], 116);
-      expect(lines('hand over').single, {'kind': 'step', 'gapMs': 0, 'at': 45.2, 'seconds': 45.2, 'late': 0});
+      expect(lines('hand over').single, {
+        'kind': 'step',
+        'gapMs': 0,
+        'at': 45.2,
+        'offset': 0.2,
+        'seconds': 45.2,
+        'late': 0,
+      }, reason: 'the offset: seconds past the 45 s segment start');
 
       at(46);
       player.calls.clear();
@@ -962,6 +969,9 @@ void main() {
       at(43);
       paused();
       await settle();
+      expect(player.calls, isNot(contains('cancelQueue')), reason: 'not before the pause has lasted');
+      timers.pauseLasts();
+      await settle();
       expect(player.calls, containsAllInOrder(['cancelQueue', fast('tok1')]));
       expect(player.loaded!.holdFrame, isTrue);
       expect(player.loaded!.autoplay, isFalse);
@@ -972,6 +982,9 @@ void main() {
       final controller = await stepQueued();
       at(45);
       paused();
+      await settle();
+      expect(player.calls, isEmpty, reason: 'not before the pause has lasted');
+      timers.pauseLasts();
       await settle();
       expect(player.calls, containsAllInOrder(['cancelQueue', fast('tok2')]));
       expect(player.loaded!.startSeconds, closeTo(45, 1e-9));
@@ -1330,6 +1343,7 @@ void main() {
       final controller = await held();
       at(42.5);
       paused();
+      timers.pauseLasts();
       await settle();
       expect(player.calls, containsAllInOrder(['cancelQueue', fast('tok2'), 'rate 3.0']));
       expect(player.calls, isNot(contains('rate 2.0')));
@@ -1459,6 +1473,73 @@ void main() {
         await settle();
         expect(lines('load').where((line) => line['warm'] == 'hit'), hasLength(1));
         expect(controller.playing!.quality, 116);
+      },
+    );
+  });
+
+  group('a stall during a pending switch', () {
+    test('read as paused for an instant, then buffering: the step stays queued and plays on', () async {
+      final controller = await stepQueued();
+      at(45);
+      paused();
+      player.emit(const StatusChanged(PlayerStatus.buffering));
+      await settle();
+      expect(player.calls, isEmpty, reason: 'no cancel, no held load');
+      expect(timers.activeWith(const Duration(milliseconds: PlaybackController.pauseSettleMs)), isNull);
+      expect(lines('hand over cancelled'), isEmpty);
+      expect(controller.loadWillPlay, isFalse, reason: 'not loading');
+      expect(player.queued!.at, 45.2);
+
+      playing();
+      handOver(45.2);
+      expect(controller.playing!.quality, 116);
+      expect(player.calls, ['rate 3.0']);
+      expect(lines('fast cap step').single['paused'], isNull, reason: 'committed as playing');
+    });
+
+    test('read as paused, then playing: nothing is cut', () async {
+      final controller = await stepQueued();
+      at(45);
+      paused();
+      playing();
+      await settle();
+      expect(player.calls, isEmpty);
+      handOver(45.2);
+      expect(controller.playing!.quality, 116);
+    });
+
+    test('buffering: the step stays queued, the playlists\' switch too', () async {
+      final controller = await stepQueued();
+      at(45);
+      player.emit(const StatusChanged(PlayerStatus.buffering));
+      await settle();
+      expect(player.calls, isEmpty);
+      expect(timers.activeWith(const Duration(milliseconds: PlaybackController.pauseSettleMs)), isNull);
+      handOver(45.2);
+      expect(controller.playing!.quality, 116);
+
+      at(46);
+      player.calls.clear();
+      await controller.setRate(1.0);
+      await settle();
+      expect(player.calls.last, startsWith('queue'));
+      player.emit(const StatusChanged(PlayerStatus.buffering));
+      await settle();
+      expect(player.calls.last, startsWith('queue'), reason: 'still queued');
+      expect(lines('hand over cancelled'), isEmpty);
+    });
+
+    test(
+      'a stall read as paused keeps the play state: a dropped queue after it requeues, never a paused load',
+      () async {
+        await stepQueued();
+        at(45);
+        paused();
+        player.emit(const StatusChanged(PlayerStatus.buffering));
+        player.emit(QueueDropped(player.queued!.id, 'notReady'));
+        await settle();
+        expect(player.calls.single, startsWith('queue'), reason: 'queued again, nothing loaded');
+        expect(player.sources, hasLength(1));
       },
     );
   });

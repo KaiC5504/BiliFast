@@ -50,6 +50,7 @@ import 'offline/offline_library.dart';
 import 'offline/offline_prefs.dart';
 import 'playback/codec_memory.dart';
 import 'playback/playback_setup.dart';
+import 'playback/playback_tuning.dart';
 import 'playback/shared_engine.dart';
 import 'search/fake_search_api.dart';
 import 'skin/fake_skin_api.dart';
@@ -91,6 +92,7 @@ Future<void> main(List<String> args) async {
     'devTools': devToolsEnabled,
   });
   Logger.shared.info(LogCategory.app, 'form factor', formFactor.logFields);
+  await PlaybackTuning.load();
   if (Platform.isIOS) {
     Logger.shared.info(LogCategory.ui, 'system font fallback', {'pingFang': BiliFonts.settleSystemFallback()});
   }

@@ -519,6 +519,7 @@ void main() {
       await settle();
       pip(true);
       paused();
+      timers.pauseLasts();
       await settle();
       expect(player.sources, hasLength(1));
       pip(false);

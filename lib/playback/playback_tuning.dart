@@ -2,11 +2,13 @@ import 'dart:io' show Platform;
 
 import 'package:bili_core/devlog.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 
 import 'playback_controller.dart';
 
 /// What the phone's measuring runs vary in a switch across the cap, and whether the controller traces its decisions.
-/// The UI test launches the app with these in its environment; without them, the defaults are the app's own.
+/// The UI test launches the app with these in its environment; without them, the defaults are the app's own. On iOS
+/// Dart's `Platform.environment` is empty, so [load] asks Swift for them.
 @immutable
 final class PlaybackTuning {
   const PlaybackTuning({
@@ -15,6 +17,7 @@ final class PlaybackTuning {
     this.fileStepLeadSeconds = PlaybackController.fileStepLeadSeconds,
     this.playlistsStepLeadSeconds = PlaybackController.playlistsStepLeadSeconds,
     this.stepReadySeconds = PlaybackController.stepReadySeconds,
+    this.align = false,
   });
 
   /// `BILIFAST_TRACE=1`: one `trace decision` line per decision around rates and steps.
@@ -33,12 +36,20 @@ final class PlaybackTuning {
   /// `BILIFAST_STEP_READY`, wall seconds.
   final double stepReadySeconds;
 
+  /// `BILIFAST_ALIGN=1`: a step's hand-over onto the file lands on a segment's start, its keyframe. The file's picture
+  /// stops for longer the further its first second is from the keyframe before it.
+  final bool align;
+
   /// Names this reads; a value it can't take keeps the default.
   static const traceName = 'BILIFAST_TRACE';
   static const holdName = 'BILIFAST_HOLD';
   static const fileLeadName = 'BILIFAST_STEP_LEAD_FILE';
   static const playlistLeadName = 'BILIFAST_STEP_LEAD_PLAYLIST';
   static const readyName = 'BILIFAST_STEP_READY';
+  static const alignName = 'BILIFAST_ALIGN';
+
+  /// AppDelegate's channel: `env` answers the launch's `BILIFAST_*` variables.
+  static const launchChannel = MethodChannel('bilifast/launch');
 
   factory PlaybackTuning.fromEnvironment([Map<String, String>? environment]) {
     final values = environment ?? Platform.environment;
@@ -57,11 +68,33 @@ final class PlaybackTuning {
       fileStepLeadSeconds: seconds(fileLeadName, defaults.fileStepLeadSeconds),
       playlistsStepLeadSeconds: seconds(playlistLeadName, defaults.playlistsStepLeadSeconds),
       stepReadySeconds: seconds(readyName, defaults.stepReadySeconds),
+      align: values[alignName]?.trim() == '1',
     );
   }
 
-  /// The process's own, read once a launch and logged as it is read.
-  static final PlaybackTuning launch = PlaybackTuning.fromEnvironment()..logVariants(Logger.shared);
+  static PlaybackTuning? _launch;
+
+  /// The launch's own, as [load] read it; before that (tests, a player made before [load]) the process environment's.
+  static PlaybackTuning get launch => _launch ??= PlaybackTuning.fromEnvironment()..logVariants(Logger.shared);
+
+  /// Reads the launch's variables once, before the first controller, and logs them: on iOS from [channel], elsewhere
+  /// from the process environment. A channel that fails leaves the defaults. [isIOS] is for tests.
+  static Future<PlaybackTuning> load({bool? isIOS, MethodChannel channel = launchChannel, Logger? logger}) async {
+    final log = logger ?? Logger.shared;
+    var values = const <String, String>{};
+    if (isIOS ?? Platform.isIOS) {
+      try {
+        values = await channel.invokeMapMethod<String, String>('env') ?? const {};
+      } catch (error) {
+        log.warn(LogCategory.player, 'launch variables unread', {
+          'error': error is PlatformException ? error.code : '${error.runtimeType}',
+        });
+      }
+    } else {
+      values = Platform.environment;
+    }
+    return _launch = PlaybackTuning.fromEnvironment(values)..logVariants(log);
+  }
 
   bool get _isDefault => this == const PlaybackTuning();
 
@@ -75,6 +108,7 @@ final class PlaybackTuning {
       'leadFile': fileStepLeadSeconds,
       'leadPlaylist': playlistsStepLeadSeconds,
       'ready': stepReadySeconds,
+      'align': align ? 1 : 0,
     });
   }
 
@@ -85,8 +119,9 @@ final class PlaybackTuning {
       other.hold == hold &&
       other.fileStepLeadSeconds == fileStepLeadSeconds &&
       other.playlistsStepLeadSeconds == playlistsStepLeadSeconds &&
-      other.stepReadySeconds == stepReadySeconds;
+      other.stepReadySeconds == stepReadySeconds &&
+      other.align == align;
 
   @override
-  int get hashCode => Object.hash(trace, hold, fileStepLeadSeconds, playlistsStepLeadSeconds, stepReadySeconds);
+  int get hashCode => Object.hash(trace, hold, fileStepLeadSeconds, playlistsStepLeadSeconds, stepReadySeconds, align);
 }
