@@ -40,9 +40,23 @@ class CheckWorkflowTest(unittest.TestCase):
         self.assertNotIn("GITHUB_TOKEN", self.text)
 
     def test_checkout_keeps_no_credentials(self):
-        checkouts = [step for step in self.steps if step.get("uses", "").startswith("actions/checkout@")]
-        self.assertEqual(1, len(checkouts))
-        self.assertIs(False, checkouts[0]["with"]["persist-credentials"])
+        for name, job in self.doc["jobs"].items():
+            checkouts = [step for step in job["steps"] if step.get("uses", "").startswith("actions/checkout@")]
+            self.assertEqual(1, len(checkouts), name)
+            self.assertIs(False, checkouts[0]["with"]["persist-credentials"], name)
+
+    def test_nothing_of_the_pull_request_reaches_a_command(self):
+        # A title or branch name written into a `run:` line would run as shell.
+        for step in self.steps:
+            self.assertNotRegex(step.get("run", ""), r"github\.(event|head_ref|ref_name|actor)")
+
+    def test_the_shards_cover_the_app_tests(self):
+        job = self.doc["jobs"]["app"]
+        shards = job["strategy"]["matrix"]["shard"]
+        self.assertEqual(list(range(len(shards))), shards)
+        self.assertIs(False, job["strategy"]["fail-fast"])
+        run = next(step["run"] for step in job["steps"] if step.get("name") == "App tests")
+        self.assertIn(f"--total-shards {len(shards)} --shard-index ${{{{ matrix.shard }}}}", run)
 
     def test_actions_are_pinned_to_commits(self):
         for step in self.steps:
