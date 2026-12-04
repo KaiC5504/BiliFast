@@ -134,9 +134,16 @@ final class GlassBarHostView: UIView, UITabBarDelegate {
     let item = UITabBarItem(title: entry["label"] as? String, image: picture("icon"),
                             selectedImage: picture("selectedIcon"))
     item.badgeValue = entry["badge"] as? String
+    for state in [UIControl.State.normal, .selected] {
+      item.setBadgeTextAttributes([.font: badgeFont], for: state)
+    }
     item.accessibilityLabel = entry["name"] as? String
     return item
   }
+
+  /// The system's count is about 22 pt across, as wide as the picture beside it; the official bar's is about 14.
+  /// A badge takes its size from its text, so the font is all that changes: pictures and labels keep theirs.
+  private static let badgeFont = UIFont.systemFont(ofSize: 10, weight: .medium)
 
   private func apply(_ values: [String: Any], tap: Int) {
     if let tint = (values["tint"] as? NSNumber)?.uint32Value {
