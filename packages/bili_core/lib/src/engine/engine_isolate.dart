@@ -117,6 +117,12 @@ final class IsolatePlaybackEngine implements PlaybackEngine {
   Future<void> primed(String token) => _call((id) => _Primed(id, token));
 
   @override
+  Future<void> warmFast(PlaybackRequest request) async {}
+
+  @override
+  void cancelWarmFast() {}
+
+  @override
   Future<void> replaceUrls(String token, TrackKind track, {required String primary, required List<String> backups}) =>
       _call((id) => _ReplaceUrls(id, token, track, primary, backups));
 

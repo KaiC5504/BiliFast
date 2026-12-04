@@ -224,6 +224,17 @@ final class EngineLease implements PlaybackEngine {
   }
 
   @override
+  Future<void> warmFast(PlaybackRequest request) async {
+    if (_released) throw const RipperError(RipperErrorKind.closed);
+    await engine.warmFast(request);
+  }
+
+  @override
+  void cancelWarmFast() {
+    if (!_released) engine.cancelWarmFast();
+  }
+
+  @override
   Future<void> primed(String token) async {
     if (_released) throw const RipperError(RipperErrorKind.closed);
     try {

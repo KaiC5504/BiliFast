@@ -153,6 +153,29 @@ final class FakeEngine implements PlaybackEngine {
     return fastOf(token);
   }
 
+  /// The requests [warmFast] was asked for, in order.
+  final warmedFast = <PlaybackRequest>[];
+
+  /// Holds [warmFast] until the test completes it.
+  Completer<void>? warmGate;
+
+  /// Thrown by the next warmFast calls, in order.
+  final warmErrors = <Object>[];
+
+  /// How many times [cancelWarmFast] was called.
+  var warmCancels = 0;
+
+  @override
+  Future<void> warmFast(PlaybackRequest request) async {
+    warmedFast.add(request);
+    await warmGate?.future;
+    if (closed) throw const RipperError(RipperErrorKind.closed);
+    if (warmErrors.isNotEmpty) throw warmErrors.removeAt(0);
+  }
+
+  @override
+  void cancelWarmFast() => warmCancels += 1;
+
   /// The tokens [primed] was asked for, in order.
   final primedAsked = <String>[];
 

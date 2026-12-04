@@ -238,6 +238,16 @@ abstract interface class PlaybackEngine {
   /// [token] is released.
   Future<Uri> prepareFast(String token);
 
+  /// The index [prepareFast] needs for [request]'s streams, made before any token plays them: heads only, nothing
+  /// registered, primed or prefetched, behind every player's own reads. It is kept per stream (across tokens, refreshed
+  /// URLs and releases) for the last few streams, so a later [prepareFast] over the same streams reads only the heads
+  /// it lacks. A newer call replaces one still running, which then fails with [RipperError] closed, as
+  /// [cancelWarmFast] does. Throws [PlaybackError] as [prepareFast] does.
+  Future<void> warmFast(PlaybackRequest request);
+
+  /// Stops a [warmFast] still running; what it had read stays kept.
+  void cancelWarmFast();
+
   /// Completes once [token]'s start (the segments [PlaybackRequest.startSeconds] primed, both tracks) is downloaded,
   /// so a load there shows its first frame at once; at once for a playback with nothing primed (直连, 离线缓存, priming
   /// off). Fails with [RipperError] once [token] is released.
