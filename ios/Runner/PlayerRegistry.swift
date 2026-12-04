@@ -189,6 +189,7 @@ final class NativePlayer {
       host.releaseHeldFrame("load")
     }
     interruptHandOver()
+    waitOutStalls()
     generation += 1
     let current = generation
     detachItem()
@@ -349,6 +350,7 @@ final class NativePlayer {
     }
     wantsPlay = false
     player.pause()
+    waitOutStalls()
     updateStatus()
   }
 
@@ -369,6 +371,7 @@ final class NativePlayer {
     // Bilibili's DASH has one keyframe per 5 s segment. Landing on the one that starts the target's segment
     // decodes at once from the segment the engine already fetched for the hint or the seek.
     let before = precise ? CMTime.zero : Self.keyframeTolerance
+    waitOutStalls()
     player.seek(to: target, toleranceBefore: before, toleranceAfter: .zero) { [weak self] _ in
       onMainActor { self?.seekLanded(current) }
     }
@@ -1051,8 +1054,8 @@ final class NativePlayer {
     queued.boundaryOwner = nil
   }
 
-  /// The hand-over is over: the old player goes and stalls are waited out again as after any load. The covering layer
-  /// leaves once the video's layer shows the new player, at once if it already does.
+  /// The hand-over is over: the old player goes. The covering layer leaves once the video's layer shows the new player,
+  /// at once if it already does.
   private func finishSecondPlayer(_ queued: PendingHandOver) {
     guard pending === queued, queued.tookOver else { return }
     pending = nil
@@ -1062,8 +1065,14 @@ final class NativePlayer {
       Self.retireLater(old)
     }
     queued.oldPlayer = nil
-    player.automaticallyWaitsToMinimizeStalling = true
     stopLinkIfIdle()
+  }
+
+  /// A hand-over's player starts without waiting on stalls; turned back on while it plays, AVPlayer judged the buffer
+  /// afresh and stalled about 0.3 s after every switch up to 3× (phone). So it waits again from its next pause, seek
+  /// or load.
+  private func waitOutStalls() {
+    if !player.automaticallyWaitsToMinimizeStalling { player.automaticallyWaitsToMinimizeStalling = true }
   }
 
   private func startLink() {
