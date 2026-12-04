@@ -210,9 +210,11 @@ Fix small findings directly.
 3. Run `python scripts/gate.py` on the committed tree.
 4. Push main, then `python scripts/testflight.py start` (the GitHub release and public IPA); add `--testflight`
    only when KaiC asks for TestFlight too (opt-in since 2026-11-19: he installs `mac.py phone` builds).
-5. Track the run in the background: one `gh run view <id> --json status` every 90 s until it completes, then
-   `python scripts/testflight.py status` once; on a failure, `gh run view <id> --log-failed` at once. No fixed sleep,
-   nothing faster than 90 s, no `gh run watch`.
+5. Track the run with one background command, `gh run watch <id> --interval 15 --exit-status`: it ends when the run
+   does, so the result arrives within seconds. Then `python scripts/testflight.py status` once; on a failure,
+   `gh run view <id> --log-failed` at once. This is BiliFast's exception to the ios-testflight skill's single look
+   (KaiC, 2026-12-04: one release run at a time no longer troubles the rate limit): one watch at a time, never the
+   default 3 s interval, no fixed sleep, and nothing else polls.
 6. Once the slice is merged (held or shipped), remove its worktrees and branches (each agent leaves a worktree of ~200 MB):
    `git worktree remove -f -f` each one under `.claude/worktrees/`, `git worktree prune`, then `git branch -D` every
    `worktree-agent-*` branch. Check first that each branch is merged into main (`git branch --no-merged main`); one
@@ -227,7 +229,7 @@ Fix small findings directly.
 
 | Mistake | Fix |
 |---|---|
-| Building a piece yourself "because it's small" | Small pieces still go to agents; you only write the shared pieces and post-merge fixes |
+| Building a piece yourself "because it's small" | A piece with its own files and tests goes to an agent; a change of a few lines the lead makes itself ("Smaller than a slice") |
 | Launching a round across several messages | One message per round |
 | Two agents editing one file | Move it into the contracts commit or give it one owner |
 | An agent working on an old base | The ff-only line opens every brief |
@@ -240,5 +242,5 @@ Fix small findings directly.
 | Builders each running the whole test suite | Their own test files at `--concurrency=4`; the lead runs the suite once per merge |
 | A brief that repeats the agent type's rules, or says "read CLAUDE.md" | The type carries them and CLAUDE.md is already loaded; a brief holds the piece's own facts |
 | Reading a whole file to find one method, grepping for callers | `tool/codemap.dart outline`, then the lines needed; `uses` for callers; `impact` for the tests |
-| Running a clear, specified job in the lead session | An Opus agent with an exact brief; the lead keeps the judgement |
+| Running a clear, specified job in the lead session | An Opus agent with an exact brief, when the job repays the agent's start; the lead keeps the judgement |
 | Waiting on GitHub's check to find what the gate would | Gate locally first; the check is for what only Linux shows |
