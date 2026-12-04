@@ -26,8 +26,8 @@ When it turns out to need a second builder or a shared piece, stop and plan it a
 
 ## 1. Plan: KaiC's only stop
 
-Read CLAUDE.md's Next and Rules that bite, the record of any shipped feature the slice touches, the spec or issue
-the slice comes from, PiliPlus through `docs/reference/piliplus-map.md` for the APIs and behaviour (GPL: read
+Read what CLAUDE.md points to for this slice: the record of any feature it touches (held or shipped), the rule files
+of the areas it touches, the known limits and what was learnt before. Then the spec or issue the slice comes from, PiliPlus through `docs/reference/piliplus-map.md` for the APIs and behaviour (GPL: read
 only), and for anything on screen the official app's screenshots in `local/official-app-reference/iphone/` (iPhone
 17 Pro Max at 3×: 440×956 pt portrait, 956×440 landscape). KaiC wants the layout identical to them, and they are the only source of layout:
 PiliPlus gives APIs, behaviour and assets, never layout. `local/` is
@@ -121,7 +121,9 @@ only what is this piece's own, in order:
    for UI the reference screenshots it must match (by file name), measured in pt (px/3). Name the official art
    already extracted for it; an agent that needs more art uses `tools/apk_asset.py` before drawing its own.
 3. **Your files:** the full list. For a shared file such as `theme.dart`, name the exact spot to insert.
-4. What this piece needs beyond the type's rules: a rule of its area, a trap you know of.
+4. What this piece needs beyond the type's rules: a trap you know of, and a rule of its area when it matters before
+   the agent opens that area's files (a rule file reaches an agent by itself once it reads a matching file, in a
+   worktree too).
 
 A session started before a type file existed doesn't know the type: use a general agent on `model: "opus"` and put
 the type file's text at the top of the brief.
