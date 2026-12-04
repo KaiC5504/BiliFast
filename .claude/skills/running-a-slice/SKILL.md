@@ -212,9 +212,8 @@ Fix small findings directly.
    only when KaiC asks for TestFlight too (opt-in since 2026-11-19: he installs `mac.py phone` builds).
 5. Track the run with one background command, `gh run watch <id> --interval 15 --exit-status`: it ends when the run
    does, so the result arrives within seconds. Then `python scripts/testflight.py status` once; on a failure,
-   `gh run view <id> --log-failed` at once. This is BiliFast's exception to the ios-testflight skill's single look
-   (KaiC, 2026-12-04: one release run at a time no longer troubles the rate limit): one watch at a time, never the
-   default 3 s interval, no fixed sleep, and nothing else polls.
+   `gh run view <id> --log-failed` at once. One watch at a time, never the default 3 s interval (that, on many runs
+   at once, tripped the rate limit), no fixed sleep, and nothing else polls.
 6. Once the slice is merged (held or shipped), remove its worktrees and branches (each agent leaves a worktree of ~200 MB):
    `git worktree remove -f -f` each one under `.claude/worktrees/`, `git worktree prune`, then `git branch -D` every
    `worktree-agent-*` branch. Check first that each branch is merged into main (`git branch --no-merged main`); one
