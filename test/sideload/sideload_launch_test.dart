@@ -244,6 +244,56 @@ void main() {
     expect(alert, findsNothing, reason: 'a request while covered is dropped, not kept for later');
   });
 
+  testWidgets('a request while the change list fades out after 稍后 opens it again; after 更新 it does not', (
+    tester,
+  ) async {
+    final model = real(
+      host: _SlowHost(Duration.zero),
+      feed: _SlowFeed(const Duration(milliseconds: 100), _newer),
+      store: await reminderOn(),
+    );
+    final started = model.start();
+    await mount(tester, model);
+    await run(tester, const Duration(seconds: 2));
+    await started;
+
+    model.requestReleaseNotes();
+    await run(tester, const Duration(milliseconds: 200));
+    expect(releaseTitle, findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('settings-confirm-稍后')));
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(alert, findsOneWidget, reason: 'still fading');
+    model.requestReleaseNotes();
+    await run(tester, const Duration(seconds: 1));
+    expect(releaseTitle, findsOneWidget, reason: 'the tap during the fade is kept');
+
+    await tester.tap(find.byKey(const ValueKey('settings-confirm-下载')));
+    await tester.pump(const Duration(milliseconds: 50));
+    model.requestReleaseNotes();
+    await run(tester, const Duration(seconds: 1));
+    expect(alert, findsNothing, reason: 'on the way to the signer');
+  });
+
+  testWidgets('two requests in a row open one change list, and 稍后 closes it', (tester) async {
+    final model = real(
+      host: _SlowHost(Duration.zero),
+      feed: _SlowFeed(const Duration(milliseconds: 100), _newer),
+      store: await reminderOn(),
+    );
+    final started = model.start();
+    await mount(tester, model);
+    await run(tester, const Duration(seconds: 2));
+    await started;
+
+    model.requestReleaseNotes();
+    model.requestReleaseNotes();
+    await run(tester, const Duration(milliseconds: 200));
+    expect(releaseTitle, findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('settings-confirm-稍后')));
+    await run(tester, const Duration(seconds: 1));
+    expect(alert, findsNothing);
+  });
+
   testWidgets("an install that isn't sideloaded shows nothing", (tester) async {
     final model = SideloadModel.none();
     final started = model.start();

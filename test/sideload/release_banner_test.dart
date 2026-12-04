@@ -57,8 +57,8 @@ void main() {
     now: () => now,
   );
 
-  /// The banner as the phone's list holds it, over rows of 100 pt.
-  Future<void> show(WidgetTester tester, SideloadModel model) async {
+  /// The banner as the phone's list holds it, over rows of 100 pt, under a sliver of [above] pt (a refresh's gap).
+  Future<void> show(WidgetTester tester, SideloadModel model, {double above = 0}) async {
     tester.view
       ..physicalSize = const Size(440, 956)
       ..devicePixelRatio = 1;
@@ -70,6 +70,7 @@ void main() {
             key: const ValueKey('list'),
             physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
             slivers: [
+              if (above > 0) SliverToBoxAdapter(child: SizedBox(height: above)),
               ReleaseBanner(
                 model: model,
                 padding: const EdgeInsets.fromLTRB(
@@ -298,6 +299,35 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.getTopLeft(_item(0)).dy, 42);
     expect(tester.getRect(_banner).top, 6);
+  });
+
+  testWidgets('answered with a sliver above part scrolled away, its place still on screen, it folds open too', (
+    tester,
+  ) async {
+    final feed = _HeldFeed();
+    final model = signed(feed: feed);
+    final started = model.start();
+    await show(tester, model, above: 60);
+    final list = tester.state<ScrollableState>(find.byType(Scrollable));
+    list.position.jumpTo(30);
+    await tester.pump();
+    expect(tester.getTopLeft(_item(0)).dy, 30);
+    feed.answer(_release(9));
+    await started;
+    await tester.pump();
+    final tops = <double>[];
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 40));
+      tops.add(tester.getTopLeft(_item(0)).dy);
+    }
+    expect(tops.first, inExclusiveRange(30, 72), reason: 'no jump');
+    for (var i = 1; i < tops.length; i++) {
+      expect(tops[i], greaterThanOrEqualTo(tops[i - 1]));
+    }
+    await tester.pumpAndSettle();
+    expect(list.position.pixels, 30, reason: 'the rows moved, not the offset');
+    expect(tester.getTopLeft(_item(0)).dy, 72);
+    expect(tester.getRect(_banner).top, 36);
   });
 
   testWidgets('Reduce Motion: answered late at the top, it is simply there', (tester) async {

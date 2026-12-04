@@ -142,11 +142,13 @@ class _SideloadPromptsState extends State<SideloadPrompts> with RouteAware, Sing
     _changed();
   }
 
-  /// The release banner's request is taken at once; the launch's changes in a row make one decision, after the frame
-  /// that brought them. Nothing is armed for an install that isn't sideloaded.
+  /// The release banner's request is taken at once, or as the alert in its way finishes fading (an alert up and
+  /// unanswered drops it); the launch's changes in a row make one decision, after the frame that brought them.
+  /// Nothing is armed for an install that isn't sideloaded.
   void _changed() {
     if (!_model.sideloaded) return;
-    if (_model.takeReleaseNotesRequest()) unawaited(_openRelease());
+    final leaving = _opening || (_shown != null && _asked == null);
+    if (!leaving && _model.takeReleaseNotesRequest()) unawaited(_openRelease());
     if (_done) return;
     _decision ??= Timer(Duration.zero, () {
       _decision = null;
@@ -156,7 +158,7 @@ class _SideloadPromptsState extends State<SideloadPrompts> with RouteAware, Sing
 
   bool get _shellShowing => !_covered && (ModalRoute.of(context)?.isCurrent ?? true);
 
-  /// Whether an alert is up, fading or being built: the other waits, or for a tap, is dropped.
+  /// Whether an alert is up, fading or being built: the other waits, or for a tap with one up, is dropped.
   bool get _busy => _shown != null || _opening;
 
   Future<void> _decide() async {
@@ -191,6 +193,8 @@ class _SideloadPromptsState extends State<SideloadPrompts> with RouteAware, Sing
     if (prompt == SideloadPrompt.reminder) _prompted[_model] = true;
     Logger.shared.info(LogCategory.ui, 'sideload prompt', {'prompt': prompt.name});
     setState(() => _asked = _shown = alert);
+    // A second tap while this one was being built: one alert answers both.
+    _model.takeReleaseNotesRequest();
     unawaited(_motion.forward());
   }
 
@@ -231,7 +235,9 @@ class _SideloadPromptsState extends State<SideloadPrompts> with RouteAware, Sing
       _motion.reverse().then((_) {
         if (!mounted) return;
         if (_asked == null) setState(() => _shown = null);
-        // The launch's question held behind the change list asks now.
+        // On the way to the signer, a tap during the fade doesn't bring the list back.
+        if (alert.release != null && yes) _model.takeReleaseNotesRequest();
+        // The launch's question held behind the change list asks now, and so does a banner tapped during the fade.
         _changed();
         // After the fade, so 在哪里更新 follows the alert rather than rising through it.
         if (alert.release case final release? when yes) {

@@ -691,7 +691,7 @@ void main() {
       sideload.releaseAnnounced();
       heard = 0;
       sideload.requestReleaseNotes();
-      expect(heard, 0);
+      expect(heard, 1, reason: 'a banner still drawn hears that it should go');
       expect(sideload.takeReleaseNotesRequest(), isFalse);
     });
   });

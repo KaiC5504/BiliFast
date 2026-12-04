@@ -320,10 +320,10 @@ class SideloadModel extends ChangeNotifier {
   bool get showsReleaseBanner => shouldAnnounceRelease && !showsExpiryBanner;
 
   /// The release banner's tap, for `SideloadPrompts` over the shell to draw the change list: taken once by
-  /// [takeReleaseNotesRequest].
+  /// [takeReleaseNotesRequest]. A banner tapped when it is no longer due (the clock moved to the expiry banner's day
+  /// with nothing to tell it) asks for nothing, and hears that it should go.
   void requestReleaseNotes() {
-    if (!showsReleaseBanner) return;
-    _notesAsked = true;
+    _notesAsked = showsReleaseBanner;
     _changed();
   }
 
