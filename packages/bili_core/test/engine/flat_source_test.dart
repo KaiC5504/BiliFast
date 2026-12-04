@@ -388,19 +388,29 @@ void main() {
   void prepare({
     List<int> videoMoofs = const [900, 800, 1000, 700],
     List<int> audioMoofs = const [300, 300, 300, 300],
+    List<int> videoSegments = videoSizes,
+    List<int> audioSegments = audioSizes,
   }) {
-    videoFile = _file(1, videoSizes, videoMoofs);
-    audioFile = _file(2, audioSizes, audioMoofs);
+    videoFile = _file(1, videoSegments, videoMoofs);
+    audioFile = _file(2, audioSegments, audioMoofs);
     prepared = PreparedPlayback(
-      video: _track(80, videoFile, _segmentsOf(videoSizes)),
+      video: _track(80, videoFile, _segmentsOf(videoSegments)),
       // A shorter header, so each track's defaults can be told apart.
-      audio: _track(30280, audioFile, _segmentsOf(audioSizes), headerBytes: 48),
+      audio: _track(30280, audioFile, _segmentsOf(audioSegments), headerBytes: 48),
       rewroteHEV1: false,
       sourceEntry: 'avc1',
     );
     reader = _Reader({TrackKind.video: videoFile, TrackKind.audio: audioFile});
     format = _Format();
   }
+
+  /// More segments than [FlatSource.concurrency] reads at once, both tracks.
+  void prepareLong() => prepare(
+    videoSegments: List.filled(FlatSource.concurrency, 5000),
+    audioSegments: List.filled(FlatSource.concurrency, 2500),
+    videoMoofs: List.filled(FlatSource.concurrency, 700),
+    audioMoofs: List.filled(FlatSource.concurrency, 300),
+  );
 
   Uint8List expected(FlatSource source) => flatBytes(source.layout, video: videoFile, audio: audioFile);
 
@@ -489,7 +499,7 @@ void main() {
     });
 
     test('head reads run a few at once, video and audio together', () async {
-      prepare();
+      prepareLong();
       final gate = reader.gate = Completer<void>();
       final building = FlatSource.build(prepared, reader, format: format.format);
       expect(await eventually(() => reader.running == FlatSource.concurrency), isTrue);
@@ -539,7 +549,7 @@ void main() {
     });
 
     test('a failed read fails as noSource, never with the transport\'s text, and stops the reads after it', () async {
-      prepare();
+      prepareLong();
       reader.failures[(TrackKind.video, 0)] = Exception('https://upos.invalid/v.m4s?upsig=secret');
       Object? error;
       try {
@@ -549,7 +559,7 @@ void main() {
       }
       expect(error, isA<PlaybackError>().having((error) => error.kind, 'kind', PlaybackErrorKind.noSource));
       expect('$error', isNot(contains('upsig')));
-      expect(reader.heads.length, lessThan(8), reason: 'the reads not yet started were left');
+      expect(reader.heads.length, lessThan(2 * FlatSource.concurrency), reason: 'the reads not yet started were left');
 
       prepare();
       reader.failures[(TrackKind.audio, 2)] = const RipperError.badResponse(403);

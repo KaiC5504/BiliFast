@@ -275,8 +275,9 @@ final class FlatSource {
   /// The first bytes of a segment read for its `moof`; a longer `moof` is read on.
   static const firstHead = 8 * 1024;
 
-  /// Head reads at once, both tracks together.
-  static const concurrency = 4;
+  /// Head reads at once, both tracks together. Each is a few KiB, so time goes to round trips: 4 at once took a 53 min
+  /// video's 621 heads 13–19 s on the phone. They queue behind the player's reads in the session.
+  static const concurrency = 12;
 
   final FlatLayout layout;
   final FlatReader _reader;

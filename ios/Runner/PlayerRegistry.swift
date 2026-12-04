@@ -384,7 +384,8 @@ final class NativePlayer {
     if player.timeControlStatus == .playing {
       // Setting `rate` is a new play request: waiting to minimize stalls, AVPlayer holds the picture while it judges
       // the buffer at the new rate, a hitch on every hold to 2× and every release. Already playing, the data is there.
-      player.playImmediately(atRate: value)
+      // The same rate again (after a hand-over that carried it) is no request at all.
+      if player.rate != value { player.playImmediately(atRate: value) }
     } else if player.rate > 0 {
       player.rate = value
     }
