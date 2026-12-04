@@ -37,7 +37,7 @@ class SideloadStore {
     _save();
   }
 
-  /// The release whose alert was last shown, as `<version>-<build>`.
+  /// The release whose 首页 banner was last closed by its ✕, as `<version>-<build>`.
   String? get announced => _announced;
   set announced(String? value) {
     if (value == _announced) return;

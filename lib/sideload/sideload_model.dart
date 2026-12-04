@@ -25,7 +25,8 @@ class ReleaseInfo {
   final int build;
   final Uri page;
 
-  /// What it changed, a line each, for the launch alert; empty when its page says nothing we can read.
+  /// What it changed, a line each, for the change list the release banner opens; empty when its page says nothing we
+  /// can read.
   final List<String> notes;
 }
 
@@ -53,7 +54,8 @@ abstract interface class ReminderHost {
   Future<void> cancel();
 }
 
-/// What 设置's 签名 section, the launch alerts and 首页's expiry banner show for a sideloaded install. Not sideloaded
+/// What 设置's 签名 section, the launch's reminder question and 首页's two banners (the expiry, else a newer release)
+/// show for a sideloaded install. Nothing about it pops up uninvited but the reminder question, once. Not sideloaded
 /// (TestFlight, the App Store, Windows without `--fake-sideload`), it stays empty and shows nothing.
 class SideloadModel extends ChangeNotifier {
   /// An install that isn't sideloaded: everything empty, nothing asked.
@@ -101,6 +103,7 @@ class SideloadModel extends ChangeNotifier {
   ReleaseInfo? _latest;
   CheckOutcome? _lastCheck;
   bool _settled = false;
+  bool _notesAsked = false;
   Future<void>? _starting;
   Future<void>? _asking;
 
@@ -140,7 +143,7 @@ class SideloadModel extends ChangeNotifier {
   CheckOutcome? get lastCheck => _lastCheck;
 
   /// Whether the launch has found all it will: the signature read and, when sideloaded, a release check ended. The
-  /// launch alert waits for it before choosing between a release and the reminder question.
+  /// reminder question waits for it.
   bool get settled => _settled;
 
   /// Whether the 到期前一天提醒 is on (the user said 好 and iOS allowed it), or being turned on.
@@ -162,7 +165,7 @@ class SideloadModel extends ChangeNotifier {
       return;
     }
     _changed();
-    // Started first: the launch alert waits for the check, and iOS may take its time over the reminder.
+    // Started first: the reminder question waits for the check, and iOS may take its time over the reminder.
     final checked = _ask('launch');
     // Every re-sign moves the expiry, so the reminder is set again from this launch's profile.
     if (_store.reminderOn) await _scheduleReminder();
@@ -298,17 +301,37 @@ class SideloadModel extends ChangeNotifier {
     _changed();
   }
 
-  /// [newer] exists and its alert hasn't been dismissed for that release.
+  /// [newer] exists and its banner's ✕ hasn't closed it for that release.
   bool get shouldAnnounceRelease {
     final release = newer;
     return release != null && _store.announced != _key(release);
   }
 
+  /// The release banner's ✕: closed for [newer] for good, while a later release gets a banner of its own.
   void releaseAnnounced() {
     final release = newer;
     if (release == null) return;
     _store.announced = _key(release);
     _changed();
+  }
+
+  /// 首页's release banner, one banner at a time: the expiry banner has the deadline, so it goes first and this one
+  /// takes its place once it has gone.
+  bool get showsReleaseBanner => shouldAnnounceRelease && !showsExpiryBanner;
+
+  /// The release banner's tap, for `SideloadPrompts` over the shell to draw the change list: taken once by
+  /// [takeReleaseNotesRequest].
+  void requestReleaseNotes() {
+    if (!showsReleaseBanner) return;
+    _notesAsked = true;
+    _changed();
+  }
+
+  /// Whether the change list was asked for since the last take.
+  bool takeReleaseNotesRequest() {
+    final asked = _notesAsked;
+    _notesAsked = false;
+    return asked;
   }
 
   /// Whether [release] is above [version] and [build]: the version's dotted numbers first, then the build. An unknown

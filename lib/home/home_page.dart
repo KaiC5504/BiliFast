@@ -25,6 +25,7 @@ import '../shared/sideways_pager.dart';
 import '../shared/theme.dart';
 import '../shared/toast.dart';
 import '../sideload/expiry_banner.dart';
+import '../sideload/release_banner.dart';
 import '../skin/skin.dart';
 import '../video/intro/collection_row.dart' show PlayingBars;
 import '../video/link_opener.dart';
@@ -1194,6 +1195,17 @@ class _FeedGridState extends State<_FeedGrid> with SingleTickerProviderStateMixi
           onArmed: _reloadHeader ? null : widget.onPullArmed,
           onDisarmed: widget.onPullDisarmed,
         );
+        // The sideload banners' room: the first cards' sides and the gap above them.
+        final bannerPadding = pad
+            ? EdgeInsets.fromLTRB(
+                PadHomeTheme.margin,
+                PadHomeTheme.firstRow,
+                PadHomeTheme.rightMargin(constraints.maxWidth),
+                0,
+              )
+            : const EdgeInsets.fromLTRB(spacing, spacing, spacing, 0);
+        final bannerRadius = pad ? PadHomeTheme.coverRadius : BiliMetrics.cardRadius;
+        final sideload = AppScope.of(context).sideload;
         return _laidOut = AnimatedSwitcher(
           duration: still ? Duration.zero : const Duration(milliseconds: 320),
           layoutBuilder: (current, previous) => Stack(fit: StackFit.expand, children: [...previous, ?current]),
@@ -1246,21 +1258,12 @@ class _FeedGridState extends State<_FeedGrid> with SingleTickerProviderStateMixi
                           ),
                         ),
                       ),
-                      // No card of the feed's: refreshes, their hand-off and 刚刚看到这里 leave it where it is.
+                      // No cards of the feed's: refreshes, their hand-off and 刚刚看到这里 leave them where they are.
+                      // One shows at a time, the expiry first.
                       SliverToBoxAdapter(
-                        child: ExpiryBanner(
-                          model: AppScope.of(context).sideload,
-                          padding: pad
-                              ? EdgeInsets.fromLTRB(
-                                  PadHomeTheme.margin,
-                                  PadHomeTheme.firstRow,
-                                  PadHomeTheme.rightMargin(constraints.maxWidth),
-                                  0,
-                                )
-                              : const EdgeInsets.fromLTRB(spacing, spacing, spacing, 0),
-                          radius: pad ? PadHomeTheme.coverRadius : BiliMetrics.cardRadius,
-                        ),
+                        child: ExpiryBanner(model: sideload, padding: bannerPadding, radius: bannerRadius),
                       ),
+                      ReleaseBanner(model: sideload, padding: bannerPadding, radius: bannerRadius),
                       if (cards.isEmpty)
                         SliverFillRemaining(
                           hasScrollBody: false,

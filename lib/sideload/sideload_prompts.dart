@@ -10,17 +10,18 @@ import '../shared/theme.dart';
 import 'sideload_model.dart';
 import 'sideload_section.dart';
 
-/// Models whose launch has had its one alert, or found none due. Kept on the model, one per launch, so a shell built
-/// again doesn't ask again.
+/// Models whose launch has had its reminder question, or found it not due. Kept on the model, one per launch, so a
+/// shell built again doesn't ask again.
 final _prompted = Expando<bool>('sideload prompted');
 
 enum SideloadPrompt { release, reminder }
 
-/// A sideloaded install's launch alert over the shell, 设置's alert (51): a newer release, else whether to remind
-/// before the signature runs out. At most one a launch, once the launch's release check has ended
-/// ([SideloadModel.settled]). Only while the shell is the route showing: a page or a popup over it holds the alert
-/// until it leaves. The release's 在哪里更新, when it asks one, is drawn here too. The signature running out is
-/// 首页's banner, not an alert.
+/// A sideloaded install's alerts over the shell, 设置's alert (51). Uninvited, only the reminder question: once a
+/// launch, once the launch's release check has ended ([SideloadModel.settled]), and only while the shell is the route
+/// showing (a page or a popup over it holds the question until it leaves). A newer release and the signature running
+/// out are 首页's banners; the release banner's tap asks here for the change list
+/// ([SideloadModel.requestReleaseNotes]), whose 更新 or 下载 hands over to the signer, and its 在哪里更新 is drawn
+/// here too. Neither alert comes up over the other.
 class SideloadPrompts extends StatefulWidget {
   const SideloadPrompts({
     super.key,
@@ -82,6 +83,9 @@ class _SideloadPromptsState extends State<SideloadPrompts> with RouteAware, Sing
   _Alert? _asked;
   _Alert? _shown;
 
+  /// An alert being built: the release's asks which signers are on the phone first.
+  bool _opening = false;
+
   SideloadModel get _model => widget.model;
 
   bool get _done => _prompted[_model] ?? false;
@@ -138,36 +142,53 @@ class _SideloadPromptsState extends State<SideloadPrompts> with RouteAware, Sing
     _changed();
   }
 
-  /// Changes in a row make one decision, after the frame that brought them; nothing is armed for an install that
-  /// isn't sideloaded.
+  /// The release banner's request is taken at once; the launch's changes in a row make one decision, after the frame
+  /// that brought them. Nothing is armed for an install that isn't sideloaded.
   void _changed() {
-    if (_done || !_model.sideloaded) return;
+    if (!_model.sideloaded) return;
+    if (_model.takeReleaseNotesRequest()) unawaited(_openRelease());
+    if (_done) return;
     _decision ??= Timer(Duration.zero, () {
       _decision = null;
       unawaited(_decide());
     });
   }
 
+  bool get _shellShowing => !_covered && (ModalRoute.of(context)?.isCurrent ?? true);
+
+  /// Whether an alert is up, fading or being built: the other waits, or for a tap, is dropped.
+  bool get _busy => _shown != null || _opening;
+
   Future<void> _decide() async {
     final model = _model;
-    if (!mounted || _done || !model.sideloaded) return;
+    if (!mounted || _done || !model.sideloaded || _busy) return;
     // Covered by a page or a popup: its leaving decides again, through didPopNext or didChangeDependencies.
-    if (_covered || !(ModalRoute.of(context)?.isCurrent ?? true)) return;
-    final SideloadPrompt? prompt;
-    if (!model.settled || model.checking) {
-      // The check's end notifies, and a release beats the reminder question.
+    if (!_shellShowing) return;
+    // The check's end notifies.
+    if (!model.settled) return;
+    if (!model.shouldAskReminder) {
+      _prompted[model] = true;
       return;
-    } else if (model.shouldAnnounceRelease) {
-      prompt = SideloadPrompt.release;
-    } else if (model.shouldAskReminder) {
-      prompt = SideloadPrompt.reminder;
-    } else {
-      prompt = null;
     }
-    _prompted[model] = true;
-    if (prompt == null) return;
+    await _show(SideloadPrompt.reminder);
+  }
+
+  Future<void> _openRelease() async {
+    if (!mounted || _busy || !_shellShowing) return;
+    await _show(SideloadPrompt.release);
+  }
+
+  Future<void> _show(SideloadPrompt prompt) async {
+    _opening = true;
     final alert = await _alert(prompt);
-    if (!mounted || alert == null) return;
+    _opening = false;
+    if (!mounted) return;
+    // A page pushed meanwhile: the question waits for it to leave, a tap's change list is dropped.
+    if (alert == null || !_shellShowing) {
+      _changed();
+      return;
+    }
+    if (prompt == SideloadPrompt.reminder) _prompted[_model] = true;
     Logger.shared.info(LogCategory.ui, 'sideload prompt', {'prompt': prompt.name});
     setState(() => _asked = _shown = alert);
     unawaited(_motion.forward());
@@ -199,21 +220,19 @@ class _SideloadPromptsState extends State<SideloadPrompts> with RouteAware, Sing
     }
   }
 
-  /// The pink button when [yes], else the other, the dim or back.
+  /// The pink button when [yes], else the other, the dim or back. The change list stores nothing either way: the
+  /// banner stays until its ✕ or the update.
   void _answer(_Alert alert, bool yes) {
     if (_asked != alert) return;
     Logger.shared.info(LogCategory.ui, 'sideload prompt answered', {'prompt': alert.prompt.name, 'yes': yes});
-    switch (alert.prompt) {
-      case SideloadPrompt.release:
-        _model.releaseAnnounced();
-      case SideloadPrompt.reminder:
-        unawaited(_model.answerReminder(yes));
-    }
+    if (alert.prompt == SideloadPrompt.reminder) unawaited(_model.answerReminder(yes));
     setState(() => _asked = null);
     unawaited(
       _motion.reverse().then((_) {
         if (!mounted) return;
         if (_asked == null) setState(() => _shown = null);
+        // The launch's question held behind the change list asks now.
+        _changed();
         // After the fade, so 在哪里更新 follows the alert rather than rising through it.
         if (alert.release case final release? when yes) {
           sendToUpdate(

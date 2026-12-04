@@ -18,7 +18,7 @@ final class GitHubReleaseFeed implements ReleaseFeed {
 
   static final _tag = RegExp(r'^v(\d+(?:\.\d+)*)-(\d+)$');
 
-  /// The alert holds at most this many notes, each cut to [noteLength] characters: the text is the network's.
+  /// The change list holds at most this many notes, each cut to [noteLength] characters: the text is the network's.
   static const maxNotes = 6;
   static const noteLength = 60;
 

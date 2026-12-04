@@ -624,6 +624,78 @@ void main() {
     });
   });
 
+  group('the release banner', () {
+    test('shows for a newer release until its ✕, and again for a later one', () async {
+      final feed = HeldFeed();
+      final sideload = model(feed: feed);
+      final started = sideload.start();
+      await pumpEventQueue();
+      expect(sideload.showsReleaseBanner, isFalse, reason: 'no answer yet');
+      feed.answer(release('1.3.0', 8));
+      await started;
+      expect(sideload.showsReleaseBanner, isTrue);
+      sideload.releaseAnnounced();
+      expect(sideload.showsReleaseBanner, isFalse);
+      expect(store.announced, '1.3.0-8');
+
+      final again = sideload.checkNow();
+      await pumpEventQueue();
+      feed.answer(release('1.3.1', 1));
+      await again;
+      expect(sideload.showsReleaseBanner, isTrue);
+    });
+
+    test('never for this build or an older one, nor when not sideloaded', () async {
+      for (final offered in [release('1.3.0', 7), release('1.2.9', 50)]) {
+        final sideload = model(feed: FixedReleaseFeed(offered));
+        await sideload.start();
+        expect(sideload.showsReleaseBanner, isFalse, reason: '${offered.version} (${offered.build})');
+      }
+      final unsigned = model(left: null, feed: FixedReleaseFeed(release('9.0.0', 1)));
+      await unsigned.start();
+      expect(unsigned.showsReleaseBanner, isFalse);
+      expect(SideloadModel.none().showsReleaseBanner, isFalse);
+    });
+
+    test('closed by an earlier run, it stays closed for that release', () async {
+      store.announced = '1.3.0-8';
+      final sideload = model(feed: FixedReleaseFeed(release('1.3.0', 8)));
+      await sideload.start();
+      expect(sideload.shouldAnnounceRelease, isFalse);
+      expect(sideload.showsReleaseBanner, isFalse);
+    });
+
+    test('the expiry banner goes first, and its ✕ hands the place over', () async {
+      final sideload = model(left: const Duration(hours: 5), feed: FixedReleaseFeed(release('1.3.0', 8)));
+      await sideload.start();
+      expect(sideload.showsExpiryBanner, isTrue);
+      expect(sideload.shouldAnnounceRelease, isTrue);
+      expect(sideload.showsReleaseBanner, isFalse);
+      var heard = 0;
+      sideload.addListener(() => heard++);
+      sideload.expiryBannerClosed();
+      expect(heard, 1);
+      expect(sideload.showsReleaseBanner, isTrue);
+    });
+
+    test("its tap is a request taken once, and only while it shows", () async {
+      final sideload = model(feed: FixedReleaseFeed(release('1.3.0', 8)));
+      await sideload.start();
+      var heard = 0;
+      sideload.addListener(() => heard++);
+      sideload.requestReleaseNotes();
+      expect(heard, 1);
+      expect(sideload.takeReleaseNotesRequest(), isTrue);
+      expect(sideload.takeReleaseNotesRequest(), isFalse);
+
+      sideload.releaseAnnounced();
+      heard = 0;
+      sideload.requestReleaseNotes();
+      expect(heard, 0);
+      expect(sideload.takeReleaseNotesRequest(), isFalse);
+    });
+  });
+
   test('a model disposed while it reads stays quiet', () async {
     final feed = HeldFeed();
     final sideload = model(feed: feed);
@@ -642,11 +714,14 @@ void main() {
       expect(fake.sideloaded, isTrue);
       expect(fake.daysLeft, 0);
       expect(fake.showsExpiryBanner, isTrue);
+      expect(fake.showsReleaseBanner, isFalse, reason: 'the expiry banner first');
       expect(fake.newer?.version, '1.3.0');
       expect(fake.newer?.build, 99);
       expect(fake.newer?.page, Uri.parse(releasesPage));
       expect(fake.shouldAnnounceRelease, isTrue);
       expect(fake.shouldAskReminder, isTrue);
+      fake.expiryBannerClosed();
+      expect(fake.showsReleaseBanner, isTrue, reason: 'then the release banner, on Windows too');
 
       await fake.answerReminder(true);
       expect(fake.reminderOn, isTrue);
