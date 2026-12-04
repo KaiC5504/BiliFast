@@ -56,7 +56,7 @@ final class Fragment {
   final int moofEnd;
 }
 
-/// A DASH media segment of one `traf` (or [trafCount] copies of it).
+/// A DASH media segment of one `traf` (or [trafCount] copies of it), its `tfdt` saying [tfdt] (none when null).
 Fragment fragment(
   List<Run> runs, {
   int tfhdFlags = 0x020000,
@@ -69,6 +69,8 @@ Fragment fragment(
   List<int> before = const [],
   int trafCount = 1,
   int seed = 1,
+  int? tfdt = 0,
+  int tfdtVersion = 1,
 }) {
   List<int> moof(List<int> offsets) {
     final traf = _box('traf', [
@@ -80,7 +82,7 @@ Fragment fragment(
         if (tfhdFlags & 0x10 != 0) ..._u32(defaultSize),
         if (tfhdFlags & 0x20 != 0) ..._u32(defaultFlags),
       ]),
-      ..._full('tfdt', 1, 0, _u64(0)),
+      if (tfdt != null) ..._full('tfdt', tfdtVersion, 0, tfdtVersion == 1 ? _u64(tfdt) : _u32(tfdt)),
       for (var i = 0; i < runs.length; i++)
         ..._full('trun', runs[i].version, runs[i].flags, [
           ..._u32(runs[i].samples.length),
@@ -118,6 +120,17 @@ Fragment fragment(
   ]);
   return Fragment(bytes: bytes, samples: samples, moofStart: before.length, moofEnd: before.length + moofSize);
 }
+
+/// One segment holding [first]'s fragment and then [second]'s, `moof` and `mdat` each.
+Fragment twoMoofs(Fragment first, Fragment second) => Fragment(
+  bytes: Uint8List.fromList([...first.bytes, ...second.bytes]),
+  samples: [...first.samples, ...second.samples],
+  moofStart: first.moofStart,
+  moofEnd: first.moofEnd,
+);
+
+/// The sum of [samples]' durations, where the next fragment's `tfdt` is.
+int durationOf(Iterable<Smp> samples) => samples.fold(0, (sum, sample) => sum + sample.duration);
 
 List<int> stypBox() => _box('styp', [..._fourcc('msdh'), ..._u32(0), ..._fourcc('msdh'), ..._fourcc('msix')]);
 

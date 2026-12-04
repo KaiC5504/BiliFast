@@ -12,6 +12,7 @@ final class FragmentSamples {
     required this.compositionOffsets,
     required this.runs,
     required this.moofEnd,
+    this.baseMediaDecodeTime,
   });
 
   /// In the track's timescale, one per sample.
@@ -30,6 +31,9 @@ final class FragmentSamples {
 
   /// Where the `moof` ends, from the segment's first byte.
   final int moofEnd;
+
+  /// The `tfdt`'s decode time of the first sample, in the track's timescale; null when the `traf` has none.
+  final int? baseMediaDecodeTime;
 
   int get length => durations.length;
 }
@@ -78,7 +82,8 @@ abstract final class FragmentIndex {
 
   /// [head] holds the segment's first bytes through at least [moofEnd]. Throws [FormatException] for a `moof` whose
   /// sample data it can't place within the segment (an explicit base offset, more than one `traf`), a version 0
-  /// composition offset above 2^31 - 1, or a run whose data would start inside the `moof`.
+  /// composition offset above 2^31 - 1, a run whose data would start inside the `moof`, or a `tfdt` too short or
+  /// past 2^63 - 1.
   static FragmentSamples parse(Uint8List head, {SampleDefaults defaults = SampleDefaults.none}) {
     final moof = _moof(head);
     if (moof == null || moof.end > head.length) throw const FormatException('the head ends inside the moof');
@@ -105,6 +110,7 @@ abstract final class FragmentIndex {
     final defaultDuration = field(0x8, defaults.duration);
     final defaultSize = field(0x10, defaults.size);
     final defaultFlags = field(0x20, defaults.flags);
+    final baseMediaDecodeTime = _decodeTime(head, _first(boxes, 'tfdt'));
 
     final truns = boxes.where((box) => box.type == 'trun').toList();
     var total = 0;
@@ -186,7 +192,19 @@ abstract final class FragmentIndex {
       compositionOffsets: offsets,
       runs: runs,
       moofEnd: moof.end,
+      baseMediaDecodeTime: baseMediaDecodeTime,
     );
+  }
+
+  static int? _decodeTime(Uint8List head, BoxHeader? tfdt) {
+    if (tfdt == null) return null;
+    final wide = tfdt.end - tfdt.payloadStart >= 4 && head[tfdt.payloadStart] == 1;
+    if (tfdt.end - tfdt.payloadStart < (wide ? 12 : 8)) throw const FormatException('tfdt too short');
+    final data = ByteData.sublistView(head);
+    final time = wide ? data.getUint64(tfdt.payloadStart + 4) : data.getUint32(tfdt.payloadStart + 4);
+    // getUint64 reads a value past Int64 back negative.
+    if (time < 0) throw const FormatException('tfdt past 2^63 - 1');
+    return time;
   }
 
   static BoxHeader? _moof(Uint8List head) {

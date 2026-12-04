@@ -31,7 +31,7 @@ List<Smp> _audioRun(int count, int seed, {bool sameSize = false}) => [
   for (var i = 0; i < count; i++) Smp(1024, sameSize ? 120 : 100 + (seed * 11 + i * 17) % 40, flags: _sync),
 ];
 
-Fragment _videoFragment(List<List<Smp>> runs, int seed, {int version = 0}) => fragment(
+Fragment _videoFragment(List<List<Smp>> runs, int seed, {int version = 0, int? tfdt = 0}) => fragment(
   [
     for (var r = 0; r < runs.length; r++)
       Run(runs[r], flags: r == 0 ? 0xb05 : 0xb04, version: version, firstSampleFlags: _sync),
@@ -41,10 +41,17 @@ Fragment _videoFragment(List<List<Smp>> runs, int seed, {int version = 0}) => fr
   defaultFlags: _nonSync,
   before: [...stypBox(), ...sidxBox()],
   seed: seed,
+  tfdt: tfdt,
 );
 
-Fragment _audioFragment(List<Smp> samples, int seed) =>
-    fragment([Run(samples, flags: 0x201)], tfhdFlags: 0x020038, defaultDuration: 1024, defaultFlags: _sync, seed: seed);
+Fragment _audioFragment(List<Smp> samples, int seed, {int? tfdt = 0}) => fragment(
+  [Run(samples, flags: 0x201)],
+  tfhdFlags: 0x020038,
+  defaultDuration: 1024,
+  defaultFlags: _sync,
+  seed: seed,
+  tfdt: tfdt,
+);
 
 final class _Pair {
   _Pair(this.video, this.audio, this.videoSamples, this.audioSamples);
@@ -83,7 +90,15 @@ _Pair _pair({
           compatible: const ['iso6', 'dby1', 'dash', 'mp41', 'isom'],
           after: sidxBox(),
         ),
-    [for (var i = 0; i < videoRuns.length; i++) _videoFragment(videoRuns[i], 10 + i, version: ctoVersion)],
+    [
+      for (var i = 0; i < videoRuns.length; i++)
+        _videoFragment(
+          videoRuns[i],
+          10 + i,
+          version: ctoVersion,
+          tfdt: durationOf(videoRuns.take(i).expand((runs) => runs.expand((run) => run))),
+        ),
+    ],
     const [0, 5, 10],
   );
   final audio = TrackFile(
@@ -94,7 +109,10 @@ _Pair _pair({
           edits: const [(0, 2048)],
           trex: const SampleDefaults(duration: 1024, flags: _sync),
         ),
-    [for (var i = 0; i < audioRuns.length; i++) _audioFragment(audioRuns[i], 20 + i)],
+    [
+      for (var i = 0; i < audioRuns.length; i++)
+        _audioFragment(audioRuns[i], 20 + i, tfdt: durationOf(audioRuns.take(i).expand((run) => run))),
+    ],
     const [0, 5, 9.98],
   );
   return _Pair(
@@ -430,6 +448,20 @@ void main() {
     _expectSamplesInPlace(file, read.audio, pair.audio.samples);
   });
 
+  test('fragments without a tfdt follow on from each other', () {
+    final pair = _pair();
+    final audio = TrackFile(
+      pair.audio.track.init,
+      [_audioFragment(_audioRun(8, 1), 20, tfdt: null), _audioFragment(_audioRun(8, 2), 21, tfdt: null)],
+      const [0, 5],
+    );
+    expect(audio.track.fragments.map((fragment) => fragment.baseMediaDecodeTime), [null, null]);
+    final layout = FlatMp4.build(video: pair.video.track, audio: audio.track);
+    final read = _read(layout.head).audio;
+    expect(read.durations, List.filled(16, 1024));
+    _expectSamplesInPlace(assemble(layout, video: pair.video.bytes, audio: audio.bytes), read, audio.samples);
+  });
+
   test('a version 0 mdhd too small for the duration becomes version 1', () {
     final pair = _pair();
     final fragments = [
@@ -491,6 +523,79 @@ void main() {
       expect(() => FlatMp4.build(video: video, audio: pair.audio.track), _isFormat);
     });
 
+    test("a fragment's data ending before its segment does", () {
+      final pair = _pair();
+      final fragments = [
+        madeUpFragment(counts: [5], duration: (_) => 8000, size: (_) => 100),
+      ];
+      final video = FlatTrack(
+        init: pair.video.track.init,
+        segments: madeUpSegments(fragments, slack: 1),
+        fragments: fragments,
+      );
+      expect(() => FlatMp4.build(video: video, audio: pair.audio.track), _isFormat);
+    });
+
+    // FragmentIndex reads the first moof only: its 5 samples, where the segment holds 10.
+    test('a segment of two moofs', () {
+      final pair = _pair();
+      final first = _videoRun(5, 1);
+      final second = _videoRun(5, 2);
+      final segment = twoMoofs(
+        _videoFragment([first], 30),
+        _videoFragment([second], 31, tfdt: durationOf(first)),
+      );
+      final video = TrackFile(pair.video.track.init, [segment], const [0]);
+      expect(video.track.fragments.single.length, 5);
+      expect(
+        () => FlatMp4.build(video: video.track, audio: pair.audio.track),
+        throwsA(isA<FormatException>().having((error) => error.message, 'message', contains('data ends'))),
+      );
+    });
+
+    test('a first tfdt other than 0', () {
+      final pair = _pair();
+      final audio = TrackFile(
+        pair.audio.track.init,
+        [_audioFragment(_audioRun(8, 1), 20, tfdt: 2048), _audioFragment(_audioRun(8, 2), 21, tfdt: 2048 + 8 * 1024)],
+        const [0, 5],
+      );
+      expect(
+        () => FlatMp4.build(video: pair.video.track, audio: audio.track),
+        throwsA(isA<FormatException>().having((error) => error.message, 'message', contains('audio fragment 0: tfdt'))),
+      );
+    });
+
+    test('a gap or overlap between fragments', () {
+      final pair = _pair();
+      for (final (tfdt, version) in [(8 * 1024 + 1024, 1), (8 * 1024 - 1, 0)]) {
+        final audio = TrackFile(
+          pair.audio.track.init,
+          [
+            _audioFragment(_audioRun(8, 1), 20),
+            fragment(
+              [Run(_audioRun(8, 2), flags: 0x201)],
+              tfhdFlags: 0x020038,
+              defaultDuration: 1024,
+              defaultFlags: _sync,
+              seed: 21,
+              tfdt: tfdt,
+              tfdtVersion: version,
+            ),
+          ],
+          const [0, 5],
+        );
+        expect(audio.track.fragments[1].baseMediaDecodeTime, tfdt);
+        expect(
+          () => FlatMp4.build(video: pair.video.track, audio: audio.track),
+          throwsA(
+            isA<FormatException>().having((error) => error.message, 'message', contains('audio fragment 1: tfdt')),
+          ),
+          reason: 'tfdt $tfdt',
+        );
+      }
+    });
+
     test('segments and fragments that do not pair up', () {
       final pair = _pair();
       final video = FlatTrack(
@@ -513,7 +618,7 @@ void main() {
     ];
     final video = FlatTrack(
       init: pair.video.track.init,
-      segments: madeUpSegments(videoFragments, slack: 50),
+      segments: madeUpSegments(videoFragments),
       fragments: videoFragments,
     );
     final audio = FlatTrack(

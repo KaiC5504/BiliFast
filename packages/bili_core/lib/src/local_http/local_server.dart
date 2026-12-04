@@ -277,6 +277,7 @@ final class LocalServer {
           // Another error's text can be a transport's, which carries the signed URL (cupertino_http's does).
           'error': switch (error) {
             PlaybackBodyError() || RipperError() || PlaybackError() => '$error',
+            _ when _localRead.hasMatch('$error') => '$error',
             _ => '${error.runtimeType}',
           },
           'sent': sent,
@@ -311,6 +312,10 @@ final class LocalServer {
   /// The last path component only: the token stays out of the log.
   static String _fileName(HTTPRequestHead head) =>
       head.path.split('/').where((part) => part.isNotEmpty).lastOrNull ?? '';
+
+  /// LocalSource's read error (private to it, so matched by its text): a file name and the OS's reason. With no slash
+  /// allowed, nothing shaped like it can carry a URL or a path.
+  static final _localRead = RegExp(r'^LocalReadError\([^/\\]*\)$');
 }
 
 final class _Connection {

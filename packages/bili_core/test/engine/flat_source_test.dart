@@ -11,6 +11,7 @@ import 'package:bili_core/shared.dart';
 import 'package:bili_core/src/engine/flat_source.dart';
 import 'package:test/test.dart';
 
+import '../dash_hls/fmp4_fixture.dart';
 import 'support/fake_flat.dart';
 import 'support/sim_cdn.dart';
 
@@ -230,6 +231,117 @@ Future<Uint8List> _collect(Stream<List<int>> stream) async {
     builder.add(chunk);
   }
   return builder.takeBytes();
+}
+
+const _sync = 0x02000000;
+const _nonSync = 0x01010000;
+
+/// Bilibili-shaped tracks from the fmp4 fixture, for the real [FragmentIndex] and [FlatMp4]: video at 16000 with
+/// samples of about 1 KB, so a segment runs past the first head read, its third segment two runs; audio at 44100.
+/// [videoTfdt] turns each video fragment's tfdt from where its samples start; [secondMoof] puts video segment 1's
+/// samples in two `moof`s.
+({TrackFile video, TrackFile audio, List<List<Smp>> videoSamples, List<List<Smp>> audioSamples}) _bilibiliFiles({
+  int Function(int index, int start)? videoTfdt,
+  bool secondMoof = false,
+}) {
+  List<Smp> videoRun(int segment, int run, int count) => [
+    for (var i = 0; i < count; i++)
+      Smp(
+        segment == 1 && i == 4 ? 4000 : (segment == 1 && i == 5 ? 12000 : 8000),
+        700 + (segment * 131 + run * 57 + i * 97) % 600,
+        flags: i == 0 ? _sync : _nonSync,
+        cto: const [16000, 40000, 8000, 0, 24000][i % 5],
+      ),
+  ];
+  Fragment videoFragment(List<List<Smp>> runs, int seed, int tfdt) => fragment(
+    [
+      for (var r = 0; r < runs.length; r++)
+        Run(runs[r], flags: r == 0 ? 0xb05 : 0xb04, firstSampleFlags: _sync),
+    ],
+    tfhdFlags: 0x020038,
+    defaultDuration: 8000,
+    defaultFlags: _nonSync,
+    before: [...stypBox(), ...sidxBox()],
+    seed: seed,
+    tfdt: tfdt,
+  );
+
+  final videoRuns = [
+    [videoRun(0, 0, 10)],
+    [videoRun(1, 0, 10)],
+    [videoRun(2, 0, 6), videoRun(2, 1, 6)],
+    [videoRun(3, 0, 10)],
+  ];
+  final videoFragments = <Fragment>[];
+  var time = 0;
+  for (var i = 0; i < videoRuns.length; i++) {
+    final runs = videoRuns[i];
+    final tfdt = videoTfdt?.call(i, time) ?? time;
+    if (secondMoof && i == 1) {
+      final front = runs.single.sublist(0, 5);
+      final back = videoFragment([runs.single.sublist(5)], 20 + i, tfdt + durationOf(front));
+      videoFragments.add(twoMoofs(videoFragment([front], 10 + i, tfdt), back));
+    } else {
+      videoFragments.add(videoFragment(runs, 10 + i, tfdt));
+    }
+    time += durationOf(runs.expand((run) => run));
+  }
+
+  final audioRuns = [
+    for (final (segment, count) in const [(0, 8), (1, 8), (2, 9), (3, 8)])
+      [for (var i = 0; i < count; i++) Smp(1024, 100 + (segment * 11 + i * 17) % 40, flags: _sync)],
+  ];
+  final audioFragments = <Fragment>[];
+  time = 0;
+  for (var i = 0; i < audioRuns.length; i++) {
+    audioFragments.add(
+      fragment(
+        [Run(audioRuns[i], flags: 0x201)],
+        tfhdFlags: 0x020038,
+        defaultDuration: 1024,
+        defaultFlags: _sync,
+        seed: 30 + i,
+        tfdt: time,
+      ),
+    );
+    time += durationOf(audioRuns[i]);
+  }
+
+  return (
+    video: TrackFile(
+      initSegment(handler: 'vide', timescale: 16000, edits: const [(0, 16000)], after: sidxBox()),
+      videoFragments,
+      const [0, 5, 10, 16],
+    ),
+    audio: TrackFile(
+      initSegment(
+        handler: 'soun',
+        timescale: 44100,
+        edits: const [(0, 2048)],
+        trex: const SampleDefaults(duration: 1024, flags: _sync),
+      ),
+      audioFragments,
+      const [0, 5, 9.98, 15],
+    ),
+    videoSamples: [for (final runs in videoRuns) runs.expand((run) => run).toList()],
+    audioSamples: audioRuns,
+  );
+}
+
+PreparedPlayback _preparedOf(TrackFile video, TrackFile audio) {
+  PreparedTrack track(int id, TrackFile file) => PreparedTrack(
+    stream: _stream(id),
+    mediaUrl: 'https://upos.invalid/$id.m4s',
+    headers: file.track.init,
+    totalSize: file.bytes.length,
+    segments: file.track.segments,
+  );
+  return PreparedPlayback(
+    video: track(80, video),
+    audio: track(30280, audio),
+    rewroteHEV1: false,
+    sourceEntry: 'hvc1',
+  );
 }
 
 /// Wraps a SimCDN and records every requested range.
@@ -460,6 +572,97 @@ void main() {
       cancel.cancel();
       await expectLater(building, throwsA(const RipperError(RipperErrorKind.closed)));
       expect(reader.running, 0);
+    });
+  });
+
+  group('index on the real format', () {
+    test('the moov indexes every sample of every segment, at its size, place and duration', () async {
+      final files = _bilibiliFiles();
+      final reader = _Reader({TrackKind.video: files.video.bytes, TrackKind.audio: files.audio.bytes});
+      final prepared = _preparedOf(files.video, files.audio);
+      final source = await FlatSource.build(prepared, reader);
+
+      final segments = [...prepared.video.segments, ...prepared.audio.segments];
+      expect(reader.heads, hasLength(segments.length), reason: 'every moof within the first read');
+      expect(
+        prepared.video.segments.every((segment) => segment.range.length > FlatSource.firstHead),
+        isTrue,
+        reason: 'the video moofs were parsed from a head short of the segment',
+      );
+
+      final head = source.layout.head;
+      final moov = Boxes.top(head).firstWhere((box) => box.type == 'moov');
+      final traks = Boxes.children(head, moov).where((box) => box.type == 'trak').toList();
+      final file = await _collect(PlaybackRouter.body(source.media, ByteRange(0, source.layout.totalSize - 1)));
+      expect(file, hasLength(source.layout.totalSize));
+
+      for (final (index, samples, bytes) in [
+        (0, files.videoSamples, files.video.samples),
+        (1, files.audioSamples, files.audio.samples),
+      ]) {
+        final read = ReadTrack(head, traks[index]);
+        final all = samples.expand((segment) => segment).toList();
+        expect(read.sizes, [for (final sample in all) sample.size], reason: 'trak $index sizes');
+        expect(read.durations, [for (final sample in all) sample.duration], reason: 'trak $index durations');
+        expect(read.mediaDuration, durationOf(all));
+        expect(read.positions, hasLength(all.length));
+        for (var i = 0; i < all.length; i++) {
+          final at = read.positions[i];
+          expect(Uint8List.sublistView(file, at, at + read.sizes[i]), bytes[i], reason: 'trak $index sample $i');
+        }
+        // Each segment's samples sit inside its own piece of the mdat.
+        final pieces = source.layout.pieces.where((piece) => piece.video == (index == 0)).toList();
+        var sample = 0;
+        for (var s = 0; s < samples.length; s++) {
+          for (var k = 0; k < samples[s].length; k++, sample++) {
+            expect(read.positions[sample], inInclusiveRange(pieces[s].offset, pieces[s].end - 1));
+          }
+        }
+      }
+      final video = ReadTrack(head, traks[0]);
+      expect(video.offsets, [
+        for (final segment in files.videoSamples)
+          for (final sample in segment) sample.cto,
+      ]);
+      final sync = <int>[];
+      var number = 0;
+      for (final sample in files.videoSamples.expand((segment) => segment)) {
+        number++;
+        if (sample.flags == _sync) sync.add(number);
+      }
+      expect(video.sync, sync);
+    });
+
+    Future<void> expectNoSidx(PreparedPlayback prepared, TrackFile video, TrackFile audio, String reason) =>
+        expectLater(
+          FlatSource.build(prepared, _Reader({TrackKind.video: video.bytes, TrackKind.audio: audio.bytes})),
+          throwsA(
+            isA<PlaybackError>()
+                .having((error) => error.kind, 'kind', PlaybackErrorKind.noSidx)
+                .having((error) => error.detail, 'detail', contains(reason)),
+          ),
+        );
+
+    test('a first tfdt other than 0 fails as noSidx', () async {
+      final files = _bilibiliFiles(videoTfdt: (_, start) => start + 1600);
+      final prepared = _preparedOf(files.video, files.audio);
+      await expectNoSidx(prepared, files.video, files.audio, 'video fragment 0: tfdt 1600 where');
+    });
+
+    test('a gap between fragments fails as noSidx', () async {
+      final files = _bilibiliFiles(videoTfdt: (index, start) => index == 2 ? start + 8000 : start);
+      await expectNoSidx(
+        _preparedOf(files.video, files.audio),
+        files.video,
+        files.audio,
+        'video fragment 2: tfdt 168000 where the samples before it end at 160000',
+      );
+    });
+
+    test('a segment of two moofs fails as noSidx, rather than indexing half its samples', () async {
+      final files = _bilibiliFiles(secondMoof: true);
+      expect(files.video.track.fragments[1].length, 5);
+      await expectNoSidx(_preparedOf(files.video, files.audio), files.video, files.audio, 'video fragment 1: its data');
     });
   });
 

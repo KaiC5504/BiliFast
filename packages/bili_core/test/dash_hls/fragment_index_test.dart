@@ -368,6 +368,38 @@ void main() {
       expect(FragmentIndex.parse(Uint8List.sublistView(segment.bytes, 0, segment.moofEnd)).sizes, [10]);
     });
 
+    test("the tfdt's decode time, version 1 and 0; null without one", () {
+      Run run() => Run(_sizes([10]), flags: 0x201);
+      expect(FragmentIndex.parse(fragment([run()], tfdt: 0x123456789).bytes).baseMediaDecodeTime, 0x123456789);
+      expect(FragmentIndex.parse(fragment([run()], tfdt: 0xfedcba98, tfdtVersion: 0).bytes).baseMediaDecodeTime,
+          0xfedcba98);
+      expect(FragmentIndex.parse(fragment([run()], tfdt: null).bytes).baseMediaDecodeTime, isNull);
+    });
+
+    test('refuses a tfdt too short or past 2^63 - 1', () {
+      final segment = fragment([
+        Run(_sizes([10]), flags: 0x201),
+      ]);
+      final bytes = Uint8List.fromList(segment.bytes);
+      final at = ascii.decode(bytes, allowInvalid: true).indexOf('tfdt');
+      ByteData.sublistView(bytes).setUint64(at + 8, 0xffffffffffffffff);
+      expect(() => FragmentIndex.parse(bytes), _isFormat);
+
+      Uint8List withTfdt(List<int> payload) => bytesOf(
+        MP4Builder.box('moof', [
+          ...MP4Builder.box('mfhd', MP4Builder.zeros(8)),
+          ...MP4Builder.box('traf', [
+            ...MP4Builder.box('tfhd', [0, 0x02, 0, 0, ...MP4Builder.be32(1)]),
+            ...MP4Builder.box('tfdt', payload),
+            ...MP4Builder.box('trun', [0, 0, 0, 1, ...MP4Builder.be32(0), ...MP4Builder.be32(1000)]),
+          ]),
+        ]),
+      );
+      expect(FragmentIndex.parse(withTfdt([0, 0, 0, 0, ...MP4Builder.be32(7)])).baseMediaDecodeTime, 7);
+      expect(() => FragmentIndex.parse(withTfdt([1, 0, 0, 0, ...MP4Builder.be32(7)])), _isFormat);
+      expect(() => FragmentIndex.parse(withTfdt([0, 0, 0])), _isFormat);
+    });
+
     test('refuses a traf without tfhd', () {
       final head = bytesOf(
         MP4Builder.box('moof', [

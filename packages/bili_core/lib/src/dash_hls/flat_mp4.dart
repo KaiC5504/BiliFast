@@ -76,8 +76,10 @@ final class FlatLayout {
 abstract final class FlatMp4 {
   static final _droppedBrands = {_fourcc('dash'), _fourcc('msdh'), _fourcc('msix')};
 
-  /// Throws [FormatException] when an init segment lacks a box the `moov` needs, or a fragment's runs don't lie within
-  /// its segment; [ArgumentError] when a track's segments and fragments don't pair up.
+  /// Throws [FormatException] when an init segment lacks a box the `moov` needs, a fragment's runs don't lie within
+  /// its segment or its data doesn't end at the segment's end (a second `moof` would hold samples the tables miss), or
+  /// a fragment's `tfdt` isn't where the track's samples before it end (the HLS playlists place fragments by it, the
+  /// plain file by the durations from 0); [ArgumentError] when a track's segments and fragments don't pair up.
   static FlatLayout build({required FlatTrack video, required FlatTrack audio}) {
     final videoInit = _Init.read(video.init, 'video');
     final audioInit = _Init.read(audio.init, 'audio');
@@ -522,7 +524,8 @@ final class _Init {
 }
 
 /// One pass over a track's fragments: what the sample tables need decided before they are written, and a check that
-/// every run's bytes lie within its own segment.
+/// every run's bytes lie within its own segment and end it, and that the fragments' decode times follow on from each
+/// other from 0.
 final class _Summary {
   _Summary._({
     required this.count,
@@ -567,8 +570,13 @@ final class _Summary {
       if (fragment.sizes.length != n || fragment.flags.length != n || fragment.compositionOffsets.length != n) {
         throw ArgumentError('$name fragment $i: its tables differ in length');
       }
+      final time = fragment.baseMediaDecodeTime;
+      if (time != null && time != duration) {
+        throw FormatException('$name fragment $i: tfdt $time where the samples before it end at $duration');
+      }
       final length = track.segments[i].range.length;
       var sample = 0;
+      var dataEnd = fragment.moofEnd;
       for (final run in fragment.runs) {
         if (run.count < 0 || run.count > n - sample) throw FormatException('$name fragment $i: runs overcount');
         var bytes = 0;
@@ -578,10 +586,14 @@ final class _Summary {
         if (run.offset < fragment.moofEnd || run.offset + bytes > length) {
           throw FormatException('$name fragment $i: a run lies outside its segment');
         }
+        if (run.offset + bytes > dataEnd) dataEnd = run.offset + bytes;
         if (run.count > 0) chunks++;
         sample += run.count;
       }
       if (sample != n) throw FormatException('$name fragment $i: runs hold $sample of $n samples');
+      if (dataEnd != length) {
+        throw FormatException('$name fragment $i: its data ends at byte $dataEnd of $length');
+      }
       for (var k = 0; k < n; k++) {
         duration += fragment.durations[k];
         final offset = fragment.compositionOffsets[k];
