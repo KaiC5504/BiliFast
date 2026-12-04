@@ -1,0 +1,662 @@
+import 'dart:async';
+
+import 'package:bili_core/api.dart';
+import 'package:bili_core/devlog.dart';
+import 'package:bili_core/engine.dart';
+import 'package:bili_core/shared.dart';
+import 'package:bilifast/offline/fake_offline_library.dart';
+import 'package:bilifast/offline/page/offline_playback.dart';
+import 'package:bilifast/playback/codec_memory.dart';
+import 'package:bilifast/playback/playback_controller.dart';
+import 'package:bilifast/player/bili_player.dart';
+import 'package:bilifast/player/playback_clock.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../support/fake_player.dart';
+import 'fakes.dart';
+
+const bv = 'BV1GJ411x7h7';
+const p1 = 137649199;
+const p2 = 137649200;
+const next = 'BV1Nx411c7mD';
+const nextCid = 222;
+
+const handOverCapabilities =
+    PlayerCapabilities(pictureInPicture: true, frameCapture: true, fastNeedsFile: true, handOver: true);
+const heldCapabilities = PlayerCapabilities(pictureInPicture: true, frameCapture: true, fastNeedsFile: true);
+
+String master(String token) => 'load ${FakeEngine.masterOf(token)}';
+String fast(String token) => 'load ${FakeEngine.fastOf(token)}';
+String queueFile(String token, double at) => 'queue ${FakeEngine.fastOf(token)} at $at';
+String queueMaster(String token, double at) => 'queue ${FakeEngine.masterOf(token)} at $at';
+
+VideoDetail nextDetail() => VideoDetail.fromJson({
+  'bvid': next,
+  'aid': 2,
+  'title': '下一个',
+  'owner': {'mid': 3, 'name': 'UP'},
+  'pages': [
+    {'cid': nextCid, 'page': 1, 'part': '', 'duration': 60},
+  ],
+});
+
+/// Where the player hands over (iOS's queue), every switch between a token's playlists and its file, and every step
+/// across the cap, readies the other item behind the one playing and takes it over at an agreed second, so the picture
+/// and the sound never stop; the held load stays for a pause, a player that can't, and a dropped queue.
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  late CannedHttp http;
+  late FakeEngine engine;
+  late FakePlayer player;
+  late ManualClock time;
+  late FakeTimers timers;
+  late MemorySink logs;
+  late DateTime now;
+  late List<PlaybackController> made;
+
+  setUp(() {
+    http = Canned.http()..routes[Canned.playUrlPath] = (200, playUrlOf([116, 80]));
+    engine = FakeEngine();
+    player = FakePlayer(capabilities: handOverCapabilities);
+    time = ManualClock(10000);
+    timers = FakeTimers();
+    logs = MemorySink();
+    now = DateTime.fromMillisecondsSinceEpoch((Canned.deadline - 1000) * 1000);
+    made = [];
+  });
+
+  tearDown(() {
+    for (final controller in made) {
+      controller.dispose();
+    }
+  });
+
+  Logger logger() => Logger(session: 'test')..add(logs);
+
+  PlaybackController make({int quality = 120}) {
+    final controller = PlaybackController(
+      client: BiliClient(transport: http, cookies: CookieJar(Canned.cookies), now: () => now, logger: logger()),
+      engine: engine,
+      player: player,
+      quality: quality,
+      codecMemory: CodecMemory(),
+      clock: time.clock,
+      now: () => now,
+      startTimer: timers.start,
+      logger: logger(),
+    );
+    made.add(controller);
+    return controller;
+  }
+
+  List<Map<String, Object?>> lines(String msg) => [
+    for (final event in logs.events)
+      if (event.msg == msg) {for (final MapEntry(:key, :value) in event.f.entries) key: value.toJson()},
+  ];
+
+  void at(double seconds) {
+    time.advance(PlaybackClock.jumpSettleMs);
+    player.emit(PositionChanged(seconds: seconds, hostMs: time.clock.nowMs(), rate: 1));
+  }
+
+  void playing() => player.emit(const StatusChanged(PlayerStatus.playing));
+
+  void paused() => player.emit(const StatusChanged(PlayerStatus.paused));
+
+  void handOver(double seconds, {double gapMs = 0}) => player.emit(HandedOver(seconds: seconds, gapMs: gapMs));
+
+  List<int> preparedQualities() => [for (final request in engine.prepared) request.choice.video.id];
+
+  FakeTimer? stepTimer() => timers.active.where((timer) => timer.delay < const Duration(minutes: 1)).singleOrNull;
+
+  Future<PlaybackController> playingAt({int quality = 120, double seconds = 42}) async {
+    final controller = make(quality: quality);
+    await controller.openVideo(bv, cid: p1);
+    playing();
+    at(seconds);
+    player.calls.clear();
+    return controller;
+  }
+
+  /// 4K60 at 1.0X at 42 s to 3.0X: the 1080P60 step queued at 50 s.
+  Future<PlaybackController> stepQueued() async {
+    http.routes[Canned.playUrlPath] = (200, playUrlOf([120, 116, 80]));
+    final controller = await playingAt();
+    await controller.setRate(3.0);
+    await settle();
+    expect(player.calls, ['rate 2.0', queueFile('tok2', 50)]);
+    player.calls.clear();
+    return controller;
+  }
+
+  group('make before break', () {
+    test('the rate across 2.0 on one token: the other item queued 1 s ahead, the old one on at its rate, committed '
+        'at the hand-over', () async {
+      final controller = await playingAt();
+      await controller.setRate(3.0);
+      await settle();
+      expect(player.calls, ['rate 2.0', queueFile('tok1', 44)], reason: '2 s of video: 1 s at 2.0');
+      expect(player.queued!.source.master, FakeEngine.fastOf('tok1'));
+      expect(player.sources, hasLength(1), reason: 'nothing loaded');
+      expect(controller.playerRate, 2.0, reason: 'the playlists stay the controller\'s until the hand-over');
+
+      handOver(44.25, gapMs: 8);
+      expect(player.calls, ['rate 2.0', queueFile('tok1', 44), 'rate 3.0']);
+      expect(controller.playerRate, 3.0);
+      expect(controller.clock.seconds, closeTo(44.25, 1e-9));
+      expect(controller.phase, PlaybackPhase.playing);
+      expect(engine.prepared, hasLength(1));
+      expect(engine.released, isEmpty);
+      expect(lines('hand over'), [
+        {'kind': 'rate', 'gapMs': 8, 'at': 44.0, 'late': 250},
+      ]);
+      expect(lines('load'), hasLength(1), reason: 'no reload, no first frame again');
+
+      player.calls.clear();
+      await controller.setRate(1.0);
+      await settle();
+      expect(player.calls, ['rate 1.0', queueMaster('tok1', 45.25)], reason: 'the file plays on at 1.0 meanwhile');
+      handOver(45.25);
+      expect(player.calls.last, 'rate 1.0');
+      expect(controller.playerRate, 1.0);
+      expect(player.sources, hasLength(1));
+      expect(lines('hand over').last['kind'], 'rate');
+    });
+
+    test('a step up and back down: each queued at its own second, committed at the hand-over', () async {
+      final controller = await stepQueued();
+      expect(stepTimer(), isNull, reason: 'the player waits for the second, not a timer');
+      expect(controller.playing!.quality, 120);
+
+      handOver(50);
+      expect(player.calls, ['rate 3.0']);
+      expect(controller.playing!.quality, 116);
+      expect(controller.selectedQuality, 120);
+      expect(controller.playerRate, 3.0);
+      expect(engine.released, ['tok1']);
+      expect(player.sources, hasLength(1));
+      expect(lines('fast cap step').single['to'], 116);
+      expect(lines('hand over').single, {'kind': 'step', 'gapMs': 0, 'at': 50.0, 'late': 0});
+
+      player.calls.clear();
+      await controller.setRate(1.0);
+      await settle();
+      expect(player.calls, ['rate 1.0', queueMaster('tok3', 58)]);
+      handOver(58);
+      expect(controller.playing!.quality, 120);
+      expect(engine.released, ['tok1', 'tok2']);
+      expect(player.calls.last, 'rate 1.0');
+      expect(lines('hand over').last['kind'], 'step');
+      expect(lines('fast cap').last, {'on': false, 'from': 116, 'to': 120});
+    });
+
+    test('an open at a kept 3.0X: the file asked beside the playlists\' load, queued once known', () async {
+      final controller = make();
+      await controller.setRate(3.0);
+      final gate = engine.fastGate = Completer<void>();
+      await controller.openVideo(bv, cid: p1);
+      expect(engine.fastAsked, ['tok1'], reason: 'asked as the token was prepared');
+      expect(player.loaded!.master, FakeEngine.masterOf('tok1'));
+      playing();
+      at(5);
+      gate.complete();
+      await settle();
+      expect(player.calls.last, queueFile('tok1', 7));
+      expect(player.sources, hasLength(1));
+      handOver(7);
+      expect(player.calls.last, 'rate 3.0');
+      expect(lines('hand over').single['kind'], 'open');
+    });
+
+    test('a dropped queue on one token: the held load at once', () async {
+      final controller = await playingAt();
+      await controller.setRate(3.0);
+      await settle();
+      player.emit(const QueueDropped('late'));
+      await settle();
+      expect(player.loaded!.master, FakeEngine.fastOf('tok1'));
+      expect(player.loaded!.holdFrame, isTrue);
+      expect(player.loaded!.startSeconds, closeTo(42, 1e-9));
+      expect(player.calls.last, 'rate 3.0');
+      expect(controller.playerRate, 3.0);
+      expect(lines('hand over dropped'), [
+        {'why': 'late', 'kind': 'rate'},
+      ]);
+    });
+
+    test('a dropped step queue: the held load at its second', () async {
+      final controller = await stepQueued();
+      player.emit(const QueueDropped('unsupported'));
+      await settle();
+      expect(player.sources, hasLength(1));
+      expect(stepTimer()!.delay, const Duration(seconds: 4));
+      at(50);
+      await settle();
+      expect(player.loaded!.master, FakeEngine.fastOf('tok2'));
+      expect(player.loaded!.holdFrame, isTrue);
+      expect(controller.playing!.quality, 116);
+      expect(lines('hand over dropped').single['kind'], 'step');
+    });
+
+    test('a queue that throws counts as dropped', () async {
+      final refusing = RefusingPlayer(player, {'queue'});
+      final controller = PlaybackController(
+        client: BiliClient(transport: http, cookies: CookieJar(Canned.cookies), now: () => now, logger: logger()),
+        engine: engine,
+        player: refusing,
+        codecMemory: CodecMemory(),
+        clock: time.clock,
+        now: () => now,
+        startTimer: timers.start,
+        logger: logger(),
+      );
+      made.add(controller);
+      await controller.openVideo(bv, cid: p1);
+      playing();
+      at(42);
+      await controller.setRate(3.0);
+      await settle();
+      expect(player.loaded!.master, FakeEngine.fastOf('tok1'));
+      expect(player.loaded!.holdFrame, isTrue);
+    });
+  });
+
+  group('every cancel path calls cancelQueue, and a step\'s token is released', () {
+    final paths = <String, Future<void> Function(PlaybackController controller)>{
+      'a seek': (controller) async => controller.userSeeked(100),
+      'the rate back across 2.0': (controller) => controller.setRate(1.0),
+      'a quality pick': (controller) => controller.setQuality(80),
+      'a codec pick': (controller) => controller.setCodec(VideoCodec.avc),
+      'a part change': (controller) => controller.openVideo(bv, cid: p2),
+      'a reload': (controller) => controller.setMode(PlaybackMode.direct),
+      'dispose': (controller) async {
+        controller.dispose();
+      },
+    };
+
+    for (final MapEntry(key: name, value: path) in paths.entries) {
+      test('$name, under a step', () async {
+        final controller = await stepQueued();
+        if (name == 'dispose') made.remove(controller);
+        await path(controller);
+        await settle();
+        expect(player.calls.first, 'cancelQueue');
+        expect(engine.released, contains('tok2'));
+        expect(player.calls, isNot(contains(fast('tok2'))));
+      });
+
+      test('$name, on one token', () async {
+        final controller = await playingAt();
+        await controller.setRate(3.0);
+        await settle();
+        player.calls.clear();
+        if (name == 'dispose') made.remove(controller);
+        await path(controller);
+        await settle();
+        expect(player.calls.first, 'cancelQueue');
+      });
+    }
+
+    test('a hand-over the player reports after a cancel commits nothing', () async {
+      final controller = await stepQueued();
+      await controller.setRate(1.0);
+      handOver(50);
+      expect(controller.playing!.quality, 120);
+      expect(engine.released, ['tok2']);
+      expect(lines('hand over'), isEmpty);
+    });
+
+    test('a seek queues again from the new second', () async {
+      final controller = await playingAt();
+      await controller.setRate(3.0);
+      await settle();
+      player.calls.clear();
+      controller.userSeeked(100);
+      await settle();
+      expect(player.calls, ['cancelQueue', queueFile('tok1', 102)]);
+    });
+  });
+
+  group('the held load stays', () {
+    test('paused: no queue', () async {
+      final controller = await playingAt();
+      paused();
+      await controller.setRate(3.0);
+      await settle();
+      expect(player.calls.where((call) => call.startsWith('queue')), isEmpty);
+      expect(player.loaded!.master, FakeEngine.fastOf('tok1'));
+      expect(player.loaded!.holdFrame, isTrue);
+      expect(player.loaded!.autoplay, isFalse);
+    });
+
+    test('paused while queued: cancelled, then the held load', () async {
+      final controller = await playingAt();
+      await controller.setRate(3.0);
+      await settle();
+      at(43);
+      paused();
+      await settle();
+      expect(player.calls, containsAllInOrder(['cancelQueue', fast('tok1')]));
+      expect(player.loaded!.holdFrame, isTrue);
+      expect(player.loaded!.autoplay, isFalse);
+      expect(controller.playerRate, 3.0);
+    });
+
+    test('a step paused while queued: cancelled, then its held load where it stands', () async {
+      final controller = await stepQueued();
+      at(45);
+      paused();
+      await settle();
+      expect(player.calls, containsAllInOrder(['cancelQueue', fast('tok2')]));
+      expect(player.loaded!.startSeconds, closeTo(45, 1e-9));
+      expect(controller.playing!.quality, 116);
+      expect(engine.released, ['tok1']);
+    });
+
+    test('a player that can\'t hand over never queues', () async {
+      player = FakePlayer(capabilities: heldCapabilities);
+      final controller = await playingAt();
+      await controller.setRate(3.0);
+      await settle();
+      expect(player.calls, ['rate 2.0', fast('tok1'), 'rate 3.0']);
+      expect(player.loaded!.holdFrame, isTrue);
+      expect(controller.playerRate, 3.0);
+    });
+  });
+
+  group('readyFast: no wait before the switch', () {
+    test('the file of the token playing, asked once per token; the pick then queues at once', () async {
+      final controller = await playingAt();
+      final gate = engine.fastGate = Completer<void>();
+      controller.readyFast();
+      controller.readyFast();
+      expect(engine.fastAsked, ['tok1']);
+      gate.complete();
+      await settle();
+      expect(player.calls, isEmpty, reason: 'nothing switches at 1.0');
+      engine.fastGate = null;
+      await controller.setRate(3.0);
+      expect(player.calls, ['rate 2.0', queueFile('tok1', 44)]);
+      expect(engine.fastAsked, ['tok1']);
+
+      await controller.setRate(1.0);
+      await settle();
+      controller.readyFast();
+      expect(engine.fastAsked, ['tok1']);
+    });
+
+    test('a stream 3.0X caps: its step prepared, primed and its file made, switching only on the pick', () async {
+      http.routes[Canned.playUrlPath] = (200, playUrlOf([120, 116, 80]));
+      final controller = await playingAt();
+      controller.readyFast();
+      await settle();
+      expect(preparedQualities(), [120, 116]);
+      expect(engine.prepared.last.startSeconds, 50, reason: '4 s of the playhead at 2.0, as after the pick');
+      expect(engine.primedAsked, ['tok2']);
+      expect(engine.fastAsked, ['tok2'], reason: 'never a file of the 4K token');
+      expect(player.calls, isEmpty);
+      expect(stepTimer(), isNull);
+      expect(controller.playing!.quality, 120);
+
+      at(44);
+      await controller.setRate(3.0);
+      expect(player.calls, [queueFile('tok2', 50), 'rate 2.0']);
+      expect(preparedQualities(), [120, 116], reason: 'nothing prepared again');
+      handOver(50);
+      expect(controller.playing!.quality, 116);
+    });
+
+    test('never picked, the step is let go once the playhead passes its second', () async {
+      http.routes[Canned.playUrlPath] = (200, playUrlOf([120, 116, 80]));
+      final controller = await playingAt();
+      controller.readyFast();
+      await settle();
+      at(51);
+      expect(engine.released, ['tok2']);
+      expect(lines('fast cap step dropped').single['why'], 'unused');
+      expect(controller.playing!.quality, 120);
+    });
+
+    test('a pick other than 3.0X drops it', () async {
+      http.routes[Canned.playUrlPath] = (200, playUrlOf([120, 116, 80]));
+      final controller = await playingAt();
+      controller.readyFast();
+      await settle();
+      await controller.setRate(1.5);
+      expect(engine.released, ['tok2']);
+      expect(player.calls, ['rate 1.5']);
+    });
+
+    test('never for a cached part', () async {
+      final library = FakeOfflineLibrary.demo();
+      final controller = make();
+      await controller.openLocal(() async => localVideoOf((await library.playback(7003))!));
+      playing();
+      controller.readyFast();
+      await settle();
+      expect(engine.fastAsked, isEmpty);
+      expect(engine.prepared, isEmpty);
+    });
+
+    test('nothing on a player that plays 3× from the playlists', () async {
+      player = FakePlayer();
+      final controller = await playingAt();
+      controller.readyFast();
+      await settle();
+      expect(engine.fastAsked, isEmpty);
+    });
+  });
+
+  group('the cap by what the decoder is asked for', () {
+    Future<PlaybackController> at3x(List<int> ids, {int quality = 120, Map<int, String?> fps = const {}}) async {
+      http.routes[Canned.playUrlPath] = (200, playUrlOf(ids, fps: fps));
+      player = FakePlayer(capabilities: heldCapabilities);
+      final controller = await playingAt(quality: quality);
+      await controller.setRate(3.0);
+      await settle();
+      return controller;
+    }
+
+    test('4K60 at 3.0X caps', () async {
+      await at3x([120, 116, 80]);
+      expect(preparedQualities(), [120, 116]);
+      expect(lines('fast cap rule'), [
+        {'w': 3840, 'h': 2160, 'fps': 59.94, 'rate': 3.0, 'capped': true},
+      ]);
+    });
+
+    test('4K with no frame rate counts as 60: it caps', () async {
+      await at3x([120, 116, 80], fps: {120: null});
+      expect(preparedQualities(), [120, 116]);
+      expect(lines('fast cap rule').single['fps'], 60.0);
+    });
+
+    test('4K30 at 3.0X plays as it is, from its own file', () async {
+      final controller = await at3x([120, 116, 80], fps: {120: '29.970'});
+      expect(preparedQualities(), [120]);
+      expect(player.loaded!.master, FakeEngine.fastOf('tok1'));
+      expect(controller.playing!.quality, 120);
+      expect(lines('fast cap rule').single['capped'], isFalse);
+      expect(lines('fast cap'), isEmpty);
+    });
+
+    test('4K60 at 2.0X is within the load', () {
+      final stream = DashStream.fromJson({
+        'id': 120,
+        'baseUrl': '',
+        'width': 3840,
+        'height': 2160,
+        'frameRate': '60',
+        'SegmentBase': {'Initialization': '0-1', 'indexRange': '2-3'},
+      });
+      expect(PlaybackController.decodeLoad(stream, 2.0), PlaybackController.fileDecodeMax);
+      expect(PlaybackController.decodeLoad(stream, 3.0), greaterThan(PlaybackController.fileDecodeMax));
+      expect(PlaybackController.frameRateOf(DashStream.fromJson({
+        'id': 120,
+        'baseUrl': '',
+        'frameRate': '30000/1001',
+        'SegmentBase': {'Initialization': '0-1', 'indexRange': '2-3'},
+      })), closeTo(29.97, 0.01));
+    });
+
+    test('4K60 at 2.0X: no step, nothing but the rate', () async {
+      http.routes[Canned.playUrlPath] = (200, playUrlOf([120, 116, 80]));
+      final controller = await playingAt();
+      await controller.setRate(2.0);
+      await settle();
+      expect(player.calls, ['rate 2.0']);
+      expect(preparedQualities(), [120]);
+      expect(controller.playing!.quality, 120);
+    });
+
+    test('1080P60 never caps', () async {
+      final controller = await at3x([116, 80], quality: 116);
+      expect(preparedQualities(), [116]);
+      expect(controller.playing!.quality, 116);
+      expect(lines('fast cap rule').single['capped'], isFalse);
+    });
+
+    for (final (qn, name) in [(125, '真彩 HDR'), (126, '杜比视界')]) {
+      test('$name 4K30 at 3.0X plays as it is', () async {
+        final controller = await at3x([126, 125, 120, 116], quality: qn, fps: {126: '29.970', 125: '29.970'});
+        expect(preparedQualities(), [qn]);
+        expect(controller.playing!.quality, qn);
+        expect(player.loaded!.master, FakeEngine.fastOf('tok1'));
+      });
+    }
+
+    test('the label while loading at 3.0X reads the usual 4K60 capped, the answer\'s own once in', () async {
+      http.routes[Canned.playUrlPath] = (200, playUrlOf([120, 116, 80], fps: {120: '29.970'}));
+      final controller = make();
+      await controller.setRate(3.0);
+      expect(controller.choiceCeiling, 116);
+      await controller.openVideo(bv, cid: p1);
+      expect(controller.choiceCeiling, 120);
+    });
+  });
+
+  group('review findings', () {
+    /// 4K60 capped at 3.0X, then back at 1.0X with the 4K prepare failing once: the part stays at 1080P60.
+    Future<PlaybackController> stuck() async {
+      final controller = await stepQueued();
+      handOver(50);
+      playing();
+      at(50);
+      engine.prepareErrors.add(const PlaybackError(PlaybackErrorKind.noSource));
+      await controller.setRate(1.0);
+      await settle();
+      expect(lines('fast cap step dropped').single['why'], 'failed');
+      expect(controller.playing!.quality, 116);
+      player.calls.clear();
+      return controller;
+    }
+
+    test('4a: a dropped step is started again by the same quality picked', () async {
+      final controller = await stuck();
+      await controller.setQuality(120);
+      await settle();
+      expect(preparedQualities(), [120, 116, 120, 120]);
+      expect(player.calls, [queueMaster('tok3', 58)]);
+      handOver(58);
+      expect(controller.playing!.quality, 120);
+    });
+
+    test('4a: and by a seek', () async {
+      final controller = await stuck();
+      controller.userSeeked(100);
+      await settle();
+      expect(engine.prepared.last.startSeconds, 108);
+      expect(player.calls, [queueMaster('tok3', 108)]);
+      handOver(108);
+      expect(controller.playing!.quality, 120);
+    });
+
+    test('4a: never by itself', () async {
+      await stuck();
+      at(60);
+      await settle();
+      expect(engine.prepared, hasLength(3));
+    });
+
+    test('4b: fastFellBack fires once per token with the reason', () async {
+      player = FakePlayer(capabilities: heldCapabilities);
+      engine.fastErrors.addAll(const [
+        PlaybackError(PlaybackErrorKind.noSidx),
+        PlaybackError(PlaybackErrorKind.noSidx),
+      ]);
+      final controller = await playingAt();
+      final fell = <String>[];
+      controller.fastFellBack.listen(fell.add);
+      await controller.setRate(3.0);
+      await settle();
+      expect(fell, ['noSidx']);
+      await controller.setRate(1.0);
+      await controller.setRate(3.0);
+      await settle();
+      expect(fell, ['noSidx'], reason: 'the same token');
+      await controller.setQuality(80);
+      await settle();
+      expect(fell, ['noSidx', 'noSidx'], reason: 'a new token');
+    });
+
+    test('4b: the file failing in the player fires too', () async {
+      player = FakePlayer(capabilities: heldCapabilities);
+      final controller = await playingAt();
+      final fell = <String>[];
+      controller.fastFellBack.listen(fell.add);
+      await controller.setRate(3.0);
+      await settle();
+      player.emit(const PlayerFailed('解码失败', formatRejected: true));
+      await settle();
+      expect(fell, ['player']);
+    });
+
+    test('4b: so does a step up that fails, leaving 4K at 2.0', () async {
+      http.routes[Canned.playUrlPath] = (200, playUrlOf([120, 116, 80]));
+      final controller = await playingAt();
+      final fell = <String>[];
+      controller.fastFellBack.listen(fell.add);
+      engine.primedErrors.add(const PlaybackError(PlaybackErrorKind.noSource));
+      await controller.setRate(3.0);
+      await settle();
+      expect(controller.playerRate, 2.0);
+      expect(fell, ['failed']);
+    });
+
+    test('4b: nothing at 2.0X or below, nor while the file is still being made', () async {
+      final controller = await playingAt();
+      final fell = <String>[];
+      controller.fastFellBack.listen(fell.add);
+      engine.fastGate = Completer<void>();
+      await controller.setRate(3.0);
+      await settle();
+      expect(fell, isEmpty);
+    });
+
+    test('4c: a 竖屏 warm made at 1.0X is picked again under the cap after the rate crosses, from the same answer',
+        () async {
+      http.routes[Canned.playUrlPath] = (200, playUrlOf([120, 116, 80]));
+      player = FakePlayer(capabilities: heldCapabilities);
+      final controller = await playingAt();
+      await controller.warm(next, cid: nextCid, detail: nextDetail());
+      expect([for (final request in engine.warmed) request.choice.video.id], [120]);
+      final calls = http.to(Canned.playUrlPath).length;
+
+      await controller.setRate(3.0);
+      await settle();
+      await controller.warm(next, cid: nextCid, detail: nextDetail());
+      expect([for (final request in engine.warmed) request.choice.video.id], [120, 116]);
+      expect(http.to(Canned.playUrlPath), hasLength(calls), reason: 'no second call');
+
+      await controller.warm(next, cid: nextCid, detail: nextDetail());
+      expect(engine.warmed, hasLength(2), reason: 'held as it is while the ceiling stands');
+
+      await controller.openVideo(next, cid: nextCid);
+      await settle();
+      expect(lines('load').where((line) => line['warm'] == 'hit'), hasLength(1));
+      expect(controller.playing!.quality, 116);
+    });
+  });
+}
+

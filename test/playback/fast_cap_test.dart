@@ -24,39 +24,10 @@ const iosCapabilities = PlayerCapabilities(pictureInPicture: true, frameCapture:
 String master(String token) => 'load ${FakeEngine.masterOf(token)}';
 String fast(String token) => 'load ${FakeEngine.fastOf(token)}';
 
-const _names = {
-  127: '超高清 8K',
-  126: '杜比视界',
-  125: '真彩 HDR',
-  120: '超清 4K',
-  116: '高清 1080P60',
-  112: '高清 1080P+',
-  80: '高清 1080P',
-  64: '高清 720P',
-};
-
-/// A playurl answer offering [ids], one HEVC stream each, signed until [Canned.deadline].
-String playUrlOf(List<int> ids) {
-  String stream(int id) {
-    final codecs = id == 126 ? 'dvh1.08.07' : 'hvc1.1.6.L153.90';
-    return '{"id":$id,'
-        '"baseUrl":"https://upos-sz-mirrorcos.bilivideo.com/v/$id.m4s?deadline=${Canned.deadline}&upsig=a",'
-        '"backupUrl":[],"bandwidth":${id * 100000},"mimeType":"video/mp4","codecs":"$codecs","width":1920,'
-        '"height":1080,"SegmentBase":{"Initialization":"0-1000","indexRange":"1001-1600"},"codecid":12}';
-  }
-
-  return '{"code":0,"message":"0","ttl":1,"data":{"quality":${ids.first},"accept_quality":[${ids.join(',')}],'
-      '"accept_description":[${ids.map((id) => '"${_names[id]}"').join(',')}],'
-      '"dash":{"duration":712,"video":[${ids.map(stream).join(',')}],'
-      '"audio":[{"id":30280,"baseUrl":"https://upos-sz-mirrorcos.bilivideo.com/a/30280.m4s?deadline=${Canned.deadline}'
-      '&upsig=a","backupUrl":[],"bandwidth":320000,"mimeType":"audio/mp4","codecs":"mp4a.40.2",'
-      '"SegmentBase":{"Initialization":"0-907","indexRange":"908-1491"},"codecid":0}]}}}';
-}
-
-/// On iOS a part above 1080P60 plays at it above 2.0× (the file at 4K is past the phone's decoder at 3×), and at the
-/// user's quality again at 2.0× and below. Each way is one step: what plays goes on while the other stream is readied
-/// ahead of the playhead, then one load with the frame held switches to it there. Windows and cached parts play what
-/// they play.
+/// On iOS a stream the decoder can't keep up with from the file above 2.0× (4K60 at 3×) plays the best one it can
+/// there (1080P60 here), and the user's quality again at 2.0× and below. Each way is one step: what plays goes on while
+/// the other stream is readied ahead of the playhead, then one load with the frame held switches to it there (a player
+/// that hands over: hand_over_test). Windows and cached parts play what they play.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
