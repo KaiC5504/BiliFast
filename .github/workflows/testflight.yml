@@ -474,8 +474,9 @@ jobs:
           size=$(stat -c %s "$1")
           repo="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
           # The update text shown inside SideStore, AltStore and the app: what changed, without the 感谢 line, whose
-          # names and issue numbers link only on the release page.
-          grep '^- ' ipa/release-notes.md > "$RUNNER_TEMP/app-notes.md"
+          # names and issue numbers link only on the release page. Drawn as plain text there, so each line leads with a
+          # bullet where the page's markdown has its dash.
+          grep '^- ' ipa/release-notes.md | sed 's/^- /• /' > "$RUNNER_TEMP/app-notes.md"
           cat > "$RUNNER_TEMP/source.jq" <<'JQ'
           # The input is the sideload job's sideload-app.json; it crossed a job boundary, so it is checked first.
           def fail($why): error("source.json: \($why)");

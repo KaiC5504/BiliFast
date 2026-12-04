@@ -292,7 +292,7 @@ class WorkflowTest(unittest.TestCase):
         self.assertIn("grep -q '^- ' docs/release-notes.md", take)
         self.assertIn("grep -vE '^(- .*|感谢 .*|[[:space:]]*)$' docs/release-notes.md", take)
         source = live(self.step("release", "Write the source")["run"])
-        self.assertIn("grep '^- ' ipa/release-notes.md > \"$RUNNER_TEMP/app-notes.md\"", source)
+        self.assertIn("grep '^- ' ipa/release-notes.md | sed 's/^- /• /' > \"$RUNNER_TEMP/app-notes.md\"", source)
         self.assertIn('--rawfile notes "$RUNNER_TEMP/app-notes.md"', source)
         self.assertNotIn("--rawfile notes ipa/release-notes.md", source)
         publish = live(self.step("release", "Publish")["run"])
