@@ -582,13 +582,16 @@ class PlaybackController extends ChangeNotifier {
   /// Phone logs: a 1080P prepare and its index in about 1 s, a 4K reload ready in about 4 s.
   static const capStepLeadSeconds = 4.0;
 
-  /// [capStepLeadSeconds] where the player hands over: a step ready late is queued from where the playhead is rather
-  /// than readied again, so the lead can be short. Phone logs: a 4K or 1080P start primed in 0.3–1.5 s.
-  static const handOverStepLeadSeconds = 2.0;
+  /// [capStepLeadSeconds] where the player hands over, in wall time at the rate the playhead then moves and with no
+  /// floor in video seconds: a step ready late is queued [lateStepLeadSeconds] from where the playhead is rather than
+  /// readied again, so either way its hand-over comes about this long after its queue.
+  static const handOverStepLeadSeconds = 1.1;
 
-  /// A step ready with its second less than [handOverLeadSeconds] away is queued this far ahead of the playhead: the
-  /// player reads its start itself, and the file's index is kept (made again, it cost a 53 min video 13 s).
-  static const lateStepLeadSeconds = 1.5;
+  /// A step ready with its second less than [handOverLeadSeconds] away is queued this much wall time of the playhead
+  /// ahead: the player reads its start itself, and the file's index is kept (made again, it cost a 53 min video 13 s).
+  /// Phone logs: a queued item prerolled in 0.33–0.61 s; one slower than this is dropped as not ready, and the step
+  /// switches by the held load.
+  static const lateStepLeadSeconds = 1.1;
 
   /// [readyFast]'s step, never picked, is kept this much of the playhead past its second where the player hands over:
   /// a pick then queues from it at once.
@@ -648,7 +651,8 @@ class PlaybackController extends ChangeNotifier {
   ({int from, int to})? _cap;
 
   /// The streams [PlaybackEngine.warmFast] was last asked for in this part; asked once each, never again after a
-  /// failure.
+  /// failure. One stopped before its end (cancelled here, or ended by the engine) is forgotten, so the next due check
+  /// asks again for what the engine lacks.
   _FastKey? _fastWarmed;
 
   /// The [PlaybackEngine.warmFast] still out.
@@ -755,12 +759,12 @@ class PlaybackController extends ChangeNotifier {
   /// Once the load playing is [comfortable], the file's index for [_fastTarget] is made ahead, so a 3.0X pick a few
   /// seconds into the video doesn't wait seconds for it: the file's own ask then finds it kept. Once a part for each
   /// target, never again after a failure. Not while the rate already wants the file, which asks for it itself.
-  void _warmFastIfDue() {
+  void _warmFastIfDue(String reason) {
     if (!_comfortable || _fileWanted || _engineClosed) return;
     final target = _fastTarget;
     final key = _keyOf(target);
     if (key == null || target == null || key == _fastWarmed) return;
-    _cancelWarmFast();
+    _cancelWarmFast('target');
     _fastWarmed = key;
     final warming = _FastWarm(key, _engine);
     _fastWarming = warming;
@@ -771,6 +775,7 @@ class PlaybackController extends ChangeNotifier {
       mediaHeaders: BiliClient.mediaHeaders,
       startSeconds: currentSeconds,
     );
+    _logger.info(LogCategory.player, 'fast warm', {'to': key.video, 'reason': reason});
     unawaited(
       warming.engine
           .warmFast(request)
@@ -781,25 +786,34 @@ class PlaybackController extends ChangeNotifier {
               _logger.info(LogCategory.player, 'fast warmed', {'to': key.video, 'ms': (_nowMs() - began).round()});
             },
             onError: (Object error) {
-              if (identical(_fastWarming, warming)) _fastWarming = null;
-              // Closed: replaced by a newer warm, cancelled, or the engine gone, which the playback hears itself.
-              if (_disposed || _isClosed(error)) return;
+              final ours = identical(_fastWarming, warming);
+              if (ours) _fastWarming = null;
+              if (_disposed) return;
+              if (_isClosed(error)) {
+                // Not a cancel from here: a prepareFast of the same streams took it over (readyFast's step), another
+                // page's warm replaced it, or the engine is gone, which the playback hears itself.
+                if (ours && _fastWarmed == key) _fastWarmed = null;
+                return;
+              }
               _logger.warn(LogCategory.player, 'fast warm failed', {'to': key.video, 'error': loggableError(error)});
             },
           ),
     );
   }
 
-  /// A warm whose streams a 3.0X pick no longer takes is stopped.
+  /// A warm whose streams a 3.0X pick no longer takes is stopped. The new target's starts as the playback can take it:
+  /// at a hand-over at once ([_commitQueued]), after a reload once its load is [comfortable].
   void _keepFastWarm() {
     final warming = _fastWarming;
-    if (warming != null && warming.key != _keyOf(_fastTarget)) _cancelWarmFast();
+    if (warming != null && warming.key != _keyOf(_fastTarget)) _cancelWarmFast('target');
   }
 
-  void _cancelWarmFast() {
+  void _cancelWarmFast(String why) {
     final warming = _fastWarming;
     if (warming == null) return;
     _fastWarming = null;
+    if (_fastWarmed == warming.key) _fastWarmed = null;
+    _logger.info(LogCategory.player, 'fast warm cancelled', {'to': warming.key.video, 'why': why});
     warming.engine.cancelWarmFast();
   }
 
@@ -837,7 +851,7 @@ class PlaybackController extends ChangeNotifier {
     });
     _putRate = put;
     _followFast();
-    _warmFastIfDue();
+    _warmFastIfDue('rate');
     // Its wait for the playhead follows the new rate.
     if (_step case final step? when step.wait != null) _waitFor(step);
   }
@@ -1195,7 +1209,7 @@ class PlaybackController extends ChangeNotifier {
   /// The player UI reads the clock and the duration as soon as the next video is set, before its load resets them.
   void _clearVideo({bool keepSize = false}) {
     _dropStep('video');
-    _cancelWarmFast();
+    _cancelWarmFast('video');
     _fastWarmed = null;
     _ratePick = null;
     _stopPlayback();
@@ -2646,7 +2660,7 @@ class PlaybackController extends ChangeNotifier {
     _putRate = rate;
     _quietly(() => player.setRate(put), 'rate');
     _jumpedTo(currentSeconds);
-    _warmFastIfDue();
+    _warmFastIfDue('handOver');
   }
 
   /// The player won't hand over queue [id] ([why]): today's held load instead, at once for the token's other item, at
@@ -2669,9 +2683,10 @@ class PlaybackController extends ChangeNotifier {
   }
 
   /// The background half of a switch across the cap, while what plays goes on: the stream a pick now takes, prepared
-  /// to start [capStepLeadSeconds] of playing ahead of the playhead (twice that on a [retry]), or where it stands while
-  /// paused; then its start downloaded and, going up, its file made ([_runStep]). Nothing shows of it until
-  /// [_switchStep] or a hand-over. Not [armed] ([readyFast]'s), it is readied for [readyRate] and waits for the pick.
+  /// to start [capStepLeadSeconds] of playing ahead of the playhead (twice that on a [retry]; [handOverStepLeadSeconds]
+  /// where the player hands over), or where it stands while paused; then its start downloaded and, going up, its file
+  /// made ([_runStep]). Nothing shows of it until [_switchStep] or a hand-over. Not [armed] ([readyFast]'s), it is
+  /// readied for [readyRate] and waits for the pick.
   void _startStep(_CapWay way, {int retry = 0, bool armed = true}) {
     if (_switchHold != null) return;
     final dash = _dash;
@@ -2685,7 +2700,7 @@ class PlaybackController extends ChangeNotifier {
     // Until the pick, the playlists run at no more than 2×, which is what they run at after it.
     final moving = armed ? playerRate : playlistMaxRate;
     final lead = player.capabilities.handOver
-        ? max(2.0, moving * handOverStepLeadSeconds)
+        ? moving * handOverStepLeadSeconds
         : max(2.0, moving * capStepLeadSeconds) * (way == _CapWay.down ? 2 : 1) * (retry + 1);
     final at = _playsOn ? now + lead : now;
     final end = duration.value;
@@ -2975,7 +2990,7 @@ class PlaybackController extends ChangeNotifier {
       throw const _Stale();
     }
     _dropWarm('engine');
-    _cancelWarmFast();
+    _cancelWarmFast('engine');
     _fastWarmed = null;
     unawaited(_engineStats.cancel());
     unawaited(_engineFatals.cancel());
@@ -3558,7 +3573,7 @@ class PlaybackController extends ChangeNotifier {
     if (range.end - seconds < comfortableSeconds && !toEnd) return;
     _comfortable = true;
     _notify();
-    _warmFastIfDue();
+    _warmFastIfDue('comfortable');
   }
 
   /// Swift fed the session from AVPlayer's time observer, which also fires on jumps: a seek or a load reaches the
@@ -3710,7 +3725,7 @@ class PlaybackController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _dropStep('disposed');
-    _cancelWarmFast();
+    _cancelWarmFast('disposed');
     _cancelQueue('disposed');
     _forgetCancelled();
     _advance();

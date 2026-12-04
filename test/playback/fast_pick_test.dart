@@ -122,6 +122,9 @@ void main() {
       comfortable();
       expect(controller.comfortable, isTrue);
       expect(warmedQualities(), [116]);
+      expect(lines('fast warm'), [
+        {'to': 116, 'reason': 'comfortable'},
+      ], reason: 'the step\'s stream from the first check: the answer gives the frame rate');
       final request = engine.warmedFast.single;
       expect(request.mode, PlaybackMode.btr);
       expect(request.warm, isFalse);
@@ -227,6 +230,16 @@ void main() {
       made.remove(controller);
       controller.dispose();
       expect(engine.warmCancels, 3);
+      expect(lines('fast warm cancelled'), [
+        {'to': 116, 'why': 'video'},
+        {'to': 116, 'why': 'target'},
+        {'to': 80, 'why': 'disposed'},
+      ]);
+      expect(lines('fast warm'), [
+        {'to': 116, 'reason': 'comfortable'},
+        {'to': 116, 'reason': 'comfortable'},
+        {'to': 80, 'reason': 'comfortable'},
+      ], reason: 'each reload\'s target once its own load is comfortable, never beside its start');
     });
 
     test('nothing to cancel once it is done', () async {
@@ -235,6 +248,48 @@ void main() {
       await settle();
       await controller.openVideo(bv, cid: p2);
       expect(engine.warmCancels, 0);
+      expect(lines('fast warm cancelled'), isEmpty);
+    });
+
+    test('a target cancelled before its end is warmed again when it is the target once more', () async {
+      engine.warmGate = Completer<void>();
+      final controller = await playingAt();
+      comfortable();
+      await controller.setQuality(80);
+      expect(lines('fast warm cancelled'), [
+        {'to': 116, 'why': 'target'},
+      ]);
+      await controller.setQuality(120);
+      playing();
+      at(42);
+      comfortable();
+      expect(warmedQualities(), [116, 116]);
+    });
+
+    test('ended by the engine, not here (readyFast\'s step took it over): asked again at the next check', () async {
+      http.routes[Canned.playUrlPath] = (200, playUrlOf([120, 116, 80]));
+      final gate = engine.warmGate = Completer<void>();
+      final controller = await playingAt();
+      comfortable();
+      controller.readyFast();
+      await settle();
+      expect(engine.fastAsked, ['tok2'], reason: 'the step\'s file, which takes the warm over on the phone');
+      engine.warmErrors.add(const RipperError(RipperErrorKind.closed));
+      gate.complete();
+      await settle();
+      expect(lines('fast warm cancelled'), isEmpty);
+      expect(lines('fast warm failed'), isEmpty);
+
+      engine.warmGate = null;
+      await controller.setRate(1.5);
+      expect(engine.released, ['tok2'], reason: 'the step dropped, and its file with it');
+      expect(lines('fast warm'), [
+        {'to': 116, 'reason': 'comfortable'},
+        {'to': 116, 'reason': 'rate'},
+      ]);
+      await settle();
+      await controller.setRate(1.0);
+      expect(engine.warmedFast, hasLength(2), reason: 'warmed to its end: once');
     });
   });
 
@@ -283,8 +338,8 @@ void main() {
       await settle();
       at(44, rate: 2);
       expect(lines('rate reached'), isEmpty);
-      handOver(46);
-      at(46.5, rate: 3);
+      handOver(44.2);
+      at(44.7, rate: 3);
       expect(lines('rate reached').single['rate'], 3.0);
     });
 
@@ -331,11 +386,11 @@ void main() {
     final controller = await playingAt();
     await controller.setRate(3.0);
     await settle();
-    expect(player.calls.last, queueFile('tok2', 46));
+    expect(player.calls.last, queueFile('tok2', 44.2));
     expect(engine.playheads.where((playhead) => playhead.token == 'tok2').toList(), [
-      (token: 'tok2', seconds: 46.0, rate: 3.0),
+      (token: 'tok2', seconds: 44.2, rate: 3.0),
     ]);
-    expect(engine.hints, [(token: 'tok2', seconds: 46.0)]);
+    expect(engine.hints, [(token: 'tok2', seconds: 44.2)]);
   });
 
   group('no switch under the small window or with the app away', () {
@@ -386,7 +441,7 @@ void main() {
       pip(false);
       await settle();
       expect(preparedQualities(), [120, 116]);
-      expect(player.calls, ['rate 2.0', queueFile('tok2', 46)]);
+      expect(player.calls, ['rate 2.0', queueFile('tok2', 44.2)]);
       expect(controller.playing!.quality, 120);
     });
 
@@ -406,9 +461,9 @@ void main() {
       expect(player.sources, hasLength(1));
       pip(false);
       await settle();
-      expect(player.calls.last, queueFile('tok2', 63), reason: 'from 60, 1.5 s at 2.0');
+      expect(player.calls.last, queueFile('tok2', 62.2), reason: 'from 60, 1.1 s at 2.0');
       expect(preparedQualities(), [120, 116]);
-      handOver(63);
+      handOver(62.2);
       expect(controller.playing!.quality, 116);
     });
 
