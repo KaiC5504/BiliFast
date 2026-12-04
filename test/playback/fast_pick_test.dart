@@ -338,8 +338,8 @@ void main() {
       await settle();
       at(44, rate: 2);
       expect(lines('rate reached'), isEmpty);
-      handOver(44.2);
-      at(44.7, rate: 3);
+      handOver(45.2);
+      at(45.7, rate: 3);
       expect(lines('rate reached').single['rate'], 3.0);
     });
 
@@ -386,11 +386,11 @@ void main() {
     final controller = await playingAt();
     await controller.setRate(3.0);
     await settle();
-    expect(player.calls.last, queueFile('tok2', 44.2));
+    expect(player.calls.last, queueFile('tok2', 45.2));
     expect(engine.playheads.where((playhead) => playhead.token == 'tok2').toList(), [
-      (token: 'tok2', seconds: 44.2, rate: 3.0),
+      (token: 'tok2', seconds: 45.2, rate: 3.0),
     ]);
-    expect(engine.hints, [(token: 'tok2', seconds: 44.2)]);
+    expect(engine.hints, [(token: 'tok2', seconds: 45.2)]);
   });
 
   group('no switch under the small window or with the app away', () {
@@ -441,7 +441,7 @@ void main() {
       pip(false);
       await settle();
       expect(preparedQualities(), [120, 116]);
-      expect(player.calls, ['rate 2.0', queueFile('tok2', 44.2)]);
+      expect(player.calls, ['rate 2.0', queueFile('tok2', 45.2)]);
       expect(controller.playing!.quality, 120);
     });
 

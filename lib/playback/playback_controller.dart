@@ -582,16 +582,22 @@ class PlaybackController extends ChangeNotifier {
   /// Phone logs: a 1080P prepare and its index in about 1 s, a 4K reload ready in about 4 s.
   static const capStepLeadSeconds = 4.0;
 
-  /// [capStepLeadSeconds] where the player hands over, in wall time at the rate the playhead then moves and with no
-  /// floor in video seconds: a step ready late is queued [lateStepLeadSeconds] from where the playhead is rather than
-  /// readied again, so either way its hand-over comes about this long after its queue.
-  static const handOverStepLeadSeconds = 1.1;
+  /// [capStepLeadSeconds] where the player hands over, for a step onto its file: the least wall time between its queue
+  /// and its hand-over, at the rate the playhead then moves and with no floor in video seconds. A step ready too late
+  /// for its own second is queued this far from the playhead rather than readied again: the player reads its start
+  /// itself, and the file's index is kept (made again, it cost a 53 min video 13 s). Phone logs: a file prerolled in
+  /// 0.33–0.80 s.
+  static const fileStepLeadSeconds = 1.1;
 
-  /// A step ready with its second less than [handOverLeadSeconds] away is queued this much wall time of the playhead
-  /// ahead: the player reads its start itself, and the file's index is kept (made again, it cost a 53 min video 13 s).
-  /// Phone logs: a queued item prerolled in 0.33–0.61 s; one slower than this is dropped as not ready, and the step
-  /// switches by the held load.
-  static const lateStepLeadSeconds = 1.1;
+  /// [fileStepLeadSeconds] for a step onto its playlists: the player reads the stream's segment 0 before its seek
+  /// lands, 3 MB of a 4K one. Phone logs: both 4K steps queued 1.1 s ahead were dropped as not ready; one queued 1.6 s
+  /// ahead prerolled in 0.55 s.
+  static const playlistsStepLeadSeconds = 2.0;
+
+  /// A step is planned this much wall time further ahead than its lead, for its prepare and the read of its start: one
+  /// ready within it is queued at the second its start was read for, not past it in a segment nothing has read. Phone
+  /// logs: a 4K step ready 0.41 s after the pick. [readyFast]'s step, ready long before its pick, gets none.
+  static const stepReadySeconds = 0.5;
 
   /// [readyFast]'s step, never picked, is kept this much of the playhead past its second where the player hands over:
   /// a pick then queues from it at once.
@@ -643,6 +649,10 @@ class PlaybackController extends ChangeNotifier {
 
   /// The step across the cap under way in the background ([_startStep]); null when none is.
   _CapStep? _step;
+
+  /// A step was given up after the player was twice not ready for it ([_requeueStep]): the next reading with the item
+  /// playing [comfortableSeconds] ahead starts it again, once ([_checkComfort]). A pick or a seek starts one anyway.
+  bool _stepParked = false;
 
   /// The page's held finger: this rate plays over [playerRate] until let go ([speedUp]).
   double? _speedUp;
@@ -895,10 +905,11 @@ class PlaybackController extends ChangeNotifier {
   }
 
   /// A step the part needs and has none under way (the last one was dropped) starts again: called from a user's pick,
-  /// so a step that keeps failing is tried once per action, never in a loop.
-  void _resumeStep() {
+  /// or once after a step given up ([_stepParked]), so a step that keeps failing is tried once per action, never in a
+  /// loop.
+  void _resumeStep({bool fromComfort = false}) {
     if (_step != null || !_inPlayer) return;
-    if (_capWay case final way?) _startStep(way);
+    if (_capWay case final way?) _startStep(way, fromComfort: fromComfort);
   }
 
   /// A switch on the token playing that the rate no longer wants is cancelled: the rate crossed back before it.
@@ -2525,7 +2536,7 @@ class PlaybackController extends ChangeNotifier {
     final toFile = !_onFile;
     final master = toFile ? _fastUri : source.master;
     if (master == null) return;
-    final at = currentSeconds + handOverLeadSeconds * playerRate;
+    final at = currentSeconds + handOverLeadSeconds * _movingRate;
     _queueOn(
       _sourceFor(source, master, startSeconds: at),
       kind: toFile && _loadedWanting ? 'open' : 'rate',
@@ -2533,6 +2544,9 @@ class PlaybackController extends ChangeNotifier {
       toFile: toFile,
     );
   }
+
+  /// The rate the playhead moves at: a held finger's, over [playerRate].
+  double get _movingRate => _speedUp ?? playerRate;
 
   void _queueOn(PlayerSource source, {required String kind, required double at, required bool toFile, _CapStep? step}) {
     _cancelQueue('replaced');
@@ -2664,7 +2678,8 @@ class PlaybackController extends ChangeNotifier {
   }
 
   /// The player won't hand over queue [id] ([why]): today's held load instead, at once for the token's other item, at
-  /// its second for a step. An older queue's answer changes nothing.
+  /// its second for a step. A step the player wasn't ready for in time is queued again while the item playing goes on
+  /// ([_requeueStep]). An older queue's answer changes nothing.
   void _queueDropped(int id, String why) {
     final queued = _queued;
     if (queued == null || queued.id != id) return;
@@ -2675,19 +2690,43 @@ class PlaybackController extends ChangeNotifier {
     // Out of the event's own delivery: a player that reports synchronously would fire the load's inside it.
     scheduleMicrotask(() {
       if (queued.step case final step?) {
-        if (identical(_step, step) && _queued == null) _waitFor(step);
+        if (!identical(_step, step) || _queued != null) return;
+        if (why == 'notReady' && _itemGoesOn) {
+          _requeueStep(step);
+        } else {
+          _waitFor(step);
+        }
       } else if (_switchDue && _queued == null) {
         unawaited(_switchItem(held: true));
       }
     });
   }
 
+  /// The item in the player plays on by itself: nothing holds it paused, and it hasn't ended or failed.
+  bool get _itemGoesOn => _playsOn && _status != PlayerStatus.ended && _phase != PlaybackPhase.failed;
+
+  /// A step whose item the player had not readied by its second, queued once more from the playhead with twice its
+  /// lead; dropped again, it is given up until [_stepParked]'s check, a pick or a seek. Either way the item playing goes
+  /// on: the held load would freeze the frame for as long as the new item takes to start, 1.8 s for 4K on the phone.
+  void _requeueStep(_CapStep step) {
+    final at = currentSeconds + 2 * _stepLead(step) * _movingRate;
+    final end = duration.value;
+    if (step.requeued || (end > 0 && at >= end)) {
+      _dropStep('notReady');
+      _stepParked = !step.fromComfort;
+      return;
+    }
+    step.requeued = true;
+    _queueStep(step, at);
+  }
+
   /// The background half of a switch across the cap, while what plays goes on: the stream a pick now takes, prepared
-  /// to start [capStepLeadSeconds] of playing ahead of the playhead (twice that on a [retry]; [handOverStepLeadSeconds]
-  /// where the player hands over), or where it stands while paused; then its start downloaded and, going up, its file
-  /// made ([_runStep]). Nothing shows of it until [_switchStep] or a hand-over. Not [armed] ([readyFast]'s), it is
-  /// readied for [readyRate] and waits for the pick.
-  void _startStep(_CapWay way, {int retry = 0, bool armed = true}) {
+  /// to start [capStepLeadSeconds] of playing ahead of the playhead (twice that on a [retry]; where the player hands
+  /// over, its item's lead and [stepReadySeconds]), or where it stands while paused; then its start downloaded and,
+  /// going up, its file made ([_runStep]). Nothing shows of it until [_switchStep] or a hand-over. Not [armed]
+  /// ([readyFast]'s), it is readied for [readyRate] and waits for the pick.
+  void _startStep(_CapWay way, {int retry = 0, bool armed = true, bool fromComfort = false}) {
+    _stepParked = false;
     if (_switchHold != null) return;
     final dash = _dash;
     final rate = armed ? _wantedRate : readyRate;
@@ -2698,9 +2737,9 @@ class PlaybackController extends ChangeNotifier {
     if (dash == null || choice == null || from == null) return;
     final now = currentSeconds;
     // Until the pick, the playlists run at no more than 2×, which is what they run at after it.
-    final moving = armed ? playerRate : playlistMaxRate;
+    final moving = armed ? _movingRate : playlistMaxRate;
     final lead = player.capabilities.handOver
-        ? moving * handOverStepLeadSeconds
+        ? moving * (_itemLead(toFile: way == _CapWay.up) + (armed ? stepReadySeconds : 0))
         : max(2.0, moving * capStepLeadSeconds) * (way == _CapWay.down ? 2 : 1) * (retry + 1);
     final at = _playsOn ? now + lead : now;
     final end = duration.value;
@@ -2725,10 +2764,19 @@ class PlaybackController extends ChangeNotifier {
       engine: _engine,
       serverGeneration: _engine.serverGeneration,
       armed: armed,
+      fromComfort: fromComfort,
     );
     _step = step;
     unawaited(_runStep(step));
   }
+
+  /// The least wall time between a step's queue and its hand-over, by the item it queues.
+  static double _itemLead({required bool toFile}) => toFile ? fileStepLeadSeconds : playlistsStepLeadSeconds;
+
+  double _stepLead(_CapStep step) => _itemLead(toFile: _stepFile(step) != null);
+
+  /// The item a step queues: its file going up (made only then, [_runStep]), else its playlists.
+  Uri? _stepFile(_CapStep step) => _fileWanted ? step.fastUri : null;
 
   Future<void> _runStep(_CapStep step) async {
     final engine = step.engine;
@@ -2795,8 +2843,8 @@ class PlaybackController extends ChangeNotifier {
     if (step.armed) _stepGo(step);
   }
 
-  /// Paused, the step switches at once; playing, at its second: queued there where the player hands over (or
-  /// [lateStepLeadSeconds] ahead when that second is too near or passed), else loaded once the playhead reaches it. A
+  /// Paused, the step switches at once; playing, at its second: queued there where the player hands over (or its
+  /// item's lead from the playhead when that second is nearer or passed), else loaded once the playhead reaches it. A
   /// held load's step that passed its second meanwhile runs once more with twice the lead, then switches wherever it
   /// is.
   void _stepGo(_CapStep step) {
@@ -2804,8 +2852,7 @@ class PlaybackController extends ChangeNotifier {
     if (!_playsOn) {
       unawaited(_switchStep(step));
     } else if (player.capabilities.handOver) {
-      final soonest = currentSeconds + handOverLeadSeconds * playerRate;
-      _queueStep(step, step.at >= soonest ? step.at : currentSeconds + lateStepLeadSeconds * playerRate);
+      _queueStep(step, max(step.at, currentSeconds + _stepLead(step) * _movingRate));
     } else if (currentSeconds <= step.at) {
       _waitFor(step);
     } else if (step.retry == 0) {
@@ -2824,7 +2871,7 @@ class PlaybackController extends ChangeNotifier {
       return;
     }
     final source = step.source!;
-    final file = _fileWanted ? step.fastUri : null;
+    final file = _stepFile(step);
     // Without a playhead of its own, the step's token reads its start as a lowest-priority aside to what plays.
     if (source.mode == PlaybackMode.btr || file != null) {
       step.engine.updatePlayhead(
@@ -2904,6 +2951,7 @@ class PlaybackController extends ChangeNotifier {
       'primedMs': step.primedMs.round(),
       'waitedMs': (_nowMs() - step.readyMs!).round(),
       'retry': step.retry,
+      'requeued': ?(step.requeued ? true : null),
       'paused': ?(_playsOn ? null : true),
     });
     _take(step.choice, step.dash);
@@ -3565,12 +3613,17 @@ class PlaybackController extends ChangeNotifier {
       _buffered.where((range) => range.start <= seconds + 0.5 && range.end >= seconds).firstOrNull;
 
   void _checkComfort(double seconds) {
-    if (_comfortable || !_itemPlayed || _status != PlayerStatus.playing) return;
+    if ((_comfortable && !_stepParked) || !_itemPlayed || _status != PlayerStatus.playing) return;
     final range = _bufferedRange(seconds);
     if (range == null) return;
     final end = duration.value;
     final toEnd = end > 0 && range.end >= end - 0.5;
     if (range.end - seconds < comfortableSeconds && !toEnd) return;
+    if (_stepParked) {
+      _stepParked = false;
+      _resumeStep(fromComfort: true);
+    }
+    if (_comfortable) return;
     _comfortable = true;
     _notify();
     _warmFastIfDue('comfortable');
@@ -3699,6 +3752,7 @@ class PlaybackController extends ChangeNotifier {
   /// A step across the cap, and a queued switch, belong to the playback they began in.
   int _advance() {
     _dropStep('reload');
+    _stepParked = false;
     _cancelQueue('reload');
     return ++_epoch;
   }
@@ -3851,6 +3905,7 @@ final class _CapStep {
     required this.engine,
     required this.serverGeneration,
     required this.armed,
+    required this.fromComfort,
   });
 
   final _CapWay way;
@@ -3865,6 +3920,13 @@ final class _CapStep {
 
   /// 1 for the step run again after the playhead passed the first one's [at].
   final int retry;
+
+  /// Started again by the comfort check after one given up ([PlaybackController._stepParked]): given up in its turn, it
+  /// waits for a pick or a seek.
+  final bool fromComfort;
+
+  /// Queued again after the player was not ready for its first queue ([PlaybackController._requeueStep]).
+  bool requeued = false;
 
   /// The quality playing as it began.
   final int from;
