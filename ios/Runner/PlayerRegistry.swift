@@ -412,17 +412,46 @@ final class NativePlayer {
     let value = Float(rate)
     player.defaultRate = value
     if player.timeControlStatus == .playing {
-      // Setting `rate` is a new play request: waiting to minimize stalls, AVPlayer holds the picture while it judges
-      // the buffer at the new rate, a hitch on every hold to 2× and every release. Already playing, the data is there.
       // The same rate again (after a hand-over that carried it) is no request at all.
       if player.rate != value {
-        player.playImmediately(atRate: value)
-        probeFrames("rate", rate: rate)
+        let from = Double(player.rate)
+        let by = changeRatePlaying(to: value)
+        probeFrames("rate", rate: rate, fields: ["by": by, "from": from])
       }
     } else if player.rate > 0 {
       player.rate = value
     }
     reportRate(rate)
+  }
+
+  /// Setting `rate` is a new play request: waiting to minimize stalls, AVPlayer holds the picture while it judges the
+  /// buffer at the new rate, a hitch on every hold to 2× and every release. playImmediately(atRate:) skips the judging
+  /// but still anchors the current second at a host time a little ahead, and the clock stands until then: about 33 ms
+  /// on every change (frame probe, phone). Anchored at the host time of the call, it runs on from where it is.
+  private func changeRatePlaying(to value: Float) -> String {
+    guard let item, player.currentItem === item, anchorsRate(of: item, to: value) else {
+      player.playImmediately(atRate: value)
+      return "immediate"
+    }
+    // setRate(_:time:atHostTime:) raises on a player that waits to minimize stalls. Off from here to the next pause,
+    // seek or load, as after a hand-over (waitOutStalls); a stall meanwhile is recoverStall's.
+    if player.automaticallyWaitsToMinimizeStalling { player.automaticallyWaitsToMinimizeStalling = false }
+    // An invalid item time keeps the current one. A valid one is the time to start from, taken with zero tolerance
+    // like a precise seek, which would decode again from the keyframe before it. The host time is now, not ahead as a
+    // hand-over's: AVPlayer starts the new rate at once from wherever that anchor puts it, behind or past the playhead.
+    player.setRate(value, time: .invalid, atHostTime: CMClockGetTime(CMClockGetHostTimeClock()))
+    return "anchor"
+  }
+
+  /// Not across a rate the item plays only the keyframes of (an HLS item above 2×): that change of mode is no clock
+  /// to carry on. Nor under AirPlay, where the host time is the phone's and the picture the receiver's.
+  private func anchorsRate(of item: AVPlayerItem, to value: Float) -> Bool {
+    let low = min(value, player.rate)
+    let high = max(value, player.rate)
+    guard low > 0, player.status == .readyToPlay, item.status == .readyToPlay, !player.isExternalPlaybackActive else {
+      return false
+    }
+    return (high <= 2 || item.canPlayFastForward) && (low >= 1 || item.canPlaySlowForward)
   }
 
   func setMuted(_ muted: Bool) {
@@ -1046,7 +1075,9 @@ final class NativePlayer {
     queued.startHost = due
     queued.next.defaultRate = rate
     stopObservingQueued(queued)
+    measure?.noteStart(rate: rate, due: due)
     queued.next.setRate(rate, time: queued.at, atHostTime: CMTime(seconds: due, preferredTimescale: 1_000_000_000))
+    measure?.setMs = Self.startMs(of: queued.item, at: CACurrentMediaTime(), seconds: queued.seconds)
     measure?.newFrom = due
     measure?.deadline = due + Self.handOverWait
     handOverSerial += 1
@@ -1241,6 +1272,11 @@ final class NativePlayer {
           if let last = watched.lastOld { watched.oldFrameMs = (shownAt - last) * 1000 }
           watched.lastOld = shownAt
         }
+        // On a tick after the start was set: whether the call threw the decoded frame at the second away.
+        if watched.primedAfter == nil, let called = watched.calledAt, link.timestamp > called,
+           let output = watched.newOutput {
+          watched.primedAfter = output.hasNewPixelBuffer(forItemTime: watched.at)
+        }
       } else if watched.firstNew == nil, Self.moving(watched.newItem), let output = watched.newOutput,
                 let shown = Self.takeFrame(output, shownAt: shownAt) {
         watched.firstNew = shownAt
@@ -1285,6 +1321,15 @@ final class NativePlayer {
     if let stalls = watched.oldStalls { fields["oldStalls"] = stalls }
     if let transfer = watched.transfer { fields["transfer"] = transfer }
     if let transfer = watched.oldTransfer { fields["oldTransfer"] = transfer }
+    if let rate = watched.rate { fields["rate"] = rate }
+    if let seek = watched.seekMs { fields["seekMs"] = Self.tenth(seek) }
+    if let primed = watched.primed { fields["primed"] = primed }
+    if let after = watched.primedAfter { fields["primedAfter"] = after }
+    if let loaded = watched.loadedMs { fields["loadedMs"] = loaded.rounded() }
+    if let ahead = watched.aheadMs { fields["aheadMs"] = Self.tenth(ahead) }
+    if let set = watched.setMs { fields["setMs"] = Self.tenth(set) }
+    // Frames decoded for the new clock but late for it are dropped; none dropped and none shown were never decoded.
+    if let dropped = Self.playedTotals(watched.newItem)?.dropped { fields["newDroppedFrames"] = dropped }
     log("hand over", fields)
     let now = watched.newItem.currentTime().seconds
     sendHandedOver(id: watched.queueId, seconds: now.isFinite ? now : watched.seconds, gapMs: watched.gapMs)
@@ -1300,10 +1345,12 @@ final class NativePlayer {
 
   static let frameProbeWindow: CFTimeInterval = 1.5
 
-  private func probeFrames(_ why: String, rate: Double? = nil) {
-    guard wantsPlay, item != nil, !retired else { return }
+  private func probeFrames(_ why: String, rate: Double? = nil, fields: [String: Any] = [:]) {
+    guard wantsPlay, let item, !retired else { return }
     let playing = rate ?? Double(player.rate > 0 ? player.rate : player.defaultRate)
-    frameProbe = FrameProbe(why: why, rate: playing, fps: frameRate, generation: generation)
+    // An item with no access log yet has dropped nothing.
+    frameProbe = FrameProbe(why: why, rate: playing, fps: frameRate, generation: generation, fields: fields,
+                            dropped: Self.playedTotals(item)?.dropped ?? 0)
     guard frameProbeLink == nil else { return }
     let link = CADisplayLink(target: FrameProbeTick(self), selector: #selector(FrameProbeTick.tick(_:)))
     link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
@@ -1330,9 +1377,18 @@ final class NativePlayer {
     stopFrameProbe()
     // A stop that lasts to the end of the window is a gap too.
     let maxFrameMs = max(probe.maxFrameMs, (shown - probe.lastNew) * 1000)
-    var fields: [String: Any] = ["why": probe.why, "rate": probe.rate, "maxFrameMs": Self.tenth(maxFrameMs),
-                                 "repeats": probe.repeats, "stoppedMs": Self.tenth(probe.stoppedMs)]
-    if let fps = probe.fps { fields["fps"] = fps }
+    var fields = probe.fields
+    fields["why"] = probe.why
+    fields["rate"] = probe.rate
+    fields["maxFrameMs"] = Self.tenth(maxFrameMs)
+    fields["repeats"] = probe.repeats
+    fields["stoppedMs"] = Self.tenth(probe.stoppedMs)
+    // A clock anchored to run on reads smooth even if the picture stops under it: frames late for it are dropped.
+    if let dropped = Self.playedTotals(item)?.dropped { fields["droppedFrames"] = dropped - probe.dropped }
+    if let fps = probe.fps {
+      fields["fps"] = fps
+      fields["expectedDrops"] = (max(0, fps * probe.rate - screenRefresh) * (shown - probe.start)).rounded()
+    }
     log("frames", fields)
   }
 
@@ -1460,6 +1516,7 @@ final class NativePlayer {
   private struct HandOverMeasure {
     let queueId: Int64
     let seconds: Double
+    let at: CMTime
     let oldItem: AVPlayerItem
     let oldOutput: AVPlayerItemVideoOutput?
     let newItem: AVPlayerItem
@@ -1482,17 +1539,45 @@ final class NativePlayer {
     var oldExpectedDrops: Double?
     var transfer: String?
     var oldTransfer: String?
+    /// Why a new item's first frame lands late (the playlists' up to 76 ms, the file's 8): read as its start is set,
+    /// where it stood against the second, whether its frame there was decoded yet, how much was loaded past it and
+    /// how far ahead the start was; then where its clock stood just after the call, and whether the frame was still
+    /// there a tick later.
+    var rate: Double?
+    var calledAt: CFTimeInterval?
+    var seekMs: Double?
+    var primed: Bool?
+    var primedAfter: Bool?
+    var loadedMs: Double?
+    var aheadMs: Double?
+    var setMs: Double?
 
     @MainActor
     init(_ queued: PendingHandOver) {
       queueId = queued.request.id
       seconds = queued.seconds
+      at = queued.at
       oldItem = queued.from
       oldOutput = PlayerHostView.videoOutput(of: queued.from)
       newItem = queued.item
       newOutput = PlayerHostView.videoOutput(of: queued.item)
       transfer = queued.transfer
       oldTransfer = queued.oldTransfer
+    }
+
+    /// hasNewPixelBuffer only looks: the frame stays for the first-frame watch to take.
+    @MainActor
+    mutating func noteStart(rate: Float, due: CFTimeInterval) {
+      self.rate = Double(rate)
+      let stood = newItem.currentTime().seconds
+      if stood.isFinite { seekMs = (stood - seconds) * 1000 }
+      primed = newOutput?.hasNewPixelBuffer(forItemTime: at)
+      let loaded = newItem.loadedTimeRanges.map(\.timeRangeValue)
+        .first { $0.start.seconds <= seconds + 0.001 && $0.end.seconds > seconds }
+      loadedMs = loaded.map { ($0.end.seconds - seconds) * 1000 } ?? 0
+      let now = CACurrentMediaTime()
+      aheadMs = (due - now) * 1000
+      calledAt = now
     }
   }
 
@@ -1512,6 +1597,10 @@ final class NativePlayer {
     let rate: Double
     let fps: Double?
     let generation: Int
+    /// Logged as they are, with the window's own.
+    let fields: [String: Any]
+    /// The item's dropped frames when the window opened.
+    let dropped: Int
     let start: CFTimeInterval
     var lastShown: CFTimeInterval?
     var lastMedia: Double?
@@ -1520,11 +1609,13 @@ final class NativePlayer {
     var repeats = 0
     var stoppedMs = 0.0
 
-    init(why: String, rate: Double, fps: Double?, generation: Int) {
+    init(why: String, rate: Double, fps: Double?, generation: Int, fields: [String: Any], dropped: Int) {
       self.why = why
       self.rate = rate
       self.fps = fps
       self.generation = generation
+      self.fields = fields
+      self.dropped = dropped
       start = CACurrentMediaTime()
       lastNew = start
     }
