@@ -54,9 +54,17 @@ final class FakePlayer implements BiliPlayer {
     if (!capabilities.handOver) emit(QueueDropped(id, 'unsupported'));
   }
 
+  /// When set, the next [cancelQueue] answers only once this completes, with its value, so a test can deliver events
+  /// before the answer.
+  Completer<bool>? cancelAnswer;
+
   @override
   Future<bool> cancelQueue() async {
     _record('cancelQueue');
+    if (cancelAnswer case final answer?) {
+      cancelAnswer = null;
+      return answer.future;
+    }
     final adopted = cancelAdopts;
     cancelAdopts = false;
     return adopted;
