@@ -14,6 +14,7 @@ import 'package:bilifast/shared/theme.dart';
 import 'package:bilifast/sideload/sideload_links.dart';
 import 'package:bilifast/sideload/sideload_model.dart';
 import 'package:bilifast/sideload/sideload_prompts.dart';
+import 'package:bilifast/sideload/sideload_section.dart';
 import 'package:bilifast/video/fake_page_api.dart';
 import 'package:bilifast/video/player_prefs.dart';
 import 'package:flutter/material.dart';
@@ -153,11 +154,13 @@ TestSideload _signed({
 );
 
 /// Links opened and asked about, answering [installed] to the signers' links; opening answers [opens], or throws
-/// while [throws].
+/// while [throws]; a link in [refused] answers false and one in [throwing] throws whatever [opens] says.
 class _Links {
-  _Links({this.installed = const {}});
+  _Links({this.installed = const {}, this.refused = const {}, this.throwing = const {}});
 
   final Set<Uri> installed;
+  final Set<Uri> refused;
+  final Set<Uri> throwing;
   final opened = <Uri>[];
   final asked = <Uri>[];
   bool opens = true;
@@ -165,8 +168,10 @@ class _Links {
 
   Future<bool> open(Uri link) async {
     opened.add(link);
-    if (throws) throw PlatformException(code: 'ACTIVITY_NOT_FOUND', message: 'secret $link');
-    return opens;
+    if (throws || throwing.contains(link)) {
+      throw PlatformException(code: 'ACTIVITY_NOT_FOUND', message: 'secret $link');
+    }
+    return opens && !refused.contains(link);
   }
 
   Future<bool> canOpen(Uri link) async {
@@ -192,50 +197,89 @@ Finder _row(String key) => find.byKey(ValueKey(key));
 Finder _in(String key, String text) => find.descendant(of: _row(key), matching: find.text(text));
 Finder _confirmButton(String label) => find.byKey(ValueKey('settings-confirm-$label'));
 Finder _choice(String label) => find.byKey(ValueKey('source-choice-$label'));
+final _choiceBox = find.byKey(const ValueKey('source-choice'));
+
+/// 设置 pushed over a home page, its links going through [links].
+Future<void> _showSettings(WidgetTester tester, SideloadModel sideload, _Links links) async {
+  tester.view
+    ..physicalSize = const Size(440, 956) * 3
+    ..devicePixelRatio = 3;
+  addTearDown(tester.view.reset);
+  final services = await _services(tester, sideload);
+  await tester.pumpWidget(
+    MaterialApp(
+      builder: (context, child) => AppScope(services: services, child: child!),
+      home: Builder(
+        builder: (context) => Center(
+          child: GestureDetector(
+            key: const ValueKey('open-settings'),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => SettingsPage(
+                  prefs: PlayerPrefs.memory(),
+                  version: '1.3.0 (8)',
+                  openLink: links.open,
+                  canOpenLink: links.canOpen,
+                ),
+              ),
+            ),
+            child: const Text('home'),
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.tap(find.byKey(const ValueKey('open-settings')));
+  await tester.pumpAndSettle();
+}
+
+Future<void> _tapRow(WidgetTester tester, String key) async {
+  await tester.ensureVisible(_row(key));
+  await tester.pumpAndSettle();
+  await tester.tap(_row(key));
+  await tester.pumpAndSettle();
+}
+
+/// A page holding the launch alerts in its Stack, as the shell does, its links going through [links].
+Future<void> _showShell(WidgetTester tester, SideloadModel sideload, _Links links) async {
+  tester.view
+    ..physicalSize = const Size(440, 956)
+    ..devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(
+    MaterialApp(
+      navigatorObservers: [pageRoutes],
+      home: Stack(
+        children: [
+          const Center(child: Text('shell')),
+          Positioned.fill(
+            child: SideloadPrompts(model: sideload, openLink: links.open, canOpenLink: links.canOpen),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+/// Past the alert's decision, its own questions and its fade.
+Future<void> _settle(WidgetTester tester) async {
+  await tester.pump();
+  await tester.pump();
+  await tester.pumpAndSettle();
+}
+
+/// The texts of 在哪里更新 or 添加更新源, title first.
+List<String?> _choiceTexts(WidgetTester tester) => [
+  for (final text in tester.widgetList<Text>(find.descendant(of: _choiceBox, matching: find.byType(Text)))) text.data,
+];
 
 void main() {
   group('设置\'s 签名 section', () {
     late _Links links;
 
-    Future<void> show(WidgetTester tester, SideloadModel sideload) async {
-      tester.view
-        ..physicalSize = const Size(440, 956) * 3
-        ..devicePixelRatio = 3;
-      addTearDown(tester.view.reset);
-      final services = await _services(tester, sideload);
-      await tester.pumpWidget(
-        MaterialApp(
-          builder: (context, child) => AppScope(services: services, child: child!),
-          home: Builder(
-            builder: (context) => Center(
-              child: GestureDetector(
-                key: const ValueKey('open-settings'),
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => SettingsPage(
-                      prefs: PlayerPrefs.memory(),
-                      version: '1.3.0 (8)',
-                      openLink: links.open,
-                      canOpenLink: links.canOpen,
-                    ),
-                  ),
-                ),
-                child: const Text('home'),
-              ),
-            ),
-          ),
-        ),
-      );
-      await tester.tap(find.byKey(const ValueKey('open-settings')));
-      await tester.pumpAndSettle();
-    }
+    Future<void> show(WidgetTester tester, SideloadModel sideload) => _showSettings(tester, sideload, links);
 
-    Future<void> tapRow(WidgetTester tester, String key) async {
-      await tester.ensureVisible(_row(key));
-      await tester.pumpAndSettle();
-      await tester.tap(_row(key));
-      await tester.pumpAndSettle();
-    }
+    Future<void> tapRow(WidgetTester tester, String key) => _tapRow(tester, key);
 
     setUp(() => links = _Links());
 
@@ -366,8 +410,9 @@ void main() {
       final sideload = _signed(release: _release);
       await show(tester, sideload);
 
+      // SideStore's add-source link first, then the release page, before saying nothing opened.
       await tapRow(tester, 'settings-update');
-      expect(links.opened, [_release.page]);
+      expect(links.opened, [sideStoreAddSource, _release.page]);
       expect(find.text('打不开链接'), findsOneWidget);
       await tester.pump(const Duration(seconds: 3));
       await tester.pumpAndSettle();
@@ -386,9 +431,11 @@ void main() {
           event.f.map((key, value) => MapEntry(key, value.toJson())),
       ];
       expect(lines, [
+        {'scheme': 'sidestore', 'opened': false},
         {'scheme': 'https', 'opened': false},
         {'scheme': 'sidestore', 'opened': false, 'error': 'PlatformException'},
       ]);
+      expect(logs.events.where((event) => event.msg == 'sideload update opened'), isEmpty);
       expect(logs.events.map((event) => event.encode()).join(), isNot(contains('secret')));
     });
 
@@ -503,33 +550,9 @@ void main() {
 
     setUp(() => links = _Links(installed: {sideStoreOpen}));
 
-    /// A page holding the alerts in its Stack, as the shell does.
-    Future<void> show(WidgetTester tester, SideloadModel sideload) async {
-      tester.view
-        ..physicalSize = const Size(440, 956)
-        ..devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
-      await tester.pumpWidget(
-        MaterialApp(
-          navigatorObservers: [pageRoutes],
-          home: Stack(
-            children: [
-              const Center(child: Text('shell')),
-              Positioned.fill(
-                child: SideloadPrompts(model: sideload, openLink: links.open, canOpenLink: links.canOpen),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
+    Future<void> show(WidgetTester tester, SideloadModel sideload) => _showShell(tester, sideload, links);
 
-    /// Past the decision, the alert's own questions and its fade.
-    Future<void> settle(WidgetTester tester) async {
-      await tester.pump();
-      await tester.pump();
-      await tester.pumpAndSettle();
-    }
+    Future<void> settle(WidgetTester tester) => _settle(tester);
 
     final alert = find.byKey(const ValueKey('settings-confirm'));
 
@@ -787,6 +810,186 @@ void main() {
     });
   });
 
+  group('a newer release goes where it installs', () {
+    late MemorySink logs;
+
+    setUp(() {
+      logs = MemorySink();
+      Logger.shared.add(logs);
+    });
+    tearDown(() => Logger.shared.remove(logs));
+
+    List<Map<String, Object?>> handOffs() => [
+      for (final event in logs.events.where((event) => event.msg == 'sideload update opened'))
+        event.f.map((key, value) => MapEntry(key, value.toJson())),
+    ];
+
+    /// Brings up [from]'s way to the release with [links] answering, and presses it: 设置's 检查更新 reading 有新版本,
+    /// or the launch alert's pink button, 更新 with a signer on the phone and 下载 without.
+    Future<void> update(WidgetTester tester, UpdateFrom from, _Links links) async {
+      switch (from) {
+        case UpdateFrom.settings:
+          await _showSettings(tester, _signed(release: _release), links);
+          await _tapRow(tester, 'settings-update');
+        case UpdateFrom.alert:
+          await _showShell(tester, _signed(release: _release, announceRelease: true), links);
+          await _settle(tester);
+          final any = SourceApp.values.any((app) => links.installed.contains(app.addSource));
+          await tester.tap(_confirmButton(any ? '更新' : '下载'));
+          await tester.pumpAndSettle();
+      }
+    }
+
+    /// Ends the run, so the next is a launch of its own.
+    Future<void> again(WidgetTester tester) => tester.pumpWidget(const SizedBox());
+
+    for (final from in UpdateFrom.values) {
+      testWidgets('${from.name}: no signer on the phone opens the release page', (tester) async {
+        final links = _Links();
+        await update(tester, from, links);
+        expect(links.asked.toSet(), {sideStoreAddSource, altStoreAddSource, featherAddSource});
+        expect(links.opened, [_release.page]);
+        expect(_choiceBox, findsNothing);
+        expect(handOffs(), [
+          {'to': 'github', 'from': from.name},
+        ]);
+      });
+
+      testWidgets('${from.name}: the one signer on the phone opens its own add-source link, logged without it', (
+        tester,
+      ) async {
+        for (final app in SourceApp.values) {
+          final links = _Links(installed: {app.addSource});
+          await update(tester, from, links);
+          expect(links.opened, [app.addSource], reason: app.label);
+          expect(_choiceBox, findsNothing);
+          await again(tester);
+        }
+        expect(handOffs(), [
+          for (final to in ['sidestore', 'altstore', 'feather']) {'to': to, 'from': from.name},
+        ]);
+        final logged = logs.events.map((event) => event.encode()).join();
+        expect(logged, isNot(contains('://')));
+        expect(logged, isNot(contains('source.json')));
+      });
+
+      for (final apps in [
+        [SourceApp.sideStore, SourceApp.feather],
+        SourceApp.values,
+      ]) {
+        testWidgets('${from.name}: ${apps.length} signers ask 在哪里更新, and each row opens its link and closes it', (
+          tester,
+        ) async {
+          final rows = [for (final app in apps) app.label, 'GitHub 下载'];
+          final targets = [for (final app in apps) app.addSource, _release.page];
+          for (final (index, row) in rows.indexed) {
+            final links = _Links(installed: {for (final app in apps) app.addSource});
+            await update(tester, from, links);
+            expect(links.opened, isEmpty);
+            expect(_choiceTexts(tester), ['在哪里更新', ...rows, '取消']);
+            await tester.tap(_choice(row));
+            await tester.pumpAndSettle();
+            expect(links.opened, [targets[index]], reason: row);
+            expect(_choiceBox, findsNothing);
+            await again(tester);
+          }
+          expect(handOffs(), [
+            for (final app in apps) {'to': app.name.toLowerCase(), 'from': from.name},
+            {'to': 'github', 'from': from.name},
+          ]);
+        });
+      }
+
+      testWidgets('${from.name}: 在哪里更新\'s 取消 and back close it, opening nothing', (tester) async {
+        final installed = {sideStoreAddSource, altStoreAddSource};
+        var links = _Links(installed: installed);
+        await update(tester, from, links);
+        await tester.tap(_choice('取消'));
+        await tester.pumpAndSettle();
+        expect(_choiceBox, findsNothing);
+        await again(tester);
+
+        links = _Links(installed: installed);
+        await update(tester, from, links);
+        await tester.state<NavigatorState>(find.byType(Navigator)).maybePop();
+        await tester.pumpAndSettle();
+        expect(_choiceBox, findsNothing);
+        expect(find.byType(SettingsPage), from == UpdateFrom.settings ? findsOneWidget : findsNothing);
+        expect(links.opened, isEmpty);
+        expect(handOffs(), isEmpty);
+      });
+
+      testWidgets('${from.name}: a signer\'s link that doesn\'t open falls back to the release page', (tester) async {
+        for (final links in [
+          _Links(installed: {featherAddSource}, refused: {featherAddSource}),
+          _Links(installed: {featherAddSource}, throwing: {featherAddSource}),
+        ]) {
+          await update(tester, from, links);
+          expect(links.opened, [featherAddSource, _release.page]);
+          await again(tester);
+        }
+
+        final links = _Links(installed: {sideStoreAddSource, altStoreAddSource}, refused: {sideStoreAddSource});
+        await update(tester, from, links);
+        await tester.tap(_choice('SideStore'));
+        await tester.pumpAndSettle();
+        expect(links.opened, [sideStoreAddSource, _release.page]);
+        expect(find.text('打不开链接'), findsNothing);
+        expect(handOffs(), [for (var i = 0; i < 3; i++) {'to': 'github', 'from': from.name}]);
+      });
+
+      testWidgets('${from.name}: the release page refused too toasts 打不开链接', (tester) async {
+        final links = _Links(installed: {altStoreAddSource})..opens = false;
+        await update(tester, from, links);
+        expect(links.opened, [altStoreAddSource, _release.page]);
+        expect(find.text('打不开链接'), findsOneWidget);
+        expect(handOffs(), isEmpty);
+        await tester.pump(const Duration(seconds: 3));
+        await tester.pumpAndSettle();
+      });
+    }
+
+    testWidgets('alert: the button reads 下载 with no signer on the phone, 更新 with one or more; 稍后 opens nothing', (
+      tester,
+    ) async {
+      for (final (installed, label) in [
+        (<Uri>{}, '下载'),
+        ({altStoreAddSource}, '更新'),
+        ({sideStoreAddSource, featherAddSource}, '更新'),
+        ({sideStoreAddSource, altStoreAddSource, featherAddSource}, '更新'),
+      ]) {
+        final links = _Links(installed: installed);
+        await _showShell(tester, _signed(release: _release, announceRelease: true), links);
+        await _settle(tester);
+        expect(links.asked.toSet(), {sideStoreAddSource, altStoreAddSource, featherAddSource});
+        expect(_confirmButton(label), findsOneWidget, reason: '$installed');
+        expect(_confirmButton(label == '更新' ? '下载' : '更新'), findsNothing);
+        await tester.tap(_confirmButton('稍后'));
+        await tester.pumpAndSettle();
+        expect(links.opened, isEmpty);
+        expect(_choiceBox, findsNothing);
+        await again(tester);
+      }
+    });
+
+    testWidgets('alert: 在哪里更新 comes up once the alert has closed', (tester) async {
+      final links = _Links(installed: {sideStoreAddSource, featherAddSource});
+      final sideload = _signed(release: _release, announceRelease: true);
+      await _showShell(tester, sideload, links);
+      await _settle(tester);
+      await tester.tap(_confirmButton('更新'));
+      await tester.pump();
+      await tester.pump(SettingsTheme.confirmOut ~/ 2);
+      expect(find.byKey(const ValueKey('settings-confirm')), findsOneWidget);
+      expect(_choiceBox, findsNothing);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('settings-confirm')), findsNothing);
+      expect(_choiceBox, findsOneWidget);
+      expect(sideload.calls, ['releaseAnnounced']);
+      expect(find.text('shell'), findsOneWidget);
+    });
+  });
+
   testWidgets('the shell holds the launch alert over its pages and bar', (tester) async {
     tester.view
       ..physicalSize = const Size(440, 956)
@@ -794,6 +997,10 @@ void main() {
       ..padding = const FakeViewPadding(bottom: 34)
       ..viewPadding = const FakeViewPadding(bottom: 34);
     addTearDown(tester.view.reset);
+    // The release alert asks url_launcher which signers are there; no signer answers, as on Windows.
+    const launcher = MethodChannel('plugins.flutter.io/url_launcher');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(launcher, (call) async => false);
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(launcher, null));
     final http = FeedHttp()..pages[1] = [for (var i = 0; i < 6; i++) feedItem('BV1s$i')];
     final logger = Logger(session: 'test');
     final environment = await AppEnvironment.load(
