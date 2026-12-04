@@ -56,6 +56,15 @@ final class PlayerHostView: UIView, AVPictureInPictureControllerDelegate {
   /// A hand-over's second player on its own layer: under the video while it waits at the second, over it from the
   /// swap until the video's layer shows the same player.
   private var nextView: VideoView?
+  /// When `nextView` went over the video, which took its player at the same moment.
+  private var nextRaisedAt: CFTimeInterval?
+  /// A raised layer whose hand-over is over, left over the video until the video's layer shows the player too.
+  private var cover: (view: VideoView, raisedAt: CFTimeInterval)?
+  private var coverLink: CADisplayLink?
+  /// Just after the video's layer takes a player its readiness can still be the old player's.
+  private static let coverSettle: CFTimeInterval = 0.25
+  /// The covering layer leaves by then whatever the video's layer says.
+  private static let coverLimit: CFTimeInterval = 1
 
   var playerLayer: AVPlayerLayer { videoView.playerLayer }
 
@@ -81,6 +90,7 @@ final class PlayerHostView: UIView, AVPictureInPictureControllerDelegate {
       guard fit != oldValue else { return }
       playerLayer.videoGravity = Self.gravity(for: fit)
       nextView?.playerLayer.videoGravity = playerLayer.videoGravity
+      cover?.view.playerLayer.videoGravity = playerLayer.videoGravity
       heldView.contentMode = Self.contentMode(for: fit)
       setNeedsLayout()
     }
@@ -91,6 +101,7 @@ final class PlayerHostView: UIView, AVPictureInPictureControllerDelegate {
       guard mirrored != oldValue else { return }
       videoView.transform = mirrored ? CGAffineTransform(scaleX: -1, y: 1) : .identity
       nextView?.transform = videoView.transform
+      cover?.view.transform = videoView.transform
       heldView.transform = videoView.transform
     }
   }
@@ -130,8 +141,10 @@ final class PlayerHostView: UIView, AVPictureInPictureControllerDelegate {
     // bounds and center, not frame: frame is undefined while the mirror transform is set.
     videoView.bounds = CGRect(origin: .zero, size: frame.size)
     videoView.center = CGPoint(x: frame.midX, y: frame.midY)
-    nextView?.bounds = videoView.bounds
-    nextView?.center = videoView.center
+    for view in [nextView, cover?.view].compactMap({ $0 }) {
+      view.bounds = videoView.bounds
+      view.center = videoView.center
+    }
     heldView.bounds = videoView.bounds
     heldView.center = videoView.center
   }
@@ -150,22 +163,84 @@ final class PlayerHostView: UIView, AVPictureInPictureControllerDelegate {
     nextView = view
   }
 
-  func raiseNext() {
-    guard let nextView else { return }
+  /// The swap: the second player's layer goes over the video and the video's layer takes that player under it, so
+  /// the moment it has no frame of the player yet is never seen, and picture in picture (which draws the video's layer)
+  /// has the new player from here on.
+  func raiseNext(_ player: AVPlayer) {
+    guard let nextView else {
+      self.player = player
+      return
+    }
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     insertSubview(nextView, aboveSubview: videoView)
+    self.player = player
     CATransaction.commit()
+    nextRaisedAt = CACurrentMediaTime()
+  }
+
+  /// The video's layer shows the raised layer's player.
+  var nextShown: Bool { nextRaisedAt.map { shown(since: $0) } ?? false }
+
+  private func shown(since raised: CFTimeInterval) -> Bool {
+    playerLayer.isReadyForDisplay && CACurrentMediaTime() - raised >= Self.coverSettle
+  }
+
+  /// The hand-over is over. A raised layer stays over the video until the video's layer shows its player, or for
+  /// `coverLimit`: an interruption just after the swap would otherwise show the video's layer black.
+  func releaseNext() {
+    guard let view = nextView, let raised = nextRaisedAt else { return dropNext() }
+    nextView = nil
+    nextRaisedAt = nil
+    if shown(since: raised) { return Self.remove(view) }
+    dropCover()
+    cover = (view: view, raisedAt: raised)
+    let link = CADisplayLink(target: CoverTick(self), selector: #selector(CoverTick.tick(_:)))
+    link.add(to: .main, forMode: .common)
+    coverLink = link
+    // No display tick in the background, where nothing is seen.
+    let left = max(0, raised + Self.coverLimit - CACurrentMediaTime())
+    DispatchQueue.main.asyncAfter(deadline: .now() + left) { [weak self, weak view] in
+      MainActor.assumeIsolated {
+        guard let self, let view, self.cover?.view === view else { return }
+        self.dropCover()
+      }
+    }
+  }
+
+  fileprivate func coverTick() {
+    guard let cover else { return dropCover() }
+    if shown(since: cover.raisedAt) { dropCover() }
+  }
+
+  private func dropCover() {
+    coverLink?.invalidate()
+    coverLink = nil
+    guard let view = cover?.view else { return }
+    cover = nil
+    Self.remove(view)
   }
 
   func dropNext() {
+    nextRaisedAt = nil
     guard let view = nextView else { return }
     nextView = nil
+    Self.remove(view)
+  }
+
+  private static func remove(_ view: VideoView) {
     view.removeFromSuperview()
     // Letting a layer's player go is slow on the main thread (PlayerRegistry); not at the switch.
     DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
       MainActor.assumeIsolated { view.playerLayer.player = nil }
     }
+  }
+
+  /// A frame is on screen: the video's own, or a hand-over's raised layer's.
+  private var showsFrame: Bool {
+    if playerLayer.isReadyForDisplay { return true }
+    if nextRaisedAt != nil, nextView?.playerLayer.isReadyForDisplay == true { return true }
+    return cover?.view.playerLayer.isReadyForDisplay == true
   }
 
   func attach(to container: UIView) {
@@ -189,7 +264,7 @@ final class PlayerHostView: UIView, AVPictureInPictureControllerDelegate {
       return
     }
     let pipUp = starting || pip?.isPictureInPictureActive == true
-    guard playerLayer.isReadyForDisplay, window != nil, !bounds.isEmpty, !pipUp else { return }
+    guard showsFrame, window != nil, !bounds.isEmpty, !pipUp else { return }
     let scale = max(traitCollection.displayScale, 1)
     let pixels = CGSize(width: bounds.width * scale, height: bounds.height * scale)
     guard let picture = Self.heldPicture(of: item, covering: pixels) else { return }
@@ -291,6 +366,8 @@ final class PlayerHostView: UIView, AVPictureInPictureControllerDelegate {
   /// The disposed player's first half: nothing of this view reaches Dart any more and it leaves the screen.
   func retire() {
     releaseHeldFrame("dispose")
+    dropNext()
+    dropCover()
     lifecycle.forEach { NotificationCenter.default.removeObserver($0) }
     lifecycle = []
     stopPiP()
@@ -498,6 +575,24 @@ private final class RestoreWaiter {
 /// Carries AVKit's handler, a plain block, to the main actor where it is called.
 private struct RestoreCompletion: @unchecked Sendable {
   let call: (Bool) -> Void
+}
+
+/// The covering layer's display link target. A link retains its target, so this holds the view weakly.
+@MainActor
+private final class CoverTick: NSObject {
+  private weak var host: PlayerHostView?
+
+  init(_ host: PlayerHostView) {
+    self.host = host
+  }
+
+  @objc func tick(_ link: CADisplayLink) {
+    guard let host else {
+      link.invalidate()
+      return
+    }
+    host.coverTick()
+  }
 }
 
 /// The held frame's display link target. A link retains its target, so this holds the view weakly.

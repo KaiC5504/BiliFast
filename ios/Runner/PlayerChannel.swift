@@ -49,11 +49,9 @@ final class PlayerHostApiImpl: PlayerHostApi {
 
   func queue(playerId: Int64, url: String, headers: [String: String], atSeconds: Double, rate: Double,
              queueId: Int64) throws {
-    guard let parsed = URL(string: url) else {
-      throw PlayerApiError(code: "bad-url", message: "the queued URL does not parse", details: nil)
-    }
     let registry = self.registry
     try MainActor.assumeIsolated {
+      guard let parsed = URL(string: url) else { return try registry.refuseUnparsedQueue(playerId, queueId: queueId) }
       try registry.player(playerId).queue(url: parsed, headers: headers, atSeconds: atSeconds, rate: rate,
                                           id: queueId)
     }
@@ -140,11 +138,7 @@ final class PlayerHostApiImpl: PlayerHostApi {
 
   func setNowPlaying(playerId: Int64, info: NativeNowPlaying?) throws {
     let registry = self.registry
-    try MainActor.assumeIsolated {
-      let player = try registry.player(playerId)
-      player.nowPlayingInfo = info
-      NowPlaying.set(player, info: info)
-    }
+    try MainActor.assumeIsolated { NowPlaying.set(try registry.player(playerId), info: info) }
   }
 
   func captureFrame(playerId: Int64, completion: @escaping (Result<Bool, Error>) -> Void) {
