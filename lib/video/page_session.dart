@@ -76,6 +76,20 @@ extension SeekAndPlay on PlayerSession {
   }
 }
 
+/// A page's 倍速 above [PlaybackController.playlistMaxRate]; a live room's stand-in session has none.
+extension FastRate on PlayerSession {
+  /// The 倍速 choices are showing (the 倍速 panel, portrait ⋮'s strip): a pick above 2.0X then switches with no wait.
+  void readyFast() {
+    if (this case final PagePlayerSession session) session.readyFast();
+  }
+
+  /// What the session says by itself, later than any call, for the page's toast.
+  Stream<String> get toasts => switch (this) {
+    final PagePlayerSession session => session.toasts,
+    _ => const Stream.empty(),
+  };
+}
+
 /// The video page's [PlayerSession] over the page's own controller. [onSeeked] hears every seek the session makes,
 /// for the page's watch reports; ⋮'s 稍后再看 goes to [requestLogin] without an account; [willPlay] runs before it
 /// plays.
@@ -172,6 +186,7 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
     _commands = controller.remoteCommands.listen(_remoteCommand);
     _interruptions = controller.interruptions.listen(_interrupted);
     _flacRefusals = controller.hiResRefusals.listen((_) => _flacRefused());
+    _fastFellBack = controller.fastFellBack.listen((_) => _fastRefused());
     _applyPrefs();
     _applyBackgroundListen();
     _controllerChanged();
@@ -219,6 +234,8 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
   late final StreamSubscription<RemoteCommand> _commands;
   late final StreamSubscription<AudioInterruption> _interruptions;
   late final StreamSubscription<void> _flacRefusals;
+  late final StreamSubscription<String> _fastFellBack;
+  final _toasts = StreamController<String>.broadcast();
 
   @override
   late final PlayerReadout readout;
@@ -776,6 +793,31 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
 
   @override
   bool get speedingUp => _speedingUp;
+
+  /// See [FastRate.readyFast]; the controller tells whether this part needs it.
+  void readyFast() {
+    if (!_disposed) _controller.readyFast();
+  }
+
+  /// See [FastRate.toasts].
+  Stream<String> get toasts => _toasts.stream;
+
+  /// The part [_fastRefused] last toasted.
+  logic.PlayItem? _fastToldFor;
+
+  /// The controller tells each file it couldn't make (a quality change makes another), the toast each part once. A
+  /// rate already back under the line by then plays as chosen, with nothing to say.
+  void _fastRefused() {
+    final rate = _controller.rate;
+    if (_disposed || !_active || rate <= PlaybackController.playlistMaxRate) return;
+    final video = _controller.video;
+    final page = _controller.page;
+    final item = video == null || page == null ? null : logic.PlayItem(bvid: video.bvid, cid: page.cid);
+    if (item != null && item == _fastToldFor) return;
+    _fastToldFor = item;
+    final fallback = PlaybackController.playlistMaxRate;
+    _toasts.add('该视频暂不支持${rate.toStringAsFixed(1)}X，已按${fallback.toStringAsFixed(1)}X播放');
+  }
 
   @override
   FitMode get fit => _controller.fit;
@@ -1718,6 +1760,8 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
     unawaited(_commands.cancel());
     unawaited(_interruptions.cancel());
     unawaited(_flacRefusals.cancel());
+    unawaited(_fastFellBack.cancel());
+    unawaited(_toasts.close());
     _sleepTicker?.cancel();
     _stopBackgroundChecks();
     if (_speedingUp) _quietly(() => player.setRate(_controller.playerRate), 'speed up');

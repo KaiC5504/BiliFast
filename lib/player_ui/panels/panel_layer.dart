@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
@@ -7,6 +8,7 @@ import '../../device/orientation.dart';
 import '../../offline/download_sheet.dart';
 import '../../shared/theme.dart';
 import '../../shared/toast.dart';
+import '../../video/page_session.dart' show FastRate;
 import '../player_ui.dart';
 import 'chapters_panel.dart';
 import 'episodes_panel.dart';
@@ -333,10 +335,13 @@ class _PanelLayerState extends State<PanelLayer> with TickerProviderStateMixin {
   /// never as the layer starts: a live room's stand-in session has no part.
   int? _partCid;
 
+  StreamSubscription<String>? _sessionToasts;
+
   void _listen(PlayerUi ui) {
     ui.panels.addListener(_panelChanged);
     ui.presentationChanges.addListener(_presentationChanged);
     ui.session.addListener(_sessionChanged);
+    _sessionToasts = ui.session.toasts.listen(_toast);
     _partCid = null;
   }
 
@@ -344,6 +349,8 @@ class _PanelLayerState extends State<PanelLayer> with TickerProviderStateMixin {
     ui.panels.removeListener(_panelChanged);
     ui.presentationChanges.removeListener(_presentationChanged);
     ui.session.removeListener(_sessionChanged);
+    unawaited(_sessionToasts?.cancel());
+    _sessionToasts = null;
   }
 
   @override
@@ -385,7 +392,15 @@ class _PanelLayerState extends State<PanelLayer> with TickerProviderStateMixin {
     } else if (landscape ? panels.value == PlayerPanel.download : panels.value == PlayerPanel.chapters) {
       panels.close();
     }
+    _readyFastIfShown();
     _rebuild();
+  }
+
+  /// The 倍速 panel, or portrait ⋮'s sheet with its 倍速 strip at the top (landscape's ⋮ has none).
+  void _readyFastIfShown() {
+    final panel = widget.ui.panels.value;
+    final portrait = widget.ui.presentation != Presentation.landscape;
+    if (panel == PlayerPanel.speed || (panel == PlayerPanel.more && portrait)) widget.ui.session.readyFast();
   }
 
   /// 章节 lists one part's chapters: another part (自动连播, 后台连播, 合集's next) closes it, and so does a part that
@@ -412,6 +427,7 @@ class _PanelLayerState extends State<PanelLayer> with TickerProviderStateMixin {
       });
       return;
     }
+    _readyFastIfShown();
     final previous = _shown;
     final slideIn =
         previous == null ||
