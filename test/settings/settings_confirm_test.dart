@@ -45,21 +45,6 @@ void main() {
       }
     }
 
-    testWidgets('a notice draws its lone title larger, in the middle of the space above the rule', (tester) async {
-      await show(
-        tester,
-        SettingsConfirm(title: '签名今天到期', notice: true, action: '打开', onConfirm: () {}, onCancel: () {}),
-      );
-      final title = tester.widget<Text>(find.text('签名今天到期'));
-      expect(title.style!.fontSize, SettingsTheme.confirmNoticeText);
-      expect(title.textAlign, TextAlign.center);
-      final rect = tester.getRect(find.text('签名今天到期'));
-      final top = tester.getRect(box).top;
-      final rule = tester.getRect(button('取消')).top - SettingsTheme.confirmRule;
-      expect(rect.top - top, closeTo(rule - rect.bottom, 0.01));
-      expect(rect.center.dx, closeTo(220, 0.01));
-    });
-
     // Measured before the alert took bulleted lines: the other alerts must not move by a fraction of a point.
     testWidgets('a message alert is as it was', (tester) async {
       await show(

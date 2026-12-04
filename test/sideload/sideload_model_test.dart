@@ -118,7 +118,7 @@ void main() {
       expect(none.newer, isNull);
       expect(none.reminderOn, isFalse);
       expect(none.shouldAskReminder, isFalse);
-      expect(none.shouldWarnExpiry, isFalse);
+      expect(none.showsExpiryBanner, isFalse);
       expect(none.shouldAnnounceRelease, isFalse);
     });
 
@@ -529,58 +529,69 @@ void main() {
     });
   });
 
-  group('the expiry alert', () {
-    test('on the expiry day, once per signature', () async {
-      final near = model(left: const Duration(days: 1, hours: 14));
+  group('the expiry banner', () {
+    test('from 24 hours before the expiry, not a minute sooner', () async {
+      final near = model(left: const Duration(hours: 24, minutes: 1));
       await near.start();
-      expect(near.daysLeft, 1);
-      expect(near.shouldWarnExpiry, isFalse);
+      expect(near.showsExpiryBanner, isFalse);
 
-      now = DateTime(2026, 11, 5, 0, 1);
-      expect(near.daysLeft, 0);
-      expect(near.shouldWarnExpiry, isTrue);
-      near.expiryWarned();
-      expect(near.shouldWarnExpiry, isFalse);
-
-      now = DateTime(2026, 11, 5, 20);
-      expect(near.shouldWarnExpiry, isFalse);
+      now = now.add(const Duration(minutes: 1));
+      expect(near.showsExpiryBanner, isTrue);
+      expect(SideloadModel.expiryLead, const Duration(hours: 24), reason: "the day-before notification's lead too");
     });
 
-    test('an expiry in the small hours is warned about the evening before', () async {
-      final early = model(left: const Duration(hours: 17));
-      await early.start();
-      expect(early.daysLeft, 1);
-      expect(early.shouldWarnExpiry, isFalse);
-
-      now = DateTime(2026, 11, 4, 14, 1);
-      expect(early.daysLeft, 1);
-      expect(early.shouldWarnExpiry, isTrue);
-    });
-
-    test('a signature first seen on its last day is warned about then', () async {
+    test('closed, gone for this signature, on this launch and the next', () async {
       final last = model(left: const Duration(hours: 5));
       await last.start();
-      expect(last.daysLeft, 0);
-      expect(last.shouldWarnExpiry, isTrue);
+      expect(last.showsExpiryBanner, isTrue);
+      var notified = 0;
+      last.addListener(() => notified++);
+      last.expiryBannerClosed();
+      expect(last.showsExpiryBanner, isFalse);
+      expect(notified, 1);
+      expect(store.warnedFor, last.signature!.expires.toUtc().toIso8601String());
+
+      final relaunched = model(left: const Duration(hours: 5));
+      await relaunched.start();
+      expect(relaunched.showsExpiryBanner, isFalse);
     });
 
-    test('a re-sign is warned about again when its own day comes', () async {
+    test('a re-sign gets a banner of its own, in its own window', () async {
       final first = model(left: const Duration(hours: 5));
       await first.start();
-      first.expiryWarned();
-      expect(first.shouldWarnExpiry, isFalse);
+      first.expiryBannerClosed();
 
-      now = DateTime(2026, 11, 11, 9);
-      final resigned = model(left: const Duration(hours: 5));
+      now = DateTime(2026, 11, 10, 9);
+      final resigned = model(left: const Duration(days: 7));
       await resigned.start();
-      expect(resigned.shouldWarnExpiry, isTrue);
+      expect(resigned.showsExpiryBanner, isFalse);
+      now = DateTime(2026, 11, 16, 9);
+      expect(resigned.showsExpiryBanner, isTrue);
     });
 
-    test('an expired signature is still warned about', () async {
+    test('a lapsed signature shows it, 签名今天到期', () async {
       final lapsed = model(left: const Duration(hours: -3));
       await lapsed.start();
-      expect(lapsed.daysLeft, 0);
-      expect(lapsed.shouldWarnExpiry, isTrue);
+      expect(lapsed.showsExpiryBanner, isTrue);
+      expect(lapsed.expiryBannerTitle, '签名今天到期');
+    });
+
+    test('not sideloaded, never, and closing it keeps nothing', () async {
+      final unsigned = model(left: null);
+      await unsigned.start();
+      expect(unsigned.showsExpiryBanner, isFalse);
+      unsigned.expiryBannerClosed();
+      expect(store.warnedFor, isNull);
+    });
+
+    test('its words by the calendar day: 明天 the evening before, 今天 from midnight', () async {
+      now = DateTime(2026, 11, 4, 21);
+      final evening = model(left: const Duration(hours: 23));
+      await evening.start();
+      expect(evening.showsExpiryBanner, isTrue);
+      expect(evening.expiryBannerTitle, '签名明天到期');
+      now = DateTime(2026, 11, 5, 0, 1);
+      expect(evening.expiryBannerTitle, '签名今天到期');
     });
   });
 
@@ -630,7 +641,7 @@ void main() {
       await fake.start();
       expect(fake.sideloaded, isTrue);
       expect(fake.daysLeft, 0);
-      expect(fake.shouldWarnExpiry, isTrue);
+      expect(fake.showsExpiryBanner, isTrue);
       expect(fake.newer?.version, '1.3.0');
       expect(fake.newer?.build, 99);
       expect(fake.newer?.page, Uri.parse(releasesPage));

@@ -45,7 +45,7 @@ class SideloadStore {
     _save();
   }
 
-  /// The expiry, in UTC, of the signature the expiry alert last warned about.
+  /// The expiry, in UTC, of the signature whose 首页 banner was last closed.
   String? get warnedFor => _warnedFor;
   set warnedFor(String? value) {
     if (value == _warnedFor) return;

@@ -3757,11 +3757,6 @@ abstract final class SettingsTheme {
   static const confirmTitleWeight = FontWeight.w500;
   static Color get confirmTitle => BiliColors.text;
   static const confirmTitleTop = 35.8 - confirmTitleLine / 2;
-
-  /// A notice that is its title alone (ours: the signature's last day).
-  static const confirmNoticeText = 18.0;
-  static const confirmNoticeLine = 25.0;
-  static const confirmNoticeTop = 22.0;
   static const confirmMessageText = 13.0;
   static const confirmMessageLine = 18.0;
   static Color get confirmMessage => BiliColors.secondaryText;
@@ -6110,6 +6105,28 @@ abstract final class FeedBatchTheme {
   /// glyph's ink centre and the icon's (296.38, 731.44) land within a pixel of the recording's.
   static const right = 0.5;
   static const drop = 1 / 3;
+}
+
+/// A sideloaded install's 签名今天到期 / 签名明天到期 row over 推荐's cards (ours: the official app has none). Its sides,
+/// corners and the gaps around it are the feed's own.
+abstract final class ExpiryBannerTheme {
+  static const height = 36.0;
+  static Color get fill => tone(0xFFFFF0F5, 0xFF3A222C);
+  static const text = 14.0;
+  static Color get message => BiliColors.text;
+  static Color get action => BiliColors.pink;
+
+  /// The words start this far in, and the ✕ ends as far from the other end.
+  static const inset = 12.0;
+  static const actionGap = 16.0;
+  static const cross = 10.0;
+  static const crossStroke = 4 / 3;
+  static Color get crossInk => BiliColors.secondaryText;
+
+  /// The ✕'s tap box, the banner's whole height at its end.
+  static const closeTarget = 44.0;
+  static const fold = Duration(milliseconds: 200);
+  static const foldCurve = Curves.easeInOut;
 }
 
 /// 推荐's big card: the official feed's `large_cover_v9`, full width and playing inline (122; KaiC's screenshot of it

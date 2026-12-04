@@ -39,7 +39,7 @@ class TestSideload extends SideloadModel {
     this.reminder = false,
     this.refuseReminder = false,
     this.askReminder = false,
-    this.warnExpiry = false,
+    this.banner = false,
     this.announceRelease = false,
   }) : super.none();
 
@@ -52,7 +52,7 @@ class TestSideload extends SideloadModel {
   bool reminder;
   bool refuseReminder;
   bool askReminder;
-  bool warnExpiry;
+  bool banner;
   bool announceRelease;
   final calls = <String>[];
 
@@ -84,7 +84,7 @@ class TestSideload extends SideloadModel {
   bool get shouldAskReminder => askReminder;
 
   @override
-  bool get shouldWarnExpiry => warnExpiry;
+  bool get showsExpiryBanner => banner;
 
   @override
   bool get shouldAnnounceRelease => announceRelease;
@@ -108,9 +108,10 @@ class TestSideload extends SideloadModel {
   }
 
   @override
-  void expiryWarned() {
-    calls.add('expiryWarned');
-    warnExpiry = false;
+  void expiryBannerClosed() {
+    calls.add('expiryBannerClosed');
+    banner = false;
+    notifyListeners();
   }
 
   @override
@@ -138,7 +139,7 @@ TestSideload _signed({
   ReleaseInfo? release,
   bool reminder = false,
   bool askReminder = false,
-  bool warnExpiry = false,
+  bool banner = false,
   bool announceRelease = false,
 }) => TestSideload(
   expires: DateTime(2026, 11, 10, 9),
@@ -149,7 +150,7 @@ TestSideload _signed({
   release: release,
   reminder: reminder,
   askReminder: askReminder,
-  warnExpiry: warnExpiry,
+  banner: banner,
   announceRelease: announceRelease,
 );
 
@@ -561,60 +562,23 @@ void main() {
 
     final alert = find.byKey(const ValueKey('settings-confirm'));
 
-    testWidgets('expiry: 打开 SideStore opens it, either button marks it warned', (tester) async {
-      final sideload = _signed(days: 1, warnExpiry: true);
-      await show(tester, sideload);
-      await settle(tester);
-      expect(find.byKey(const ValueKey('sideload-prompt-expiry')), findsOneWidget);
-      expect(find.text('签名明天到期'), findsOneWidget);
-      expect(_confirmButton('知道了'), findsOneWidget);
-      await tester.tap(_confirmButton('打开 SideStore'));
-      await tester.pumpAndSettle();
-      expect(sideload.calls, ['expiryWarned']);
-      expect(links.opened, [sideStoreOpen]);
-      expect(alert, findsNothing);
-      expect(find.text('打不开链接'), findsNothing);
-    });
-
-    testWidgets('expiry: 打开 SideStore that nothing opens toasts 打不开链接', (tester) async {
-      links.opens = false;
-      final sideload = _signed(days: 1, warnExpiry: true);
-      await show(tester, sideload);
-      await settle(tester);
-      await tester.tap(_confirmButton('打开 SideStore'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 200));
-      expect(links.opened, [sideStoreOpen]);
-      expect(find.text('打不开链接'), findsOneWidget);
-      await tester.pump(const Duration(seconds: 3));
-      await tester.pumpAndSettle();
-    });
-
-    testWidgets('expiry on the day: 签名今天到期, and 知道了 only marks it warned', (tester) async {
-      final sideload = _signed(days: 0, warnExpiry: true);
-      await show(tester, sideload);
-      await settle(tester);
-      expect(find.text('签名今天到期'), findsOneWidget);
-      await tester.tap(_confirmButton('知道了'));
-      await tester.pumpAndSettle();
-      expect(sideload.calls, ['expiryWarned']);
-      expect(links.opened, isEmpty);
-      expect(alert, findsNothing);
-    });
-
-    testWidgets('expiry without SideStore: 知道了 alone', (tester) async {
-      links = _Links();
-      final sideload = _signed(days: 2, warnExpiry: true);
-      await show(tester, sideload);
-      await settle(tester);
-      expect(links.asked, [sideStoreOpen]);
-      expect(_confirmButton('打开 SideStore'), findsNothing);
-      expect(_confirmButton('取消'), findsNothing);
-      final button = tester.widget<Text>(find.descendant(of: _confirmButton('知道了'), matching: find.text('知道了')));
-      expect(button.style!.color, SettingsTheme.confirmAction);
-      await tester.tap(_confirmButton('知道了'));
-      await tester.pumpAndSettle();
-      expect(sideload.calls, ['expiryWarned']);
+    testWidgets('the signature running out has no alert, in its last day or past it, checked or not', (tester) async {
+      for (final sideload in [
+        _signed(days: 1, banner: true),
+        _signed(days: 0, banner: true),
+        _signed(days: 0, banner: true, checking: true),
+        _signed(days: 0, banner: true, settled: false),
+      ]) {
+        await show(tester, sideload);
+        await settle(tester);
+        await tester.pump(const Duration(seconds: 5));
+        expect(alert, findsNothing);
+        expect(find.text('签名今天到期'), findsNothing);
+        expect(find.text('签名明天到期'), findsNothing);
+        expect(links.asked, isEmpty, reason: 'SideStore is asked about by the banner only');
+        expect(sideload.calls, isEmpty);
+        await tester.pumpWidget(const SizedBox());
+      }
     });
 
     testWidgets("release: 下载 opens the release's own page, either button marks it announced", (tester) async {
@@ -704,12 +668,12 @@ void main() {
       expect(find.text('shell'), findsOneWidget);
     });
 
-    testWidgets('expiry goes before a release, and a launch has one alert at most', (tester) async {
-      final sideload = _signed(days: 1, warnExpiry: true, release: _release, announceRelease: true, askReminder: true);
+    testWidgets("in the banner's window a release still comes first, and a launch has one alert at most", (tester) async {
+      final sideload = _signed(days: 1, banner: true, release: _release, announceRelease: true, askReminder: true);
       await show(tester, sideload);
       await settle(tester);
-      expect(find.text('签名明天到期'), findsOneWidget);
-      await tester.tap(_confirmButton('知道了'));
+      expect(find.text('有新版本 1.3.0 (9)'), findsOneWidget);
+      await tester.tap(_confirmButton('稍后'));
       await tester.pumpAndSettle();
       sideload.changed();
       await settle(tester);
@@ -720,7 +684,7 @@ void main() {
       await show(tester, sideload);
       await settle(tester);
       expect(alert, findsNothing);
-      expect(sideload.calls, ['expiryWarned']);
+      expect(sideload.calls, ['releaseAnnounced']);
     });
 
     testWidgets('a release goes before the reminder question', (tester) async {
@@ -766,13 +730,6 @@ void main() {
       sideload.changed();
       await settle(tester);
       expect(find.text('签名到期前提醒你？'), findsOneWidget);
-    });
-
-    testWidgets('an expiry doesn\'t wait for the release check', (tester) async {
-      final sideload = _signed(days: 1, warnExpiry: true, checking: true);
-      await show(tester, sideload);
-      await settle(tester);
-      expect(find.text('签名明天到期'), findsOneWidget);
     });
 
     testWidgets('settled with nothing due, a later change asks nothing', (tester) async {

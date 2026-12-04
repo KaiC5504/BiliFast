@@ -3,7 +3,7 @@ import 'sideload_model.dart';
 import 'sideload_store.dart';
 
 /// `--fake-sideload` on the PC: an install whose signature lapses in five hours with a newer release out, so 设置's 签名
-/// section and both launch alerts can be pressed on Windows. Nothing reaches GitHub or iOS.
+/// section, 首页's expiry banner and both launch alerts can be pressed on Windows. Nothing reaches GitHub or iOS.
 SideloadModel fakeSideloadModel({FakeReminderHost? reminders, DateTime Function()? now}) {
   final clock = now ?? DateTime.now;
   return SideloadModel(
