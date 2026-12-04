@@ -1332,6 +1332,35 @@ void main() {
       ended('rate');
     });
 
+    test('a second pick that still wants the step: the hold, queue and timer kept, the hand-over puts it', () async {
+      final controller = await held();
+      final timer = holdTimer();
+      await controller.setRate(2.5);
+      await settle();
+      expect(player.calls, isEmpty, reason: 'no 2.0 on the 4K playing');
+      expect(controller.playerRate, 1.0);
+      expect(controller.rate, 2.5);
+      expect(player.queued!.at, 43.1);
+      expect(holdTimer(), same(timer));
+      expect(lines('rate hold ended'), isEmpty);
+
+      handOver(43.1);
+      expect(player.calls, ['rate 2.5']);
+      expect(controller.playerRate, 2.5);
+      expect(controller.playing!.quality, 116);
+      ended('handOver');
+    });
+
+    test('a second pick at 2.0X no longer wants the step: the queue cancelled, 2.0 put once', () async {
+      final controller = await held();
+      await controller.setRate(2.0);
+      await settle();
+      expect(player.calls, ['cancelQueue', 'rate 2.0']);
+      expect(controller.playerRate, 2.0);
+      expect(holdTimer(), isNull);
+      ended('rate');
+    });
+
     test('paused while held: the step\'s held load at 3.0, never 2.0 in place', () async {
       final controller = await held();
       at(42.5);

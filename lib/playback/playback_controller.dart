@@ -869,8 +869,11 @@ class PlaybackController extends ChangeNotifier {
     final old = _wantedRate;
     final picked = rate != old;
     _wantedRate = rate;
-    // This setRate puts the new rate itself, or holds it again below.
-    if (picked) _endRateHold('rate', apply: false);
+    // This setRate puts the new rate itself, or holds it again below. A pick that still wants the held step keeps its
+    // hold, since that armed step isn't held again and 2× would go on the stream the hold keeps it off; the hand-over
+    // puts the newest pick's rate.
+    final keptHold = picked && _holdsFor(_rateHold);
+    if (picked && !keptHold) _endRateHold('rate', apply: false);
     _loadedWanting = false;
     if (picked) _picked(rate, from: old);
     _notify();
@@ -879,7 +882,7 @@ class PlaybackController extends ChangeNotifier {
     final queuedBefore = _queued;
     final stepBefore = _step;
     final fastBefore = _fast;
-    String? armed;
+    String? armed = keptHold ? 'hold' : null;
     if (_step case final step? when !step.armed) {
       // Set before the arm queues the step, whose second is planned at the rate the playhead then moves at.
       if (_tuning.hold && step.ready && step.way == _CapWay.up && _speedUp == null && _putRate != playerRate) {
@@ -1030,6 +1033,17 @@ class PlaybackController extends ChangeNotifier {
         {'why': 'ready', 'at': _s(queued.at), 'dueMs': (wait * 1000).round()},
       ),
     );
+  }
+
+  /// [hold]'s queue is still the step's queued switch, and the rate still wants that step.
+  bool _holdsFor(_RateHold? hold) {
+    final queued = hold?.queued;
+    final step = _step;
+    return queued != null &&
+        step != null &&
+        identical(_queued, queued) &&
+        identical(queued.step, step) &&
+        step.way == _capWay;
   }
 
   /// The hold ends ([why]); without its hand-over the pick's rate goes on the item playing in place, as it would have
