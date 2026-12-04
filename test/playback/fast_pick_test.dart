@@ -343,6 +343,52 @@ void main() {
       expect(lines('rate reached').single['rate'], 3.0);
     });
 
+    test('4K60 with the panel\'s step ready: 1.0 held, picked at once, reached at the hand-over with no 2.0 between, '
+        'as the phone\'s 1.3 s frozen 4K at 2.0 asked', () async {
+      http.routes[Canned.playUrlPath] = (200, playUrlOf([120, 116, 80]));
+      final controller = await playingAt();
+      controller.readyFast();
+      await settle();
+      final pickedAt = time.clock.nowMs();
+      await controller.setRate(3.0);
+      expect(lines('rate picked'), [
+        {'rate': 3.0, 'from': 1.0},
+      ]);
+      expect(player.calls, [queueFile('tok2', 43.1)]);
+      expect(player.queued!.rate, 3.0);
+      at(42.6);
+      expect(lines('rate reached'), isEmpty);
+
+      time.advance(300);
+      handOver(43.1);
+      at(43.4, rate: 3);
+      expect(player.calls, [queueFile('tok2', 43.1), 'rate 3.0']);
+      expect(lines('rate reached'), [
+        {'rate': 3.0, 'ms': (time.clock.nowMs() - pickedAt).round()},
+      ]);
+    });
+
+    test(
+      '4K60 with the step\'s file index still being made: 2.0 in place at once, reached after the hand-over',
+      () async {
+        http.routes[Canned.playUrlPath] = (200, playUrlOf([120, 116, 80]));
+        final controller = await playingAt();
+        final gate = engine.fastGate = Completer<void>();
+        controller.readyFast();
+        await settle();
+        await controller.setRate(3.0);
+        expect(player.calls, ['rate 2.0']);
+        expect(lines('rate picked'), hasLength(1));
+        at(43, rate: 2);
+        gate.complete();
+        await settle();
+        expect(lines('rate reached'), isEmpty);
+        handOver(player.queued!.at);
+        at(45.5, rate: 3);
+        expect(lines('rate reached').single['rate'], 3.0);
+      },
+    );
+
     test('a newer pick takes over the wait', () async {
       final controller = await playingAt();
       await controller.setRate(3.0);
