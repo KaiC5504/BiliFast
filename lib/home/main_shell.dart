@@ -25,7 +25,8 @@ import 'home_tab_bar.dart';
 /// The bottom bar's places: 首页, 关注, 消息 and 我的 kept alive side by side, the bar under them (01, 02, 127). A bar dressed
 /// by the equipped 装扮 lies over the pages' bottom instead, so they show behind its picture (109, 110), and so does
 /// the phone's glass bar (界面设置's 液态玻璃底栏), which takes no 装扮 and on iOS is the system's own tab bar. 关注's
-/// face sheet lies over everything, the bar included (139), and a sideloaded install's launch alert over that.
+/// face sheet lies over everything, the bar included (139), and a sideloaded install's alerts over that (the
+/// reminder question at launch, a release's change list when its banner is tapped).
 /// 消息's counts start with the shell; their total
 /// is the bar's badge (211), and a tapped 私信 notification shows 消息. 关注's count (238) starts with it too, and isn't
 /// drawn while 关注 shows. The iPad has no 消息 and no count on 动态.
