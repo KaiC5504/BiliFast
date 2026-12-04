@@ -125,6 +125,7 @@ final _release = ReleaseInfo(
   version: '1.3.0',
   build: 9,
   page: Uri.parse('https://github.com/KaiC5504/BiliFast/releases/tag/v1.3.0-9'),
+  notes: const ['点一下进度条就能跳转', '修复误触'],
 );
 
 /// A sideloaded install signed until 10 November, 3 days left, its launch check answered, nothing due.
@@ -594,13 +595,37 @@ void main() {
       await show(tester, sideload);
       await settle(tester);
       expect(find.text('有新版本 1.3.0 (9)'), findsOneWidget);
-      expect(find.text('在 SideStore、AltStore 或 Feather 里更新，或者下载新的 IPA 覆盖安装。'), findsOneWidget);
+      expect(find.text('点一下进度条就能跳转'), findsOneWidget);
+      expect(find.text('修复误触'), findsOneWidget);
+      expect(find.text('•'), findsNWidgets(2));
+      expect(find.textContaining('覆盖安装'), findsNothing);
       expect(_confirmButton('稍后'), findsOneWidget);
       await tester.tap(_confirmButton('下载'));
       await tester.pumpAndSettle();
       expect(sideload.calls, ['releaseAnnounced']);
       expect(links.opened, [_release.page]);
       expect(alert, findsNothing);
+    });
+
+    testWidgets('release without notes: the title and the two buttons, no message', (tester) async {
+      final bare = ReleaseInfo(version: _release.version, build: _release.build, page: _release.page);
+      final sideload = _signed(release: bare, announceRelease: true);
+      await show(tester, sideload);
+      await settle(tester);
+      expect(find.text('有新版本 1.3.0 (9)'), findsOneWidget);
+      final texts = find.descendant(of: alert, matching: find.byType(Text));
+      expect([for (final text in tester.widgetList<Text>(texts)) text.data], ['有新版本 1.3.0 (9)', '稍后', '下载']);
+      // Alone, the title sits in the middle of the space above the rule.
+      final title = tester.getRect(find.text('有新版本 1.3.0 (9)'));
+      expect(title.top - tester.getRect(alert).top, closeTo(SettingsTheme.confirmTitleTop, 0.01));
+      expect(
+        tester.getRect(_confirmButton('稍后')).top - title.bottom,
+        closeTo(SettingsTheme.confirmTitleTop + SettingsTheme.confirmRule, 0.01),
+      );
+      await tester.tap(_confirmButton('下载'));
+      await tester.pumpAndSettle();
+      expect(sideload.calls, ['releaseAnnounced']);
+      expect(links.opened, [_release.page]);
     });
 
     testWidgets('release: 稍后 only marks it announced', (tester) async {

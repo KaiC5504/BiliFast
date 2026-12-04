@@ -41,7 +41,8 @@ class _Alert {
   const _Alert(
     this.prompt, {
     required this.title,
-    required this.message,
+    this.message,
+    this.lines = const [],
     required this.action,
     required this.cancel,
     this.link,
@@ -49,7 +50,8 @@ class _Alert {
 
   final SideloadPrompt prompt;
   final String title;
-  final String message;
+  final String? message;
+  final List<String> lines;
   final String? action;
   final String cancel;
 
@@ -188,7 +190,7 @@ class _SideloadPromptsState extends State<SideloadPrompts> with RouteAware, Sing
         return _Alert(
           prompt,
           title: '有新版本 ${releaseLabel(newer)}',
-          message: '在 SideStore、AltStore 或 Feather 里更新，或者下载新的 IPA 覆盖安装。',
+          lines: newer.notes,
           action: '下载',
           cancel: '稍后',
           link: newer.page,
@@ -247,6 +249,7 @@ class _SideloadPromptsState extends State<SideloadPrompts> with RouteAware, Sing
               key: ValueKey('sideload-prompt-${shown.prompt.name}'),
               title: shown.title,
               message: shown.message,
+              lines: shown.lines,
               action: shown.action,
               onConfirm: shown.action == null ? null : () => _answer(shown, true),
               cancel: shown.cancel,
