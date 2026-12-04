@@ -4,10 +4,12 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:bili_core/api.dart';
 import 'package:bili_core/devlog.dart';
 import 'package:bili_core/engine.dart';
 import 'package:bili_core/local_http.dart';
 import 'package:bili_core/shared.dart';
+import 'package:bili_core/src/engine/local_source.dart';
 import 'package:test/test.dart';
 
 List<int> staticContent(int size, int start, int end) => [for (var i = start; i <= end; i++) (i * 13) & 0xFF];
@@ -401,6 +403,56 @@ void main() {
       expect(await logged(null), const LogString('shorter(expected: 100, received: 30)'));
     });
 
+    test("a 离线缓存 file's read error is logged with its file name and reason; a look-alike with a URL is not", () async {
+      final router = PlaybackRouter();
+      final server = await LocalServer.start(router);
+      addTearDown(server.close);
+      final log = MemorySink();
+      Logger.shared.add(log);
+      addTearDown(() => Logger.shared.remove(log));
+      final folder = await Directory.systemTemp.createTemp('local_server_test');
+      addTearDown(() => folder.delete(recursive: true));
+
+      Future<String> logged(Stream<List<int>> Function() body) async {
+        final media = MediaResource(totalSize: 1000, prefix: Uint8List(0), read: (_) => body());
+        final token = router.register(PlaybackAssets(playlists: {}, media: {'v.mp4': media}));
+        await exchange(server.port, latin1.encode('GET /$token/v.mp4 HTTP/1.1\r\nRange: bytes=200-299\r\n\r\n'));
+        return (log.events.lastWhere((event) => event.msg == 'body failed').f['error']! as LogString).value;
+      }
+
+      DashStream stream(int id) => DashStream(
+        id: id,
+        baseURL: '',
+        backupURLs: const [],
+        bandwidth: 1,
+        mimeType: 'video/mp4',
+        codecs: 'avc1.640032',
+        codecid: 7,
+        width: 1920,
+        height: 1080,
+        frameRate: '30',
+        initialization: ByteRange(0, 31),
+        indexRange: ByteRange(32, 63),
+      );
+      final request = LocalPlaybackRequest(
+        video: stream(80),
+        audio: stream(30280),
+        videoPath: '${folder.path}${Platform.pathSeparator}gone.m4s',
+        audioPath: '${folder.path}${Platform.pathSeparator}gone-too.m4s',
+      );
+      final local = await logged(() => LocalSource.read(request, TrackKind.video, ByteRange(200, 299)));
+      expect(local, startsWith('LocalReadError(gone.m4s: '));
+      expect(local, isNot(contains(folder.path)));
+      expect(local, isNot(contains('local_server_test')));
+
+      expect(
+        await logged(() => Stream.error(_LookAlike('LocalReadError(https://upos.invalid/v.m4s?upsig=secret)'))),
+        '_LookAlike',
+      );
+      const plain = 'LocalReadError(v.m4s: refused)';
+      expect(await logged(() => Stream.error(const _LookAlike(plain))), plain);
+    });
+
     test('a client that stops reading pauses the media read', () async {
       final router = PlaybackRouter();
       final server = await LocalServer.start(router);
@@ -442,4 +494,14 @@ void main() {
       expect(received, greaterThan(total));
     });
   });
+}
+
+/// A foreign error whose text is shaped as LocalSource's.
+final class _LookAlike implements Exception {
+  const _LookAlike(this.text);
+
+  final String text;
+
+  @override
+  String toString() => text;
 }
