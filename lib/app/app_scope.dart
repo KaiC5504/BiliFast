@@ -1,4 +1,5 @@
 import 'appearance.dart';
+import 'interface_prefs.dart';
 import 'dart:async';
 
 import 'package:bili_core/api.dart' show BiliClientVideo;
@@ -222,6 +223,7 @@ class AppServices {
     this._liveApi,
     MessagePrefs? messagePrefs,
     AppearanceModel? appearance,
+    InterfacePrefs? interfacePrefs,
     FollowBaselines? followBaselines,
     MeProfileStore? meProfile,
     this._skinApi,
@@ -266,6 +268,7 @@ class AppServices {
        meProfile = meProfile ?? MeProfileStore.memory(),
        messagePrefs = messagePrefs ?? MessagePrefs.memory(),
        appearance = appearance ?? AppearanceModel.memory(),
+       interfacePrefs = interfacePrefs ?? InterfacePrefs.memory(),
        followBaselines = followBaselines ?? FollowBaselines.memory(),
        danmakuSettings = danmakuSettings ?? DanmakuSettingsStore.memory() {
     this.blockRules =
@@ -391,6 +394,9 @@ class AppServices {
 
   /// 深色模式: light or dark, and whether it follows iOS.
   final AppearanceModel appearance;
+
+  /// 界面设置 (`interface_prefs.json`).
+  final InterfacePrefs interfacePrefs;
 
   FollowBadge? _madeFollowBadge;
 
