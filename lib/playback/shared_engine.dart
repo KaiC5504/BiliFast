@@ -23,6 +23,11 @@ final class SharedEngine {
   bool _lost = false;
   bool _disposed = false;
 
+  /// The lease whose [EngineLease.warmFast] is the engine's latest, and that call: a newer one replaces it on the
+  /// engine, so only its lease may cancel it.
+  ({EngineLease lease, int call})? _warming;
+  int _warmCalls = 0;
+
   /// The engine running now; null before the first start finished and once it is gone.
   PlaybackEngine? get running => _engine;
 
@@ -226,12 +231,21 @@ final class EngineLease implements PlaybackEngine {
   @override
   Future<void> warmFast(PlaybackRequest request) async {
     if (_released) throw const RipperError(RipperErrorKind.closed);
-    await engine.warmFast(request);
+    final call = ++_shared._warmCalls;
+    _shared._warming = (lease: this, call: call);
+    try {
+      await engine.warmFast(request);
+    } finally {
+      if (_shared._warming?.call == call) _shared._warming = null;
+    }
   }
 
+  /// Only this lease's own warm, still the engine's latest: another page's that replaced it is left running.
   @override
   void cancelWarmFast() {
-    if (!_released) engine.cancelWarmFast();
+    if (_released || !identical(_shared._warming?.lease, this)) return;
+    _shared._warming = null;
+    engine.cancelWarmFast();
   }
 
   @override
@@ -317,6 +331,7 @@ final class EngineLease implements PlaybackEngine {
   @override
   Future<void> dispose() async {
     if (_released) return;
+    cancelWarmFast();
     _released = true;
     final tokens = List.of(_tokens);
     _tokens.clear();
