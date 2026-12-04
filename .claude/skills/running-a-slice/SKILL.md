@@ -107,27 +107,24 @@ Analyze and tests green. Every brief names this commit.
 
 ## 3. Build round
 
-All builders in ONE message: `isolation: "worktree"`, background, one agent per independent piece (as many as there
-are pieces), on `model: "opus"` when the brief says exactly what to build. Each brief contains, in order:
+All builders in ONE message: `subagent_type: "slice-builder"` (`.claude/agents/slice-builder.md`), `isolation:
+"worktree"`, background, one agent per independent piece (as many as there are pieces). The type runs on Opus, gets
+only the tools a builder uses, and already carries what every builder needs: the start steps (the ff-only merge onto
+the contracts commit, then `pub get`), the standing rules, the code map (`tool/codemap.dart`), formatting, the test
+command (its own tests only, failures only: several agents running the whole suite at once swamp the PC, the lead
+runs it once per merge) and the report's shape. Don't repeat any of that in a brief, and don't tell an agent to read
+CLAUDE.md: it is in every agent's context from the start, and a second copy is paid for on every call. A brief holds
+only what is this piece's own, in order:
 
-1. First command: `git log --oneline -1`; if it isn't the contracts commit, `git merge --ff-only <id>`. Worktrees
-   start on an old commit. Then `fvm flutter pub get --offline`: a worktree has no `.dart_tool`, and without it
-   analyze and tests resolve `package:bilifast` to the main checkout's `lib/` and pass against the wrong code.
-2. Read CLAUDE.md. Rules: public repo, no secrets in code or logs, tests never touch the network, theme tokens only,
-   PiliPlus read only, Flutter through `fvm`.
-3. The job, with its Swift and PiliPlus references (PiliPlus for APIs, behaviour and assets only, never layout), and
+1. The contracts commit's id.
+2. The job, with its Swift and PiliPlus references (PiliPlus for APIs, behaviour and assets only, never layout), and
    for UI the reference screenshots it must match (by file name), measured in pt (px/3). Name the official art
    already extracted for it; an agent that needs more art uses `tools/apk_asset.py` before drawing its own.
-4. **Your files:** the full list; edit nothing else, and report needs outside it. For a shared file such as
-   `theme.dart`, name the exact spot to insert.
-5. Format what it wrote with `fvm dart format` on its own files (120 columns, set in `analysis_options.yaml`); the
-   gate fails on unformatted code.
-6. **Done:** committed on the branch with a `<type>: <what changes>` subject, analyze clean, a test per behaviour,
-   and its own tests green: only the test files it wrote or that cover its files, through
-   `python scripts/low.py fvm flutter test --concurrency=4 <paths>`, never the whole suite (several agents running
-   it at once swamp the PC; the lead runs it once per merge). `swiftc -parse` for Swift.
-7. **Report** under 600 words: branch, commits, the change per item, tests, what's not done, needs outside its files,
-   every Swift change listed exactly.
+3. **Your files:** the full list. For a shared file such as `theme.dart`, name the exact spot to insert.
+4. What this piece needs beyond the type's rules: a rule of its area, a trap you know of.
+
+A session started before a type file existed doesn't know the type: use a general agent on `model: "opus"` and put
+the type file's text at the top of the brief.
 
 ## 4. Merge
 
@@ -137,9 +134,10 @@ the agent branch's name into public history); don't wait for all of them. Apply 
 
 ## 5. Check round
 
-All in ONE message, background, read only. Each prompt gives the diff range and the area, and asks for verified
-findings only (file:line, severity, scenario, fix) under a word cap. Leave out a checker with nothing to check in this
-slice.
+All in ONE message, background, as `subagent_type: "slice-checker"` (`.claude/agents/slice-checker.md`: it reports
+verified findings only, in `AGENTS.md`'s review format, and leaves the tree as it found it). Each prompt gives the
+diff range, the area, what to look for and a word cap. Leave out a checker with nothing to check in this slice, but
+never thin the round to save usage: the checks are where the quality comes from.
 
 - Code review: the player and lifecycle side.
 - Code review: UI against the Swift app and KaiC's taste.
@@ -159,18 +157,16 @@ slice.
   screenshot. Use it on every slice: it compiles the real Swift (the PC only parses it) and catches what Windows and
   the stand-in fonts can't. It can't be touched, so anything behind a tap waits for the phone. A Mac that runs no
   simulator refuses it (the global mac-mini skill's "Now"): skip it and say so; the phone build compiles the Swift.
-- Windows run, as a general agent bound by the ghosthand rules:
-  - load the ghosthand skill first; no other screen tool; never `keys` with allow_focus;
-  - always `--mute`; at most 3 live video opens; nothing on the clipboard (use `--play=` for links);
-  - screenshots to the scratchpad; measure idle CPU;
-  - every button and control the slice added or touched is operated and its effect confirmed from a fresh
-    screenshot or read, reported as a table (control | worked | evidence). Nothing ships untested (KaiC): a control
-    that fails is a finding, and one ghosthand can't reach is listed with why.
+- Windows run, as `subagent_type: "windows-runner"` (`.claude/agents/windows-runner.md`: the ghosthand rules, always
+  `--mute --background`, at most 3 live video opens, nothing on the clipboard, idle CPU measured). Its brief lists
+  every button and control the slice added or touched and the folder for screenshots; each is operated and its effect
+  confirmed from a fresh screenshot or read, reported as a table (control | worked | evidence). Nothing ships
+  untested (KaiC): a control that fails is a finding, and one ghosthand can't reach is listed with why.
 
 ## 6. Fix round
 
-Group the findings by file. Run one fix agent per group in worktrees, with the same brief (and a contracts commit if
-fixers share anything). Merge each as it lands. Run the look-alike check again on every screen that failed; repeat
+Group the findings by file. Run one fix agent per group in worktrees, as `slice-builder` with a brief of the same
+shape (and a contracts commit if fixers share anything). Merge each as it lands. Run the look-alike check again on every screen that failed; repeat
 until each passes, or report the screens still failing and why.
 
 Then, in parallel, run:
@@ -220,6 +216,8 @@ Fix small findings directly.
 7. Start `uv run tools/logserver.py` in the background unless it's already running (`NonUniqueNameException` means it
    is).
 8. Report: the build number, what changed, how it works, the numbered phone steps from the plan, and what to watch.
+9. Where a usage report is at hand, run it over the slice's span and read its costliest agents and largest reads:
+   an agent that read whole files it could have outlined, or a brief that sent it looking, is fixed in the next plan.
 
 ## Common mistakes
 
@@ -236,4 +234,7 @@ Fix small findings directly.
 | Pushing `claude/…` or a generated branch name | `<type>/<what-it-is>`, renamed before the first push (step 1) |
 | Running the whole plan for a two-file fix | "Smaller than a slice": one builder, every check kept |
 | Builders each running the whole test suite | Their own test files at `--concurrency=4`; the lead runs the suite once per merge |
+| A brief that repeats the agent type's rules, or says "read CLAUDE.md" | The type carries them and CLAUDE.md is already loaded; a brief holds the piece's own facts |
+| Reading a whole file to find one method, grepping for callers | `tool/codemap.dart outline`, then the lines needed; `uses` for callers; `impact` for the tests |
+| Running a clear, specified job in the lead session | An Opus agent with an exact brief; the lead keeps the judgement |
 | Waiting on GitHub's check to find what the gate would | Gate locally first; the check is for what only Linux shows |
