@@ -6,6 +6,7 @@ import 'package:flutter/physics.dart';
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter/widgets.dart';
 
+import '../../shared/sheet_pull.dart';
 import '../../shared/theme.dart';
 import '../../shared/toast.dart';
 import 'play_queue.dart';
@@ -320,8 +321,6 @@ class _QueueSheet extends StatefulWidget {
 
 class _QueueSheetState extends State<_QueueSheet> {
   final _scroll = ScrollController();
-  final _pull = _ListPull();
-  late ScrollBehavior _lists;
 
   bool get _folder => widget.queue.kind == QueueKind.folder;
 
@@ -340,16 +339,6 @@ class _QueueSheetState extends State<_QueueSheet> {
       _revealPlaying();
       _nearEnd();
     });
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final behavior = ScrollConfiguration.of(context);
-    _lists = behavior.copyWith(
-      physics: _SheetListPhysics(pull: _pull, parent: behavior.getScrollPhysics(context)),
-      overscroll: false,
-    );
   }
 
   @override
@@ -450,34 +439,18 @@ class _QueueSheetState extends State<_QueueSheet> {
     unawaited(queue.loadMore());
   }
 
-  /// A list's drag: pulled down from its top, the sheet follows, and the list holds still until the sheet is back up.
+  /// A list's drag, for paging; its pull at the top is the sheet's ([SheetPull]).
   bool _scrolled(ScrollNotification notification) {
     if (notification.depth != 0 || notification.metrics.axis != Axis.vertical) return false;
-    final drag = widget.drag;
     switch (notification) {
       case ScrollStartNotification(dragDetails: _?):
         _scrolling = true;
         _userScrolled = true;
         _askedThisGesture = false;
-      // Pushed on past the end, a list that can't scroll further still asks.
-      case OverscrollNotification(:final overscroll, dragDetails: _?) when overscroll > 0 && !_pull.holding:
+      // Pushed on past the end, a list that can't scroll further still asks; pushing the pulled sheet back up doesn't.
+      case OverscrollNotification(:final overscroll, dragDetails: _?) when overscroll > 0 && widget.drag.up:
         _nearEnd(scrolled: _scrolling);
-      case OverscrollNotification(:final overscroll, dragDetails: _?):
-        if (!_pull.holding) {
-          if (overscroll >= 0) break;
-          if (!_pull.pulled) {
-            _pull.pulled = true;
-            drag.start();
-          }
-          _pull.holding = true;
-        }
-        drag.update(-overscroll);
-        if (drag.up) _pull.holding = false;
-      case ScrollEndNotification(:final dragDetails):
-        if (_pull.pulled) drag.end(dragDetails?.primaryVelocity ?? 0);
-        _pull
-          ..pulled = false
-          ..holding = false;
+      case ScrollEndNotification():
         _scrolling = false;
       case ScrollUpdateNotification():
         _nearEnd(scrolled: _scrolling);
@@ -523,8 +496,10 @@ class _QueueSheetState extends State<_QueueSheet> {
                     context: context,
                     removeTop: true,
                     removeBottom: true,
-                    child: ScrollConfiguration(
-                      behavior: _lists,
+                    child: SheetPull(
+                      onStart: drag.start,
+                      onUpdate: drag.update,
+                      onEnd: drag.end,
                       child: NotificationListener<ScrollNotification>(
                         onNotification: _scrolled,
                         child: CustomScrollView(
@@ -841,44 +816,4 @@ class _OrderControl extends StatelessWidget {
       ),
     ),
   );
-}
-
-/// Where a list's drag stands with the sheet.
-class _ListPull {
-  /// The drag has moved the sheet: its end lets the sheet go.
-  bool pulled = false;
-
-  /// The sheet is below the top, so the list holds still and every move is the sheet's.
-  bool holding = false;
-}
-
-/// The list's physics, as 竖屏's sheet's: it never bounces at its top, so a pull there reaches the sheet as
-/// overscroll; it holds still while the sheet follows the finger, and doesn't fling after a drag that moved the
-/// sheet. Always scrollable, so a short list still hands its pulls over. The rest is the platform's.
-class _SheetListPhysics extends ScrollPhysics {
-  const _SheetListPhysics({required this.pull, super.parent});
-
-  final _ListPull pull;
-
-  @override
-  _SheetListPhysics applyTo(ScrollPhysics? ancestor) => _SheetListPhysics(pull: pull, parent: buildParent(ancestor));
-
-  @override
-  bool shouldAcceptUserOffset(ScrollMetrics position) => true;
-
-  @override
-  double applyBoundaryConditions(ScrollMetrics position, double value) {
-    if (pull.holding) return value - position.pixels;
-    if (value < position.pixels && position.pixels <= position.minScrollExtent) return value - position.pixels;
-    if (value < position.minScrollExtent && position.minScrollExtent < position.pixels) {
-      return value - position.minScrollExtent;
-    }
-    return super.applyBoundaryConditions(position, value);
-  }
-
-  @override
-  Simulation? createBallisticSimulation(ScrollMetrics position, double velocity) {
-    if (pull.pulled) return null;
-    return super.createBallisticSimulation(position, velocity);
-  }
 }

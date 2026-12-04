@@ -289,6 +289,21 @@ void main() {
     );
   });
 
+  testWidgets('a drag begun down the list stops at its top and folds nothing, however fast', (tester) async {
+    final controller = await show(tester, folder(count: 12));
+    final list = find.byKey(const ValueKey('queue-sheet-list'));
+    final scrolled = tester
+        .state<ScrollableState>(find.descendant(of: list, matching: find.byType(Scrollable)))
+        .position;
+    scrolled.jumpTo(150);
+    await tester.pump();
+    await tester.timedDrag(list, const Offset(0, 450), const Duration(milliseconds: 150));
+    await tester.pumpAndSettle();
+    expect(scrolled.pixels, 0);
+    expect(controller.isOpen, isTrue);
+    expect(sheetTop(tester), _top);
+  });
+
   testWidgets('the order control turns 正序, 倒序, 随机 and back', (tester) async {
     final queue = folder(count: 3);
     await show(tester, queue);

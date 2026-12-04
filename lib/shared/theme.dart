@@ -880,6 +880,18 @@ abstract final class BiliMetrics {
   static const danmakuLaneHeight = 1.44;
 }
 
+/// A sheet pulled down by its grabber, or by its list from the list's top (`sheetPullCloses`): let go moving down
+/// faster than [flingClose] points a second, or more than [closeShare] of its height down, it closes; else it springs
+/// back. The official ⋮ sheet (difference 38) sprang back from flicks of 500-700 pt/s and closed after one of about
+/// 800, so the app's old 700 holds; the half is KaiC's.
+abstract final class SheetPullTheme {
+  static const flingClose = 700.0;
+  static const closeShare = 0.5;
+
+  /// How long a sheet let go short of closing takes to spring back, where it has no spring of its own.
+  static const springBack = Duration(milliseconds: 200);
+}
+
 /// The tab row under the player (简介 / 评论 N, the 弹 toggle and 点我发弹幕) and the 简介 page's spacing (03, 18).
 abstract final class PageTheme {
   /// 40 pt from the player's bottom to the hairline's, which the underline covers.
@@ -4390,11 +4402,8 @@ abstract final class UploaderSheetTheme {
   static const rise = Duration(milliseconds: 300);
   static const fall = Duration(milliseconds: 220);
 
-  /// Let go dragged down past this share of its height, or flung faster than [flingClose] points a second, the sheet
-  /// closes; short of both it springs back over [dragBack].
-  static const dragClose = 0.25;
-  static const flingClose = 700.0;
-  static const dragBack = Duration(milliseconds: 200);
+  /// Let go short of closing (`sheetPullCloses`), the sheet springs back over [dragBack].
+  static const dragBack = SheetPullTheme.springBack;
 
   /// An edge swipe closes it as one closes 评论详情.
   static const edgeCloseShare = CommentOverlayTheme.threadCloseShare;
