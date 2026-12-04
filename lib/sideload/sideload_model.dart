@@ -80,12 +80,12 @@ class SideloadModel extends ChangeNotifier {
        _logger = logger ?? Logger.shared;
 
   static const reminderTitle = 'BiliFast 签名明天到期';
-  static const reminderBody = '记得在 SideStore 或电脑上重新签名，过期后会打不开。已经续签过可以忽略。';
+  static const reminderBody = '记得重新签名，已续签可忽略。';
 
   static const reminderLead = Duration(hours: 24);
 
   /// From this many days left, the launch alert warns and 签名到期 turns red.
-  static const warnDays = 2;
+  static const warnDays = 1;
 
   final SignatureSource _source;
   final ReleaseFeed _feed;
@@ -280,15 +280,16 @@ class SideloadModel extends ChangeNotifier {
   void _hostFailed(String call, Object error) =>
       _logger.warn(LogCategory.app, 'sideload reminder failed', {'call': call, 'error': '${error.runtimeType}'});
 
-  /// [warnDays] or less left, and not warned yet today.
+  /// [warnDays] or less left, and this signature not warned about yet: one alert per signing, since a re-sign
+  /// moves the expiry.
   bool get shouldWarnExpiry {
     final days = daysLeft;
-    return days != null && days <= warnDays && _store.warnedOn != _today();
+    return days != null && days <= warnDays && _store.warnedFor != _signing();
   }
 
   void expiryWarned() {
     if (!sideloaded) return;
-    _store.warnedOn = _today();
+    _store.warnedFor = _signing();
     _changed();
   }
 
@@ -331,11 +332,7 @@ class SideloadModel extends ChangeNotifier {
 
   static String _key(ReleaseInfo release) => '${release.version}-${release.build}';
 
-  String _today() {
-    final day = _now().toLocal();
-    String two(int value) => value.toString().padLeft(2, '0');
-    return '${day.year}-${two(day.month)}-${two(day.day)}';
-  }
+  String? _signing() => _signature?.expires.toUtc().toIso8601String();
 
   void _changed() {
     if (!_disposed) notifyListeners();

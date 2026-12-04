@@ -187,8 +187,8 @@ class _SideloadPromptsState extends State<SideloadPrompts> with RouteAware, Sing
         final sideStore = await tryLink(sideStoreOpen, widget.canOpenLink);
         return _Alert(
           prompt,
-          title: '签名快过期了',
-          message: '${days == 0 ? '今天到期' : '还剩 $days 天'}，过期后 BiliFast 会打不开，记得在 SideStore 或电脑上重新签名。',
+          title: days == 0 ? '签名今天到期' : '签名明天到期',
+          message: '记得重新签名。',
           action: sideStore ? '打开 SideStore' : null,
           cancel: '知道了',
           link: sideStore ? sideStoreOpen : null,

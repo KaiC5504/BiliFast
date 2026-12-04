@@ -314,7 +314,7 @@ void main() {
       expect(_row('settings-version'), findsOneWidget);
     });
 
-    testWidgets('签名到期 shows the date and the days left, red from 2 days, 今天到期 on the day', (tester) async {
+    testWidgets('签名到期 shows the date and the days left, red from 1 day, 今天到期 on the day', (tester) async {
       final sideload = _signed();
       await show(tester, sideload);
       Text value(String text) => tester.widget<Text>(_in('settings-signature', text));
@@ -323,7 +323,12 @@ void main() {
       sideload.days = 2;
       sideload.changed();
       await tester.pumpAndSettle();
-      expect(value('11月10日 · 还剩 2 天').style!.color, BiliColors.failure);
+      expect(value('11月10日 · 还剩 2 天').style!.color, SettingsTheme.value);
+
+      sideload.days = 1;
+      sideload.changed();
+      await tester.pumpAndSettle();
+      expect(value('11月10日 · 还剩 1 天').style!.color, BiliColors.failure);
 
       sideload.days = 0;
       sideload.changed();
@@ -561,8 +566,8 @@ void main() {
       await show(tester, sideload);
       await settle(tester);
       expect(find.byKey(const ValueKey('sideload-prompt-expiry')), findsOneWidget);
-      expect(find.text('签名快过期了'), findsOneWidget);
-      expect(find.text('还剩 1 天，过期后 BiliFast 会打不开，记得在 SideStore 或电脑上重新签名。'), findsOneWidget);
+      expect(find.text('签名明天到期'), findsOneWidget);
+      expect(find.text('记得重新签名。'), findsOneWidget);
       expect(_confirmButton('知道了'), findsOneWidget);
       await tester.tap(_confirmButton('打开 SideStore'));
       await tester.pumpAndSettle();
@@ -586,11 +591,12 @@ void main() {
       await tester.pumpAndSettle();
     });
 
-    testWidgets('expiry on the day: 今天到期, and 知道了 only marks it warned', (tester) async {
+    testWidgets('expiry on the day: 签名今天到期, and 知道了 only marks it warned', (tester) async {
       final sideload = _signed(days: 0, warnExpiry: true);
       await show(tester, sideload);
       await settle(tester);
-      expect(find.text('今天到期，过期后 BiliFast 会打不开，记得在 SideStore 或电脑上重新签名。'), findsOneWidget);
+      expect(find.text('签名今天到期'), findsOneWidget);
+      expect(find.text('记得重新签名。'), findsOneWidget);
       await tester.tap(_confirmButton('知道了'));
       await tester.pumpAndSettle();
       expect(sideload.calls, ['expiryWarned']);
@@ -704,7 +710,7 @@ void main() {
       final sideload = _signed(days: 1, warnExpiry: true, release: _release, announceRelease: true, askReminder: true);
       await show(tester, sideload);
       await settle(tester);
-      expect(find.text('签名快过期了'), findsOneWidget);
+      expect(find.text('签名明天到期'), findsOneWidget);
       await tester.tap(_confirmButton('知道了'));
       await tester.pumpAndSettle();
       sideload.changed();
@@ -768,7 +774,7 @@ void main() {
       final sideload = _signed(days: 1, warnExpiry: true, checking: true);
       await show(tester, sideload);
       await settle(tester);
-      expect(find.text('签名快过期了'), findsOneWidget);
+      expect(find.text('签名明天到期'), findsOneWidget);
     });
 
     testWidgets('settled with nothing due, a later change asks nothing', (tester) async {

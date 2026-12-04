@@ -359,7 +359,7 @@ void main() {
       final scheduled = host.schedules.single;
       expect(scheduled.at, sideload.signature!.expires.subtract(const Duration(hours: 24)));
       expect(scheduled.title, 'BiliFast 签名明天到期');
-      expect(scheduled.body, '记得在 SideStore 或电脑上重新签名，过期后会打不开。已经续签过可以忽略。');
+      expect(scheduled.body, '记得重新签名，已续签可忽略。');
 
       await sideload.answerReminder(true);
       expect(host.permissionAsks, 1, reason: 'never asked again');
@@ -530,22 +530,40 @@ void main() {
   });
 
   group('the expiry alert', () {
-    test('two days or less, once a calendar day', () async {
-      final far = model(left: const Duration(days: 3, hours: 1));
+    test('from the day before, once per signature', () async {
+      final far = model(left: const Duration(days: 2, hours: 1));
       await far.start();
+      expect(far.daysLeft, 2);
       expect(far.shouldWarnExpiry, isFalse);
 
-      final near = model(left: const Duration(days: 2, hours: 14));
+      final near = model(left: const Duration(days: 1, hours: 14));
       await near.start();
       expect(near.daysLeft, SideloadModel.warnDays);
       expect(near.shouldWarnExpiry, isTrue);
       near.expiryWarned();
       expect(near.shouldWarnExpiry, isFalse);
 
-      now = DateTime(2026, 11, 4, 23, 59);
-      expect(near.shouldWarnExpiry, isFalse);
       now = DateTime(2026, 11, 5, 0, 1);
-      expect(near.shouldWarnExpiry, isTrue);
+      expect(near.daysLeft, 0);
+      expect(near.shouldWarnExpiry, isFalse);
+    });
+
+    test('a signature first seen on its last day is warned about then', () async {
+      final last = model(left: const Duration(hours: 5));
+      await last.start();
+      expect(last.daysLeft, 0);
+      expect(last.shouldWarnExpiry, isTrue);
+    });
+
+    test('a re-sign is warned about again when its own day comes', () async {
+      final first = model(left: const Duration(days: 1, hours: 2));
+      await first.start();
+      first.expiryWarned();
+
+      now = DateTime(2026, 11, 11, 9);
+      final resigned = model(left: const Duration(days: 1, hours: 2));
+      await resigned.start();
+      expect(resigned.shouldWarnExpiry, isTrue);
     });
 
     test('an expired signature is still warned about', () async {
