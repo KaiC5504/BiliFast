@@ -171,7 +171,8 @@ final class _Request {
 ///
 /// A [warm] session loads a video the user may move to next while another plays: it keeps out of the app-wide
 /// connection count and the node memory, on [warmConcurrency] connections, never hurries, and primes without
-/// prefetching after, until [promote] makes it an ordinary playback.
+/// prefetching after, until [promote] makes it an ordinary playback. `warmConnections` sets how many for one that only
+/// reads heads of a few KB each ([PlaybackEngine.warmFast]), whose pace is set by how many run at once.
 final class RipperSession {
   factory RipperSession({
     required Map<TrackKind, TrackSource> sources,
@@ -184,11 +185,12 @@ final class RipperSession {
     Logger? logger,
     NodeMemory? memory,
     bool warm = false,
+    int warmConnections = warmConcurrency,
   }) {
     final follower = config.fixedConcurrency == null ? auto : null;
     final monotonic = clock ?? MonotonicClock.system;
     final pool = ConnectionPool(
-      warm ? warmConcurrency : config.fixedConcurrency ?? follower?.threads ?? RipperConfig.defaultConcurrency,
+      warm ? warmConnections : config.fixedConcurrency ?? follower?.threads ?? RipperConfig.defaultConcurrency,
       clock: monotonic,
     );
     final ctx = EngineContext(
@@ -254,10 +256,6 @@ final class RipperSession {
   /// The 3× index's few-KB head reads: behind the player's reads, but ahead of prefetch, whose multi-MB segments held
   /// a ten-minute index to 4-7 s on the phone (1.5 s before).
   static const _asidePriority = 30.0;
-
-  /// The 3× index made before the user asked for it ([PlaybackEngine.warmFast]): behind prefetch too, so the playback
-  /// on screen never waits on it. It goes once the look-ahead is full.
-  static const _lastPriority = 0.0;
 
   /// A warm session's connections: its headers and primes leave the rest of the transport's per-host connections to
   /// the playback on screen.
@@ -404,16 +402,11 @@ final class RipperSession {
     return headers;
   }
 
-  /// [range] of [track]'s file beside the player's reads, for `fast.mp4`'s index ([PlaybackEngine.prepareFast]): from
-  /// the segment holding it when that is cached or already downloading past it, else fetched in one request at a
-  /// time at prefetch's priority, so the playback's own reads go first. It counts no seek and moves no playhead,
-  /// prefetch or hint. [last] queues it behind prefetch too. [close] cancels it, as [cancel] does.
-  Future<({Uint8List bytes, bool fetched})> readAside(
-    TrackKind track,
-    ByteRange range, {
-    CancelToken? cancel,
-    bool last = false,
-  }) async {
+  /// [range] of [track]'s file beside the player's reads, for `fast.mp4`'s index ([PlaybackEngine.prepareFast] and
+  /// [PlaybackEngine.warmFast]): from the segment holding it when that is cached or already downloading past it, else
+  /// fetched in one request at a time, behind the playback's own reads and ahead of prefetch. It counts no seek and
+  /// moves no playhead, prefetch or hint. [close] cancels it, as [cancel] does.
+  Future<({Uint8List bytes, bool fetched})> readAside(TrackKind track, ByteRange range, {CancelToken? cancel}) async {
     if (_closed) throw const RipperError(RipperErrorKind.closed);
     final resolver = _resolvers[track];
     if (resolver == null) throw const RipperError(RipperErrorKind.noNodes);
@@ -424,7 +417,7 @@ final class RipperSession {
       final output = await _downloader.single(
         range,
         resolver,
-        priority: last ? _lastPriority : _asidePriority,
+        priority: _asidePriority,
         cancel: token,
         lane: _lane(track, player: false),
       );

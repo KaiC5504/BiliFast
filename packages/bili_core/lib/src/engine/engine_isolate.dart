@@ -521,6 +521,22 @@ Future<void> _engineMain(_Boot boot) async {
 
 typedef _FastInput = ({PlaybackMode mode, PreparedPlayback prepared, FlatReader reader, FlatWindow? window});
 
+/// A [PlaybackEngine.warmFast] running: the files it reads, by path and stream id, the playback it reads through
+/// (none on headers of its own), and why it was stopped, for the log.
+final class _FastWarm {
+  _FastWarm(this.cancel, this.streams, this.through);
+
+  final CancelToken cancel;
+  final Set<(String, int)> streams;
+  final String? through;
+  String? stoppedFor;
+
+  void stop(String reason) {
+    stoppedFor ??= reason;
+    cancel.cancel();
+  }
+}
+
 final class _EngineHost {
   _EngineHost(this._boot, this._sink);
 
@@ -552,8 +568,7 @@ final class _EngineHost {
   /// `fast.mp4`'s heads of the last few files, whichever playback read them.
   final _kept = FragmentCache();
 
-  /// The [PlaybackEngine.warmFast] running, and the files it reads, by path and stream id.
-  ({CancelToken cancel, Set<(String, int)> streams})? _warming;
+  _FastWarm? _warming;
 
   /// Direct mode's `fast.mp4` reads, which no session ends, and the playhead they keep within.
   final _directReads = <String, CancelToken>{};
@@ -651,7 +666,7 @@ final class _EngineHost {
       case _Promote(:final token, :final seconds):
         _promote(token, seconds);
       case _CancelWarmFast():
-        _warming?.cancel.cancel();
+        _warming?.stop('cancelled');
       case _SetNodeMode(:final mode):
         _nodeMode = mode;
         Logger.shared.info(LogCategory.engine, 'node mode', {
@@ -890,8 +905,8 @@ final class _EngineHost {
     if (_fast[token] case final address?) return address;
     final input = _fastInputs[token];
     if (input == null) return Future.error(const RipperError(RipperErrorKind.closed));
-    // Its heads wait behind prefetch: the build reads the rest itself, from what the warm kept.
-    if (_warming case final warming? when _readsAny(warming.streams, input.prepared)) warming.cancel.cancel();
+    // Both would fetch each head neither has kept yet: the build reads the rest itself, from what the warm kept.
+    if (_warming case final warming? when _readsAny(warming.streams, input.prepared)) warming.stop('prepare');
     final cancel = _fastBuilds[token] = CancelToken(_root);
     final address = _fast[token] = _buildFast(token, input, cancel);
     address.then<void>(
@@ -952,32 +967,39 @@ final class _EngineHost {
   static bool _readsAny(Set<(String, int)> streams, PreparedPlayback prepared) =>
       streams.contains(_streamOf(prepared.video.stream)) || streams.contains(_streamOf(prepared.audio.stream));
 
-  /// [PlaybackEngine.warmFast]: through a playback of the same files when there is one, its session's heads behind
-  /// even its prefetch; else from headers of its own, on a warm session (its few connections) or the 直连 transport,
-  /// let go once done.
+  /// [PlaybackEngine.warmFast]: through a playback of the same files when there is one, its heads read as the build
+  /// reads them, behind the playback's own reads and ahead of its prefetch; else from headers of its own, on a warm
+  /// session with a connection for each head read at once or the 直连 transport, let go once done.
   Future<void> _warmFast(PlaybackRequest request) async {
-    _warming?.cancel.cancel();
-    final cancel = CancelToken(_root);
+    _warming?.stop('replaced');
     final choice = request.choice;
     final streams = {_streamOf(choice.video), _streamOf(choice.audio)};
-    final warming = _warming = (cancel: cancel, streams: streams);
+    final playing = _fastInputs.entries
+        .where(
+          (entry) =>
+              entry.value.mode != PlaybackMode.local &&
+              streams.containsAll([
+                _streamOf(entry.value.prepared.video.stream),
+                _streamOf(entry.value.prepared.audio.stream),
+              ]),
+        )
+        .lastOrNull;
+    final warming = _warming = _FastWarm(CancelToken(_root), streams, playing?.key);
+    final cancel = warming.cancel;
+    final through = playing == null ? 'own' : 'playback';
     final started = MonotonicClock.system.nowMs();
     double ms() => (MonotonicClock.system.nowMs() - started).roundToDouble();
     var mode = request.mode == PlaybackMode.btr ? PlaybackMode.btr : PlaybackMode.direct;
     RipperSession? own;
     void Function()? unlink;
+    Map<TrackKind, KeptStream>? kept;
     try {
-      final playing = _fastInputs.values
-          .where(
-            (input) =>
-                input.mode != PlaybackMode.local &&
-                streams.containsAll([_streamOf(input.prepared.video.stream), _streamOf(input.prepared.audio.stream)]),
-          )
-          .lastOrNull;
       final _FastInput input;
       if (playing != null) {
-        input = playing;
+        input = playing.value;
       } else if (mode == PlaybackMode.btr) {
+        // A pool of its own, so its head reads never hold the player's back: a few KB each, beside the playback's
+        // segments on the transport they share.
         final session = own = RipperSession(
           sources: {
             TrackKind.video: (primary: choice.video.baseURL, backups: choice.video.backupURLs),
@@ -990,6 +1012,7 @@ final class _EngineHost {
           policy: _options.policy,
           memory: _memory,
           warm: true,
+          warmConnections: FlatSource.concurrency,
         );
         unlink = cancel.onCancel(session.close);
         final prepared = await PlaybackBuilder.prepare(
@@ -1019,19 +1042,22 @@ final class _EngineHost {
       }
       mode = input.mode;
       if (cancel.isCancelled) throw const RipperError(RipperErrorKind.closed);
+      final prepared = input.prepared;
+      Logger.shared.info(LogCategory.engine, 'fast warm start', {
+        'mode': mode.name,
+        'through': through,
+        'segments': prepared.video.segments.length + prepared.audio.segments.length,
+      });
       final heads = await FlatSource.warm(
-        input.prepared,
-        switch (input.reader) {
-          SessionFlatReader(:final session) => SessionFlatReader(session, last: true),
-          final reader => reader,
-        },
-        kept: _kept.forPlayback(input.prepared),
+        prepared,
+        input.reader,
+        kept: kept = _kept.forPlayback(prepared),
         format: _options.flatFormat,
         cancel: cancel,
       );
       Logger.shared.info(LogCategory.engine, 'fast warm', {
         'mode': mode.name,
-        'through': playing == null ? 'own' : 'playback',
+        'through': through,
         'segments': heads.segments,
         'reused': heads.reused,
         'fetched': heads.fetched,
@@ -1041,7 +1067,14 @@ final class _EngineHost {
       });
     } catch (error) {
       if (cancel.isCancelled || error == const RipperError(RipperErrorKind.closed) || error is CancelledException) {
-        Logger.shared.debug(LogCategory.engine, 'fast warm dropped', {'mode': mode.name, 'ms': ms()});
+        Logger.shared.debug(LogCategory.engine, 'fast warm dropped', {
+          'mode': mode.name,
+          'through': through,
+          // Unnamed when nothing here stopped it: its reads were closed under it (a transport closing).
+          'reason': warming.stoppedFor ?? 'closed',
+          if (kept != null) 'kept': kept.values.fold<int>(0, (sum, stream) => sum + stream.fragments),
+          'ms': ms(),
+        });
         throw const RipperError(RipperErrorKind.closed);
       }
       final failure = switch (error) {
@@ -1073,6 +1106,10 @@ final class _EngineHost {
   }
 
   void _release(String token) {
+    // Its head reads are the session's, closed below. A 直连 warm's reads are its own, and go on.
+    if (_warming case final warming? when warming.through == token && _sessions.containsKey(token)) {
+      warming.stop('released');
+    }
     _router.unregister(token);
     _warmTokens.remove(token);
     _directTokens.remove(token);
@@ -1146,6 +1183,7 @@ final class _EngineHost {
   Future<void> _dispose() async {
     _disposed = true;
     _stopStats();
+    _warming?.stop('disposed');
     _root.cancel();
     for (final token in [..._sessions.keys, ..._directTokens, ..._localTokens]) {
       _router.unregister(token);
