@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:bili_core/api.dart';
 import 'package:bili_core/engine.dart';
+import 'package:bilifast/playback/playback_controller.dart';
 import 'package:bilifast/player/bili_player.dart';
 import 'package:flutter/widgets.dart';
 
@@ -465,6 +466,9 @@ final class FakeTimers {
   List<FakeTimer> get active => all.where((timer) => timer.isActive).toList();
 
   FakeTimer? activeWith(Duration delay) => active.where((timer) => timer.delay == delay).lastOrNull;
+
+  /// A paused report with a switch pending lasts long enough to count ([PlaybackController.pauseSettleMs]).
+  void pauseLasts() => activeWith(const Duration(milliseconds: PlaybackController.pauseSettleMs))!.fire();
 }
 
 const _qualityNames = {

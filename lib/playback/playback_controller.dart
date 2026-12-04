@@ -619,6 +619,16 @@ class PlaybackController extends ChangeNotifier {
   /// the pick's rate put in place. Phone logs: hand-overs 0.4 s after their lead.
   static const rateHoldSpareSeconds = 1.0;
 
+  /// The length of Bilibili's DASH segments, each starting on a keyframe: the engine keeps each stream's segment index
+  /// to itself, so the controller places and logs a second against this grid. Phone logs: 5 s segments on both videos
+  /// of the 3.0X trace batch, the item showing the keyframe at 40.000 and 70.000.
+  static const segmentSeconds = 5.0;
+
+  /// A paused report holds off a pending step's or queued switch's held load this long. AVPlayer stalled right after a
+  /// hand-over read as paused for an instant before its stall recovery played it again, and the held load that cut the
+  /// hand-over froze the picture for 1.6 s. A pause that lasts, the user's or the system's, still switches.
+  static const pauseSettleMs = 300;
+
   /// The stream a pick would now take is on the other side of the cap from the one chosen: [_CapWay.up] when the rate
   /// wants the file over a stream heavier than [fileDecodeMax] allows, [_CapWay.down] when it no longer does over one
   /// the cap held down. Never on a player that plays every rate from the playlists, nor for a cached part.
@@ -690,6 +700,11 @@ class PlaybackController extends ChangeNotifier {
 
   /// The app is away (hidden or paused): a switch waits until it is back, as under the small window.
   bool _inBackground = false;
+
+  /// A paused report with a switch pending, until it lasts [pauseSettleMs] ([_settlePause]), and what
+  /// [_playWhenLoaded] was before it.
+  Timer? _pauseSettle;
+  bool _playWhenLoadedBeforePause = true;
 
   /// The current token's file, once `prepareFast` has answered for it.
   Uri? get _fastUri {
@@ -2674,6 +2689,7 @@ class PlaybackController extends ChangeNotifier {
       'kind': kind,
       'item': toFile ? 'file' : 'playlist',
       'at': _s(at),
+      'offset': _offset(at),
       'rate': rate,
       'pos': _s(currentSeconds),
       'ahead': _s((at - currentSeconds) / _movingRate),
@@ -2744,6 +2760,7 @@ class PlaybackController extends ChangeNotifier {
       'kind': queued.kind,
       'gapMs': event.gapMs.round(),
       'at': (queued.at * 10).round() / 10,
+      'offset': _offset(queued.at),
       'seconds': (event.seconds * 100).round() / 100,
       'late': ((event.seconds - queued.at) * 1000).round(),
     });
@@ -2853,7 +2870,7 @@ class PlaybackController extends ChangeNotifier {
       _stepParked = !step.fromComfort;
       return;
     }
-    final at = currentSeconds + 2 * _stepLead(step) * _movingRate;
+    final at = _aligned(currentSeconds + 2 * _stepLead(step) * _movingRate, toFile: _stepFile(step) != null);
     final end = duration.value;
     if (end > 0 && at >= end - handOverEndMarginSeconds) {
       _trace('giveUp', {'how': 'end'});
@@ -2887,7 +2904,8 @@ class PlaybackController extends ChangeNotifier {
     final lead = player.capabilities.handOver
         ? moving * (_itemLead(toFile: way == _CapWay.up) + (armed ? _tuning.stepReadySeconds : 0))
         : max(2.0, moving * capStepLeadSeconds) * (way == _CapWay.down ? 2 : 1) * (retry + 1);
-    final at = _playsOn ? now + lead : now;
+    // Placed on its segment already, the step's prepare reads the start its hand-over will be queued at.
+    final at = _playsOn ? _aligned(now + lead, toFile: way == _CapWay.up) : now;
     final end = duration.value;
     if (end > 0 && at >= end) {
       if (_stepEndNoted != _epoch) {
@@ -3010,7 +3028,8 @@ class PlaybackController extends ChangeNotifier {
       unawaited(_switchStep(step, why: 'paused'));
     } else if (player.capabilities.handOver) {
       final fromHere = currentSeconds + _stepLead(step) * _movingRate;
-      _queueStep(step, max(step.at, fromHere), why: step.at >= fromHere ? 'ahead' : by);
+      final at = _aligned(max(step.at, fromHere), toFile: _stepFile(step) != null);
+      _queueStep(step, at, why: step.at >= fromHere ? 'ahead' : by);
     } else if (currentSeconds <= step.at) {
       _waitFor(step);
     } else if (step.retry == 0) {
@@ -3037,6 +3056,7 @@ class PlaybackController extends ChangeNotifier {
         'lead': _stepLead(step),
         'ahead': _s((at - currentSeconds) / _movingRate),
         'at': _s(at),
+        'offset': _offset(at),
         'plan': _s(step.at),
         'pos': _s(currentSeconds),
         'rate': _movingRate,
@@ -3641,6 +3661,11 @@ class PlaybackController extends ChangeNotifier {
 
   void _statusChanged(PlayerStatus status) {
     _status = status;
+    final pauseCut = status != PlayerStatus.paused && _pauseSettle != null;
+    if (pauseCut) {
+      _pauseSettle!.cancel();
+      _pauseSettle = null;
+    }
     if (status == PlayerStatus.loading) {
       _awaitingLoad = false;
       return;
@@ -3688,6 +3713,8 @@ class PlaybackController extends ChangeNotifier {
         _notify();
         _checkReached();
       case PlayerStatus.buffering:
+        // A stall read as a pause for an instant: the player still means to play, and a pending switch stays pending.
+        if (pauseCut) _playWhenLoaded = _playWhenLoadedBeforePause;
         // Waits before this load first played are startup, not stalls.
         if (_itemPlayed && !_seekTimer.isRunning) {
           final token = _btrToken;
@@ -3696,20 +3723,10 @@ class PlaybackController extends ChangeNotifier {
         }
       case PlayerStatus.paused:
         _seekTimer.paused();
+        final wanted = _playWhenLoaded;
         // A switch's item counts as not played, so its start waits aren't stalls; a pause before it plays still holds.
         if (_itemPlayed || _switchLoad) _playWhenLoaded = false;
-        // Paused, the playhead won't reach a step's or a queued switch's second: the held load instead, out of the
-        // event's own delivery (a player that reports synchronously would fire the load's inside it).
-        if (_step case final step? when step.ready && step.armed && !_playsOn) {
-          scheduleMicrotask(() {
-            if (identical(_step, step) && !_playsOn) unawaited(_switchStep(step, why: 'paused'));
-          });
-        } else if (_queued case final queued? when queued.step == null && !_playsOn) {
-          _cancelQueue('paused');
-          scheduleMicrotask(() {
-            if (_switchDue && _queued == null) unawaited(_switchItem(held: true));
-          });
-        }
+        _settlePause(wanted);
       case PlayerStatus.ended:
         _playWhenLoaded = false;
         _logger.info(LogCategory.player, 'ended', {'mode': modeLabel});
@@ -3717,6 +3734,29 @@ class PlaybackController extends ChangeNotifier {
       case PlayerStatus.idle || PlayerStatus.loading:
         break;
     }
+  }
+
+  /// Paused, the playhead won't reach a pending step's or queued switch's second: the held load instead, once the
+  /// pause has lasted [pauseSettleMs]. Playing or buffering meanwhile cancels it ([_statusChanged]). [wanted] is what
+  /// [_playWhenLoaded] was before the pause.
+  void _settlePause(bool wanted) {
+    if (_playsOn || _pauseSettle != null) return;
+    final stepDue = _step?.ready == true && _step!.armed;
+    if (!stepDue && (_queued == null || _queued!.step != null)) return;
+    _playWhenLoadedBeforePause = wanted;
+    final current = _epoch;
+    _pauseSettle = _startTimer(const Duration(milliseconds: pauseSettleMs), () {
+      _pauseSettle = null;
+      if (_disposed || current != _epoch || _status != PlayerStatus.paused || _playsOn) return;
+      if (_step case final step? when step.ready && step.armed) {
+        unawaited(_switchStep(step, why: 'paused'));
+      } else if (_queued case final queued? when queued.step == null) {
+        _cancelQueue('paused');
+        scheduleMicrotask(() {
+          if (_switchDue && _queued == null) unawaited(_switchItem(held: true));
+        });
+      }
+    });
   }
 
   void _checkStall() {
@@ -3906,6 +3946,8 @@ class PlaybackController extends ChangeNotifier {
       timer.cancel();
     }
     _stallChecks.clear();
+    _pauseSettle?.cancel();
+    _pauseSettle = null;
     _seekTimer.cancel();
     _comfortable = false;
     // The released item can still report a failure; it must not take over the next load.
@@ -3954,6 +3996,19 @@ class PlaybackController extends ChangeNotifier {
 
   /// Seconds as the trace writes them, to the hundredth.
   static double _s(double seconds) => (seconds * 100).round() / 100;
+
+  /// How far [seconds] is past the start of its segment ([segmentSeconds]), as the trace writes it.
+  static double _offset(double seconds) =>
+      _s(seconds - (seconds / segmentSeconds + 1e-9).floorToDouble() * segmentSeconds);
+
+  /// With [PlaybackTuning.align], a hand-over onto the file at [at] moves on to the next segment's start, unless that
+  /// falls within the player's end margin.
+  double _aligned(double at, {required bool toFile}) {
+    if (!_tuning.align || !toFile || !player.capabilities.handOver) return at;
+    final start = (at / segmentSeconds - 1e-9).ceilToDouble() * segmentSeconds;
+    final end = duration.value;
+    return end > 0 && start >= end - handOverEndMarginSeconds ? at : start;
+  }
 
   void _quietly(Future<void> Function() action, String what) {
     unawaited(

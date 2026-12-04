@@ -387,6 +387,7 @@ void main() {
       expect(stepTimer(), isNotNull);
       at(45);
       paused();
+      timers.pauseLasts();
       await settle();
       expect(player.loaded!.master, FakeEngine.fastOf('tok2'));
       expect(player.loaded!.autoplay, isFalse);

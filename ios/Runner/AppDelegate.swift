@@ -81,5 +81,18 @@ import UIKit
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "NotifyHost") {
       NotifyHost.register(with: registrar.messenger())
     }
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "LaunchVariables") {
+      registerLaunchVariables(with: registrar.messenger())
+    }
+  }
+
+  /// Dart's Platform.environment is empty on iOS, so the measuring runs' BILIFAST_* launch variables reach
+  /// PlaybackTuning through this; nothing else from the environment leaves Swift.
+  private func registerLaunchVariables(with messenger: FlutterBinaryMessenger) {
+    let channel = FlutterMethodChannel(name: "bilifast/launch", binaryMessenger: messenger)
+    channel.setMethodCallHandler { call, result in
+      guard call.method == "env" else { return result(FlutterMethodNotImplemented) }
+      result(ProcessInfo.processInfo.environment.filter { $0.key.hasPrefix("BILIFAST_") })
+    }
   }
 }
