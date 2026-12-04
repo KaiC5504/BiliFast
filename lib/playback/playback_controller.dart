@@ -597,6 +597,10 @@ class PlaybackController extends ChangeNotifier {
   /// over a stream above [fastQualityCap] keeps what plays (the playlists at 2× going up, the capped file at the new
   /// rate going down) while the stream on the other side of the cap is made ready, then switches to it once
   /// ([_startStep]); a rate back across the line before then drops that step.
+  /// The 倍速 panel opened: what a pick above [playlistMaxRate] needs is readied now (the file, a step across
+  /// [fastQualityCap]), so the switch it makes needs no wait. Once per token; never for a cached part.
+  void readyFast() {}
+
   Future<void> setRate(double rate) async {
     final old = _wantedRate;
     _wantedRate = rate;
@@ -2678,6 +2682,8 @@ class PlaybackController extends ChangeNotifier {
         _remoteCommands.add(event);
       case AudioInterruption():
         _interruptions.add(event);
+      case HandedOver() || QueueDropped():
+        break;
     }
   }
 

@@ -36,6 +36,15 @@ final class UnsupportedPlayer implements BiliPlayer {
   Future<void> unload() async => _check();
 
   @override
+  Future<void> queue(PlayerSource source, {required double at}) async {
+    _check();
+    _events.add(const QueueDropped('unsupported'));
+  }
+
+  @override
+  Future<void> cancelQueue() async => _check();
+
+  @override
   Future<void> play() async => _check();
 
   @override

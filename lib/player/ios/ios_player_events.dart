@@ -85,6 +85,13 @@ final class IosPlayerEvents implements PlayerEventApi {
     });
   }
 
+  @override
+  Future<void> onHandedOver(int playerId, double seconds, double gapMs) async =>
+      _emit(playerId, HandedOver(seconds: seconds, gapMs: gapMs));
+
+  @override
+  Future<void> onQueueDropped(int playerId, String why) async => _emit(playerId, QueueDropped(why));
+
   static RemoteCommandKind _command(NativeRemoteCommand command) => switch (command) {
         NativeRemoteCommand.play => RemoteCommandKind.play,
         NativeRemoteCommand.pause => RemoteCommandKind.pause,

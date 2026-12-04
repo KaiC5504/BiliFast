@@ -64,6 +64,14 @@ abstract class PlayerHostApi {
   /// Drops the item, so AVPlayer stops buffering it; the player and its view stay for the next load.
   void unload(int playerId);
 
+  /// Readies [url] at [atSeconds] behind the item playing, which plays on; when its playhead reaches [atSeconds] the
+  /// player goes over to the new item without the picture or the sound stopping (`onHandedOver`), or says why it
+  /// can't (`onQueueDropped`), and the caller loads instead. A load, unload, seek or [cancelQueue] before then drops
+  /// it without a word.
+  void queue(int playerId, String url, Map<String, String> headers, double atSeconds);
+
+  void cancelQueue(int playerId);
+
   void play(int playerId);
 
   void pause(int playerId);
@@ -154,4 +162,12 @@ abstract class PlayerEventApi {
   /// Access-log and error-log entries and other player diagnostics for DevLog's `player` category.
   @asyncCallback
   void onLog(int playerId, String kind, Map<String, Object?> fields);
+
+  /// The queued item took over at [seconds]; [gapMs] is how long the picture stood still across the hand-over.
+  @asyncCallback
+  void onHandedOver(int playerId, double seconds, double gapMs);
+
+  /// The queued item won't take over: [why] names the reason (`unsupported`, `paused`, `pip`, `end`, `failed`, ...).
+  @asyncCallback
+  void onQueueDropped(int playerId, String why);
 }

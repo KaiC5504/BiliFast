@@ -15,7 +15,12 @@ enum FitMode {
 enum PlayerStatus { idle, loading, buffering, playing, paused, ended }
 
 final class PlayerCapabilities {
-  const PlayerCapabilities({required this.pictureInPicture, required this.frameCapture, this.fastNeedsFile = false});
+  const PlayerCapabilities({
+    required this.pictureInPicture,
+    required this.frameCapture,
+    this.fastNeedsFile = false,
+    this.handOver = false,
+  });
 
   static const none = PlayerCapabilities(pictureInPicture: false, frameCapture: false);
 
@@ -25,6 +30,9 @@ final class PlayerCapabilities {
   /// Above 2.0× the player plays every frame and the sound only from a plain file (`PlaybackEngine.prepareFast`):
   /// from the HLS playlists AVPlayer shows keyframes only there.
   final bool fastNeedsFile;
+
+  /// [BiliPlayer.queue] can go over to another item without the picture or the sound stopping.
+  final bool handOver;
 }
 
 final class PlayerSource {
@@ -101,6 +109,22 @@ final class SizeChanged extends PlayerEvent {
 
   final int width;
   final int height;
+}
+
+/// The item [BiliPlayer.queue] readied took over at [seconds]; from here every event is its own. [gapMs] is how long
+/// the picture stood still across the hand-over, as the player measured it.
+final class HandedOver extends PlayerEvent {
+  const HandedOver({required this.seconds, required this.gapMs});
+
+  final double seconds;
+  final double gapMs;
+}
+
+/// The item [BiliPlayer.queue] readied won't take over, for [why]; the item playing plays on.
+final class QueueDropped extends PlayerEvent {
+  const QueueDropped(this.why);
+
+  final String why;
 }
 
 final class PlayerFailed extends PlayerEvent {
@@ -208,6 +232,15 @@ abstract interface class BiliPlayer {
   Widget buildView();
 
   Future<void> load(PlayerSource source);
+
+  /// Readies [source] at [at] behind the item playing, which plays on and keeps sending its events; when its playhead
+  /// reaches [at] the player goes over to [source] without the picture or the sound stopping and emits [HandedOver],
+  /// or emits [QueueDropped] when it can't (the caller then [load]s). [load], [unload], [seek] and [cancelQueue] drop a
+  /// queued item without an event. Where [PlayerCapabilities.handOver] is false it emits `QueueDropped('unsupported')`.
+  /// [PlayerSource.startSeconds] and [PlayerSource.holdFrame] are not used.
+  Future<void> queue(PlayerSource source, {required double at});
+
+  Future<void> cancelQueue();
 
   /// Drops the loaded item, so nothing more is buffered or decoded for it; the next [load] plays as usual.
   Future<void> unload();

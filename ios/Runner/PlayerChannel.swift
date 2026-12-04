@@ -47,6 +47,21 @@ final class PlayerHostApiImpl: PlayerHostApi {
     }
   }
 
+  func queue(playerId: Int64, url: String, headers: [String: String], atSeconds: Double) throws {
+    guard let parsed = URL(string: url) else {
+      throw PlayerApiError(code: "bad-url", message: "the queued URL does not parse", details: nil)
+    }
+    let registry = self.registry
+    try MainActor.assumeIsolated {
+      try registry.player(playerId).queue(url: parsed, headers: headers, atSeconds: atSeconds)
+    }
+  }
+
+  func cancelQueue(playerId: Int64) throws {
+    let registry = self.registry
+    try MainActor.assumeIsolated { try registry.player(playerId).cancelQueue() }
+  }
+
   func unload(playerId: Int64) throws {
     let registry = self.registry
     try MainActor.assumeIsolated { try registry.unload(playerId) }

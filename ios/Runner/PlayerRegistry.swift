@@ -204,6 +204,12 @@ final class NativePlayer {
     }
   }
 
+  func queue(url: URL, headers: [String: String], atSeconds: Double) {
+    sendQueueDropped("unsupported")
+  }
+
+  func cancelQueue() {}
+
   /// The page closed. The layer stays attached for the next load. Returns the generation `releaseUnloaded` empties
   /// the player for, once the page has gone (PlayerRegistry), or nil when it holds no item.
   func unload() -> Int? {
@@ -359,6 +365,14 @@ final class NativePlayer {
 
   func log(_ kind: String, _ fields: [String: Any]) {
     live?.onLog(playerId: id, kind: kind, fields: fields.mapValues { Optional($0) }, completion: ignoreReply)
+  }
+
+  func sendHandedOver(seconds: Double, gapMs: Double) {
+    live?.onHandedOver(playerId: id, seconds: seconds, gapMs: gapMs, completion: ignoreReply)
+  }
+
+  func sendQueueDropped(_ why: String) {
+    live?.onQueueDropped(playerId: id, why: why, completion: ignoreReply)
   }
 
   func sendRemoteCommand(_ command: NativeRemoteCommand, seconds: Double?) {
