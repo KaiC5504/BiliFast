@@ -23,6 +23,7 @@ import '../shared/image_disk_cache.dart';
 import '../shared/remote_image.dart' show secureImageUrl;
 import 'player_prefs.dart';
 import 'player_session.dart';
+import 'queue/play_queue.dart';
 
 /// Plays another part or video on the same playback: PagePlayback opens it, so its watch reports stay right.
 /// [followed] when it follows the one that just ended on its own, with nobody asking.
@@ -123,7 +124,8 @@ abstract interface class SessionPlaylist implements Listenable {
 /// 看点 and related videos, and the panels' switches, over the page's [PlaybackController]. [willPlay] runs before every
 /// play it starts (play, 重播, a timestamp), so another page's small window closes first. With a [playlist] it is an
 /// offline page's: the cached videos stand in for the parts and the 合集, and it fetches nothing (no related videos,
-/// 看点 or seek frames) and changes no quality, codec or mode.
+/// 看点 or seek frames) and changes no quality, codec or mode. Handed the page's [queue] ([followQueue]), it plays on
+/// through it as a playlist while the video playing is one of its own.
 ///
 /// 后台听视频 keeps the video playing with the app away, and then 后台连播 opens the next one on the same controller when
 /// it ends. Once a page has shown its video playing, the lock screen shows it ([NowPlayingInfo], given up when the page
@@ -492,19 +494,22 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
           ],
       };
 
+  /// While the page's queue plays one of its videos: the part after, then the queue's next, never the 合集's.
   @override
   Episode? get next {
     final current = _current;
     if (current == null) return null;
+    final queue = _queued;
     final step = logic.Autoplay.next(
       after: current,
       parts: _partItems,
-      episodes: _episodeItems,
+      episodes: queue == null ? _episodeItems : const [],
       autoplay: true,
-      loop: loop == LoopMode.list ? logic.LoopMode.list : logic.LoopMode.none,
+      loop: queue == null && loop == LoopMode.list ? logic.LoopMode.list : logic.LoopMode.none,
     );
-    if (step is! logic.NextPlay) return null;
-    return _episodeFor(step.item);
+    if (step is logic.NextPlay) return _episodeFor(step.item);
+    if (queue?.next(loop: loop == LoopMode.list) case final item?) return _queueEpisode(item);
+    return null;
   }
 
   Episode _episodeFor(logic.PlayItem item) {
@@ -537,6 +542,7 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
     // Kept while covered too: the page can be shown again mid-open.
     if (videoShape != null) _shapeVertical = isVertical;
     if (_disposed) return;
+    _followQueue();
     _followPreferHdr();
     final offerChanged = _followHiRes();
     if (!_active) {
@@ -1089,6 +1095,10 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
     // 后台连播 goes on as 自动连播 would, whatever 自动连播 says, with the related video after the last.
     final listening = _background && !_controller.pictureInPicture;
     final backgroundNext = listening && _prefs.backgroundListen && _prefs.backgroundNext;
+    if (_queued case final queue?) {
+      await _queueEnd(queue, current, listening: listening, backgroundNext: backgroundNext);
+      return;
+    }
     final step = logic.Autoplay.next(
       after: current,
       parts: _partItems,
@@ -1127,6 +1137,73 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
     }
   }
 
+  /// A queue is a playlist: the video's parts, then the queue's next, play on whatever 自动连播 says, round the queue
+  /// under 列表循环. Its end, and a next held back in the background, leave the last frame paused with no end screen
+  /// (KaiC, as the official app).
+  Future<void> _queueEnd(
+    PlayQueue queue,
+    logic.PlayItem current, {
+    required bool listening,
+    required bool backgroundNext,
+  }) async {
+    if (loop == LoopMode.single) {
+      await replay();
+      return;
+    }
+    // Without 后台连播 nothing new plays away from the screen, so the next page isn't asked for either.
+    if (listening && !backgroundNext) {
+      _logger.info(LogCategory.ui, 'autoplay skipped in the background', {'cid': current.cid, 'queue': true});
+      return;
+    }
+    final part = logic.Autoplay.next(
+      after: current,
+      parts: _partItems,
+      episodes: const [],
+      autoplay: true,
+      loop: logic.LoopMode.none,
+    );
+    if (part is logic.NextPlay) {
+      _playOn(part.item.bvid, cid: part.item.cid, background: backgroundNext);
+      return;
+    }
+    final playing = queue.playing;
+    final looping = loop == LoopMode.list;
+    final item = await queue.fetchNext(loop: looping);
+    // Played again, or another video asked for, while the page holding the next was on its way.
+    if (_disposed || !_active || queue.playing != playing || opening || readout.wantsPlay) return;
+    if (item != null) {
+      _playOn(item.bvid, cid: item.cid, background: backgroundNext, queued: true);
+      return;
+    }
+    // Pages left (a failed one, or ones that added no row) mean the list isn't through: it stops there.
+    if (looping && !queue.hasMore && !queue.failed) {
+      // A queue of one video goes round its own parts.
+      final first = logic.Autoplay.next(
+        after: current,
+        parts: _partItems,
+        episodes: const [],
+        autoplay: true,
+        loop: logic.LoopMode.list,
+      );
+      if (first case logic.NextPlay(:final item)) {
+        _playOn(item.bvid, cid: item.cid, background: backgroundNext);
+      } else {
+        await replay();
+      }
+      return;
+    }
+    _logger.info(LogCategory.ui, 'queue ended', {'cid': current.cid});
+  }
+
+  void _playOn(String bvid, {int? cid, required bool background, bool queued = false}) {
+    _logger.info(LogCategory.ui, background ? 'background autoplay' : 'autoplay', {
+      'bvid': bvid,
+      'cid': ?cid,
+      if (queued) 'queue': true,
+    });
+    _open(bvid, cid: cid, followed: true);
+  }
+
   @override
   Future<void> replay() async {
     _willPlay?.call();
@@ -1147,8 +1224,96 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
   @override
   void playEpisode(Episode episode) {
     if (episode.current) return;
+    // ⏭ hands back the queue's next as [next] made it, its cid 0 where the list names no part. Another part of the
+    // video playing is the ordinary part change: playQueued leaves the queue's playing video as it is.
+    if (_queueItemOf(episode) case final item? when episode.bvid != _queue?.playing) {
+      playQueued(item);
+      return;
+    }
     _setEnded(false);
     _open(episode.bvid, cid: episode.cid);
+  }
+
+  @override
+  PlayQueue? get queue => _queue;
+  PlayQueue? _queue;
+
+  /// The video the queue was last told is playing.
+  String? _queueFollowed;
+
+  /// Plays on through [queue], the 收藏夹 or 稍后再看 the page was opened from. PagePlayback hands its route's over as
+  /// it makes the session, and disposes it.
+  void followQueue(PlayQueue queue) {
+    if (_disposed || offline || _queue != null) return;
+    _queue = queue..addListener(_queueChanged);
+    _followQueue();
+    notifyListeners();
+  }
+
+  /// Each video the page opens is the queue's playing one from the moment it is asked for. The last one loaded asks
+  /// for the page after it, so ⏭ has its next.
+  void _followQueue() {
+    final queue = _queue;
+    final bvid = _controller.requestedBvid ?? _controller.video?.bvid;
+    if (queue == null || bvid == null || bvid == _queueFollowed) return;
+    _queueFollowed = bvid;
+    queue.setPlaying(bvid);
+    if (queue.nextOnLaterPage) unawaited(queue.loadMore());
+  }
+
+  /// Its order or a page changes ⏭ and the lock screen's ▶▶.
+  void _queueChanged() {
+    if (_disposed) return;
+    _updateNowPlaying();
+    notifyListeners();
+  }
+
+  /// The page's queue while the video playing is one of its own; one from elsewhere (a related video, 竖屏's feed)
+  /// goes by the page's own rules.
+  PlayQueue? get _queued {
+    final queue = _queue;
+    final playing = queue?.playing;
+    return playing != null && queue!.itemOf(playing) != null ? queue : null;
+  }
+
+  static Episode _queueEpisode(QueueItem item) => Episode(
+        bvid: item.bvid,
+        cid: item.cid ?? 0,
+        title: item.title,
+        current: false,
+        cover: item.cover.isEmpty ? null : item.cover,
+        duration: item.duration,
+        views: item.views,
+        danmaku: item.danmaku,
+      );
+
+  QueueItem? _queueItemOf(Episode episode) => switch (_queue?.itemOf(episode.bvid)) {
+        final item? when (item.cid ?? 0) == episode.cid => item,
+        _ => null,
+      };
+
+  /// The row playing is left as it is, as 选集's is.
+  @override
+  void playQueued(QueueItem item) {
+    if (item.bvid == _queue?.playing) return;
+    _setEnded(false);
+    _open(item.bvid, cid: item.cid);
+  }
+
+  @override
+  bool get nextOnLaterPage => _queued?.nextOnLaterPage ?? false;
+
+  @override
+  void playNextQueued() {
+    if (_queued case final queue?) unawaited(_skipInQueue(queue));
+  }
+
+  /// ⏭ and ▶▶ on the last video loaded: the queue's next once its page is in.
+  Future<void> _skipInQueue(PlayQueue queue) async {
+    final playing = queue.playing;
+    final item = await queue.fetchNext(loop: loop == LoopMode.list);
+    if (item == null || _disposed || !_active || queue.playing != playing) return;
+    playQueued(item);
   }
 
   @override
@@ -1354,7 +1519,7 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
       artworkPath: _playlist?.coverFileOf(page.cid) ?? _coverOf(video.bvid),
       // ◀◀ always has somewhere to go: the part or episode before, else the start.
       hasPrevious: true,
-      hasNext: next != null || _related.isNotEmpty,
+      hasNext: next != null || (_queued?.nextOnLaterPage ?? _related.isNotEmpty),
     );
   }
 
@@ -1431,7 +1596,8 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
     _quietly(() => _controller.setNowPlaying(info), 'now playing');
   }
 
-  /// ◀◀'s part or 合集 episode: the one before the playing one, in the order [next] goes.
+  /// ◀◀'s part or 合集 episode: the one before the playing one, in the order [next] goes. A queue's video has only its
+  /// parts here; the queue's video before comes after them.
   logic.PlayItem? get _previous {
     final current = _current;
     if (current == null) return null;
@@ -1441,6 +1607,7 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
     ];
     final index = siblings.indexWhere((part) => part.cid == current.cid);
     if (index > 0) return siblings[index - 1];
+    if (_queued != null) return null;
     final episodes = _episodeItems;
     var position = episodes.indexWhere((episode) => episode.cid == current.cid);
     if (position < 0) position = episodes.indexWhere((episode) => episode.bvid == current.bvid);
@@ -1472,9 +1639,12 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
       case RemoteCommandKind.seek:
         if (command.seconds case final seconds?) unawaited(commitSeek(seconds));
       case RemoteCommandKind.next:
-        // The page's ⏭, then the first related video after the last part, which the page's ⏭ doesn't offer.
+        // The page's ⏭, then the first related video after the last part, which the page's ⏭ doesn't offer. A queue's
+        // video goes through the queue alone.
         if (next case final episode?) {
           playEpisode(episode);
+        } else if (_queued case final queue?) {
+          unawaited(_skipInQueue(queue));
         } else if (_related.firstOrNull case final card?) {
           playRelated(card);
         }
@@ -1482,6 +1652,8 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
         if (_previous case final item?) {
           _setEnded(false);
           _open(item.bvid, cid: item.cid);
+        } else if (_queued?.previous(loop: loop == LoopMode.list) case final item?) {
+          playQueued(item);
         } else if (_ended) {
           unawaited(replay());
         } else {
@@ -1541,6 +1713,7 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
     _playlist
       ?..removeListener(_playlistChanged)
       ..dispose();
+    _queue?.removeListener(_queueChanged);
     unawaited(_endings.cancel());
     unawaited(_commands.cancel());
     unawaited(_interruptions.cancel());

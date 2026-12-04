@@ -2,7 +2,7 @@
 """Build on a Mac over SSH (the `mac` host in ~/.ssh/config) and run the result on an iPhone or a simulator.
 
     python scripts/mac.py phone                     # build HEAD, install on the iPhone over Wi-Fi
-    python scripts/mac.py sim [--pad] [--wait 8] [--name shot]
+    python scripts/mac.py sim [--pad] [--wait 8] [--name shot] [--dark] [--glass]
                                                     # build HEAD for the simulator, launch it, screenshot
     python scripts/mac.py stop                      # shut the simulators down
     python scripts/mac.py drive Measure/testDrags [--env VIDEOS=BV1bXsh6vE1m --env MODES=portrait]
@@ -106,7 +106,7 @@ xcrun simctl bootstatus "$udid" -b > /dev/null
 xcrun simctl status_bar "$udid" override --time 9:41 --batteryLevel 100 --batteryState charged \
   --cellularBars 4 --wifiBars 3 > /dev/null 2>&1 || true
 if ! nice -n 10 flutter build ios --simulator --debug --dart-define=FAKE_ACCOUNT=true --dart-define=MUTE=true \
-    --dart-define=DEV_INSTALL=true --dart-define=DARK={dark} > "$LOGS/build.log" 2>&1; then
+    --dart-define=DEV_INSTALL=true --dart-define=DARK={dark} --dart-define=GLASS_BAR={glass} > "$LOGS/build.log" 2>&1; then
   grep -iE "error" "$LOGS/build.log" | head -20 || true
   echo "build failed: $LOGS/build.log on the Mac"
   exit 1
@@ -204,6 +204,7 @@ def main() -> None:
     sim.add_argument("--wait", type=int, default=8, help="seconds between launch and the screenshot")
     sim.add_argument("--name", default="launch", help="the screenshot's file name, without .png")
     sim.add_argument("--dark", action="store_true", help="深色模式 for the run, as the PC's --dark")
+    sim.add_argument("--glass", action="store_true", help="液态玻璃底栏 for the run, as the PC's --glass")
     commands.add_parser("stop")
     drive = commands.add_parser("drive")
     drive.add_argument("test", help="Class/testMethod in tools/phone_drive, e.g. Measure/testDrags")
@@ -234,7 +235,8 @@ def main() -> None:
         return
     name, device_type = SIMULATORS["pad" if args.pad else "phone"]
     on_mac(PREPARE + SIM.format(
-        name=name, type=device_type, bundle=BUNDLE_ID, wait=args.wait, shot=args.name, dark=str(args.dark).lower()
+        name=name, type=device_type, bundle=BUNDLE_ID, wait=args.wait, shot=args.name, dark=str(args.dark).lower(),
+        glass=str(args.glass).lower()
     ), "sim")
     SHOTS.mkdir(parents=True, exist_ok=True)
     target = SHOTS / f"{args.name}.png"

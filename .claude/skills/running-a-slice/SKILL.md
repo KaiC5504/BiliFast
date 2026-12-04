@@ -40,8 +40,21 @@ Refer to them by the new name from then on, and list the renames in your reply. 
    from the official app before the build starts; never fill a gap from PiliPlus or the Swift app.
 7. **Decisions for KaiC:** anything only he can settle (a spec rule that clashes with CLAUDE.md, a product choice),
    each with your recommendation. He answers them with the go.
-8. **Release:** held on main for the next release, unless KaiC says ship (then the build number: the last shipped plus
+8. **Lands:** straight on main, or on its own branch as a pull request, with one line of why (the rule below).
+9. **Release:** held for the next release, unless KaiC says ship (then the build number: the last shipped plus
    one).
+
+Where a slice lands is your call, shown in the plan; KaiC can turn it the other way with his go.
+- **A pull request** when any of these holds: other work is being built at the same time (another session or
+  branch), so main must stay shippable and the pieces must merge in an order he picks; it changes a core everything
+  rests on (playback, the engine, the session, native Swift, signing or the workflow); it is large (about four
+  builders or more) or may be dropped after the phone test; it answers someone's GitHub issues, which the pull
+  request then closes.
+- **Straight on main** when it is the only work in flight, small, and every commit is one he would ship: a few
+  simple features or fixes. A pull request there is ceremony with nothing behind it.
+
+On a branch, "main" in steps 2 to 6 means that branch: cut it from main before the contracts commit
+(`claude/<what-it-is>`), merge the builders into it, and leave main where it was pushed.
 
 Size the table by files, not features: one agent per set of files that can change without the others. A file every
 piece needs (such as `playback_controller.dart`) gets one owner; the others build against its new signatures, stubbed
@@ -53,7 +66,7 @@ gathers several features).
 
 ## 2. Shared pieces (the contracts commit)
 
-Before any agent starts, commit on main: interfaces and signatures, route arguments, theme tokens, stubs of new
+Before any agent starts, commit on main (the slice's branch when it lands by pull request): interfaces and signatures, route arguments, theme tokens, stubs of new
 files, pubspec changes, and anything two agents would both touch. That includes:
 - the `project.pbxproj` entries for every new Swift file (agents never edit pbxproj);
 - Pigeon definitions with their generated Dart and Swift;
@@ -144,6 +157,12 @@ Fix small findings directly.
    Held (the default): list the slice under CLAUDE.md's Next as on main, not released, push main, report and stop
    here. The rest of this section runs only when KaiC says ship; the CLAUDE.md status entry is written then, covering
    every held slice, and `docs/release-notes.md` is only read over and trimmed.
+   By pull request instead: push the branch and open the pull request against main (what changed, the phone steps,
+   `Fixes #n` for each issue it answers), then run one review agent that is given only the pull request's diff and
+   CLAUDE.md, none of the slice's own reasoning: a fresh reader catches what the builders and their checkers took
+   for granted. Fix what it verifies on the branch. List the slice under Next as in a pull request, not merged, and
+   stop: KaiC merges it. Never merge it yourself, and never leave it open long enough to drift from main (merge
+   main into it when another pull request lands first).
 3. Run `python scripts/gate.py` on the committed tree.
 4. Push main, then `python scripts/testflight.py start` (the GitHub release and public IPA); add `--testflight`
    only when KaiC asks for TestFlight too (opt-in since 2026-11-19: he installs `mac.py phone` builds).
@@ -169,3 +188,4 @@ Fix small findings directly.
 | Waiting for every agent before merging | Merge each as it lands |
 | Extra GitHub runs to check something | Gate locally; one run per round |
 | Asking KaiC between rounds | He approves the plan; then run through |
+| A pull request for a two-line fix, or a big slice on main beside other work | Judge where it lands in the plan (step 1) |

@@ -15,6 +15,7 @@ import 'app/app_environment.dart';
 import 'app/form_factor.dart';
 import 'app/app_scope.dart';
 import 'app/appearance.dart';
+import 'app/interface_prefs.dart';
 import 'app/phone_frame.dart';
 import 'app/reduce_motion.dart';
 import 'app/route_observer.dart';
@@ -103,6 +104,7 @@ Future<void> main(List<String> args) async {
   final OfflinePrefs offlinePrefs;
   final FavAutoCacheStore favAutoCacheStore;
   final AppearanceModel appearance;
+  final InterfacePrefs interfacePrefs;
   final FollowBaselines followBaselines;
   final HistoryOutbox historyOutbox;
   try {
@@ -119,6 +121,7 @@ Future<void> main(List<String> args) async {
     meProfile = await MeProfileStore.load(supportFilePath('me.json'));
     messagePrefs = await MessagePrefs.load(supportFilePath('message_prefs.json'));
     offlinePrefs = await OfflinePrefs.load(supportFilePath('offline_prefs.json'));
+    interfacePrefs = await InterfacePrefs.load(supportFilePath('interface_prefs.json'));
     favAutoCacheStore = await FavAutoCacheStore.load(supportFilePath('fav_auto_cache.json'));
     appearance = await AppearanceModel.load(
       supportFilePath('appearance.json'),
@@ -211,6 +214,7 @@ Future<void> main(List<String> args) async {
     meProfile: meProfile,
     messagePrefs: messagePrefs,
     appearance: appearance,
+    interfacePrefs: interfacePrefs,
     followBaselines: followBaselines,
     skinApi: fakeAccount ? FakeSkinApi.demo() : null,
     // The demo skin keeps a folder of its own, so a later run never starts from it.
@@ -254,6 +258,7 @@ Future<void> main(List<String> args) async {
   }
   unawaited(sideload.start());
   NotifyTaps(host: services.notify, navigator: services.navigator).start();
+  if (args.contains('--glass') || const bool.fromEnvironment('GLASS_BAR')) interfacePrefs.forceGlassBar();
   appearance
     ..forced = args.contains('--dark') || const bool.fromEnvironment('DARK')
     ..attach();

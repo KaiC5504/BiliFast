@@ -449,7 +449,8 @@ void main() {
     final chinese = sprites.of(item('弹幕弹幕', 0), pointSize: 17);
     final mixed = sprites.of(item('KaiC 1080P 弹幕', 0), pointSize: 17);
     expect(mixed.size.height, chinese.size.height);
-    expect(chinese.size.height, sprites.lineHeight(17).ceilToDouble() + 2 * BiliMetrics.danmakuPad);
+    // PingFang's line is 1.4 of the size.
+    expect(chinese.size.height, (17 * 1.4).ceilToDouble() + 2 * BiliMetrics.danmakuPad);
     expect(baseline('KaiC 1080P 弹幕'), closeTo(baseline('弹幕弹幕'), 0.01));
   });
 }
