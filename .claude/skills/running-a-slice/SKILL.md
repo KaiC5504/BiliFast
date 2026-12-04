@@ -68,8 +68,9 @@ hyphens, two to four words.
   it is; it goes when the pull request merges.
 - Agent worktree branches (`worktree-agent-*`) are never pushed, and their names stay out of history: each is merged
   with a message of its own (step 4).
-- A pull request's title is one plain sentence of what changes for a user (`3.0X plays every frame on iPhone`), with
-  no type prefix and no tool's name.
+- A commit's subject is `<type>: <what changes>` in English, 72 characters at most, with the same types
+  (`feat: 3.0X plays every frame on iPhone`); the why and the detail go in the body. A pull request's title takes
+  the same form, since a squash merge makes it the commit. No tool's name in either.
 
 Size the table by files, not features: one agent per set of files that can change without the others. A file every
 piece needs (such as `playback_controller.dart`) gets one owner; the others build against its new signatures, stubbed
