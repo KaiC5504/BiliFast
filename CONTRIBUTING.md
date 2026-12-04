@@ -11,6 +11,8 @@
 
 1. 从 `main` 拉分支，命名为 `<类型>/<做了什么>`，例如 `fix/sheet-pull-close`。
 2. 改完后本地跑一遍：`fvm flutter analyze`、`fvm flutter test`、`fvm dart format lib test integration_test pigeons tool packages/bili_core`。
+   - 改了 `packages/bili_core`：在该目录下再跑 `fvm dart analyze` 和 `fvm dart test`。
+   - 加了新的中文文案：跑一次 `uv run tools/make_standin_fonts.py`，把 `test/fonts` 一起提交。
 3. 标题写成 `<类型>: <改了什么>`（英文，72 个字符以内），按模板填写说明。
 4. 用户能感知的改动，在 `docs/release-notes.md` 加一行。
 5. 提交前自己把改动再看一遍，结果写在模板的「自查」里：小改动一句话就够，大改动按 AGENTS.md 的格式。用 AI 的话，让它开一个全新的对话只看改动来审。

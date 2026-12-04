@@ -26,7 +26,7 @@ Flutter is pinned in `.fvmrc` and run through [fvm](https://fvm.app): always `fv
 | App tests | `fvm flutter test` |
 | Core tests | `fvm dart test` in `packages/bili_core` |
 | Format | `fvm dart format lib test integration_test pigeons tool packages/bili_core` |
-| All of it | `python scripts/gate.py --quick` (needs `uv`, and `swiftc` for the Swift syntax check) |
+| All of it | `python scripts/gate.py --quick` (needs `fvm`, `uv` and `swiftc` on PATH, or it stops before it starts) |
 | Run it on Windows | `fvm flutter build windows --release`, then `build\windows\x64\runner\Release\bilifast.exe --mute --fake-account` |
 
 The Windows build opens an iPhone-sized window with a made-up account and no account traffic: the quickest way to
@@ -49,6 +49,8 @@ Before opening a pull request: analyze is clean, the tests pass, the code is for
 - A control wrapped in `Semantics(excludeSemantics: true)` carries its own `onTap` on the `Semantics`.
 - Comments say why, and only where the code can't. No narration, no section banners.
 - Each behaviour has a test. Tests never touch the network: use the fakes (`Fake*Api`, `FakePlayer`, ...).
+- New Chinese text in code or tests needs the test fonts made again: `uv run tools/make_standin_fonts.py`, then
+  commit `test/fonts`. Until then tests draw the new characters as boxes, and the check fails.
 - A new Swift file is added to `ios/Runner.xcodeproj/project.pbxproj`. After editing `pigeons/`, regenerate and
   commit the generated Dart and Swift.
 - Raise a new dependency or a new GitHub workflow in an issue first. No analytics, tracking or third-party SDK that

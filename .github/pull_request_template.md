@@ -6,8 +6,9 @@ Fixes #
 
 ## 怎么测的 / How it was tested
 
-- [ ] `fvm flutter analyze` 没有警告
-- [ ] `fvm flutter test` 通过
+- [ ] `fvm flutter analyze` 没有警告，`fvm flutter test` 通过
+- [ ] 改了 `packages/bili_core`：在该目录下 `fvm dart analyze`、`fvm dart test` 也通过
+- [ ] 已用 `fvm dart format` 格式化
 - [ ] 在真机或 Windows 版上试过（写明哪个）：
 
 ## 截图 / Screenshots
