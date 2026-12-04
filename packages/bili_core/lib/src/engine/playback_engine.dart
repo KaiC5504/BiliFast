@@ -245,7 +245,9 @@ abstract interface class PlaybackEngine {
   /// its opening MiB from memory. A newer call replaces one still running, which then fails with [RipperError] closed,
   /// as [cancelWarmFast] does, and as a [prepareFast] over any of its streams does, which reads the rest at its own
   /// pace. Reads through a playback of the same streams when there is one (a BTR one released, it fails closed); else
-  /// loads the headers itself, on connections of its own. Throws [PlaybackError] as [prepareFast] does.
+  /// loads the headers itself, on connections of its own. While a [prepareFast] over any of its streams is running, it
+  /// reads nothing and completes once that build ends, whatever its end, unless the build's playback is released, when
+  /// it fails closed. Throws [PlaybackError] as [prepareFast] does.
   Future<void> warmFast(PlaybackRequest request);
 
   /// Stops a [warmFast] still running; what it had read stays kept.
