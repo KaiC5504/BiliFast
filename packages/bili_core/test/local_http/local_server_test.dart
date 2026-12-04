@@ -449,8 +449,8 @@ void main() {
         await logged(() => Stream.error(_LookAlike('LocalReadError(https://upos.invalid/v.m4s?upsig=secret)'))),
         '_LookAlike',
       );
-      const plain = 'LocalReadError(v.m4s: refused)';
-      expect(await logged(() => Stream.error(const _LookAlike(plain))), plain);
+      expect(await logged(() => Stream.error(const _LookAlike('LocalReadError(v.m4s: refused)'))), '_LookAlike',
+          reason: 'only the 离线缓存 read error itself gets through by its text');
     });
 
     test('a client that stops reading pauses the media read', () async {

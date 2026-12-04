@@ -120,7 +120,7 @@ abstract final class LocalSource {
         }
       } catch (error, stack) {
         final reason = error is FileSystemException ? _reason(error) : error.runtimeType.toString();
-        if (!cancelled) controller.addError(_LocalReadError(_name(path), reason), stack);
+        if (!cancelled) controller.addError(LocalReadError(_name(path), reason), stack);
       } finally {
         if (file != null) await _close(file);
         // Not awaited: its future waits on the cancel, and the cancel waits on this.
@@ -183,8 +183,8 @@ abstract final class LocalSource {
 }
 
 /// What a media read fails with, by file name only.
-final class _LocalReadError implements Exception {
-  const _LocalReadError(this.file, this.reason);
+final class LocalReadError implements Exception {
+  const LocalReadError(this.file, this.reason);
 
   final String file;
   final String reason;
