@@ -44,6 +44,7 @@ class _Alert {
     required this.title,
     this.message,
     this.lines = const [],
+    this.notice = false,
     required this.action,
     required this.cancel,
     this.link,
@@ -55,6 +56,7 @@ class _Alert {
   final String title;
   final String? message;
   final List<String> lines;
+  final bool notice;
   final String? action;
   final String cancel;
 
@@ -188,7 +190,7 @@ class _SideloadPromptsState extends State<SideloadPrompts> with RouteAware, Sing
         return _Alert(
           prompt,
           title: days == 0 ? '签名今天到期' : '签名明天到期',
-          message: '记得重新签名。',
+          notice: true,
           action: sideStore ? '打开 SideStore' : null,
           cancel: '知道了',
           link: sideStore ? sideStoreOpen : null,
@@ -278,6 +280,7 @@ class _SideloadPromptsState extends State<SideloadPrompts> with RouteAware, Sing
                       title: shown.title,
                       message: shown.message,
                       lines: shown.lines,
+                      notice: shown.notice,
                       action: shown.action,
                       onConfirm: shown.action == null ? null : () => _answer(shown, true),
                       cancel: shown.cancel,

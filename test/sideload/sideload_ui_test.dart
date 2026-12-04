@@ -567,7 +567,6 @@ void main() {
       await settle(tester);
       expect(find.byKey(const ValueKey('sideload-prompt-expiry')), findsOneWidget);
       expect(find.text('签名明天到期'), findsOneWidget);
-      expect(find.text('记得重新签名。'), findsOneWidget);
       expect(_confirmButton('知道了'), findsOneWidget);
       await tester.tap(_confirmButton('打开 SideStore'));
       await tester.pumpAndSettle();
@@ -596,7 +595,6 @@ void main() {
       await show(tester, sideload);
       await settle(tester);
       expect(find.text('签名今天到期'), findsOneWidget);
-      expect(find.text('记得重新签名。'), findsOneWidget);
       await tester.tap(_confirmButton('知道了'));
       await tester.pumpAndSettle();
       expect(sideload.calls, ['expiryWarned']);

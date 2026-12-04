@@ -530,22 +530,31 @@ void main() {
   });
 
   group('the expiry alert', () {
-    test('from the day before, once per signature', () async {
-      final far = model(left: const Duration(days: 2, hours: 1));
-      await far.start();
-      expect(far.daysLeft, 2);
-      expect(far.shouldWarnExpiry, isFalse);
-
+    test('on the expiry day, once per signature', () async {
       final near = model(left: const Duration(days: 1, hours: 14));
       await near.start();
-      expect(near.daysLeft, SideloadModel.warnDays);
-      expect(near.shouldWarnExpiry, isTrue);
-      near.expiryWarned();
+      expect(near.daysLeft, 1);
       expect(near.shouldWarnExpiry, isFalse);
 
       now = DateTime(2026, 11, 5, 0, 1);
       expect(near.daysLeft, 0);
+      expect(near.shouldWarnExpiry, isTrue);
+      near.expiryWarned();
       expect(near.shouldWarnExpiry, isFalse);
+
+      now = DateTime(2026, 11, 5, 20);
+      expect(near.shouldWarnExpiry, isFalse);
+    });
+
+    test('an expiry in the small hours is warned about the evening before', () async {
+      final early = model(left: const Duration(hours: 17));
+      await early.start();
+      expect(early.daysLeft, 1);
+      expect(early.shouldWarnExpiry, isFalse);
+
+      now = DateTime(2026, 11, 4, 14, 1);
+      expect(early.daysLeft, 1);
+      expect(early.shouldWarnExpiry, isTrue);
     });
 
     test('a signature first seen on its last day is warned about then', () async {
@@ -556,12 +565,13 @@ void main() {
     });
 
     test('a re-sign is warned about again when its own day comes', () async {
-      final first = model(left: const Duration(days: 1, hours: 2));
+      final first = model(left: const Duration(hours: 5));
       await first.start();
       first.expiryWarned();
+      expect(first.shouldWarnExpiry, isFalse);
 
       now = DateTime(2026, 11, 11, 9);
-      final resigned = model(left: const Duration(days: 1, hours: 2));
+      final resigned = model(left: const Duration(hours: 5));
       await resigned.start();
       expect(resigned.shouldWarnExpiry, isTrue);
     });
@@ -614,12 +624,12 @@ void main() {
   });
 
   group('fakeSideloadModel', () {
-    test('lapses tomorrow with a newer release, asks the reminder and grants it, touching nothing real', () async {
+    test('lapses in five hours with a newer release, asks the reminder and grants it, touching nothing real', () async {
       final fakeHost = FakeReminderHost();
       final fake = fakeSideloadModel(reminders: fakeHost, now: () => now);
       await fake.start();
       expect(fake.sideloaded, isTrue);
-      expect(fake.daysLeft, 1);
+      expect(fake.daysLeft, 0);
       expect(fake.shouldWarnExpiry, isTrue);
       expect(fake.newer?.version, '1.3.0');
       expect(fake.newer?.build, 99);
@@ -629,7 +639,8 @@ void main() {
 
       await fake.answerReminder(true);
       expect(fake.reminderOn, isTrue);
-      expect(fakeHost.schedules.single.at, now.add(const Duration(hours: 5)));
+      // The day before has already passed, so there is nothing to schedule.
+      expect(fakeHost.schedules, isEmpty);
 
       await fake.checkNow();
       expect(fake.checking, isFalse);

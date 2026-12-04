@@ -10,18 +10,23 @@ class SettingsConfirm extends StatelessWidget {
     required this.title,
     this.message,
     this.lines = const [],
+    this.notice = false,
     required this.action,
     required this.onConfirm,
     required this.onCancel,
     this.cancel = '取消',
     this.motion = kAlwaysCompleteAnimation,
-  }) : assert((action == null) == (onConfirm == null));
+  }) : assert((action == null) == (onConfirm == null)),
+       assert(!notice || (message == null && lines.length == 0));
 
   final String title;
   final String? message;
 
   /// Drawn as plain text, never read as markdown or links: a release's notes come from the network.
   final List<String> lines;
+
+  /// The title is all it says, so it is drawn larger.
+  final bool notice;
 
   /// Null leaves [cancel] alone across the alert, pink as its only answer.
   final String? action;
@@ -73,6 +78,7 @@ class SettingsConfirm extends StatelessWidget {
               title: title,
               message: message,
               lines: lines,
+              notice: notice,
               action: action,
               onConfirm: onConfirm,
               cancel: cancel,
@@ -90,6 +96,7 @@ class _Alert extends StatelessWidget {
     required this.title,
     required this.message,
     required this.lines,
+    required this.notice,
     required this.action,
     required this.onConfirm,
     required this.cancel,
@@ -99,6 +106,7 @@ class _Alert extends StatelessWidget {
   final String title;
   final String? message;
   final List<String> lines;
+  final bool notice;
   final String? action;
   final VoidCallback? onConfirm;
   final String cancel;
@@ -116,6 +124,9 @@ class _Alert extends StatelessWidget {
     final message = this.message;
     final action = this.action;
     final onConfirm = this.onConfirm;
+    final titleTop = notice ? SettingsTheme.confirmNoticeTop : SettingsTheme.confirmTitleTop;
+    final titleText = notice ? SettingsTheme.confirmNoticeText : SettingsTheme.confirmTitleText;
+    final titleLine = notice ? SettingsTheme.confirmNoticeLine : SettingsTheme.confirmTitleLine;
     return Container(
       key: const ValueKey('settings-confirm'),
       width: SettingsTheme.confirmWidth,
@@ -131,10 +142,10 @@ class _Alert extends StatelessWidget {
           Padding(
             padding: EdgeInsets.fromLTRB(
               SettingsTheme.confirmSide,
-              SettingsTheme.confirmTitleTop,
+              titleTop,
               SettingsTheme.confirmSide,
               // Alone, the title sits in the middle of the space above the rule.
-              message == null && lines.isEmpty ? SettingsTheme.confirmTitleTop : SettingsTheme.confirmMessageBottom,
+              message == null && lines.isEmpty ? titleTop : SettingsTheme.confirmMessageBottom,
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -144,8 +155,8 @@ class _Alert extends StatelessWidget {
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontFamily: BiliFonts.family,
-                    fontSize: SettingsTheme.confirmTitleText,
-                    height: SettingsTheme.confirmTitleLine / SettingsTheme.confirmTitleText,
+                    fontSize: titleText,
+                    height: titleLine / titleText,
                     fontWeight: SettingsTheme.confirmTitleWeight,
                     color: SettingsTheme.confirmTitle,
                   ),

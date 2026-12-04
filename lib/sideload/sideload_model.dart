@@ -84,8 +84,12 @@ class SideloadModel extends ChangeNotifier {
 
   static const reminderLead = Duration(hours: 24);
 
-  /// From this many days left, the launch alert warns and 签名到期 turns red.
+  /// From this many days left 签名到期 turns red.
   static const warnDays = 1;
+
+  /// The launch alert is for the expiry's own day; an expiry in the small hours leaves that day no time to see
+  /// it, so it also shows this long before.
+  static const warnLead = Duration(hours: 12);
 
   final SignatureSource _source;
   final ReleaseFeed _feed;
@@ -280,11 +284,12 @@ class SideloadModel extends ChangeNotifier {
   void _hostFailed(String call, Object error) =>
       _logger.warn(LogCategory.app, 'sideload reminder failed', {'call': call, 'error': '${error.runtimeType}'});
 
-  /// [warnDays] or less left, and this signature not warned about yet: one alert per signing, since a re-sign
-  /// moves the expiry.
+  /// On the expiry's day or within [warnLead] of it, and this signature not warned about yet: one alert per
+  /// signing, since a re-sign moves the expiry.
   bool get shouldWarnExpiry {
-    final days = daysLeft;
-    return days != null && days <= warnDays && _store.warnedFor != _signing();
+    final expires = _signature?.expires;
+    if (expires == null || _store.warnedFor == _signing()) return false;
+    return daysLeft == 0 || !expires.subtract(warnLead).isAfter(_now());
   }
 
   void expiryWarned() {

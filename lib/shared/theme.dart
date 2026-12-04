@@ -3757,6 +3757,11 @@ abstract final class SettingsTheme {
   static const confirmTitleWeight = FontWeight.w500;
   static Color get confirmTitle => BiliColors.text;
   static const confirmTitleTop = 35.8 - confirmTitleLine / 2;
+
+  /// A notice that is its title alone (ours: the signature's last day).
+  static const confirmNoticeText = 18.0;
+  static const confirmNoticeLine = 25.0;
+  static const confirmNoticeTop = 22.0;
   static const confirmMessageText = 13.0;
   static const confirmMessageLine = 18.0;
   static Color get confirmMessage => BiliColors.secondaryText;
