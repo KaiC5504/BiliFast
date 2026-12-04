@@ -27,7 +27,7 @@ final class IosPlayer implements BiliPlayer {
       host,
       events,
       id,
-      PlayerCapabilities(pictureInPicture: pictureInPicture, frameCapture: true, fastNeedsFile: true),
+      PlayerCapabilities(pictureInPicture: pictureInPicture, frameCapture: true, fastNeedsFile: true, handOver: true),
     );
   }
 
@@ -234,10 +234,13 @@ final class IosPlayer implements BiliPlayer {
     _events.add(event);
   }
 
+  /// A queue's outcome is never the old item's: the native load drops the queue without a word, so one that arrives
+  /// while a load runs was sent before it, and the caller waiting on it must hear it.
   static bool _belongsToItem(PlayerEvent event) => switch (event) {
         PositionChanged() || DurationChanged() || BufferedChanged() || StatusChanged() || SizeChanged() ||
         PlayerFailed() =>
           true,
+        HandedOver() || QueueDropped() => false,
         _ => false,
       };
 

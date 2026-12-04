@@ -138,7 +138,11 @@ final class PlayerHostApiImpl: PlayerHostApi {
 
   func setNowPlaying(playerId: Int64, info: NativeNowPlaying?) throws {
     let registry = self.registry
-    try MainActor.assumeIsolated { NowPlaying.set(try registry.player(playerId), info: info) }
+    try MainActor.assumeIsolated {
+      let player = try registry.player(playerId)
+      player.nowPlayingInfo = info
+      NowPlaying.set(player, info: info)
+    }
   }
 
   func captureFrame(playerId: Int64, completion: @escaping (Result<Bool, Error>) -> Void) {
