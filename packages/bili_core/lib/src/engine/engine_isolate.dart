@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:isolate';
 
+import '../api/models.dart';
 import '../devlog/log_event.dart';
 import '../devlog/logger.dart';
 import '../local_http/local_server.dart';
@@ -9,6 +10,7 @@ import '../shared/clock.dart';
 import 'auto_concurrency.dart';
 import 'cancel.dart';
 import 'flat_source.dart';
+import 'fragment_cache.dart';
 import 'local_source.dart';
 import 'log_forwarding.dart';
 import 'node_catalog.dart';
@@ -117,10 +119,10 @@ final class IsolatePlaybackEngine implements PlaybackEngine {
   Future<void> primed(String token) => _call((id) => _Primed(id, token));
 
   @override
-  Future<void> warmFast(PlaybackRequest request) async {}
+  Future<void> warmFast(PlaybackRequest request) => _call((id) => _WarmFast(id, request));
 
   @override
-  void cancelWarmFast() {}
+  void cancelWarmFast() => _notify(const _CancelWarmFast());
 
   @override
   Future<void> replaceUrls(String token, TrackKind track, {required String primary, required List<String> backups}) =>
@@ -304,6 +306,12 @@ final class _PrepareFast extends _Command {
   final String token;
 }
 
+final class _WarmFast extends _Command {
+  const _WarmFast(super.id, this.request);
+
+  final PlaybackRequest request;
+}
+
 final class _Release extends _Command {
   const _Release(super.id, this.token);
 
@@ -428,6 +436,10 @@ final class _Promote extends _Notice {
   final double seconds;
 }
 
+final class _CancelWarmFast extends _Notice {
+  const _CancelWarmFast();
+}
+
 final class _SetNodeMode extends _Notice {
   const _SetNodeMode(this.mode);
 
@@ -537,6 +549,12 @@ final class _EngineHost {
   final _fast = <String, Future<Uri>>{};
   final _fastBuilds = <String, CancelToken>{};
 
+  /// `fast.mp4`'s heads of the last few files, whichever playback read them.
+  final _kept = FragmentCache();
+
+  /// The [PlaybackEngine.warmFast] running, and the files it reads, by path and stream id.
+  ({CancelToken cancel, Set<(String, int)> streams})? _warming;
+
   /// Direct mode's `fast.mp4` reads, which no session ends, and the playhead they keep within.
   final _directReads = <String, CancelToken>{};
   final _directWindows = <String, PlayheadWindow>{};
@@ -632,6 +650,8 @@ final class _EngineHost {
         _preconnect(urls);
       case _Promote(:final token, :final seconds):
         _promote(token, seconds);
+      case _CancelWarmFast():
+        _warming?.cancel.cancel();
       case _SetNodeMode(:final mode):
         _nodeMode = mode;
         Logger.shared.info(LogCategory.engine, 'node mode', {
@@ -689,6 +709,8 @@ final class _EngineHost {
         return request.mode == PlaybackMode.btr ? _prepareRipper(request) : _prepareDirect(request);
       case _PrepareFast(:final token):
         return _prepareFast(token);
+      case _WarmFast(:final request):
+        await _warmFast(request);
       case _Primed(:final token):
         await _primed(token);
       case _Release(:final token):
@@ -868,6 +890,8 @@ final class _EngineHost {
     if (_fast[token] case final address?) return address;
     final input = _fastInputs[token];
     if (input == null) return Future.error(const RipperError(RipperErrorKind.closed));
+    // Its heads wait behind prefetch: the build reads the rest itself, from what the warm kept.
+    if (_warming case final warming? when _readsAny(warming.streams, input.prepared)) warming.cancel.cancel();
     final cancel = _fastBuilds[token] = CancelToken(_root);
     final address = _fast[token] = _buildFast(token, input, cancel);
     address.then<void>(
@@ -889,6 +913,8 @@ final class _EngineHost {
         window: input.window,
         format: _options.flatFormat,
         cancel: cancel,
+        // A 离线缓存 part's heads are on the phone already.
+        kept: input.mode == PlaybackMode.local ? null : _kept.forPlayback(input.prepared),
       );
       if (cancel.isCancelled || !_router.addMedia(token, 'fast.mp4', source.media)) {
         throw const RipperError(RipperErrorKind.closed);
@@ -896,6 +922,7 @@ final class _EngineHost {
       Logger.shared.info(LogCategory.engine, 'fast index', {
         'mode': input.mode.name,
         'segments': source.segments,
+        'reused': source.reused,
         'fetched': source.fetched,
         'cached': source.cached,
         'headBytes': source.fetchedBytes,
@@ -916,6 +943,122 @@ final class _EngineHost {
       rethrow;
     } finally {
       if (identical(_fastBuilds[token], cancel)) _fastBuilds.remove(token);
+      cancel.dispose();
+    }
+  }
+
+  static (String, int) _streamOf(DashStream stream) => (FragmentCache.pathOf(stream.baseURL), stream.id);
+
+  static bool _readsAny(Set<(String, int)> streams, PreparedPlayback prepared) =>
+      streams.contains(_streamOf(prepared.video.stream)) || streams.contains(_streamOf(prepared.audio.stream));
+
+  /// [PlaybackEngine.warmFast]: through a playback of the same files when there is one, its session's heads behind
+  /// even its prefetch; else from headers of its own, on a warm session (its few connections) or the 直连 transport,
+  /// let go once done.
+  Future<void> _warmFast(PlaybackRequest request) async {
+    _warming?.cancel.cancel();
+    final cancel = CancelToken(_root);
+    final choice = request.choice;
+    final streams = {_streamOf(choice.video), _streamOf(choice.audio)};
+    final warming = _warming = (cancel: cancel, streams: streams);
+    final started = MonotonicClock.system.nowMs();
+    double ms() => (MonotonicClock.system.nowMs() - started).roundToDouble();
+    var mode = request.mode == PlaybackMode.btr ? PlaybackMode.btr : PlaybackMode.direct;
+    RipperSession? own;
+    void Function()? unlink;
+    try {
+      final playing = _fastInputs.values
+          .where(
+            (input) =>
+                input.mode != PlaybackMode.local &&
+                streams.containsAll([_streamOf(input.prepared.video.stream), _streamOf(input.prepared.audio.stream)]),
+          )
+          .lastOrNull;
+      final _FastInput input;
+      if (playing != null) {
+        input = playing;
+      } else if (mode == PlaybackMode.btr) {
+        final session = own = RipperSession(
+          sources: {
+            TrackKind.video: (primary: choice.video.baseURL, backups: choice.video.backupURLs),
+            TrackKind.audio: (primary: choice.audio.baseURL, backups: choice.audio.backupURLs),
+          },
+          mode: _nodeMode,
+          transport: _transport,
+          auto: _auto,
+          config: _options.config,
+          policy: _options.policy,
+          memory: _memory,
+          warm: true,
+        );
+        unlink = cancel.onCancel(session.close);
+        final prepared = await PlaybackBuilder.prepare(
+          choice,
+          fetchHeaders: (kind, stream) async {
+            final headers = await session.loadHeaders(kind, through: stream.indexRange.end);
+            return (bytes: headers.bytes, total: headers.totalSize);
+          },
+        );
+        session
+          ..setSegments(TrackKind.video, prepared.video.segments)
+          ..setSegments(TrackKind.audio, prepared.audio.segments);
+        input = (mode: PlaybackMode.btr, prepared: prepared, reader: SessionFlatReader(session), window: null);
+      } else {
+        final transport = _directTransport ??= _boot.transportFactory();
+        final prepared = await PlaybackBuilder.within(
+          _options.directPrepareSeconds,
+          (token) => PlaybackBuilder.prepareDirect(choice, transport: transport, cancel: token),
+          cancel: cancel,
+        );
+        input = (
+          mode: PlaybackMode.direct,
+          prepared: prepared,
+          reader: DirectFlatReader(transport, prepared, reads: cancel),
+          window: null,
+        );
+      }
+      mode = input.mode;
+      if (cancel.isCancelled) throw const RipperError(RipperErrorKind.closed);
+      final heads = await FlatSource.warm(
+        input.prepared,
+        switch (input.reader) {
+          SessionFlatReader(:final session) => SessionFlatReader(session, last: true),
+          final reader => reader,
+        },
+        kept: _kept.forPlayback(input.prepared),
+        format: _options.flatFormat,
+        cancel: cancel,
+      );
+      Logger.shared.info(LogCategory.engine, 'fast warm', {
+        'mode': mode.name,
+        'through': playing == null ? 'own' : 'playback',
+        'segments': heads.segments,
+        'reused': heads.reused,
+        'fetched': heads.fetched,
+        'cached': heads.cached,
+        'headBytes': heads.fetchedBytes,
+        'ms': ms(),
+      });
+    } catch (error) {
+      if (cancel.isCancelled || error == const RipperError(RipperErrorKind.closed) || error is CancelledException) {
+        Logger.shared.debug(LogCategory.engine, 'fast warm dropped', {'mode': mode.name, 'ms': ms()});
+        throw const RipperError(RipperErrorKind.closed);
+      }
+      final failure = switch (error) {
+        PlaybackError() => error,
+        CandidateTimeout() => const PlaybackError(PlaybackErrorKind.noSource),
+        _ => PlaybackError(PlaybackErrorKind.noSource, loggableError(error)),
+      };
+      Logger.shared.warn(LogCategory.engine, 'fast warm failed', {
+        'mode': mode.name,
+        'error': loggableError(failure),
+        'ms': ms(),
+      });
+      throw failure;
+    } finally {
+      unlink?.call();
+      own?.close();
+      if (identical(_warming, warming)) _warming = null;
       cancel.dispose();
     }
   }
