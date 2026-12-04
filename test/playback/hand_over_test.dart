@@ -686,16 +686,107 @@ void main() {
       expect(player.calls.last, queueMaster('tok6', 102.5));
     });
 
-    test('queued again past the end: given up, no load', () async {
+    test('queued again within the player\'s 1 s end margin: given up, no load and no frame held', () async {
       final controller = await stepDownQueued();
-      player.emit(const DurationChanged(50));
+      player.emit(const DurationChanged(52.5));
       at(48);
       notReady();
       await settle();
+      expect(player.calls, isEmpty, reason: '52.0 is past 51.5, which the player refuses');
+      expect(stepTimer(), isNull, reason: 'no wait for a held load');
+      expect(engine.released, ['tok1', 'tok3']);
+      expect(lines('fast cap step dropped').single, {'why': 'end', 'to': 120, 'retry': 0});
+      at(52);
+      comfortable(52);
+      await settle();
+      expect(player.sources, hasLength(1));
+      expect(preparedQualities(), [120, 116, 120], reason: 'not started again so near the end');
+      expect(controller.playing!.quality, 116);
+    });
+
+    test('dropped by the player for the end: given up, no held load at its second', () async {
+      final controller = await stepDownQueued();
+      at(48);
+      player.emit(QueueDropped(player.queued!.id, 'end'));
+      await settle();
+      expect(stepTimer(), isNull);
+      at(48.5);
+      await settle();
       expect(player.calls, isEmpty);
       expect(player.sources, hasLength(1));
+      expect(engine.released, ['tok1', 'tok3']);
       expect(controller.playing!.quality, 116);
-      expect(lines('fast cap step dropped').single['why'], 'notReady');
+      expect(lines('fast cap step dropped').single['why'], 'end');
+    });
+
+    test('a step up given up after the comfort check\'s try too: one held load, and 3.0X plays as picked', () async {
+      final controller = await stepQueued();
+      final fellBack = <String>[];
+      final sub = controller.fastFellBack.listen(fellBack.add);
+      addTearDown(sub.cancel);
+      at(45);
+      notReady();
+      await settle();
+      expect(player.queued!.at, closeTo(49.4, 1e-9));
+      at(49);
+      notReady();
+      await settle();
+      expect(controller.playerRate, 2.0, reason: 'given up once, it waits for the item playing to be comfortable');
+      comfortable(49);
+      await settle();
+      expect(preparedQualities(), [120, 116, 116]);
+      expect(player.queued!.source.master, FakeEngine.fastOf('tok3'));
+      expect(player.queued!.at, closeTo(52.2, 1e-9));
+      at(52);
+      notReady();
+      await settle();
+      expect(player.queued!.at, closeTo(56.4, 1e-9));
+      expect(player.sources, hasLength(1));
+      player.calls.clear();
+
+      at(56);
+      notReady();
+      await settle();
+      expect(player.sources, hasLength(2), reason: 'exactly one load');
+      expect(player.loaded!.master, FakeEngine.fastOf('tok3'));
+      expect(player.loaded!.holdFrame, isTrue);
+      expect(player.loaded!.startSeconds, closeTo(56, 1e-9));
+      expect(player.calls.last, 'rate 3.0');
+      expect(controller.playerRate, 3.0);
+      expect(controller.playing!.quality, 116);
+      expect(lines('fast cap step').last['requeued'], isTrue);
+      expect(fellBack, isEmpty);
+
+      comfortable(60);
+      at(60);
+      await settle();
+      expect(player.sources, hasLength(2), reason: 'no loop');
+      expect(preparedQualities(), hasLength(3));
+    });
+
+    test('a step down given up after the comfort check\'s try too: nothing loaded, the picture plays on', () async {
+      final controller = await stepDownQueued();
+      at(48);
+      notReady();
+      await settle();
+      at(51.5);
+      notReady();
+      await settle();
+      comfortable(51.5);
+      await settle();
+      expect(player.calls.last, queueMaster('tok4', 54.0));
+      at(53.5);
+      notReady();
+      await settle();
+      at(57);
+      notReady();
+      await settle();
+      expect(player.sources, hasLength(1));
+      expect(player.loaded!.holdFrame, isFalse);
+      expect(stepTimer(), isNull);
+      expect(controller.playing!.quality, 116);
+      expect(controller.playerRate, 1.0);
+      expect(lines('fast cap step dropped').map((line) => line['why']), ['notReady', 'notReady']);
     });
 
     test('the held load stays where the item playing can\'t go on: it ended', () async {
