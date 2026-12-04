@@ -607,6 +607,10 @@ class PlaybackController extends ChangeNotifier {
   /// ready the other item before it goes over to it.
   static const handOverLeadSeconds = 1.0;
 
+  /// The player refuses to hand over at a second this close to the end of either item, which would end there by itself
+  /// (`handOverEndMargin` in PlayerRegistry.swift).
+  static const handOverEndMarginSeconds = 1.0;
+
   /// The stream a pick would now take is on the other side of the cap from the one chosen: [_CapWay.up] when the rate
   /// wants the file over a stream heavier than [fileDecodeMax] allows, [_CapWay.down] when it no longer does over one
   /// the cap held down. Never on a player that plays every rate from the playlists, nor for a cached part.
@@ -2679,7 +2683,8 @@ class PlaybackController extends ChangeNotifier {
 
   /// The player won't hand over queue [id] ([why]): today's held load instead, at once for the token's other item, at
   /// its second for a step. A step the player wasn't ready for in time is queued again while the item playing goes on
-  /// ([_requeueStep]). An older queue's answer changes nothing.
+  /// ([_requeueStep]); one too near the end is dropped, since its second has passed and the held load would freeze the
+  /// frame for the last second the item playing reaches by itself. An older queue's answer changes nothing.
   void _queueDropped(int id, String why) {
     final queued = _queued;
     if (queued == null || queued.id != id) return;
@@ -2693,6 +2698,8 @@ class PlaybackController extends ChangeNotifier {
         if (!identical(_step, step) || _queued != null) return;
         if (why == 'notReady' && _itemGoesOn) {
           _requeueStep(step);
+        } else if (why == 'end' && _itemGoesOn) {
+          _dropStep('end');
         } else {
           _waitFor(step);
         }
@@ -2708,12 +2715,22 @@ class PlaybackController extends ChangeNotifier {
   /// A step whose item the player had not readied by its second, queued once more from the playhead with twice its
   /// lead; dropped again, it is given up until [_stepParked]'s check, a pick or a seek. Either way the item playing goes
   /// on: the held load would freeze the frame for as long as the new item takes to start, 1.8 s for 4K on the phone.
+  /// The comfort check's step up, dropped again, takes that held load once all the same: the rate picked waits on it,
+  /// and nothing else would start it before a pick or a seek. A second within the player's end margin is given up.
   void _requeueStep(_CapStep step) {
-    final at = currentSeconds + 2 * _stepLead(step) * _movingRate;
-    final end = duration.value;
-    if (step.requeued || (end > 0 && at >= end)) {
+    if (step.requeued) {
+      if (step.fromComfort && step.armed && step.way == _CapWay.up) {
+        unawaited(_switchStep(step));
+        return;
+      }
       _dropStep('notReady');
       _stepParked = !step.fromComfort;
+      return;
+    }
+    final at = currentSeconds + 2 * _stepLead(step) * _movingRate;
+    final end = duration.value;
+    if (end > 0 && at >= end - handOverEndMarginSeconds) {
+      _dropStep('end');
       return;
     }
     step.requeued = true;
@@ -3921,8 +3938,8 @@ final class _CapStep {
   /// 1 for the step run again after the playhead passed the first one's [at].
   final int retry;
 
-  /// Started again by the comfort check after one given up ([PlaybackController._stepParked]): given up in its turn, it
-  /// waits for a pick or a seek.
+  /// Started again by the comfort check after one given up ([PlaybackController._stepParked]): given up in its turn, a
+  /// step down waits for a pick or a seek, and a step up switches by the held load.
   final bool fromComfort;
 
   /// Queued again after the player was not ready for its first queue ([PlaybackController._requeueStep]).
