@@ -159,7 +159,7 @@ void main() {
       expect(engine.prepared, hasLength(1));
       expect(engine.released, isEmpty);
       expect(lines('hand over'), [
-        {'kind': 'rate', 'gapMs': 8, 'at': 44.0, 'offset': 4.0, 'seconds': 44.25, 'late': 250},
+        {'kind': 'rate', 'gapMs': 8, 'at': 44.0, 'seconds': 44.25, 'late': 250},
       ]);
       expect(lines('load'), hasLength(1), reason: 'no reload, no first frame again');
 
@@ -188,14 +188,7 @@ void main() {
       expect(engine.released, ['tok1']);
       expect(player.sources, hasLength(1));
       expect(lines('fast cap step').single['to'], 116);
-      expect(lines('hand over').single, {
-        'kind': 'step',
-        'gapMs': 0,
-        'at': 45.2,
-        'offset': 0.2,
-        'seconds': 45.2,
-        'late': 0,
-      }, reason: 'the offset: seconds past the 45 s segment start');
+      expect(lines('hand over').single, {'kind': 'step', 'gapMs': 0, 'at': 45.2, 'seconds': 45.2, 'late': 0});
 
       at(46);
       player.calls.clear();
