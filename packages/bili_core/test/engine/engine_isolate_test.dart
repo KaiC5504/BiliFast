@@ -12,6 +12,8 @@ import 'package:bili_core/engine.dart';
 import 'package:bili_core/shared.dart';
 import 'package:test/test.dart';
 
+import 'support/fake_flat.dart';
+
 const _segments = 6;
 const _segmentBytes = 200 * 1024;
 
@@ -61,6 +63,12 @@ final class _CdnNode {
   int requests = 0;
   bool _stopped = false;
 
+  /// Requests from this offset on are media requests: counted, held while [hold] is set, refused with [refuseMedia].
+  int mediaFrom = 1 << 62;
+  int mediaRequests = 0;
+  Completer<void>? hold;
+  bool refuseMedia = false;
+
   int get port => _server.port;
 
   Future<void> _handle(HttpRequest request) async {
@@ -74,6 +82,14 @@ final class _CdnNode {
     final match = RegExp(r'bytes=(\d+)-(\d+)').firstMatch(request.headers.value('range') ?? '');
     final start = match == null ? 0 : int.parse(match[1]!);
     final end = match == null ? file.length - 1 : int.parse(match[2]!);
+    if (start >= mediaFrom) {
+      mediaRequests += 1;
+      await hold?.future;
+      if (refuseMedia) {
+        response.statusCode = 403;
+        return response.close();
+      }
+    }
     response
       ..statusCode = match == null ? 200 : 206
       ..headers.set('content-range', 'bytes $start-$end/${file.length}')
@@ -586,12 +602,269 @@ void main() {
         mediaHeaders: plain.mediaHeaders,
       )));
       expect(next.warm, (segmentBytes: PlaybackRequest.warmPrimeMaxBytes + 1024, primed: false));
+      await warmed.primed(next.token).timeout(const Duration(seconds: 2));
       await Future<void>.delayed(const Duration(milliseconds: 200));
       expect(named('prime'), isEmpty);
 
       warmed.promote(next.token, startSeconds: 0);
       expect(await _eventually(() => primed() == 2, seconds: 10), isTrue);
       expect(named('prime').every((event) => event.f['warm'] == null), isTrue, reason: 'primed as an ordinary playback');
+    });
+  });
+
+  // The controller's quality switch loads a second playback only once its start is in (PlaybackEngine.primed).
+  group('primed', () {
+    late IsolatePlaybackEngine primer;
+    late Completer<void> gate;
+    const closed = RipperError(RipperErrorKind.closed);
+
+    setUp(() async {
+      primer = await IsolatePlaybackEngine.start(
+        transportFactory: _ioTransport,
+        options: EngineOptions(
+          nodeMode:
+              CustomNodes([NodeAddress('127.0.0.1', port: first.port), NodeAddress('127.0.0.1', port: second.port)]),
+          policy: MediaURLPolicy.any,
+          config: const RipperConfig(fixedConcurrency: 8, pieceRounds: 2, firstByteTimeoutMs: 2000, primeStart: true),
+          statsInterval: const Duration(milliseconds: 200),
+        ),
+      );
+      // Headers pass; media requests wait until the test opens the gate.
+      first.mediaFrom = second.mediaFrom = video.index.end + 1;
+      gate = first.hold = second.hold = Completer<void>();
+    });
+
+    tearDown(() async {
+      if (!gate.isCompleted) gate.complete();
+      await primer.dispose();
+    });
+
+    PlaybackRequest at(double seconds, {PlaybackMode mode = PlaybackMode.btr}) {
+      final plain = request(mode);
+      return PlaybackRequest(choice: plain.choice, mode: mode, mediaHeaders: plain.mediaHeaders, startSeconds: seconds);
+    }
+
+    /// [future] is still waiting a moment from now.
+    Future<bool> pending(Future<void> future) async {
+      var ended = false;
+      unawaited(future.then((_) => ended = true, onError: (Object _) => ended = true));
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+      return !ended;
+    }
+
+    test('completes once both tracks\' start primes are in', () async {
+      final source = await primer.prepare(at(4.5));
+      final primed = primer.primed(source.token);
+      expect(await _eventually(() => first.mediaRequests + second.mediaRequests >= 2), isTrue);
+      expect(await pending(primed), isTrue, reason: 'the CDN holds both primes');
+      first.hold = second.hold = null;
+      gate.complete();
+      await primed.timeout(const Duration(seconds: 5));
+      bool done(LogEvent event) => event.msg == 'prime' && event.f['outcome'] == const LogString('done');
+      expect(await _eventually(() => log.events.where(done).length == 2), isTrue);
+    });
+
+    test('fails closed on a release before or during the wait, and for a token never prepared', () async {
+      await expectLater(primer.primed('unknown'), throwsA(closed));
+      final source = await primer.prepare(at(4.5));
+      final primed = primer.primed(source.token);
+      expect(await pending(primed), isTrue);
+      await primer.release(source.token);
+      await expectLater(primed.timeout(const Duration(seconds: 2)), throwsA(closed));
+      await expectLater(primer.primed(source.token), throwsA(closed));
+    });
+
+    test('completes at once with priming off, for 直连 and for a 离线缓存 part; released, they fail closed', () async {
+      final folder = Directory.systemTemp.createTempSync('primed_');
+      addTearDown(() => folder.deleteSync(recursive: true));
+      final videoPath = '${folder.path}${Platform.pathSeparator}v.m4s';
+      final audioPath = '${folder.path}${Platform.pathSeparator}a.m4s';
+      File(videoPath).writeAsBytesSync(video.bytes);
+      File(audioPath).writeAsBytesSync(audio.bytes);
+      final choice = request(PlaybackMode.btr).choice;
+
+      // The shared engine runs without primeStart; the gate holds every media request.
+      final sources = [
+        await engine.prepare(at(4.5)),
+        await engine.prepare(at(4.5, mode: PlaybackMode.direct)),
+        await engine.prepareLocal(LocalPlaybackRequest(
+          video: choice.video.withoutAddresses(),
+          audio: choice.audio.withoutAddresses(),
+          videoPath: videoPath,
+          audioPath: audioPath,
+        )),
+      ];
+      expect(sources.map((source) => source.mode), [PlaybackMode.btr, PlaybackMode.direct, PlaybackMode.local]);
+      for (final source in sources) {
+        await engine.primed(source.token).timeout(const Duration(seconds: 2));
+      }
+      for (final source in sources) {
+        await engine.release(source.token);
+        await expectLater(engine.primed(source.token), throwsA(closed), reason: source.mode.name);
+      }
+    });
+  });
+
+  // 3.0×: fast.mp4, a plain MP4 over the playback's own segments, built here by the stand-in format.
+  group('prepareFast', () {
+    late IsolatePlaybackEngine fast;
+
+    Future<IsolatePlaybackEngine> start({double aheadSeconds = 45, bool debugLogs = false}) =>
+        IsolatePlaybackEngine.start(
+          transportFactory: _ioTransport,
+          options: EngineOptions(
+            nodeMode:
+                CustomNodes([NodeAddress('127.0.0.1', port: first.port), NodeAddress('127.0.0.1', port: second.port)]),
+            policy: MediaURLPolicy.any,
+            config: RipperConfig(
+              fixedConcurrency: 8,
+              pieceRounds: 2,
+              firstByteTimeoutMs: 2000,
+              prefetchAheadSeconds: aheadSeconds,
+            ),
+            statsInterval: const Duration(milliseconds: 200),
+            forwardDebugLogs: debugLogs,
+            flatFormat: fakeFlatFormat,
+          ),
+        );
+
+    setUp(() async {
+      fast = await start();
+      first.mediaFrom = second.mediaFrom = video.index.end + 1;
+    });
+
+    tearDown(() => fast.dispose());
+
+    Iterable<LogEvent> named(String msg) =>
+        log.events.where((event) => event.cat == LogCategory.engine && event.msg == msg);
+
+    Uint8List flat() => flatBytes(
+          fakeLayoutOf(video: video.bytes, videoIndex: video.index, audio: audio.bytes, audioIndex: audio.index),
+          video: video.bytes,
+          audio: audio.bytes,
+        );
+
+    Matcher throwsKind(PlaybackErrorKind kind) =>
+        throwsA(isA<PlaybackError>().having((error) => error.kind, 'kind', kind));
+
+    test('BTR: fast.mp4 is the layout\'s head and both tracks\' segments, byte-exact; asked again, the same address',
+        () async {
+      final source = await fast.prepare(request(PlaybackMode.btr));
+      final address = await fast.prepareFast(source.token);
+      expect(address.host, '127.0.0.1');
+      expect(address.path, '/${source.token}/fast.mp4');
+      expect(await fast.prepareFast(source.token), address);
+      final expected = flat();
+      final whole = await _get(address);
+      expect(whole.status, 200);
+      expect(whole.body, expected);
+      final part = ByteRange(1000, 700000);
+      final partial = await _get(address, range: part.headerValue);
+      expect(partial.status, 206);
+      expect(partial.body, Uint8List.sublistView(expected, part.start, part.end + 1));
+
+      expect(await _eventually(() => named('fast index').isNotEmpty), isTrue);
+      final event = named('fast index').single;
+      expect(event.f['mode'], const LogString('btr'));
+      expect(event.f['segments'], const LogInt(2 * _segments));
+      expect(event.f['fetched'], const LogInt(2 * _segments));
+      expect(event.f['cached'], const LogInt(0));
+      expect(event.f['headBytes'], const LogInt(2 * _segments * 8192));
+      expect((await _get(source.video, range: 'bytes=0-${video.bytes.length - 1}')).body, video.bytes,
+          reason: 'the playlists\' media beside it is unchanged');
+
+      await fast.release(source.token);
+      expect((await _get(address)).status, 404);
+    });
+
+    test('asks that overlap share one build', () async {
+      final source = await fast.prepare(request(PlaybackMode.btr));
+      final gate = first.hold = second.hold = Completer<void>();
+      final asks = [fast.prepareFast(source.token), fast.prepareFast(source.token)];
+      expect(await _eventually(() => first.mediaRequests + second.mediaRequests > 0), isTrue);
+      first.hold = second.hold = null;
+      gate.complete();
+      final addresses = await Future.wait(asks);
+      expect(addresses[1], addresses[0]);
+      expect(await _eventually(() => named('fast index').isNotEmpty), isTrue);
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      expect(named('fast index'), hasLength(1));
+    });
+
+    test('a release during the build fails it as closed, as does a token never prepared; no warning for it',
+        () async {
+      await fast.dispose();
+      fast = await start(debugLogs: true);
+      await expectLater(fast.prepareFast('unknown'), throwsA(const RipperError(RipperErrorKind.closed)));
+      final source = await fast.prepare(request(PlaybackMode.btr));
+      final gate = first.hold = second.hold = Completer<void>();
+      addTearDown(() {
+        if (!gate.isCompleted) gate.complete();
+      });
+      final failed = expectLater(fast.prepareFast(source.token), throwsA(const RipperError(RipperErrorKind.closed)));
+      expect(await _eventually(() => first.mediaRequests + second.mediaRequests > 0), isTrue);
+      await fast.release(source.token);
+      await failed;
+      first.hold = second.hold = null;
+      gate.complete();
+      await expectLater(fast.prepareFast(source.token), throwsA(const RipperError(RipperErrorKind.closed)));
+      expect(await _eventually(() => named('fast index dropped').isNotEmpty), isTrue);
+      expect(named('fast index dropped').single.level, LogLevel.debug);
+      expect(named('fast index failed'), isEmpty);
+    });
+
+    test('a moof it can\'t use fails as noSidx, and a later ask builds again', () async {
+      final source = await fast.prepare(request(PlaybackMode.btr));
+      final start = video.index.end + 1 + 2 * _segmentBytes;
+      final original = video.bytes[start];
+      video.bytes[start] = fakeUnusable;
+      await expectLater(fast.prepareFast(source.token), throwsKind(PlaybackErrorKind.noSidx));
+      video.bytes[start] = original;
+      final address = await fast.prepareFast(source.token);
+      expect((await _get(address)).body, flat());
+      expect(await _eventually(() => named('fast index').isNotEmpty), isTrue);
+      expect(named('fast index failed'), hasLength(1));
+    });
+
+    test('heads the CDN refuses fail as noSource', () async {
+      final source = await fast.prepare(request(PlaybackMode.btr));
+      first.refuseMedia = second.refuseMedia = true;
+      await expectLater(fast.prepareFast(source.token), throwsKind(PlaybackErrorKind.noSource));
+    });
+
+    test('direct: fast.mp4 reads from the address that answered', () async {
+      final source = await fast.prepare(request(PlaybackMode.direct));
+      final address = await fast.prepareFast(source.token);
+      expect(address.host, '127.0.0.1');
+      expect(address.path, '/${source.token}/fast.mp4');
+      final expected = flat();
+      expect((await _get(address)).body, expected);
+      final part = ByteRange(5000, 900000);
+      expect((await _get(address, range: part.headerValue)).body,
+          Uint8List.sublistView(expected, part.start, part.end + 1));
+      expect(first.mediaRequests, greaterThanOrEqualTo(4 * _segments), reason: 'the heads, then the segments');
+      expect(second.mediaRequests, 0, reason: 'only the address that answered');
+      expect(await _eventually(() => named('fast index').isNotEmpty), isTrue);
+      expect(named('fast index').single.f['mode'], const LogString('direct'));
+    });
+
+    test('direct: reads keep within the look-ahead of the playhead the app reports', () async {
+      await fast.dispose();
+      fast = await start(aheadSeconds: 3);
+      final source = await fast.prepare(request(PlaybackMode.direct));
+      final address = await fast.prepareFast(source.token);
+      fast.updatePlayhead(source.token, seconds: 0, rate: 1);
+      // Commands are handled in order, so the report was applied once this answer is in.
+      expect(await fast.ensureServing(), isFalse);
+      final heads = first.mediaRequests;
+      final reading = _get(address);
+      // Segments are 2 s long: both tracks' at 0 s and 2 s are within 3 s; those at 4 s wait.
+      expect(await _eventually(() => first.mediaRequests == heads + 4), isTrue);
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(first.mediaRequests, heads + 4);
+      fast.updatePlayhead(source.token, seconds: 10, rate: 1);
+      expect((await reading).body, flat());
+      expect(first.mediaRequests, heads + 2 * _segments);
     });
   });
 }

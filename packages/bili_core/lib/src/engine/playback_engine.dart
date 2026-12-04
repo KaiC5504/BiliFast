@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import '../api/track_selector.dart';
+import 'cancel.dart';
 import 'engine_isolate.dart';
 import 'node_catalog.dart';
 import 'offline_types.dart';
@@ -29,6 +32,13 @@ enum PlaybackErrorKind {
 
   final String userMessage;
 }
+
+/// [error]'s text for a log line or a report: the engine's own errors in full, anything else by its type alone, since
+/// a transport's text can carry the signed URL (cupertino_http's does).
+String loggableError(Object error) => switch (error) {
+  RipperError() || PlaybackError() || CancelledException() || TimeoutException() => '$error',
+  _ => '${error.runtimeType}',
+};
 
 /// Port of PlaybackBuilder.swift's `PlaybackError`.
 final class PlaybackError implements Exception {
@@ -221,6 +231,18 @@ abstract interface class PlaybackEngine {
   /// Stops the playback's reads and forgets its playlists.
   Future<void> release(String token);
 
+  /// `fast.mp4` on the local server: a plain MP4 over [token]'s own segments, since AVPlayer plays every frame above
+  /// 2.0× only from a file. Its reads share the playlists' cache and prefetch, and open no segment past the prefetch
+  /// look-ahead of [updatePlayhead]'s playhead, as AVPlayer reads a plain file to its end. Throws [PlaybackError]
+  /// (noSidx: a `moof` it can't use; noSource: the fetches failed, a later ask tries again), or [RipperError] once
+  /// [token] is released.
+  Future<Uri> prepareFast(String token);
+
+  /// Completes once [token]'s start (the segments [PlaybackRequest.startSeconds] primed, both tracks) is downloaded,
+  /// so a load there shows its first frame at once; at once for a playback with nothing primed (直连, 离线缓存, priming
+  /// off). Fails with [RipperError] once [token] is released.
+  Future<void> primed(String token);
+
   /// Signed media URLs expire: the caller refreshes them before their deadline.
   Future<void> replaceUrls(String token, TrackKind track, {required String primary, required List<String> backups});
 
@@ -229,7 +251,8 @@ abstract interface class PlaybackEngine {
   // These are fire and forget, so four updates a second cost no round trip; after dispose they are dropped.
 
   /// The playhead and the player's rate (0 while paused), about four times a second while a BTR source plays and
-  /// after every jump. Deadlines, hurry and prefetch follow it, and cached segments it left behind are dropped.
+  /// after every jump. Deadlines, hurry and prefetch follow it, and cached segments it left behind are dropped. A
+  /// direct source playing [prepareFast]'s file reports it too: its reads keep within reach of it.
   void updatePlayhead(String token, {required double seconds, required double rate});
 
   /// Seconds buffered ahead of the playhead and whether the player is playing, for the automatic connection count.

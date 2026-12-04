@@ -210,6 +210,30 @@ final class EngineLease implements PlaybackEngine {
     return _call(() => engine.release(token));
   }
 
+  /// A token released while its file is made (a new part, the page gone, this lease let go) answers as closed: that is
+  /// the token's end, not the engine's, so the other pages' playback isn't torn down for it.
+  @override
+  Future<Uri> prepareFast(String token) async {
+    if (_released) throw const RipperError(RipperErrorKind.closed);
+    try {
+      return await engine.prepareFast(token);
+    } on RipperError catch (error) {
+      if (error.kind == RipperErrorKind.closed && !_released && _tokens.contains(token)) _shared._gone(engine);
+      rethrow;
+    }
+  }
+
+  @override
+  Future<void> primed(String token) async {
+    if (_released) throw const RipperError(RipperErrorKind.closed);
+    try {
+      await engine.primed(token);
+    } on RipperError catch (error) {
+      if (error.kind == RipperErrorKind.closed && !_released && _tokens.contains(token)) _shared._gone(engine);
+      rethrow;
+    }
+  }
+
   @override
   Future<void> replaceUrls(String token, TrackKind track, {required String primary, required List<String> backups}) =>
       _call(() => engine.replaceUrls(token, track, primary: primary, backups: backups));

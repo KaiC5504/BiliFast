@@ -129,6 +129,45 @@ final class FakeEngine implements PlaybackEngine {
     released.add(token);
   }
 
+  /// The tokens [prepareFast] was asked for, in order.
+  final fastAsked = <String>[];
+
+  /// Thrown by the next prepareFast calls, in order.
+  final fastErrors = <Object>[];
+
+  /// Holds prepareFast until the test completes it.
+  Completer<void>? fastGate;
+
+  static Uri fastOf(String token) => Uri.parse('http://127.0.0.1:5555/$token/fast.mp4');
+
+  @override
+  Future<Uri> prepareFast(String token) async {
+    fastAsked.add(token);
+    await fastGate?.future;
+    if (closed) throw const RipperError(RipperErrorKind.closed);
+    if (fastErrors.isNotEmpty) throw fastErrors.removeAt(0);
+    if (released.contains(token)) throw const RipperError(RipperErrorKind.closed);
+    return fastOf(token);
+  }
+
+  /// The tokens [primed] was asked for, in order.
+  final primedAsked = <String>[];
+
+  /// Holds [primed] per token until the test completes it; tokens without one are primed at once.
+  final primeGates = <String, Completer<void>>{};
+
+  /// Thrown by the next primed calls, in order.
+  final primedErrors = <Object>[];
+
+  @override
+  Future<void> primed(String token) async {
+    primedAsked.add(token);
+    await primeGates[token]?.future;
+    if (closed) throw const RipperError(RipperErrorKind.closed);
+    if (primedErrors.isNotEmpty) throw primedErrors.removeAt(0);
+    if (released.contains(token)) throw const RipperError(RipperErrorKind.closed);
+  }
+
   @override
   Future<void> replaceUrls(String token, TrackKind track, {required String primary, required List<String> backups}) async =>
       replaced.add((token: token, track: track, primary: primary, backups: backups));
@@ -269,8 +308,8 @@ final class FakeEngine implements PlaybackEngine {
   }
 }
 
-/// [inner] with the calls named in [refused] failing, as a platform player's can: `seek`, `rate`, `fit`, `mirrored`
-/// and `pip`. Everything else, events included, is [inner]'s.
+/// [inner] with the calls named in [refused] failing, as a platform player's can: `seek`, `rate`, `fit`, `mirrored`,
+/// `pip` and `queue`. Everything else, events included, is [inner]'s.
 final class RefusingPlayer implements BiliPlayer {
   RefusingPlayer(this.inner, [Set<String>? refused]) : refused = refused ?? {};
 
@@ -296,6 +335,13 @@ final class RefusingPlayer implements BiliPlayer {
 
   @override
   Future<void> unload() => inner.unload();
+
+  @override
+  Future<void> queue(PlayerSource source, {required double at, required double rate, required int id}) =>
+      _call('queue', () => inner.queue(source, at: at, rate: rate, id: id));
+
+  @override
+  Future<bool> cancelQueue() => inner.cancelQueue();
 
   @override
   Future<void> play() => inner.play();
@@ -389,6 +435,39 @@ final class FakeTimers {
   List<FakeTimer> get active => all.where((timer) => timer.isActive).toList();
 
   FakeTimer? activeWith(Duration delay) => active.where((timer) => timer.delay == delay).lastOrNull;
+}
+
+const _qualityNames = {
+  127: '超高清 8K',
+  126: '杜比视界',
+  125: '真彩 HDR',
+  120: '超清 4K',
+  116: '高清 1080P60',
+  112: '高清 1080P+',
+  80: '高清 1080P',
+  64: '高清 720P',
+};
+
+/// A playurl answer offering [ids], one HEVC stream each at its usual size, signed until [Canned.deadline]. Every
+/// stream above 1080P and 1080P60 itself runs at 59.94 frames a second unless [fps] says otherwise (null: none given).
+String playUrlOf(List<int> ids, {Map<int, String?> fps = const {}}) {
+  String stream(int id) {
+    final codecs = id == 126 ? 'dvh1.08.07' : 'hvc1.1.6.L153.90';
+    final (width, height) = id >= 127 ? (7680, 4320) : (id > 116 ? (3840, 2160) : (1920, 1080));
+    final rate = fps.containsKey(id) ? fps[id] : (id >= 116 ? '59.940' : '29.970');
+    return '{"id":$id,'
+        '"baseUrl":"https://upos-sz-mirrorcos.bilivideo.com/v/$id.m4s?deadline=${Canned.deadline}&upsig=a",'
+        '"backupUrl":[],"bandwidth":${id * 100000},"mimeType":"video/mp4","codecs":"$codecs","width":$width,'
+        '"height":$height,${rate == null ? '' : '"frameRate":"$rate",'}'
+        '"SegmentBase":{"Initialization":"0-1000","indexRange":"1001-1600"},"codecid":12}';
+  }
+
+  return '{"code":0,"message":"0","ttl":1,"data":{"quality":${ids.first},"accept_quality":[${ids.join(',')}],'
+      '"accept_description":[${ids.map((id) => '"${_qualityNames[id]}"').join(',')}],'
+      '"dash":{"duration":712,"video":[${ids.map(stream).join(',')}],'
+      '"audio":[{"id":30280,"baseUrl":"https://upos-sz-mirrorcos.bilivideo.com/a/30280.m4s?deadline=${Canned.deadline}'
+      '&upsig=a","backupUrl":[],"bandwidth":320000,"mimeType":"audio/mp4","codecs":"mp4a.40.2",'
+      '"SegmentBase":{"Initialization":"0-907","indexRange":"908-1491"},"codecid":0}]}}}';
 }
 
 /// Lets queued microtasks and zero-length timers run.

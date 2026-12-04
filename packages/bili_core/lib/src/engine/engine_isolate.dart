@@ -8,6 +8,7 @@ import '../local_http/playback_router.dart';
 import '../shared/clock.dart';
 import 'auto_concurrency.dart';
 import 'cancel.dart';
+import 'flat_source.dart';
 import 'local_source.dart';
 import 'log_forwarding.dart';
 import 'node_catalog.dart';
@@ -30,6 +31,7 @@ final class EngineOptions {
     this.directPrepareSeconds = 20,
     this.forwardDebugLogs = false,
     this.nodeMemoryPath,
+    this.flatFormat = const FlatFormat(),
   });
 
   /// The nodes sessions start on; [PlaybackEngine.setNodeMode] changes them for the sessions prepared after it.
@@ -47,6 +49,9 @@ final class EngineOptions {
   /// Where the engine keeps what it measured about each node between launches ([NodeMemory]); null forgets it all
   /// at the end of each session, as Swift did.
   final String? nodeMemoryPath;
+
+  /// What [PlaybackEngine.prepareFast]'s file is made with; tests give fakes.
+  final FlatFormat flatFormat;
 }
 
 /// [PlaybackEngine] over a background isolate that owns the transport, the sessions and the local server.
@@ -104,6 +109,12 @@ final class IsolatePlaybackEngine implements PlaybackEngine {
 
   @override
   Future<void> release(String token) => _call((id) => _Release(id, token));
+
+  @override
+  Future<Uri> prepareFast(String token) async => await _call((id) => _PrepareFast(id, token)) as Uri;
+
+  @override
+  Future<void> primed(String token) => _call((id) => _Primed(id, token));
 
   @override
   Future<void> replaceUrls(String token, TrackKind track, {required String primary, required List<String> backups}) =>
@@ -273,6 +284,18 @@ final class _Prepare extends _Command {
   const _Prepare(super.id, this.request);
 
   final PlaybackRequest request;
+}
+
+final class _Primed extends _Command {
+  const _Primed(super.id, this.token);
+
+  final String token;
+}
+
+final class _PrepareFast extends _Command {
+  const _PrepareFast(super.id, this.token);
+
+  final String token;
 }
 
 final class _Release extends _Command {
@@ -478,6 +501,8 @@ Future<void> _engineMain(_Boot boot) async {
   boot.events.send(_Ready(commands.sendPort));
 }
 
+typedef _FastInput = ({PlaybackMode mode, PreparedPlayback prepared, FlatReader reader, FlatWindow? window});
+
 final class _EngineHost {
   _EngineHost(this._boot, this._sink);
 
@@ -498,6 +523,17 @@ final class _EngineHost {
   final _warmTokens = <String>{};
   final _directTokens = <String>{};
   final _localTokens = <String>{};
+
+  /// What each playback's `fast.mp4` is built from, should it be asked for.
+  final _fastInputs = <String, _FastInput>{};
+
+  /// `fast.mp4`'s address per playback, built or building; a failed build is dropped, so a later ask tries again.
+  final _fast = <String, Future<Uri>>{};
+  final _fastBuilds = <String, CancelToken>{};
+
+  /// Direct mode's `fast.mp4` reads, which no session ends, and the playhead they keep within.
+  final _directReads = <String, CancelToken>{};
+  final _directWindows = <String, PlayheadWindow>{};
   final _lastDelivered = <String, int>{};
   String? _newest;
   Timer? _statsTimer;
@@ -571,6 +607,7 @@ final class _EngineHost {
     switch (notice) {
       case _Playhead(:final token, :final seconds, :final rate):
         _sessions[token]?.updatePlayhead(seconds: seconds, rate: rate);
+        _directWindows[token]?.update(seconds: seconds, rate: rate);
       case _Buffer(:final token, :final aheadSeconds, :final playing):
         _sessions[token]?.reportBuffer(aheadSeconds: aheadSeconds, playing: playing);
       case _Stall(:final token):
@@ -644,6 +681,10 @@ final class _EngineHost {
     switch (command) {
       case _Prepare(:final request):
         return request.mode == PlaybackMode.btr ? _prepareRipper(request) : _prepareDirect(request);
+      case _PrepareFast(:final token):
+        return _prepareFast(token);
+      case _Primed(:final token):
+        await _primed(token);
       case _Release(:final token):
         _release(token);
       case _ReplaceUrls(:final token, :final track, :final primary, :final backups):
@@ -713,8 +754,14 @@ final class _EngineHost {
         PlaybackBuilder.ripperAssets(prepared, read: session.read, peakBandwidth: _options.config.peakBandwidth),
       );
       _sessions[token] = session;
+      _fastInputs[token] = (
+        mode: PlaybackMode.btr,
+        prepared: prepared,
+        reader: SessionFlatReader(session),
+        window: SessionFlatWindow(session),
+      );
       session.onFatal = (error) {
-        if (identical(_sessions[token], session)) _boot.events.send(FatalReport(token: token, message: '$error'));
+        if (identical(_sessions[token], session)) _boot.events.send(FatalReport(token: token, message: loggableError(error)));
       };
       _lastDelivered[token] = session.deliveredBytes;
       if (request.warm) {
@@ -772,6 +819,14 @@ final class _EngineHost {
     if (_disposed) throw const RipperError(RipperErrorKind.closed);
     final token = _router.register(PlaybackBuilder.directAssets(prepared));
     _directTokens.add(token);
+    final reads = _directReads[token] = CancelToken(_root);
+    _fastInputs[token] = (
+      mode: PlaybackMode.direct,
+      prepared: prepared,
+      reader: DirectFlatReader(transport, prepared, reads: reads),
+      // From the load's second until the first playhead report, or the player would read the file through at once.
+      window: _directWindows[token] = PlayheadWindow(_options.config)..jumped(request.startSeconds),
+    );
     return PreparedSource(
       token: token,
       master: _server.url(token, 'master.m3u8'),
@@ -789,6 +844,7 @@ final class _EngineHost {
     if (_disposed) throw const RipperError(RipperErrorKind.closed);
     final token = _router.register(LocalSource.assets(prepared, request));
     _localTokens.add(token);
+    _fastInputs[token] = (mode: PlaybackMode.local, prepared: prepared, reader: LocalFlatReader(request), window: null);
     return PreparedSource(
       token: token,
       master: _server.url(token, 'master.m3u8'),
@@ -801,15 +857,88 @@ final class _EngineHost {
     );
   }
 
+  Future<Uri> _prepareFast(String token) {
+    if (_fast[token] case final address?) return address;
+    final input = _fastInputs[token];
+    if (input == null) return Future.error(const RipperError(RipperErrorKind.closed));
+    final cancel = _fastBuilds[token] = CancelToken(_root);
+    final address = _fast[token] = _buildFast(token, input, cancel);
+    address.then<void>(
+      (_) {},
+      onError: (Object _) {
+        if (identical(_fast[token], address)) _fast.remove(token);
+      },
+    );
+    return address;
+  }
+
+  Future<Uri> _buildFast(String token, _FastInput input, CancelToken cancel) async {
+    final started = MonotonicClock.system.nowMs();
+    double ms() => (MonotonicClock.system.nowMs() - started).roundToDouble();
+    try {
+      final source = await FlatSource.build(
+        input.prepared,
+        input.reader,
+        window: input.window,
+        format: _options.flatFormat,
+        cancel: cancel,
+      );
+      if (cancel.isCancelled || !_router.addMedia(token, 'fast.mp4', source.media)) {
+        throw const RipperError(RipperErrorKind.closed);
+      }
+      Logger.shared.info(LogCategory.engine, 'fast index', {
+        'mode': input.mode.name,
+        'segments': source.segments,
+        'fetched': source.fetched,
+        'cached': source.cached,
+        'headBytes': source.fetchedBytes,
+        'ms': ms(),
+      });
+      return _server.url(token, 'fast.mp4');
+    } catch (error) {
+      // No failure: the playback was released (the part changed) while it was being built.
+      if (error == const RipperError(RipperErrorKind.closed)) {
+        Logger.shared.debug(LogCategory.engine, 'fast index dropped', {'mode': input.mode.name, 'ms': ms()});
+      } else {
+        Logger.shared.warn(LogCategory.engine, 'fast index failed', {
+          'mode': input.mode.name,
+          'error': loggableError(error),
+          'ms': ms(),
+        });
+      }
+      rethrow;
+    } finally {
+      if (identical(_fastBuilds[token], cancel)) _fastBuilds.remove(token);
+      cancel.dispose();
+    }
+  }
+
+  /// 直连 and 离线缓存 prime nothing.
+  Future<void> _primed(String token) async {
+    if (_sessions[token] case final session?) {
+      await session.primed();
+    } else if (!_directTokens.contains(token) && !_localTokens.contains(token)) {
+      throw const RipperError(RipperErrorKind.closed);
+    }
+  }
+
   void _release(String token) {
     _router.unregister(token);
     _warmTokens.remove(token);
     _directTokens.remove(token);
     _localTokens.remove(token);
+    _fastInputs.remove(token);
+    _fast.remove(token);
+    _fastBuilds.remove(token)?.cancel();
+    _directReads.remove(token)?.cancel();
+    _directWindows.remove(token)?.close();
     _lastDelivered.remove(token);
     if (_sessions.remove(token) case final session?) {
       session.close();
       _saveMemory();
+      if (_auto.onChange == null) {
+        _sessions.entries.where((entry) => !_warmTokens.contains(entry.key)).lastOrNull?.value.followAgain();
+      }
     }
     if (_sessions.isEmpty) _stopStats();
   }
@@ -880,6 +1009,14 @@ final class _EngineHost {
     _warmTokens.clear();
     _directTokens.clear();
     _localTokens.clear();
+    _fastInputs.clear();
+    _fast.clear();
+    _fastBuilds.clear();
+    _directReads.clear();
+    for (final window in _directWindows.values) {
+      window.close();
+    }
+    _directWindows.clear();
     await _server.close();
     closeTransports();
     Logger.shared.info(LogCategory.engine, 'engine stopped');

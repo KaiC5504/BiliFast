@@ -262,7 +262,7 @@ void main() {
       final prepared = await PlaybackBuilder.prepareDirect(fixture.choice, transport: transport, candidateSeconds: 0.05);
       expect(prepared.video.mediaUrl, startsWith('https://backup.invalid/'));
       expect(transport.cancelledRequests, ['primary.invalid', 'primary.invalid']);
-      expect(log.named('direct headers failed').first.f['error'], const LogString('CandidateTimeout()'));
+      expect(log.named('direct headers failed').first.f['error'], const LogString('CandidateTimeout'));
     });
 
     test('a candidate whose body stalls is cancelled through its subscription and the next tried', () async {

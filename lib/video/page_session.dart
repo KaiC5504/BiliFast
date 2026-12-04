@@ -76,6 +76,20 @@ extension SeekAndPlay on PlayerSession {
   }
 }
 
+/// A page's 倍速 above [PlaybackController.playlistMaxRate]; a live room's stand-in session has none.
+extension FastRate on PlayerSession {
+  /// The 倍速 choices are showing (the 倍速 panel, portrait ⋮'s strip): a pick above 2.0X then switches with no wait.
+  void readyFast() {
+    if (this case final PagePlayerSession session) session.readyFast();
+  }
+
+  /// What the session says by itself, later than any call, for the page's toast.
+  Stream<String> get toasts => switch (this) {
+    final PagePlayerSession session => session.toasts,
+    _ => const Stream.empty(),
+  };
+}
+
 /// The video page's [PlayerSession] over the page's own controller. [onSeeked] hears every seek the session makes,
 /// for the page's watch reports; ⋮'s 稍后再看 goes to [requestLogin] without an account; [willPlay] runs before it
 /// plays.
@@ -172,6 +186,7 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
     _commands = controller.remoteCommands.listen(_remoteCommand);
     _interruptions = controller.interruptions.listen(_interrupted);
     _flacRefusals = controller.hiResRefusals.listen((_) => _flacRefused());
+    _fastFellBack = controller.fastFellBack.listen((_) => _fastRefused());
     _applyPrefs();
     _applyBackgroundListen();
     _controllerChanged();
@@ -219,6 +234,8 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
   late final StreamSubscription<RemoteCommand> _commands;
   late final StreamSubscription<AudioInterruption> _interruptions;
   late final StreamSubscription<void> _flacRefusals;
+  late final StreamSubscription<String> _fastFellBack;
+  final _toasts = StreamController<String>.broadcast();
 
   @override
   late final PlayerReadout readout;
@@ -256,6 +273,7 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
   String? _relatedWaiting;
   logic.PlayItem? _current;
   PlaybackPhase? _phaseSeen;
+  double? _playerRateSeen;
   bool _disposed = false;
   bool _active = true;
 
@@ -567,7 +585,11 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
     // Another open began: the end screen gives way to its spinner rather than waiting for the new part.
     if (phase == PlaybackPhase.loading && _phaseSeen != PlaybackPhase.loading) _ended = false;
     // A part change or reload under a held finger: the load put the chosen rate back, and the hold's end restores it.
-    if (_speedingUp && phase == PlaybackPhase.playing && _phaseSeen == PlaybackPhase.loading) {
+    // A switch between the playlists and the file above 2× keeps the phase, so it shows as the player's rate moving.
+    final playerRate = _controller.playerRate;
+    final switched = playerRate != _playerRateSeen;
+    _playerRateSeen = playerRate;
+    if (_speedingUp && (switched || (phase == PlaybackPhase.playing && _phaseSeen == PlaybackPhase.loading))) {
       _quietly(() => player.setRate(speedUpRate), 'speed up');
     }
     _phaseSeen = phase;
@@ -757,6 +779,7 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
   @override
   Future<String?> setRate(double rate) {
     _speedingUp = false;
+    _controller.speedUp(null);
     return _attempt(() => _controller.setRate(rate), 'rate', '切换倍速失败');
   }
 
@@ -764,12 +787,39 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
   void speedUp(bool on) {
     if (on == _speedingUp) return;
     _speedingUp = on;
-    _quietly(() => player.setRate(on ? speedUpRate : _controller.rate), 'speed up');
+    _controller.speedUp(on ? speedUpRate : null);
+    // Let go, the item takes back its own rate: 2× on the playlists while the file for 3× is still being made.
+    _quietly(() => player.setRate(on ? speedUpRate : _controller.playerRate), 'speed up');
     notifyListeners();
   }
 
   @override
   bool get speedingUp => _speedingUp;
+
+  /// See [FastRate.readyFast]; the controller tells whether this part needs it.
+  void readyFast() {
+    if (!_disposed) _controller.readyFast();
+  }
+
+  /// See [FastRate.toasts].
+  Stream<String> get toasts => _toasts.stream;
+
+  /// The part [_fastRefused] last toasted.
+  logic.PlayItem? _fastToldFor;
+
+  /// The controller tells each file it couldn't make (a quality change makes another), the toast each part once. A
+  /// rate already back under the line by then plays as chosen, with nothing to say.
+  void _fastRefused() {
+    final rate = _controller.rate;
+    if (_disposed || !_active || rate <= PlaybackController.playlistMaxRate) return;
+    final video = _controller.video;
+    final page = _controller.page;
+    final item = video == null || page == null ? null : logic.PlayItem(bvid: video.bvid, cid: page.cid);
+    if (item != null && item == _fastToldFor) return;
+    _fastToldFor = item;
+    final fallback = PlaybackController.playlistMaxRate;
+    _toasts.add('该视频暂不支持${rate.toStringAsFixed(1)}X，已按${fallback.toStringAsFixed(1)}X播放');
+  }
 
   @override
   FitMode get fit => _controller.fit;
@@ -922,9 +972,9 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
   int get playingQuality {
     final playing = _controller.playing;
     if (playing != null) return playing.quality;
-    final ceiling = quality;
+    final ceiling = _controller.choiceCeiling;
     // 自动 saves a ceiling (127), not what this part plays: until a stream is chosen, name the best the part offers under
-    // it, so a 4K-only video doesn't read 8K while it loads.
+    // it (or under 3×'s cap), so a 4K-only video doesn't read 8K while it loads.
     final offered = [
       for (final option in qualities)
         if (option.id == ceiling || (option.id < ceiling && (_prefs.preferHdr || !TrackSelector.isHdr(option.id))))
@@ -1712,9 +1762,14 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
     unawaited(_commands.cancel());
     unawaited(_interruptions.cancel());
     unawaited(_flacRefusals.cancel());
+    unawaited(_fastFellBack.cancel());
+    unawaited(_toasts.close());
     _sleepTicker?.cancel();
     _stopBackgroundChecks();
-    if (_speedingUp) _quietly(() => player.setRate(_controller.rate), 'speed up');
+    if (_speedingUp) {
+      _controller.speedUp(null);
+      _quietly(() => player.setRate(_controller.playerRate), 'speed up');
+    }
     if (_nowPlaying != null) {
       _nowPlaying = null;
       _quietly(() => _controller.setNowPlaying(null), 'now playing');
