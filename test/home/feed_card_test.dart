@@ -551,8 +551,8 @@ void main() {
         ),
       );
       expect(pill(tester, '竖屏').left, 14);
-      expect(pill(tester, '竖屏').right, moreOrLessEquals(42));
-      expect(tester.getRect(name).left, moreOrLessEquals(46));
+      expect(pill(tester, '竖屏').right, moreOrLessEquals(42, epsilon: 0.01));
+      expect(tester.getRect(name).left, moreOrLessEquals(46, epsilon: 0.01));
       final shots = Platform.environment['BILIFAST_SHOTS'];
       if (shots != null) await saveShot(tester, find.byKey(boundary), '$shots/01-card-vertical-ours.png');
     });

@@ -27,7 +27,8 @@ void main() {
   // Lines are whole points, as on the phone.
   test('Chinese is one em a glyph and sits on PingFang\'s 1.4 em line', () {
     final line = _laid('设置版本', size: 16);
-    expect(line.width, 64);
+    // Not exactly 64 everywhere: Linux lays the same glyphs out a ten-thousandth of a point wider.
+    expect(line.width, closeTo(64, 0.01));
     expect(line.height, (16 * 1.4).roundToDouble());
   });
 
