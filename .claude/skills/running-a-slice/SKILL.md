@@ -53,8 +53,23 @@ Where a slice lands is your call, shown in the plan; KaiC can turn it the other 
 - **Straight on main** when it is the only work in flight, small, and every commit is one he would ship: a few
   simple features or fixes. A pull request there is ceremony with nothing behind it.
 
-On a branch, "main" in steps 2 to 6 means that branch: cut it from main before the contracts commit
-(`claude/<what-it-is>`), merge the builders into it, and leave main where it was pushed.
+On a branch, "main" in steps 2 to 6 means that branch: cut it from main before the contracts commit, named as below,
+merge the builders into it, and leave main where it was pushed.
+
+**Names others see** (KaiC, 2026-12-04: the repo is public, so a name says what the work is, never which tool or
+session made it). Every branch that is pushed, a slice's or not, is `<type>/<what-it-is>`: lowercase English,
+hyphens, two to four words.
+- Types: `feat` (something new), `fix` (a bug), `perf`, `refactor`, `docs`, `chore` (scripts, the workflow,
+  housekeeping), `spike` (an experiment that never merges).
+- `feat/3x-playback`, `fix/sheet-pull-close`, `feat/liquid-glass-bar`. No `claude`, no session or agent name, no
+  generated words, no issue numbers (the pull request's `Fixes #n` links them).
+- A session the app started in its own worktree comes with a generated branch (`<prefix>/<random-words>`): rename it
+  before its first push (`git branch -m <type>/<what-it-is>`). One already pushed with a pull request open stays as
+  it is; it goes when the pull request merges.
+- Agent worktree branches (`worktree-agent-*`) are never pushed, and their names stay out of history: each is merged
+  with a message of its own (step 4).
+- A pull request's title is one plain sentence of what changes for a user (`3.0X plays every frame on iPhone`), with
+  no type prefix and no tool's name.
 
 Size the table by files, not features: one agent per set of files that can change without the others. A file every
 piece needs (such as `playback_controller.dart`) gets one owner; the others build against its new signatures, stubbed
@@ -98,7 +113,8 @@ are pieces). Each brief contains, in order:
 
 ## 4. Merge
 
-Merge each branch as it finishes (`git merge --no-edit <branch>`); don't wait for all of them. Apply the agents'
+Merge each branch as it finishes (`git merge -m "Merge <the piece it built>" <branch>`: the default message would put
+the agent branch's name into public history); don't wait for all of them. Apply the agents'
 "needs outside my files", then analyze and run the whole suite.
 
 ## 5. Check round
@@ -195,3 +211,4 @@ Fix small findings directly.
 | Extra GitHub runs to check something | Gate locally; one run per round |
 | Asking KaiC between rounds | He approves the plan; then run through |
 | A pull request for a two-line fix, or a big slice on main beside other work | Judge where it lands in the plan (step 1) |
+| Pushing `claude/…` or a generated branch name | `<type>/<what-it-is>`, renamed before the first push (step 1) |
