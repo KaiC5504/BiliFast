@@ -306,12 +306,28 @@ class _LiveRoomPageState extends State<LiveRoomPage> with RouteAware {
 
   /// Every logged-out action in the room (关注, sending, 点赞) and every answer that wants a login, as the video page's:
   /// the overlays go, full screen turns upright, and the login page goes up once the turn is over, with the phone's
-  /// turning off until it closes.
+  /// turning off until it closes. True when the account turned out logged in, or the login page logged it in.
   Future<bool> _requestLogin() async {
     final services = _services;
     if (_askingLogin || services == null || _covered || !mounted) return false;
     _askingLogin = true;
     try {
+      // An account still being checked (or whose check failed) may well be logged in: the login page would invite a
+      // second login, so it is asked again first and the page shows only for a verdict of logged out.
+      final environment = services.environment;
+      if (environment.account is AccountUnknown) {
+        await environment.refreshAccount();
+        if (!mounted || _covered) return environment.account is LoggedIn;
+        switch (environment.account) {
+          case LoggedIn():
+            return true;
+          case AccountUnknown():
+            showToast(context, '账号确认失败，请稍后重试');
+            return false;
+          case LoggedOut() || LoginExpired():
+            break;
+        }
+      }
       _superChatMenu.value = false;
       _overlays.close();
       var turning = _controller.back();
