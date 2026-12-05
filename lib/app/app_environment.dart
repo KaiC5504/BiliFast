@@ -34,9 +34,9 @@ final class LoginExpired extends Account {
   const LoginExpired();
 }
 
-/// The keychain login, the cookie jar and the API client (port of AppEnvironment.swift's account half). On the
-/// iPhone the jar starts from the Swift app's keychain item, so the app opens logged in with no login screen;
-/// Windows keeps its own login in a DPAPI-encrypted file (`DpapiKeychainStore`).
+/// The keychain login, the cookie jar and the API client. On the iPhone the jar starts from the keychain item, so
+/// the app opens logged in with no login screen; Windows keeps its own login in a DPAPI-encrypted file
+/// (`DpapiKeychainStore`).
 class AppEnvironment extends ChangeNotifier {
   AppEnvironment._({
     required this.cookies,
@@ -50,7 +50,7 @@ class AppEnvironment extends ChangeNotifier {
   });
 
   /// `http`, `httpFactory`, `keychain` and `webCookies` are for tests; the app passes none, except the Windows
-  /// build's keychain. [guarded] (Windows, where KaiC's real login is read only) sends every call through
+  /// build's keychain. [guarded] (Windows, where the real login is read only) sends every call through
   /// [GuardedTransport], whose only allowed write is the website's logout; [serverLogout] has 退出登录 end the
   /// session on Bilibili's side first; [pcLogin] has the PC's 登录 page offer the QR login.
   static Future<AppEnvironment> load({
@@ -106,8 +106,8 @@ class AppEnvironment extends ChangeNotifier {
   final WebCookies webCookies;
   final bool _serverLogout;
 
-  /// A `--real-account` run on the PC: its 登录 page offers the QR login (KaiC's last fallback for checking APIs,
-  /// launched only with his OK each time). Every other PC run says 请在手机上登录.
+  /// A `--real-account` run on the PC: its 登录 page offers the QR login (the last fallback for checking APIs).
+  /// Every other PC run says 请在手机上登录.
   final bool pcLogin;
   final Logger _logger;
   Account _account = const AccountUnknown();
@@ -175,8 +175,8 @@ class AppEnvironment extends ChangeNotifier {
   /// Bumped by every login and logout, so a check already on its way answers for cookies that are gone.
   int _epoch = 0;
 
-  /// The login page's cookies once Bilibili set SESSDATA (BiliNative `AppEnvironment.didLogin`): they join the jar
-  /// and the keychain, and the account is checked again, up to 3 times. Completes with whether it is now logged in.
+  /// The login page's cookies once Bilibili set SESSDATA: they join the jar and the keychain, and the account is
+  /// checked again, up to 3 times. Completes with whether it is now logged in.
   Future<bool> didLogin(Map<String, String> cookies) async {
     final epoch = ++_epoch;
     _checking = null;
@@ -204,17 +204,15 @@ class AppEnvironment extends ChangeNotifier {
     return loggedIn;
   }
 
-  /// 退出登录 (BiliNative `AppEnvironment.logout`): empties the jar, deletes the keychain cookies and app token, and
-  /// clears the web view's data. A step that fails is logged and the rest still run. A `--fake-account` run, which
-  /// stored nothing, just stops being fake.
+  /// 退出登录: empties the jar, deletes the keychain cookies and app token, and clears the web view's data. A step
+  /// that fails is logged and the rest still run.
   ///
   /// With `serverLogout` (Windows) the website's logout goes first, while the jar still holds the login. If it fails,
   /// nothing is touched and [ServerLogoutFailed] is thrown, so the session isn't left alive on Bilibili's side with
   /// no cookies here to end it; -101 means Bilibili had ended it already, and the logout goes on.
   ///
-  /// Throws [LogoutIncomplete] when the jar or the keychain cookies couldn't be emptied. The account still reads
-  /// logged out, which is true of this run (the jar sends no login), but the keychain may hold the login for the
-  /// next launch, so the caller hears of it instead of a logout that only seemed to work.
+  /// Throws [LogoutIncomplete] when the jar or the keychain cookies couldn't be emptied: the account reads logged
+  /// out for this run, but the keychain may hold the login for the next launch.
   Future<void> logout() async {
     _epoch += 1;
     _checking = null;
@@ -366,8 +364,8 @@ final class ServerLogoutFailed implements Exception {
   String toString() => 'ServerLogoutFailed';
 }
 
-/// URLSession on the iPhone, as the Swift app's API client: ephemeral, with its own cookie store off, since
-/// the jar sets the Cookie header. dart:io elsewhere.
+/// URLSession on the iPhone: ephemeral, with its own cookie store off, since the jar sets the Cookie header.
+/// dart:io elsewhere.
 HTTPTransport platformHttpTransport() {
   if (!Platform.isIOS) return ClientHTTPTransport();
   final configuration = URLSessionConfiguration.ephemeralSessionConfiguration()
@@ -388,7 +386,7 @@ HTTPTransport httpTransportOrFallback(HTTPTransport Function() make, Logger logg
   }
 }
 
-/// A keychain channel that throws (no native side yet, a platform error) counts as a failed read, so the
+/// A keychain channel that throws (a missing native side, a platform error) counts as a failed read, so the
 /// write block keeps a login that may still be stored.
 final class _GuardedKeychain implements KeychainStore {
   const _GuardedKeychain(this._inner, this._logger);

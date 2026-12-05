@@ -9,10 +9,10 @@ import 'panels/panel_controller.dart';
 import 'player_ui.dart';
 import 'seek_bar.dart';
 
-/// The small player's controls, filling the player (BiliNative `PortraitControls.swift`, laid out as the official
-/// app's 15): back and ⋮ at the top; play, the bar with the TV face, the time, 竖屏 and full screen at the bottom. An
-/// upright video's row ends at 竖屏, in full screen's place, the bar taking the room (17), unless 竖屏模式设置 sends its
-/// full screen to landscape. While they are hidden the thin line runs along the bottom edge instead.
+/// The small player's controls, filling the player (laid out as the official app's 15): back and ⋮ at the top; play,
+/// the bar with the TV face, the time, 竖屏 and full screen at the bottom. An upright video's row ends at 竖屏, in full
+/// screen's place, the bar taking the room (17), unless 竖屏模式设置 sends its full screen to landscape. While they
+/// are hidden the thin line runs along the bottom edge instead.
 class PortraitControls extends StatefulWidget {
   const PortraitControls({super.key, required this.ui});
 

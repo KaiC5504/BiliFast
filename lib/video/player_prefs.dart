@@ -8,7 +8,7 @@ import 'package:bili_core/engine.dart' show NodeMode;
 import '../player/bili_player.dart';
 import 'player_session.dart';
 
-/// 设置's CDN 节点 (Swift `AppSettings.NodeChoice`).
+/// 设置's CDN 节点.
 enum NodeChoice {
   overseas('海外节点'),
   mainland('大陆节点');
@@ -37,8 +37,8 @@ enum FeedRefreshSize {
   final String label;
 }
 
-/// The player settings Swift's AppSettings kept in UserDefaults (自动连播, 循环播放, 画面尺寸, BTR 加速, CDN 节点,
-/// 显示统计, the quality and codec asked for, and danmaku on or off), as a small JSON file in the support folder.
+/// The player's and the video page's settings, 推荐's refresh size among them, as a small JSON file in the support
+/// folder.
 class PlayerPrefs {
   PlayerPrefs._(this._path, Map<String, Object?> values, this._logger) {
     _read(values);
@@ -241,8 +241,8 @@ class PlayerPrefs {
     _danmakuOn = pick<bool>('danmakuOn') ?? _danmakuOn;
     _coinAlsoLike = pick<bool>('coinAlsoLike') ?? _coinAlsoLike;
     _danmakuStyleHintSeen = pick<bool>('danmakuStyleHintSeen') ?? _danmakuStyleHintSeen;
-    // A 1.0.0 (13) or (14) file holds a turnMethod instead, where every method but 系统 draws the turn; the next
-    // write drops it and its turnPicture and turnSpinStart.
+    // An older file holds a turnMethod instead, where every method but 系统 draws the turn; the next write drops it
+    // and its turnPicture and turnSpinStart.
     _turnTakeover = pick<bool>('turnTakeover') ?? values['turnMethod'] != 'system';
     // Before 自动 saved a ceiling it saved the qn it landed on, and a saved 125/126 would now count as a hand pick that
     // 优先播放HDR清晰度 can't pass over; read as the ceiling, they still play HDR while that is on.

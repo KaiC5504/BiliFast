@@ -25,7 +25,7 @@ FakePageApi threadApi() {
     ..threadReplies = {1: replies};
 }
 
-/// The real 评论 tab over [model] on KaiC's phone, pumped until its pages have landed.
+/// The real 评论 tab over [model] on an iPhone 17 Pro Max, pumped until its pages have landed.
 Future<void> hostTab(WidgetTester tester, CommentsModel model) async {
   tester.view.physicalSize = const Size(440, 956);
   tester.view.devicePixelRatio = 1;

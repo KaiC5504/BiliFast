@@ -41,10 +41,10 @@ const _org = DynamicAuthor(
   verify: DynamicVerify.organisation,
 );
 
-/// The post page as KaiC's iPhone draws it, under the system font, for 131, 132 and 140. The text, pictures and the
-/// repost's block draw here too but are judged in dynamic_card_look_alike_test.dart, so the bar, the author block, the
-/// tabs, the comments and the bottom bar are what these measure. With BILIFAST_SHOTS naming a folder outside the repo,
-/// the 3× shots are saved there for tools/screen_diff.py.
+/// The post page as an iPhone 17 Pro Max draws it, under the system font, for 131, 132 and 140. The text, pictures and
+/// the repost's block draw here too but are judged in dynamic_card_look_alike_test.dart, so the bar, the author block,
+/// the tabs, the comments and the bottom bar are what these measure. With BILIFAST_SHOTS naming a folder outside the
+/// repo, the 3× shots are saved there for tools/screen_diff.py.
 void main() {
   Future<void> shoot(
     WidgetTester tester, {

@@ -21,7 +21,7 @@ import '../../home/fake_login_gate.dart';
 import '../../playback/fakes.dart';
 import '../../support/fake_player.dart';
 
-/// 207's box on KaiC's 440 pt screen, under its 62 pt safe area, as the room page places it.
+/// 207's box on a 440 pt screen, under its 62 pt safe area, as the room page places it.
 const liveBoxTop = 62 + LiveRoomTheme.boxTop;
 const liveBoxBottom = liveBoxTop + 440 * 9 / 16;
 

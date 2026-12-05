@@ -367,7 +367,7 @@ class _MessagePageState extends State<MessagePage> with SkinRefreshRoom, Widgets
 
   static String _rowId(ChatSession session) => session.box?.name ?? '${session.sessionType}-${session.talkerId}';
 
-  /// Notice boxes don't swipe (KaiC: no screenshot of one swiped).
+  /// Notice boxes don't swipe (no screenshot of one swiped).
   Widget _sessionRow(BuildContext context, ChatSession session, {required DateTime now, required bool counts}) {
     final id = _rowId(session);
     final name = session.box?.name ?? '${session.talkerId}';

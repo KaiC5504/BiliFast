@@ -35,8 +35,7 @@ typedef CoverPick = ({PickedPicture? picture, PickFailure? failure});
 
 typedef PickCover = Future<CoverPick> Function(ImageSource source);
 
-/// 我的收藏's + and 新建收藏夹, and 稍后再看's folder sheet: completes with the folder made, or null. Without
-/// [uploadCover], 封面 says 暂未开放.
+/// 我的收藏's + and 新建收藏夹, and 稍后再看's folder sheet: completes with the folder made, or null.
 Future<FavFolder?> openNewFolder(BuildContext context, {required CreateFolder create, UploadCover? uploadCover}) =>
     Navigator.of(context).push<FavFolder>(
       SwipeBackPageRoute(

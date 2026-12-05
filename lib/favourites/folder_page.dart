@@ -32,9 +32,9 @@ import 'unfavourite_sheet.dart';
 /// Opens a row's video.
 typedef OpenFavourite = void Function(BuildContext context, VideoRoute route);
 
-/// A folder (81), from its card: the bar with 🔍 and multi-select (暂未开放) and ⋮ (275's sheet, where only our
-/// 播放全部 and 缓存全部 work), the title, 创建者 and the count, 点赞 and 收藏 (暂未开放) and 分享, then its videos 20
-/// at a time. A row opens its video with the folder as the page's queue (303); its ⋮ opens 82's sheet.
+/// A folder (81), from its card: the bar with 🔍, multi-select and ⋮ (275's sheet), the title, 创建者 and the count,
+/// 点赞, 收藏 and 分享, then its videos 20 at a time. A row opens its video with the folder as the page's queue (303);
+/// its ⋮ opens 82's sheet.
 class FolderPage extends StatefulWidget {
   const FolderPage({
     super.key,
@@ -370,7 +370,7 @@ class _FolderPageState extends State<FolderPage> {
   }
 }
 
-/// ‹, then 🔍 and multi-select (暂未开放) and ⋮ on the right.
+/// ‹, then 🔍, multi-select and ⋮ on the right.
 class _FolderBar extends StatelessWidget {
   const _FolderBar({required this.onSoon, required this.onMore});
 

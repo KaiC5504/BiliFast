@@ -119,7 +119,7 @@ class WatchLaterModel extends ChangeNotifier {
     _load();
   }
 
-  /// Starts over, as on pull to refresh, after a login and after 一键清除 or 移动到; the rows shown stay until the
+  /// Starts over, as on pull to refresh, after a login and after 一键清除, 复制到 or 移动到; the rows shown stay until the
   /// first page answers. A failure then keeps them and comes back as words for a toast.
   Future<String?> reload() {
     _needsLogin = false;

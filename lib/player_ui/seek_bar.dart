@@ -32,17 +32,14 @@ enum SeekBarStyle {
   bool get face => this != dot;
 }
 
-/// The seek bar (port of BiliNative `ProgressBar.swift`): played in pink, buffered in white at 40%, the rest at 20%, a
-/// dot where each chapter starts (272), and the official TV thumb, or the 竖屏 [SeekBarStyle.dot]. It paints from
-/// [repaint] without rebuilding. As in the official app (302), a touch further than [thumbReach] from the thumb jumps
-/// it to the finger at touch-down: [onScrub] tells the readout at once, with no held look, the eyes left centred and no
-/// tick of the hand. A tap there seeks through [onCommit] when it lifts and the TV blinks; a drag after the jump moves
-/// on from the finger as any drag. A touch on the thumb takes hold of the current position: a drag moves it by the
-/// distance dragged, [onCommit] comes when it lifts, and a tap there seeks nowhere. While held (from touch-down on the
-/// thumb, from the drag's start after a jump) the bar thickens with its dots, the TV's eyes look the way it is dragged
-/// (竖屏's dot gives way to the TV), and each move across a chapter's dot ticks the hand; when a drag lifts the eyes
-/// come back and the TV blinks. The iPad keeps the dark ticks and the chapter's title over the thumb, and no tick of
-/// the hand. VoiceOver reads the time and steps it by [step] through [onCommit].
+/// The seek bar: played in pink, buffered in white at 40%, the rest at 20%, a dot where each chapter starts (272), and
+/// the official TV thumb, or the 竖屏 [SeekBarStyle.dot]. It paints from [repaint] without rebuilding. As in the
+/// official app (302), a touch further than [thumbReach] from the thumb jumps it to the finger at touch-down through
+/// [onScrub], with no held look, and a tap there seeks through [onCommit] when it lifts. A touch on the thumb takes
+/// hold of the current position: a drag moves it by the distance dragged and commits when it lifts, and a tap there
+/// seeks nowhere. While held the bar thickens, the TV's eyes look the way it is dragged and each move across a
+/// chapter's dot ticks the hand; the iPad keeps the dark ticks and the chapter's title over the thumb, and no tick of
+/// the hand.
 class SeekBar extends StatefulWidget {
   const SeekBar({
     super.key,

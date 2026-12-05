@@ -41,7 +41,7 @@ abstract interface class AppAuth implements Listenable {
   void dispose();
 }
 
-/// Tests' default: never authorized, and asking gets nothing.
+/// The PC's and tests' default: never authorized, and asking gets nothing.
 class NoAppAuth extends ChangeNotifier implements AppAuth {
   @override
   bool get authorized => false;
@@ -437,7 +437,7 @@ class TokenAppAuth extends ChangeNotifier implements AppAuth {
       token = null;
     }
     if (token != null) return token;
-    // The Swift app kept a bare access token here, with no refresh token or expiry to go on.
+    // An older install kept a bare access token here, with no refresh token or expiry to go on.
     _logger.info(LogCategory.app, 'app token dropped', {'reason': 'not json'});
     await _deleteStored();
     return null;

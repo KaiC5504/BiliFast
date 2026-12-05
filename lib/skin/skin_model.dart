@@ -19,15 +19,10 @@ import 'skin_status_bar.dart';
 /// draws the theme from the first frame; a failure keeps what is shown, and a package that failed isn't fetched again
 /// this run.
 ///
-/// On disk: `current.json` names the skin last equipped (or none), and each package is unpacked into
-/// `<id>/<ver>-<first 8 of md5>`, whole once its `.skin.json` is there (the unpack goes to a `.partial` folder and is
-/// renamed into place). A package changed under the same version gets a folder of its own, so files on screen are
-/// never replaced in place. Logging out shows the stock look and the next launch starts stock, but the files stay for
-/// the next login. Each version's headers are measured behind the status bar on its first showing and the result kept
-/// in its `.status.json`, so later launches have it with the cache.
-///
-/// The 加载动画 worn with it (or alone) is [loading], kept by [SkinLoadingKeeper] in the folder's `loading`, asked,
-/// shown and hidden at the same moments.
+/// Each package is unpacked into `<id>/<ver>-<first 8 of md5>`, so one changed under the same version gets a folder of
+/// its own and files on screen are never replaced in place. Logging out shows the stock look and the next launch
+/// starts stock, but the files stay for the next login. The 加载动画 worn with it (or alone) is [loading], asked, shown
+/// and hidden at the same moments.
 class SkinModel extends ChangeNotifier implements ValueListenable<Skin?> {
   SkinModel({required this._api, required this._environment, required this._folder, Logger? logger})
     : _logger = logger ?? Logger.shared;
@@ -53,7 +48,7 @@ class SkinModel extends ChangeNotifier implements ValueListenable<Skin?> {
   /// logout's write never waits for one.
   Future<void> _disk = Future.value();
 
-  /// Packages that failed to install this run, by [_installKey], until the equip names another.
+  /// Packages that failed to install this run, by [_installKey].
   final Set<String> _failed = {};
 
   /// Versions whose skipped files were logged.

@@ -11,10 +11,9 @@ import '../page_api.dart';
 import 'actions_model.dart';
 import 'video_actions.dart';
 
-/// The account's folders for one video (BiliNative `FavouriteSheet.swift`'s model): which hold it now, which the user
-/// has ticked, and folders made here. It starts loading when made. Without an account, or with one Bilibili no longer
-/// takes, it asks the page for the login. A 完成 that adds the video to a folder tells 收藏后自动缓存 ([autoCache], else
-/// [FavAutoCache.shared]).
+/// The account's folders for one video: which hold it now, which the user has ticked, and folders made here. It
+/// starts loading when made. Without an account, or with one Bilibili no longer takes, it asks the page for the
+/// login. A 完成 that adds the video to a folder tells 收藏后自动缓存 ([autoCache], else [FavAutoCache.shared]).
 class FavouritesModel extends ChangeNotifier implements FavouriteFolders {
   FavouritesModel({
     required this._api,

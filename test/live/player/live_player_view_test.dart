@@ -30,7 +30,7 @@ Future<void> _tapToast(WidgetTester tester, String key, String toast) async {
 }
 
 void main() {
-  /// [rig]'s player on the page, playing; a host shows the overlays the player opens, as the room page will.
+  /// [rig]'s player on the page, playing; a host shows the overlays the player opens, as the room page does.
   Future<LiveOverlays> show(
     WidgetTester tester,
     LiveRig rig, {

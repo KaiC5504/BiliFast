@@ -11,8 +11,8 @@ import '../playback/playback_controller.dart' show resolveVideoLink;
 import '../shared/toast.dart';
 import 'video_route.dart';
 
-/// Opens a pasted or typed link's video page (port of HomeView.swift's open): resolves the link, asks for the part
-/// when it names none of several, adds it to 最近打开 and pushes the page. [busy] is true while the link resolves.
+/// Opens a pasted or typed link's video page: resolves the link, asks for the part when it names none of several,
+/// adds it to 最近打开 and pushes the page. [busy] is true while the link resolves.
 class LinkOpener {
   LinkOpener({this.onPushed, this.openPage});
 

@@ -13,9 +13,8 @@ import 'page_tabs.dart';
 import 'player_box.dart';
 import 'player_session.dart';
 
-/// The room each tab's scroll view leaves above its content for the shrinking player (BiliNative
-/// `CollapsingPlayer`'s reserve). Each tab's list starts with a gap this tall and scrolls with the page's primary
-/// scroll controller.
+/// The room each tab's scroll view leaves above its content for the shrinking player. Each tab's list starts with a
+/// gap this tall and scrolls with the page's primary scroll controller.
 class PlayerReserve extends InheritedWidget {
   const PlayerReserve({super.key, required this.height, required super.child});
 
@@ -61,11 +60,11 @@ class CollapseReserve extends StatelessWidget {
   );
 }
 
-/// The small player's height as the shown tab scrolls (BiliNative `CollapsingPlayer` and `PlayerArea`, 11, 12, 21).
-/// Its full height is 16:9, or an upright video's own shape (17) until the end screen takes 16:9 again (18). Playing,
-/// an upright video's box gives up its height above 16:9 one for one with the scroll and then stays 16:9 as the tab
-/// scrolls under it; paused, it gives up whatever the tab scrolls after the pause, down to the bar, and once it plays
-/// it grows back to its playing height. It notifies only when the height or the progress changes.
+/// The small player's height as the shown tab scrolls (11, 12, 21). Its full height is 16:9, or an upright video's own
+/// shape (17) until the end screen takes 16:9 again (18). Playing, an upright video's box gives up its height above
+/// 16:9 one for one with the scroll and then stays 16:9 as the tab scrolls under it; paused, it gives up whatever the
+/// tab scrolls after the pause, down to the bar, and once it plays it grows back to its playing height. It notifies
+/// only when the height or the progress changes.
 class CollapsingPlayer extends ChangeNotifier {
   CollapsingPlayer({required this.tabs, required TickerProvider vsync})
     : _grow = AnimationController(vsync: vsync, duration: CollapseTheme.resume),

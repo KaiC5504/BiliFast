@@ -755,7 +755,7 @@ class _Tab extends StatelessWidget {
   }
 }
 
-/// 用户's 默认排序 ⌄ and 全部用户 ⌄ (60), not built yet; both toast 暂未开放.
+/// 用户's 默认排序 ⌄ and 全部用户 ⌄ (60).
 class _SortRow extends StatelessWidget {
   const _SortRow();
 
