@@ -315,7 +315,7 @@ class SearchModel extends ChangeNotifier {
   /// The shown tab's failed page again.
   Future<void> retry() => _request(_lane(_tab));
 
-  /// 关注 pressed on a 用户 row: the row shows [following] at once.
+  /// 关注 pressed on a 用户 row, or turned back: the results' copy of [mid] takes [following] at once.
   void setFollowing(int mid, {required bool following}) {
     if (_disposed) return;
     final now = _users.results;
