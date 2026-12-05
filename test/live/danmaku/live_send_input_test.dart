@@ -14,7 +14,7 @@ import 'live_send_support.dart';
 const _portrait = Size(440, 956);
 const _landscape = Size(956, 440);
 
-/// The keyboard's height on KaiC's phone, upright (226) and turned (223).
+/// The keyboard's height on an iPhone 17 Pro Max, upright (226) and turned (223).
 const _keyboardUpright = 348.0;
 const _keyboardTurned = 224.0;
 

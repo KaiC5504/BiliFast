@@ -32,9 +32,9 @@ import 'story/story_drag.dart';
 import 'story/story_pager.dart';
 import 'story/story_sheet.dart';
 
-/// The player as the video page shows it, in every presentation (BiliNative `PlayerBox` and `ChromeLayer.swift`): the
-/// video with danmaku over it, the stats overlay, the gesture layer, the chrome for [presentation] or the end screen,
-/// the HUD, and the cover, the loading TV and failure around them. It fills the space the page gives it.
+/// The player as the video page shows it, in every presentation: the video with danmaku over it, the stats overlay,
+/// the gesture layer, the chrome for [presentation] or the end screen, the HUD, and the cover, the loading TV and
+/// failure around them. It fills the space the page gives it.
 ///
 /// Every layer is keyed, so the native view and the cover's Hero keep their elements while the others come and go.
 class VideoPlayerArea extends StatelessWidget {

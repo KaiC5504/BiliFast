@@ -47,8 +47,8 @@ final class _WatchLater extends _Choice {
   const _WatchLater();
 }
 
-/// ⋮ on a 热门 row (217): 分享's targets, then 稍后再看, over the dimmed page and the bar. A target hands the video's
-/// link to iOS's share sheet through [share] (tests pass their own: Windows freezes on it), 下载分享 isn't built, and
+/// ⋮ on a 热门 row (217): 分享's targets, then 稍后再看, over the dimmed page and the bar. Every target but 下载分享
+/// hands the video's link to iOS's share sheet through [share] (tests pass their own: Windows freezes on it), and
 /// 稍后再看 adds the video; ×, the dim and back close it.
 Future<void> showHotShareSheet(BuildContext context, PopularVideo video, {ShareLink share = shareThroughSystem}) async {
   final choice = await Navigator.of(context)

@@ -2,9 +2,8 @@ import Flutter
 import Foundation
 import Security
 
-/// The Swift BiliFast's keychain items, read and written in exactly its format (BiliNative
-/// `Account/KeychainStore.swift`, `AppTokenStore.swift`), so the login carries over in both directions.
-/// Values never cross into logs: errors report only the OSStatus.
+/// The Swift BiliFast's keychain items, read and written in exactly its format, so the login carries over in both
+/// directions. Values never cross into logs: errors report only the OSStatus.
 enum KeychainChannel {
   private static let cookieService = "com.kaichuan.bilinative.cookies"
   private static let tokenService = "com.kaichuan.bilinative.apptoken"

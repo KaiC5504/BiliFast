@@ -58,8 +58,8 @@ import '../video/pip_keeper.dart';
 import '../watch_later/watch_later_api.dart';
 import 'app_environment.dart';
 
-/// Hands each page a controller and player of its own (BiliNative's one AVPlayer per page), all on one [SharedEngine]
-/// and [CodecMemory], and passes on the app's foreground, memory and network events.
+/// Hands each page a controller and player of its own, all on one [SharedEngine] and [CodecMemory], and passes on
+/// the app's foreground, memory and network events.
 class AppPlayback with WidgetsBindingObserver {
   AppPlayback(
     this._start, {
@@ -103,7 +103,7 @@ class AppPlayback with WidgetsBindingObserver {
 
   final Set<PlaybackController> _pages = {};
 
-  /// A controller of its own for one video page (BiliNative's one AVPlayer per page), on the shared engine.
+  /// A controller of its own for one video page, on the shared engine.
   Future<PlaybackController> create() async {
     final PlaybackController controller;
     try {
@@ -207,10 +207,9 @@ class AppPlayback with WidgetsBindingObserver {
   }
 }
 
-/// What every page reaches: the account and API client, the official API's token, the players, 最近打开, the phone's
-/// rotation and levels, the page body's, 搜索's, UP主空间's, 我的收藏's, 稍后再看's and 我的's calls, 我的's last
-/// account, 关注 changes, 搜索历史, the login page, the watch reports waiting for the network, the log kept on the phone,
-/// and the log forwarder in dev builds (null otherwise).
+/// What every page reaches: the account and API client, the official API's token, the players, the phone's rotation
+/// and levels, each feature's calls and stores, the login page, the log kept on the phone, and the log forwarder in
+/// dev builds (null otherwise).
 class AppServices {
   AppServices({
     required this.environment,
@@ -300,9 +299,9 @@ class AppServices {
 
   late Account _account;
 
-  /// Every login fetches the account's 屏蔽词 at once (Swift's didLogin); the launch's check is left to the first
-  /// page, which refreshes them itself. A login can replace an account without a logout between (the gate after a
-  /// -101), so the old one's 👍 and 关注 go here too.
+  /// Every login fetches the account's 屏蔽词 at once; the launch's check is left to the first page, which refreshes
+  /// them itself. A login can replace an account without a logout between (the gate after a -101), so the old one's
+  /// 👍 and 关注 go here too.
   void _loggedIn() {
     unawaited(blockRules.refresh(force: true));
     _dynamicLikes?.clear();

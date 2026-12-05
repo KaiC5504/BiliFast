@@ -14,11 +14,11 @@ import 'page_details.dart';
 import 'page_session.dart' show PeriodicTimer;
 import 'player_session.dart';
 
-/// The page body's side loads (BiliNative `VideoPageModel.swift`'s): for each video the session plays, new actions,
-/// the relation and the uploader's card; for each part its tags; N人正在看 while active and the app is in the
-/// foreground. Each shows as it lands, a late answer for an earlier video or part is dropped, and a failure keeps what
-/// was there. A failed relation is asked again the next time the page shows or the app comes back, since without it
-/// the actions show defaults as the account's state.
+/// The page body's side loads: for each video the session plays, new actions, the relation and the uploader's card;
+/// for each part its tags; N人正在看 while active and the app is in the foreground. Each shows as it lands, a late
+/// answer for an earlier video or part is dropped, and a failure keeps what was there. A failed relation is asked
+/// again the next time the page shows or the app comes back, since without it the actions show defaults as the
+/// account's state.
 class VideoPageDetailsModel extends ChangeNotifier with WidgetsBindingObserver implements PageDetails {
   /// [accountChanges] hears the account change and [logins] each login made from the page; after either the relation
   /// is asked again for this account. [appAuthorized] and [requestAppAuth] are the app token's, for 不喜欢.

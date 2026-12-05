@@ -39,7 +39,7 @@ abstract final class FeedBigCardSize {
       video(width).height + FeedBigCardTheme.titlePad * 2 + FeedBigCardTheme.titleLine * lines;
 }
 
-/// 推荐's big card (`large_cover_v9`, 122-126): full width, its video playing inline and muted while
+/// 推荐's big card (`large_cover_v9`, 122-126): full width, its video playing inline while
 /// [FeedInlineHost] picks it, danmaku over it, 弹 and the speaker bottom right; on the cover a ▶ and the duration. Under
 /// it the title, 👍 with its count and ⋮. A tap on the video or the title opens the page, taking the running video
 /// with it ([onOpen] gets the playback, or the position to start from when it has none).

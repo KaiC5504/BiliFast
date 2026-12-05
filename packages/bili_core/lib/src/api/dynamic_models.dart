@@ -9,8 +9,7 @@ import 'json.dart';
 import 'skin_models.dart' show argbColour;
 
 /// What a post is, from its `type` (`DYNAMIC_TYPE_…`). [live] and [pgc] (直播, 番剧, 课程) and [other] (音频, deleted,
-/// unknown kinds) have no screenshot yet: drawn with their author, text and counts only, logged by their
-/// [DynamicItem.typeName].
+/// unknown kinds) are drawn with their author, text and counts only, and logged by their [DynamicItem.typeName].
 enum DynamicKind { video, draw, word, forward, article, live, pgc, other }
 
 /// Which feed 关注 shows: 全部 or 视频.
@@ -135,7 +134,7 @@ final class DynamicVideoLinkNode extends DynamicNode {
   final String bvid;
 }
 
-/// 🎁 互动抽奖, 投票, goods and any other kind: drawn as a link, tapped to a toast.
+/// 🎁 互动抽奖, 投票, goods and any other kind: drawn as a link.
 final class DynamicBadgeNode extends DynamicNode {
   const DynamicBadgeNode(super.text, {required this.kind});
 
@@ -177,7 +176,7 @@ final class DynamicVideo extends DynamicMajor {
   final String plays;
   final String danmaku;
 
-  /// `badge.text`: 动态视频 (pink, 128); 投稿视频 is sent as empty.
+  /// `badge.text`: 动态视频 (pink, 128); 投稿视频 reads as empty.
   final String badge;
 }
 
@@ -197,7 +196,7 @@ final class DynamicPictures extends DynamicMajor {
   final String title;
 }
 
-/// Any other `major` (live, 番剧, music, a deleted original): nothing drawn but what the decoder knows.
+/// Any other `major` (live, 番剧, music, a deleted original): not drawn, save a deleted original's [title].
 final class DynamicOtherMajor extends DynamicMajor {
   const DynamicOtherMajor({required this.typeName, this.title = '', this.cover = ''});
 
@@ -207,7 +206,7 @@ final class DynamicOtherMajor extends DynamicMajor {
   final String cover;
 }
 
-/// UP主的推荐 (`additional.goods`, 127, 135): drawn, its 去看看 toasts.
+/// UP主的推荐 (`additional.goods`, 127, 135).
 final class DynamicGoods {
   const DynamicGoods({required this.headText, required this.items});
 
@@ -384,7 +383,7 @@ final class DynamicUpList {
   List<int> get liveMids => [for (final up in liveUps) up.mid];
 }
 
-/// 我的关注's sort (130). 推荐排序 has no known web call and asks as 最常访问 does (KaiC's call, 2026-10-26).
+/// 我的关注's sort (130). 推荐排序 has no known web call and asks as 最常访问 does.
 enum FollowingOrder {
   recommended('attention'),
   mostVisited('attention'),

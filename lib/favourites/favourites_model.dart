@@ -155,7 +155,7 @@ abstract class FavouriteRowsModel<C extends Object> extends ChangeNotifier {
   @protected
   String get logName;
 
-  /// A row left the list (true) or came back (false).
+  /// A row left the list ([by] -1) or came back (1).
   @protected
   void rowCountChanged(int by) {}
 
@@ -478,7 +478,7 @@ final class PreviewFailed extends FolderPreview {
   const PreviewFailed();
 }
 
-/// 收藏夹 (80, 99): the account's folders with their covers, one call for up to 20; then in 80's cards each card's
+/// 收藏夹 (80, 99): the account's folders with their covers, one call for every 20; then in 80's cards each card's
 /// first three videos, one call at a time and only for the cards on screen.
 class FavouriteFoldersModel extends ChangeNotifier {
   FavouriteFoldersModel({required this.api, required this.mid, required this.isLoggedIn, Logger? logger})

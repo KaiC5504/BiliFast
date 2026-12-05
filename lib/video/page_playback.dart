@@ -45,15 +45,13 @@ PlayerSession pageSession({
   willPlay: willPlay,
 );
 
-/// What a video page plays, apart from the page (the playback half of BiliNative's VideoPageModel): a controller of
-/// its own, the session over it (the end rules, 定时关闭), the watch reports, and which video and part it opened. It
+/// What a video page plays, apart from the page: its own controller, the session over it and the watch reports. It
 /// outlives its page while the small window plays it ([PipKeeper]), and the page the restore button pushes takes it
 /// over. What needs a page (the login) goes through the page attached, and does nothing without one. An [inline] one
 /// (推荐's big card) plays muted with its session's rules, watch reports and auto picture in picture off, until a page
 /// attaches and takes it over as it stands. An [offline] one plays 离线缓存 parts from the phone: no 最近打开, its
 /// position kept in the library as well as reported, and Bilibili asked for nothing else but where the part was left.
 /// Without [autoplay] the route's video loads paused (详情页直接播放 off); whatever opens on the page after it plays.
-/// The route's source goes with the watch reports of its video, not of another video opened on the page after it.
 class PagePlayback extends ChangeNotifier implements KeptPlayback {
   PagePlayback({
     required this._services,

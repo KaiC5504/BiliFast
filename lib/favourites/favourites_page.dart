@@ -34,13 +34,13 @@ enum FavouritesChip { folders, videos }
 /// 收藏夹's two layouts: 80's cards with three covers each, or 99's list with one cover and ▶ 播放.
 enum FavouritesLayout { cards, list }
 
-/// The layout chosen last, kept while the app runs: 我的收藏 has no settings file to keep it in across launches.
+/// The layout chosen last, kept while the app runs.
 @visibleForTesting
 FavouritesLayout favouritesLayout = FavouritesLayout.cards;
 
-/// 我的收藏 (80, 83, 84, 99), from the shortcut on the avatar page (49) and 我的 (87): 收藏 (追更 is 暂未开放), then
-/// 收藏夹, the account's folders as cards or a list, or 视频, every favourite across them. A folder opens its page
-/// (81); + and 新建收藏夹 open 创建 (100).
+/// 我的收藏 (80, 83, 84, 99), from the shortcut on the avatar page (49) and 我的 (87): 收藏, then 收藏夹, the
+/// account's folders as cards or a list, or 视频, every favourite across them. A folder opens its page (81); + and
+/// 新建收藏夹 open 创建 (100).
 class FavouritesPage extends StatefulWidget {
   const FavouritesPage({super.key, this.api, this.loginGate, this.share = shareThroughSystem, this.open});
 
@@ -387,7 +387,7 @@ class _FavouritesPageState extends State<FavouritesPage> {
   );
 }
 
-/// ‹, then 收藏 (chosen) and 追更 (暂未开放) in the middle.
+/// ‹, then 收藏 (chosen) and 追更 in the middle.
 class _Bar extends StatelessWidget {
   const _Bar({required this.onFollowing});
 

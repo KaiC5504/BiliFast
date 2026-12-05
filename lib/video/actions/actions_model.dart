@@ -11,7 +11,7 @@ import '../page_api.dart';
 import 'favourites_model.dart';
 import 'video_actions.dart';
 
-/// [VideoActions] for one video over [PageApi] (BiliNative `ActionsModel.swift`).
+/// [VideoActions] for one video over [PageApi].
 class ActionsModel extends ChangeNotifier implements VideoActions {
   ActionsModel({
     required this._api,

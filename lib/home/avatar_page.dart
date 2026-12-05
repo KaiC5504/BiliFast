@@ -28,7 +28,7 @@ import 'feed_card.dart';
 import 'recents_page.dart';
 import 'shortcut_glyphs.dart';
 
-/// What the avatar opens (49): back, the one tab 最近 (49's 看视频 and 听视频 are left out), ⚙ for 设置, the four
+/// What the avatar opens (49): back, the one tab 最近, ⚙ for 设置, the four
 /// shortcuts, and the last few videos watched in a white card. The account, logging in and out, and 开发者 are in 设置.
 class AvatarPage extends StatelessWidget {
   const AvatarPage({super.key, this.developerPage});

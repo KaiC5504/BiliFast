@@ -101,7 +101,7 @@ ValueListenable<bool>? scrollingOf(BuildContext context) =>
     context.findAncestorStateOfType<ScrollableState>()?.position.isScrollingNotifier;
 
 /// Which of 推荐's big cards plays: the one with the most of its video box on screen, at least
-/// [FeedBigCardTheme.visibleToPlay] of it, looked at once a scroll has come to rest (KaiC: a card dragged half off keeps
+/// [FeedBigCardTheme.visibleToPlay] of it, looked at once a scroll has come to rest (a card dragged half off keeps
 /// playing until the finger lets go), while 首页 shows with nothing over it and the app is in front. One at a time, and
 /// only while [autoplay]'s rule lets it, read at each settle: a choice changed in 设置 applies once the list shows again,
 /// a change of network at once. A card that stops being the one is let go when another takes over or the app leaves,

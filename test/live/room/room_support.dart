@@ -211,7 +211,7 @@ class RoomHarness {
   final navigator = GlobalKey<NavigatorState>();
 }
 
-/// The room pushed over a blank home, the view as KaiC's iPhone at 1× (or turned), inside the app's scope.
+/// The room pushed over a blank home, the view as an iPhone 17 Pro Max at 1× (or turned), inside the app's scope.
 Future<RoomHarness> pumpRoom(
   WidgetTester tester,
   AppServices services, {

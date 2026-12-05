@@ -164,10 +164,10 @@ final class AnotherAccountsPlay implements Exception {
 enum _Flushed { sent, gone, dropped, noAnswer, kept, struck }
 
 /// Watch reports that got no answer (offline, timed out), kept until Bilibili takes them, so a part watched with no
-/// network still reaches the account's history (KaiC watches on several devices). One per video, the latest, as
-/// Bilibili keeps one place per video whatever the part; a later report of the video that goes through makes it moot.
-/// Kept 30 days, in a JSON file in the support folder. Every heartbeat goes through [send], one at a time with
-/// [flush]'s, so Bilibili never hears an older place last.
+/// network still reaches the account's history. One per video, the latest, as Bilibili keeps one place per video
+/// whatever the part; a later report of the video that goes through makes it moot. Kept 30 days, in a JSON file in
+/// the support folder. Every heartbeat goes through [send], one at a time with [flush]'s, so Bilibili never hears an
+/// older place last.
 ///
 /// Under the official iPhone reports a play says what was watched only as it ends, so it is kept while it runs
 /// ([keepPlay], then [endPlay]): a play the app was killed in, or one that ended with no network, goes out from
@@ -348,11 +348,10 @@ class HistoryOutbox {
   /// sending it again gets the same answer; a login refused or risk control keeps it for a later flush. A flush asked
   /// for while one runs gets one more pass if that one ended with no answer (the network may be back).
   ///
-  /// With [plays] the plays that are over go out after the heartbeats, under the same rules; each sends its end
-  /// report, then its place in the history unless the account has watched the video since. Without it (no iPhone
-  /// token now) they wait. A play whose own call faults (an HTTP error status, an answer that doesn't decode) holds
-  /// nothing up: the flush goes on to the next, and [maxStrikes] such flushes give the play up. A pass sends
-  /// [playsPerPass] plays at most; the rest wait for the next flush.
+  /// With [plays] the plays that are over go out after the heartbeats, under the same rules, [playsPerPass] a pass at
+  /// most; each sends its end report, then its place in the history unless the account has watched the video since.
+  /// Without it (no iPhone token now) they wait. A play whose own call faults (an HTTP error status, an answer that
+  /// doesn't decode) holds nothing up: the flush goes on to the next, and [maxStrikes] such flushes give it up.
   Future<void> flush(SendHeartbeat heartbeat, {required ReadRecentHistory recent, PlaySender? plays}) {
     final running = _flushing;
     if (running != null) {

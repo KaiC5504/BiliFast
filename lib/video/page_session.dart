@@ -59,7 +59,7 @@ Future<String> cachedCoverFile(String url) async {
   return file.path;
 }
 
-/// A timestamp in the description seeks there and plays, as Swift's `activate(.timestamp)` does.
+/// A timestamp in the description seeks there and plays.
 extension SeekAndPlay on PlayerSession {
   /// Plays once the seek has landed, unless already playing. Not [PlayerSession.togglePlay], which would play an
   /// ended video again from the start.
@@ -135,17 +135,14 @@ abstract interface class SessionPlaylist implements Listenable {
   void dispose();
 }
 
-/// The player half of BiliNative's VideoPageModel: seeks, speed, the end rules (单集循环, 自动连播, 列表循环), 定时关闭,
-/// 看点 and related videos, and the panels' switches, over the page's [PlaybackController]. [willPlay] runs before every
-/// play it starts (play, 重播, a timestamp), so another page's small window closes first. With a [playlist] it is an
-/// offline page's: the cached videos stand in for the parts and the 合集, and it fetches nothing (no related videos,
-/// 看点 or seek frames) and changes no quality, codec or mode. Handed the page's [queue] ([followQueue]), it plays on
-/// through it as a playlist while the video playing is one of its own.
+/// The video page's player over its [PlaybackController]: seeks, speed, the end rules (单集循环, 自动连播, 列表循环),
+/// 定时关闭, 看点 and related videos, and the panels' switches. [willPlay] runs before every play it starts (play, 重播,
+/// a timestamp), so another page's small window closes first. With a [playlist] it is an offline page's: the cached
+/// videos stand in for the parts and the 合集, and it fetches nothing and changes no quality, codec or mode. Handed the
+/// page's [queue] ([followQueue]), it plays on through it while the video playing is one of its own.
 ///
-/// 后台听视频 keeps the video playing with the app away, and then 后台连播 opens the next one on the same controller when
-/// it ends. Once a page has shown its video playing, the lock screen shows it ([NowPlayingInfo], given up when the page
-/// lets the player go, or once paused while covered) and its buttons reach the session; 推荐's card, which never shows
-/// on a page, sets nothing.
+/// Once a page has shown its video playing, the lock screen shows it ([NowPlayingInfo]) until the page lets the player
+/// go or it pauses while covered; 推荐's card, which never shows on a page, sets nothing.
 class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver implements PlayerSession {
   PagePlayerSession({
     required PlaybackController controller,
@@ -321,8 +318,8 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
   bool? _hiResOfferSeen;
   Timer? _hiResSettle;
 
-  /// What a new page starts with: the saved settings, at 1× and unmirrored (Swift kept those per page). Before the
-  /// part is chosen none of these restarts anything.
+  /// What a new page starts with: the saved settings, at 1× and unmirrored. Before the part is chosen none of these
+  /// restarts anything.
   void _applyPrefs() {
     final controller = _controller;
     if (controller.rate != 1) _quietly(() => controller.setRate(1), 'rate');
@@ -431,8 +428,7 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
   @override
   bool get episodesAreParts => !offline && _inParts;
 
-  /// Titles as EpisodesPanel.swift shows them: `P2 名字` for parts, the episode's own title for 合集. An offline page's
-  /// are its cached videos.
+  /// Titles: `P2 名字` for parts, the episode's own title for 合集. An offline page's are its cached videos.
   @override
   List<Episode> get episodes {
     final cid = part?.cid;
@@ -500,7 +496,7 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
       ? const []
       : [for (final page in video?.pages ?? const <VideoPage>[]) logic.PlayItem(bvid: video!.bvid, cid: page.cid)];
 
-  /// Every section's episodes in order, as Swift's `episodeItems`; an offline page's cached videos.
+  /// Every section's episodes in order; an offline page's cached videos.
   List<logic.PlayItem> get _episodeItems => switch (_playlist) {
     final playlist? => [for (final episode in playlist.episodes) logic.PlayItem(bvid: episode.bvid, cid: episode.cid)],
     null => [
@@ -971,8 +967,8 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
     final playing = _controller.playing;
     if (playing != null) return playing.quality;
     final ceiling = _controller.choiceCeiling;
-    // 自动 saves a ceiling (127), not what this part plays: until a stream is chosen, name the best the part offers under
-    // it (or under 3×'s cap), so a 4K-only video doesn't read 8K while it loads.
+    // 自动 saves a ceiling (127, or 80 without 大会员), not what this part plays: until a stream is chosen, name the best
+    // the part offers under it (or under 3×'s cap), so a 4K-only video doesn't read 8K while it loads.
     final offered = [
       for (final option in qualities)
         if (option.id == ceiling || (option.id < ceiling && (_prefs.preferHdr || !TrackSelector.isHdr(option.id))))
@@ -1176,8 +1172,8 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
   }
 
   /// A queue is a playlist: the video's parts, then the queue's next, play on whatever 自动连播 says, round the queue
-  /// under 列表循环. Its end, and a next held back in the background, leave the last frame paused with no end screen
-  /// (KaiC, as the official app).
+  /// under 列表循环. Its end, and a next held back in the background, leave the last frame paused with no end screen,
+  /// as the official app does.
   Future<void> _queueEnd(
     PlayQueue queue,
     logic.PlayItem current, {

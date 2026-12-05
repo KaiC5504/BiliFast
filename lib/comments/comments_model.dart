@@ -187,9 +187,9 @@ class ThreadState {
       Object.hash(root, Object.hashAll(replies), sort, page, isEnd, total, loading, error, prompt, focus);
 }
 
-/// One video's comments (BiliNative `CommentsModel`): 评论's list in either sort, paged by offset, the pinned comment
-/// on the first page, a section the uploader closed, reactions rolled back on failure, deletes made once the server
-/// agrees, and the open 评论详情. Nothing loads until [ensureLoaded], which the 评论 tab calls when it first shows.
+/// A video's or a 动态's comments: 评论's list in either sort, paged by offset, the pinned comment on the first page,
+/// a section the uploader closed, reactions rolled back on failure, deletes made once the server agrees, and the open
+/// 评论详情. Nothing loads until [ensureLoaded], which the 评论 tab calls when it first shows.
 class CommentsModel extends ChangeNotifier {
   CommentsModel({
     required this.aid,

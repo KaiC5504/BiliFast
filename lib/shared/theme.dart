@@ -9,8 +9,7 @@ abstract final class BiliTheme {
 /// A token's colour: [day] in light mode, [night] in dark (the official palette's night value where it has one).
 Color tone(int day, int night) => Color(BiliTheme.dark ? night : day);
 
-/// Colours and sizes sampled from the official app's screenshots (BiliNative `Shared/Theme.swift`), so widgets
-/// never carry literals.
+/// Colours and sizes sampled from the official app's screenshots, so widgets never carry literals.
 abstract final class BiliColors {
   /// Nothing drawn: a gradient's far stop, a border left out.
   static const clear = Color(0x00000000);
@@ -92,11 +91,11 @@ abstract final class BiliColors {
   static const hudArrowFront = Color(0xE8FFFFFF);
   static const hudArrowBack = Color(0x96FFFFFF);
 
-  /// The test screen (slice 1): text on the pink button, and what went wrong.
+  /// Text on pink, and what went wrong.
   static const onPink = Color(0xFFFFFFFF);
   static const failure = Color(0xFFF2453D);
 
-  /// The player's controls (BiliNative `ChromeTheme.swift`); the played part is [pink].
+  /// The player's controls; the played part is [videoPink].
   static const chromeTrack = Color(0x33FFFFFF);
   static const chromeBuffered = Color(0x66FFFFFF);
   static const chromeShade = Color(0x73000000);
@@ -136,7 +135,7 @@ abstract final class BiliColors {
   static const danmakuOutlineLight = Color(0xFFFFFFFF);
   static const danmakuOwnBox = Color(0xFFFFFFFF);
 
-  /// The full-screen controls and end screen (BiliNative `ChromeTheme.swift`, sampled on 04, 09 and 27).
+  /// The full-screen controls and end screen, sampled on 04, 09 and 27.
   static const chromeFaint = Color(0x80FFFFFF);
   static const chromeViews = Color(0xD9FFFFFF);
   static const chromeDivider = Color(0x26FFFFFF);
@@ -161,7 +160,7 @@ abstract final class BiliColors {
   static const glassShadow = Color(0x26000000);
   static Color get pressedFill => tone(0x14000000, 0x14FFFFFF);
 
-  /// The 最近打开 tile runs from this down to [pink], one hue as Swift's `Theme.pink.gradient`.
+  /// The 最近打开 tile runs from this down to [pink], one hue.
   static Color get recentsTileTop => tone(0xFFFF8CB0, 0xFFA73E65);
 
   /// The stats overlay's node dots (iOS system green, orange, red and grey).
@@ -201,8 +200,8 @@ abstract final class BiliFonts {
   /// font, and the engine keeps that font for the rest of the line: a reply opening with a katakana name drew the
   /// whole line in a Japanese font, its commas and Chinese included. Since [system] itself matches nothing on iOS, the
   /// first listed family the phone has becomes every run's font, so the list is taken only when [appleSystem] draws
-  /// Latin exactly as the unnamed default does; otherwise PingFang SC would draw it all (as Apple Color Emoji drew 1.0.0
-  /// (15)'s digits and spaces) and the system font names nothing, as before. Returns whether the list was taken.
+  /// Latin exactly as the unnamed default does; otherwise PingFang SC would draw it all (as Apple Color Emoji, listed
+  /// first, drew digits and spaces emoji-wide) and the system font names nothing. Returns whether the list was taken.
   static bool settleSystemFallback() {
     systemFallback = chooseSystemFallback(_latinWidth);
     return systemFallback != null;
@@ -272,7 +271,6 @@ abstract final class BiliMetrics {
   static const cardRadius = 6.0;
   static const pillHeight = 30.0;
 
-  /// The test screen (slice 1).
   static const titleText = 17.0;
   static const bodyText = 15.0;
   static const smallText = 12.0;
@@ -318,7 +316,7 @@ abstract final class BiliMetrics {
   /// `_kBackGestureWidth`), or the left safe-area inset when that is wider.
   static const swipeBackEdge = 20.0;
 
-  /// The player's controls (BiliNative `ChromeTheme.swift`).
+  /// The player's controls.
   static const chromeButton = 44.0;
   static const chromeIcon = 28.0;
   static const chromeShadeHeight = 70.0;
@@ -489,7 +487,7 @@ abstract final class BiliMetrics {
   static const chromeTextPad = 8.0;
   static const chromeLabelText = 14.0;
 
-  /// The 60帧 or 高码率 tag over 1080P (KaiC's landscape screenshots, 2026-10-23): 11 pt high with 8 pt text, its
+  /// The 60帧 or 高码率 tag over 1080P (landscape screenshots, 2026-10-23): 11 pt high with 8 pt text, its
   /// middle 15.2 pt above the name's and its right 8.8 pt past it. A tagged name keeps only 2.67 pt each side, so 倍速
   /// sits 15 pt further left than beside 4K.
   static const chromeTaggedPad = 2.67;
@@ -598,10 +596,10 @@ abstract final class BiliMetrics {
   /// How far a related card rises as it fades in.
   static const landscapeEndRise = 24.0;
 
-  /// 首页's feed cards (BiliNative FeedMetrics, measured on 01 at 3 px per point).
+  /// 首页's feed cards, measured on 01 at 3 px per point.
   static const feedSpacing = 6.0;
 
-  /// 633 × 475 px on 01, so 4:3, not the 16:10 the spec guessed.
+  /// 633 × 475 px on 01, so 4:3, not 16:10.
   static const coverAspect = 4 / 3;
   static const cardInset = 8.0;
 
@@ -810,7 +808,7 @@ abstract final class BiliMetrics {
   static const linkFieldHeight = 34.0;
 
   /// The system paste control inside the link field, with a little of the field showing above and below it.
-  /// The room UIPasteControl asks for at its smallest text size on iOS 27 (logged from KaiC's phone): squeezed
+  /// The room UIPasteControl asks for at its smallest text size on iOS 27 (logged on the phone): squeezed
   /// below it, it drops its glyph and turns itself off, a pale empty square in the 34 pt field.
   static const pasteControlWidth = 38.0;
   static const pasteControlHeight = 31.0;
@@ -887,7 +885,7 @@ abstract final class BiliMetrics {
 /// A sheet pulled down by its grabber, or by its list from the list's top (`sheetPullCloses`): let go moving down
 /// faster than [flingClose] points a second, or more than [closeShare] of its height down, it closes; else it springs
 /// back. The official ⋮ sheet (difference 38) sprang back from flicks of 500-700 pt/s and closed after one of about
-/// 800, so the app's old 700 holds; the half is KaiC's.
+/// 800, so 700 holds; the half is ours.
 abstract final class SheetPullTheme {
   static const flingClose = 700.0;
   static const closeShare = 0.5;
@@ -1293,7 +1291,7 @@ abstract final class ActionTheme {
 
 /// The favourites sheet and panel, and the unfollow confirm.
 abstract final class FavouriteTheme {
-  /// Over the whole page, player included (BiliNative `Theme.Favourites.dim`).
+  /// Over the whole page, player included.
   static const dim = Color(0x66000000);
   static const rowHeight = 56.0;
   static const newRowHeight = 48.0;
@@ -1480,7 +1478,7 @@ abstract final class LandscapeActionTheme {
   static const pillPlusStroke = 1.2;
   static const pillPlusGap = 5.0;
 
-  /// 已关注's pill, as BiliNative's end screen draws it.
+  /// 已关注's pill.
   static const followedPill = Color(0x38FFFFFF);
 
   /// How far an action's icon swells as it turns on.
@@ -1819,7 +1817,7 @@ abstract final class StorySheetTheme {
 /// The 竖屏 sheet's 简介 (265, 269, 271), measured at 3 px per pt. Places are read from the sheet's top (947 px on 265
 /// and 269), so they hold wherever the sheet's header ends.
 abstract final class StoryIntroTheme {
-  /// The official grid holds at most 20 related videos (KaiC).
+  /// The official grid holds at most 20 related videos.
   static const relatedLimit = 20;
 
   /// The title: 18 pt medium at PingFang's own 1.4 em pitch (269's two lines 75 px apart), its first line's glyphs
@@ -1975,7 +1973,7 @@ abstract final class SpeedLockTheme {
   static const lockedTrailing = 12.7;
 }
 
-/// A comment row and its badges (10, 12, 13), measured at 3× on KaiC's phone. Heights count down from the row's top,
+/// A comment row and its badges (10, 12, 13), measured at 3×. Heights count down from the row's top,
 /// which is the hairline above it.
 abstract final class CommentRowTheme {
   static const gutter = BiliMetrics.gutter;
@@ -2232,7 +2230,7 @@ abstract final class CommentRowTheme {
 abstract final class CommentListTheme {
   static const gutter = BiliMetrics.gutter;
 
-  /// Always white, as the official page.
+  /// White by day, as the official page.
   static Color get background => BiliColors.card;
 
   /// The hairlines over the 发条评论 bar and under 评论详情's header.
@@ -2268,7 +2266,7 @@ abstract final class CommentListTheme {
   static Color get retryInk => BiliColors.secondaryText;
   static Color get retryAction => BiliColors.link;
 
-  /// The server's reason over 加载失败，点击重试, as the Swift app showed it.
+  /// The server's reason over 加载失败，点击重试.
   static const retryGap = 6.0;
   static const spinnerRadius = 10.0;
 
@@ -2374,7 +2372,7 @@ abstract final class CommentTextTheme {
   static const viewerThrowBack = Duration(milliseconds: 250);
 }
 
-/// Landscape's seek preview while the bar is dragged, measured on KaiC's recording 102 (956 × 440): the frame in a
+/// Landscape's seek preview while the bar is dragged, measured on recording 102 (956 × 440): the frame in a
 /// 1 pt white border with 6 pt corners, 184 pt from the top of the screen, and the time 15 pt under it, centred.
 abstract final class SeekPreviewTheme {
   static const frameWidth = 168.0;
@@ -2525,11 +2523,11 @@ abstract final class CommentOverlayTheme {
   static const threadCloseShare = 1 / 3;
   static const threadFlingWidths = 1.0;
 
-  /// The picture viewer fades in and out (BiliNative's 0.2 s ease out).
+  /// The picture viewer fades in and out.
   static const viewerFade = Duration(milliseconds: 200);
 
   /// The delete confirm comes and goes as the unfollow confirm does, in the same alert with a message under the
-  /// title (Swift's 删除评论 alert).
+  /// title.
   static const confirmIn = Duration(milliseconds: 300);
   static const confirmOut = Duration(milliseconds: 220);
   static const alertWidth = FavouriteTheme.alertWidth;
@@ -2553,13 +2551,13 @@ abstract final class CommentOverlayTheme {
 
 /// The paused player shrinking to the 继续播放 bar (11, 12).
 abstract final class CollapseTheme {
-  /// 12's bar is 202 px tall; BiliNative's 56 pt was short of it.
+  /// 12's bar is 202 px tall.
   static const barHeight = 202 / 3;
 
   /// Over the bar at 12's darkness (its danmaku keep 11% of their white); it deepens with the shrink, as on 11.
   static const shade = Color(0xE3000000);
 
-  /// ▶ 继续播放 is fully in once the player has gone this share of the way, then its opacity holds.
+  /// ▶ 继续播放 is fully in once the player has gone 1/[labelFade] of the way, then its opacity holds.
   static const labelFade = 1.6;
 
   /// 12 centres the bar's row 2.5 px above the bar's middle.
@@ -3395,7 +3393,7 @@ abstract final class DanmakuListTheme {
   static const dividerHeight = 16.0;
   static const divider = Color(0xFF2F3237);
 
-  /// ⋮: three 8 px dots 16 px apart, centred 3.8 in from the content's edge.
+  /// ⋮: three 8.6 px dots 16 px apart, centred 3.8 in from the content's edge.
   static const moreCentre = 3.8;
   static const moreDot = 8.6 / 3;
   static const morePitch = 16 / 3;
@@ -3404,7 +3402,7 @@ abstract final class DanmakuListTheme {
   /// While the popover is up, the other rows fade (32's white text reads 140).
   static const dimmed = 0.53;
 
-  /// 32's popover, one 60.3 wide cell (we offer no 举报): its right edge on the safe area, the arrow under ⋮.
+  /// 32's popover, one 60.3 wide cell: its right edge on the safe area, the arrow under ⋮.
   static const popoverCell = 60.3;
   static const popoverPadX = 7.5;
   static const popoverHeight = 67.3;
@@ -3528,8 +3526,7 @@ abstract final class NodeProbeTheme {
 /// 历史记录 (28).
 abstract final class HistoryTheme {
   /// The title bar under the status bar, measured on 45 at 3 px per pt: ‹ is #484C52, 7 × 15 with 1.5 strokes, its
-  /// tip 26.7 in; 历史记录 is bold and centred. The 🔍, ⋮ and the tab row are left out, so the hairline that ends the
-  /// tab row ends the bar.
+  /// tip 26.7 in; 历史记录 is bold and centred. The hairline that ends 45's tab row ends the bar.
   static const barHeight = 44.0;
   static const barHairline = 1 / 3;
   static const backTarget = 44.0;
@@ -3768,7 +3765,7 @@ abstract final class SettingsTheme {
 
   static const switchMotion = Duration(milliseconds: 200);
 
-  /// Grey notes under a section: CDN 节点's and the BTR licence.
+  /// Grey notes under a section, such as CDN 节点's and the BTR licence.
   static const footerText = 12.0;
   static Color get footer => BiliColors.secondaryText;
   static const footerTop = 8.0;
@@ -3862,7 +3859,7 @@ abstract final class HomeTabBarTheme {
   /// field's ink and 推荐's place are 01's.
   static Color get headDivider => BiliColors.pageGrey;
 
-  /// Dressed, the field and its ink are the day's at night too, as the official app keeps them (KaiC).
+  /// Dressed, the field and its ink are the day's at night too, as the official app keeps them.
   static const headField = Color(0xFFFFFFFF);
   static const headFieldInk = Color(0xFF61666D);
   static const headFieldPressed = Color(0x14000000);
@@ -4504,7 +4501,7 @@ abstract final class UploaderSheetTheme {
 
   /// The page's own video: its title pink after the playing mark, 2 in from the title's start and 6 before its text,
   /// a little under the line's middle. The mark is 简介's moving one with its bars 3.6 apart, as 62 and 68 draw it
-  /// (1.5 wide, 10.65 tall at full stretch), centred in the 8.4 × 10 box the still bars took.
+  /// (1.5 wide, 10.65 tall at full stretch), centred in an 8.4 × 10 box.
   static Color get playingInk => BiliColors.pink;
   static Color get barsInk => tone(0xFFEB7093, 0xFFD44E7D);
   static const barsLead = 2.0;
@@ -6063,9 +6060,9 @@ abstract final class OwnSpaceTabsTheme {
 /// in the TV's own 60 pt square: Violet's 300 px file draws its chibi 42 × 52 pt there, as the official app does. The
 /// refresh holds open the picture's own height ([SkinLoadingAnimation.heightIn]), so a square one opens 60 pt: in the
 /// official app's Violet refresh the header ends at 142 pt and the first card starts at 208.33, its 6 pt spacing
-/// under 60.33 (an 85.33 pt room, taken from the TV's refresh, left Violet 26 pt too low). A pull arms once the whole
-/// picture shows, as the official app's starts playing then (KaiC: Violet plays at a 68 pt pull, ours waited for the
-/// TV's 100); let go short of the room, the refresh holds what was pulled.
+/// under 60.33 (the TV's 85.33 pt room leaves Violet 26 pt too low). A pull arms once the whole picture shows, as the
+/// official app's starts playing then (Violet plays at a 68 pt pull, not at the TV's 100); let go short of the room,
+/// the refresh holds what was pulled.
 abstract final class SkinLoadingTheme {
   static const size = LoadingTvTheme.size;
 
@@ -6156,7 +6153,7 @@ abstract final class ExpiryBannerTheme {
   static const foldCurve = Curves.easeInOut;
 }
 
-/// 推荐's big card: the official feed's `large_cover_v9`, full width and playing inline (122; KaiC's screenshot of it
+/// 推荐's big card: the official feed's `large_cover_v9`, full width and playing inline (122 and a screenshot of it
 /// playing, measured in px / 3).
 abstract final class FeedBigCardTheme {
   /// The card spans both columns, inside the feed's side spacing.
@@ -6239,7 +6236,7 @@ abstract final class FeedBigCardTheme {
   static const progress = 2.0;
   static Color get progressInk => BiliColors.pink;
 
-  /// The card's video plays only while at least this much of its box is on screen once a scroll comes to rest (KaiC).
+  /// The card's video plays only while at least this much of its box is on screen once a scroll comes to rest.
   static const visibleToPlay = 0.5;
 
   /// Paused this long off screen (or under another page), its player is let go; the card starts again where it was.
@@ -7143,7 +7140,7 @@ abstract final class FriendsTheme {
 /// 我的关注 (129, 130). Measured in px / 3; the shots' colours are Display P3, so the pink reads #ED7098 and the badges'
 /// yellow #F7CE45 there.
 abstract final class FollowingListTheme {
-  /// The bar under the status bar, 54 tall: the skin's `colorSecondPage` with its text colour (KaiC's green, 129), else
+  /// The bar under the status bar, 54 tall: the skin's `colorSecondPage` with its text colour (129's green), else
   /// white with the page's text (a guess). A 2/3 hairline ends it.
   static const barRow = 54.0;
 
@@ -7295,7 +7292,7 @@ abstract final class FollowingListTheme {
 /// The iPad's 首页 (ipad/01, 02), measured at 2× (pt = px / 2).
 abstract final class PadHomeTheme {
   /// 推荐's grid: 375 pt cards sideways and 255 upright, 22 pt from the edges and 12 apart; the first row starts as
-  /// far under the hairline as 01's banner does (the banner is left out).
+  /// far under the hairline as 01's banner does.
   static const columns = 3;
   static Color get page => BiliColors.card;
   static const margin = 22.0;
@@ -7509,7 +7506,7 @@ abstract final class PadPageTheme {
   static const commentTopHeight = 20.0;
   static const commentTopStroke = 1.25;
 
-  /// A guess: no screenshot shows an upright video on the page; KaiC's iPad shows it pillarboxed in full screen (25),
+  /// A guess: no screenshot shows an upright video on the page; the iPad app shows it pillarboxed in full screen (25),
   /// so the box stays 16:9.
   static const uprightLimit = 1 / BiliMetrics.videoAspect;
 
@@ -7787,7 +7784,7 @@ abstract final class PadInlineControlsTheme {
 }
 
 /// The iPad's full screen: top and bottom bars, side buttons, the end screen, the hold, buffering and the seek
-/// preview (ipad/08, 14-16, 18, 19, 24). Measured at 2 px per pt on KaiC's
+/// preview (ipad/08, 14-16, 18, 19, 24). Measured at 2 px per pt on an
 /// iPad Pro 11" sideways (1194 × 834, the status bar's 24 pt above, the home indicator's 20 below); rows are placed
 /// from the safe area's edges, columns from the screen's.
 abstract final class PadFullScreenTheme {
@@ -8110,7 +8107,7 @@ abstract final class DownloadSheetTheme {
   static Color get hairline => BiliColors.divider;
   static Color get grey => tone(0xFF61666D, 0xFFA2A7AE);
 
-  /// ⋮ (42, 43): the squares 35 below the sheet's top (where 42's share icons start; KaiC took that row out), then
+  /// ⋮ (42, 43): the squares 35 below the sheet's top (where 42's share icons start; ours has no share row), then
   /// the card of rows 51 below them.
   static const tilesTop = 24.0;
   static const tileSize = 48.0;
@@ -8201,7 +8198,7 @@ abstract final class DownloadSheetTheme {
   static Color get markDone => tone(0xFF2AC864, 0xFF1FA251);
   static const markFailed = BiliColors.failure;
 
-  /// KaiC's sizes: 约 78.4MB left of the mark, on its line.
+  /// The sizes (ours): 约 78.4MB left of the mark, on its line.
   static const sizeText = 10.0;
   static const sizeGap = 6.0;
 
@@ -8237,7 +8234,7 @@ abstract final class OfflineListTheme {
   static Color get grey => tone(0xFF61666D, 0xFFA2A7AE);
   static Color get meta => BiliColors.secondaryText;
 
-  /// The bar, 44 under the status bar: the 装扮's second-page colour and text colour (KaiC's green, 143), else white
+  /// The bar, 44 under the status bar: the 装扮's second-page colour and text colour (143's green), else white
   /// with the page's text (a guess, as 我的关注's). No hairline ends it.
   static const barRow = 44.0;
   static Color get bar => BiliColors.card;
@@ -8614,8 +8611,8 @@ abstract final class OfflinePageTheme {
 }
 
 /// What 设置's playback pages (170-174, 178, 179) and 设置's BTR 加速 row (50) add to [SettingsTheme], measured off
-/// KaiC's screenshots at 3 px a pt. Their pages don't agree with each other: 首页推荐设置 (170) and the two pickers (178, 179) each have their own
-/// insets, row heights and ✓.
+/// the screenshots at 3 px a pt. Their pages don't agree with each other: 首页推荐设置 (170) and the two pickers
+/// (178, 179) each have their own insets, row heights and ✓.
 abstract final class SettingsListTheme {
   /// A section's grey label and 178's note, 12 pt; a row's grey second line, 13 pt.
   static const labelText = 12.0;
@@ -9023,7 +9020,7 @@ abstract final class MessageTabTheme {
   static Color get alertMessage => tone(0xFF61666D, 0xFFA2A7AE);
   static const alertBody = 93.0;
 
-  /// A title with no message (关注's 确认取消关注?, no reference: KaiC chose this alert over iOS's), centred in its body:
+  /// A title with no message (关注's 确认取消关注?, no reference: ours, in this alert rather than iOS's), centred in its body:
   /// its ink about 26 from the top and from the rule, a little more than 211's words leave (21 above, 27 below).
   static const alertTitleOnlyBody = 70.0;
   static const alertRule = 2 / 3;
@@ -9518,7 +9515,7 @@ abstract final class MessageChatTheme {
 abstract final class MessageSettingsTheme {
   static Color get page => BiliColors.pageGrey;
 
-  /// The bar, 44 under the status bar: the 装扮's second-page colour and text colour (KaiC's green, 188), else white
+  /// The bar, 44 under the status bar: the 装扮's second-page colour and text colour (188's green), else white
   /// with the page's text. Its title is 17 pt semibold, centred on the screen, its glyphs' middle 0.4 below the row's;
   /// ‹ as 离线缓存's: 1.5 strokes, its tip 20.08 in and its ends 27.92 in, 8.25 above and below the row's middle.
   static const barRow = 44.0;
@@ -10132,7 +10129,7 @@ abstract final class LiveRoomTheme {
   static const serverFrameScale = 1.4;
 }
 
-/// The live player's box and full screen (209, 210, 222), measured in px / 3 off KaiC's iPhone.
+/// The live player's box and full screen (209, 210, 222), measured in px / 3.
 abstract final class LivePlayerTheme {
   /// 弹 and the full-screen button at the box's bottom right (207, 208): 32 pt discs of grey over the picture, their
   /// 20 pt icons centred; the full-screen one 8.33 from the right edge, 弹 16.33 before it, both 8 above the bottom.
@@ -10193,7 +10190,8 @@ abstract final class LivePlayerTheme {
   static const capsuleFill = Color(0x99404040);
 
   /// While the controls show, black shades the top and bottom edges: 72% at the top fading out 170 pt down, 70% at
-  /// the bottom fading out 130 pt up (KaiC's pair of one stream with the controls and without, its HUD measured).
+  /// the bottom fading out 130 pt up (a pair of screenshots of one stream with the controls and without, its HUD
+  /// measured).
   static const topShade = 170.0;
   static const topShadeInk = Color(0xB8000000);
   static const bottomShade = 130.0;

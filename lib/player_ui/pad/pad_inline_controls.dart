@@ -444,7 +444,7 @@ class _Shade extends StatelessWidget {
   );
 }
 
-/// 章节 · (chapter) ›, as the iPhone writes it (KaiC's iPad, set to English, shows "Chapter · …").
+/// 章节 · (chapter) ›, as the iPhone writes it (the reference iPad, set to English, shows "Chapter · …").
 class _ChapterLine extends StatelessWidget {
   const _ChapterLine({required this.title});
 

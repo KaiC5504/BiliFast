@@ -18,7 +18,7 @@ import '../shared/remote_image.dart' show secureImageUrl;
 String requestFailureMessage(Object error, {String fallback = '加载失败，请稍后重试'}) {
   if (error is BiliError) return error.userMessage;
   if (error is PlaybackFailure) return error.userMessage;
-  // package:http's ClientException, which the app does not import, from both transports.
+  // package:http's ClientException, which this file does not import, from both transports.
   if (error is IOException || error is TimeoutException || '$error'.startsWith('ClientException')) {
     return '网络连接失败，请检查网络后重试';
   }
@@ -212,10 +212,10 @@ class CardDislike {
   final FeedReason? feedback;
 }
 
-/// The 推荐 feed (port of FeedModel.swift): page 1 on refresh, then the next index for every load more. With the app
-/// token and 开发者's 推荐 on 官方 it reads the official app's feed; without the token it never asks it, since the
-/// feed is generic without one. When the official feed answers that the token is refused, the same load is done
-/// from the website's, so 推荐 never goes blank.
+/// The 推荐 feed: page 1 on refresh, then the next index for every load more. With the app token it reads the
+/// official app's feed; without the token it never asks it, since the feed is generic without one. When the
+/// official feed answers that the token is refused, the same load is done from the website's, so 推荐 never goes
+/// blank.
 ///
 /// A refresh with cards on screen keeps them as the official app does (122): its page on top, then 刚刚看到这里，点击刷新
 /// ([dividerAt]), then the cards before it, with load more still adding at the bottom.
@@ -362,16 +362,13 @@ class FeedModel extends ChangeNotifier {
   /// cards must not stay). With cards on screen a failure (or an empty page) keeps them, and its words come back for a
   /// toast; with none, it becomes [error]. Null otherwise.
   ///
-  /// A [pulled] refresh takes the page [pullArmed] asked for, if it still counts, instead of asking again; any other
-  /// refresh drops it. With cards on screen, a page that comes sooner than [minimumRefresh] waits out the rest before
-  /// it shows, counted for a held pull from when it armed, so a long hold still shows the page at the release; a
-  /// failure doesn't wait.
+  /// A [pulled] refresh takes the page [pullArmed] asked for, if it still counts; any other refresh drops it. With
+  /// cards on screen, a page sooner than [minimumRefresh] waits out the rest, counted for a held pull from its arming;
+  /// a failure doesn't wait.
   ///
-  /// With 每次刷新数量 above one page, an official page 1 is followed by the next pages one at a time from the moment
-  /// it is in, so they come while the TV is held (for a held pull, from the release: a cancelled pull still costs
-  /// one call). Those in by the swap show with page 1, the rest go in under it as they come; their new cards join
-  /// [newest], above 刚刚看到这里, and [loading] holds until they are in, so load more asks nothing meanwhile. The swap
-  /// never waits for them.
+  /// With 每次刷新数量 above one page, the next official pages are asked one at a time once page 1 is in (for a held
+  /// pull, from the release, so a cancelled pull costs one call). The swap never waits for them: those in by then show
+  /// with page 1, the rest go in under it, and [loading] holds until they are in, so load more asks nothing meanwhile.
   Future<String?> refresh({bool pulled = false, bool replace = false}) async {
     final early = pulled ? _joinable() : null;
     _early = null;

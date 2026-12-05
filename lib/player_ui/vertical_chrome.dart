@@ -25,20 +25,13 @@ import 'seek_bar.dart';
 import 'seek_preview.dart';
 import 'speed_lock.dart';
 
-/// 竖屏's controls, filling the screen (BiliNative `VerticalChrome.swift`, measured on 09): back, N人正在看 and ⋮ at
-/// the top (a page opened from the sheet's 相关视频 has 相关视频 (n/N) instead of N人正在看, 270), the action column
-/// down the right, the uploader with 粉丝 and 关注, the title and its plays over the bar (a tap opens the sheet on 简介,
-/// 265), then the 发弹幕 field with the 弹 toggle, 详情页 and the last button by the video's shape: 横屏全屏 for a wide video
-/// (09, 184), 清屏 for an upright or square one (16, 180). The search button has its room kept so nothing else moves
-/// when it comes, as the search row has for a video with one ([StoryEntry.searchRow]); so does whatever the page
-/// details haven't brought yet. As in the official app
-/// they stay up, hiding only for a panel or an action overlay; paused, the bar carries the TV and 118's ▶ and the time
-/// sit over the video. While the bar is dragged everything but the bar fades for the seek preview (19, 20), and while
-/// 2× is held everything but the progress line gives way to the lock's hint (182, 183). 清屏 keeps only 人正在看, the
-/// danmaku, the progress line, the bottom row and a play button with the time (180, 186). While the page moves under
-/// the finger everything but the top row moves with it, faint (185). The rows under the top row start inside the left
-/// edge's strip and leave it to the edge swipe: a touch landing there goes back or does nothing, as anywhere on that
-/// edge.
+/// 竖屏's controls, filling the screen (measured on 09): the top row, the action column down the right, and the rows
+/// from the uploader down, the bottom row's last button going by the video's shape: 横屏全屏 for a wide video (09, 184),
+/// 清屏 for an upright or square one (16, 180). As in the official app they stay up, hiding only for a panel or an
+/// action overlay. A dragged bar fades all but itself for the seek preview (19, 20), a held 2× gives all but the
+/// progress line to the lock's hint (182, 183), and a page moving under the finger takes all but the top row with it,
+/// faint (185). Whatever the page details haven't brought yet has its room kept, so nothing else moves when it comes;
+/// the rows under the top row leave the left edge's strip to the edge swipe.
 class VerticalChrome extends StatelessWidget {
   const VerticalChrome({super.key, required this.ui});
 
