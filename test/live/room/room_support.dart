@@ -183,14 +183,21 @@ class TestPlayerController extends LivePlayerController {
   }
 }
 
-Future<AppServices> roomServices({bool loggedIn = true, FakeLoginGate? gate, FakeLiveApi? liveApi}) async {
+/// [checkAccount] false leaves the account unknown, as at launch before the check answers; [http] answers the check.
+Future<AppServices> roomServices({
+  bool loggedIn = true,
+  bool checkAccount = true,
+  CannedHttp? http,
+  FakeLoginGate? gate,
+  FakeLiveApi? liveApi,
+}) async {
   final logger = Logger(session: 'test');
   final environment = await AppEnvironment.load(
     keychain: FakeKeychain(const StoredCookies(Canned.cookies)),
-    http: Canned.http(loggedIn: loggedIn),
+    http: http ?? Canned.http(loggedIn: loggedIn),
     logger: logger,
   );
-  await environment.refreshAccount();
+  if (checkAccount) await environment.refreshAccount();
   final playback = AppPlayback(() async => throw UnimplementedError());
   addTearDown(playback.dispose);
   return AppServices(
