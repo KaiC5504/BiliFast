@@ -52,9 +52,10 @@ typedef _Change = ({int threads, int previous, String reason});
 
 /// BTR `createAutoConcurrency`. The connection count climbs a ladder whenever downloading is not
 /// keeping up (a stall, a low buffer that stops growing while bytes arrive, connections queueing
-/// too long). Every step up is a trial: if throughput has not grown ten seconds later it is taken
-/// back and that level rests. 412/429 step down and block the level for three minutes. Each new
-/// playback starts with at least 16 connections and comes back down once the buffer is ahead.
+/// too long). A step up while connections queue is a trial: if throughput has fallen by the first
+/// delivery ten seconds later, it is taken back and that level rests. 412/429 step down and block
+/// the level for three minutes. Each new playback starts with at least 16 connections and comes
+/// back down once the buffer is ahead.
 final class AutoConcurrency {
   AutoConcurrency({MonotonicClock? clock}) : _clock = clock ?? MonotonicClock.system;
 

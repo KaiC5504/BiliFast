@@ -38,7 +38,8 @@ enum SeekBarStyle {
 /// [onScrub], with no held look, and a tap there seeks through [onCommit] when it lifts. A touch on the thumb takes
 /// hold of the current position: a drag moves it by the distance dragged and commits when it lifts, and a tap there
 /// seeks nowhere. While held the bar thickens, the TV's eyes look the way it is dragged and each move across a
-/// chapter's dot ticks the hand; the iPad keeps the dark ticks and the chapter's title over the thumb, and no tick.
+/// chapter's dot ticks the hand; the iPad keeps the dark ticks and the chapter's title over the thumb, and no tick of
+/// the hand.
 class SeekBar extends StatefulWidget {
   const SeekBar({
     super.key,

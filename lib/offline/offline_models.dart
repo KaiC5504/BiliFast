@@ -100,8 +100,8 @@ final class OfflineRequest {
   /// Set only on parts 收藏后自动缓存 or 缓存全部 queued: 离线缓存 groups them by the folder rather than by [collection].
   final OfflineFavFolder? favFolder;
 
-  /// Queued by 收藏后自动缓存 without a folder, to join a video's parts already cached elsewhere; with [favFolder], what
-  /// 仅Wi-Fi下自动缓存 holds back.
+  /// Queued by 收藏后自动缓存 or 缓存全部 without a folder, to join a video's parts already cached elsewhere; with
+  /// [favFolder], what 仅Wi-Fi下自动缓存 holds back.
   final bool autoCached;
 
   bool get isAutoCached => autoCached || favFolder != null;

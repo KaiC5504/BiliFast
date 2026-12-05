@@ -62,7 +62,8 @@ final class FakeEngine implements PlaybackEngine {
   /// Thrown by every ensureServing while set.
   Object? ensureError;
 
-  /// As IsolatePlaybackEngine once its isolate exited: every call fails with RipperError(closed).
+  /// As IsolatePlaybackEngine once its isolate exited: preparing, warming, serving and starting a download fail with
+  /// RipperError(closed).
   bool closed = false;
 
   /// Thrown by every release while set.

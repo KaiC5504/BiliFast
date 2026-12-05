@@ -17,8 +17,8 @@ import 'favourite_parts.dart';
 /// sheet's default quality. One favourited on the video page is queued at once, under the folder it was added to; one
 /// favourited elsewhere (the official app, the website) is found by a sync of 视频's first page and goes under the
 /// first folder holding it. The first sync after the switch goes on only notes what 视频 lists, so favourites from
-/// before it are never queued. With 仅Wi-Fi下自动缓存 what is found off Wi-Fi (an unknown network may be mobile data)
-/// waits in the store until Wi-Fi comes back.
+/// before it are never queued. With 仅Wi-Fi下自动缓存 nothing is queued off Wi-Fi (an unknown network may be mobile
+/// data): it waits in the store until Wi-Fi comes back.
 ///
 /// One run at a time and nothing asked again in a loop: -101 stops the account's runs until a login, risk control holds
 /// every run for [riskHold] (across launches), and so does the library's own hold for it until the library lifts it;

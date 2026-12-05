@@ -82,8 +82,8 @@ final class RipperConfig {
   final bool streamAdopted;
 
   /// Seek, prime and hint reads race the first [seekBurstBytes] of the range in 64 KiB pieces, each on up to
-  /// [seekBurstCopies] nodes at once, and other prefetch waits until that head is in. Without it, the first piece's
-  /// second copy goes only after 250-600 ms without a byte.
+  /// [seekBurstCopies] nodes at once, and other prefetch waits until that head is in. Without it, a hurried seek's
+  /// first piece on measured nodes gets its second copy only after 250-600 ms without a byte.
   final bool seekBurst;
   final int seekBurstBytes;
   final int seekBurstCopies;

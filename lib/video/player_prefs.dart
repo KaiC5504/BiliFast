@@ -37,7 +37,8 @@ enum FeedRefreshSize {
   final String label;
 }
 
-/// The player's settings and the other playback ones, as a small JSON file in the support folder.
+/// The player's and the video page's settings, 推荐's refresh size among them, as a small JSON file in the support
+/// folder.
 class PlayerPrefs {
   PlayerPrefs._(this._path, Map<String, Object?> values, this._logger) {
     _read(values);
