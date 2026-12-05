@@ -368,7 +368,7 @@ class _HomePageState extends State<HomePage> {
       return;
     }
     try {
-      await _environment.client.addToWatchLater(aid: card.aid);
+      await _services.pageApi.addToWatchLater(aid: card.aid);
       if (mounted) showToast(context, '已添加至稍后再看');
     } catch (error) {
       if (error is BiliError && error.needsLogin) {

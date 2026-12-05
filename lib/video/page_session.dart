@@ -22,6 +22,7 @@ import '../player_ui/player_notes.dart';
 import '../player_ui/player_readout.dart';
 import '../shared/image_disk_cache.dart';
 import '../shared/remote_image.dart' show secureImageUrl;
+import 'page_api.dart';
 import 'player_prefs.dart';
 import 'player_session.dart';
 import 'queue/play_queue.dart';
@@ -108,6 +109,7 @@ PlayerSession createPageSession({
   return PagePlayerSession(
     controller: controller,
     client: environment.client,
+    pageApi: services.pageApi,
     open: open,
     isVip: () => switch (environment.account) {
       LoggedIn(:final vip) => vip,
@@ -146,7 +148,8 @@ abstract interface class SessionPlaylist implements Listenable {
 class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver implements PlayerSession {
   PagePlayerSession({
     required PlaybackController controller,
-    required this._client,
+    required BiliClient client,
+    PageApi? pageApi,
     required this._open,
     required this._isVip,
     required this._isLoggedIn,
@@ -162,6 +165,8 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
     StartTimer? startTimer,
     Logger? logger,
   }) : _controller = controller,
+       _client = client,
+       _pageApi = pageApi ?? ClientPageApi(client),
        _accountChanges = accountChanges,
        _prefs = prefs ?? PlayerPrefs.shared,
        _pageDanmaku = danmakuAtStart(prefs ?? PlayerPrefs.shared),
@@ -214,6 +219,7 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
 
   final PlaybackController _controller;
   final BiliClient _client;
+  final PageApi _pageApi;
   final SessionOpen _open;
   final bool Function() _isVip;
   final bool Function() _isLoggedIn;
@@ -1365,10 +1371,10 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
     final aid = video?.aid ?? 0;
     if (aid == 0) return const ActionResult('视频还没有加载完', ok: false);
     try {
-      await _client.addToWatchLater(aid: aid);
+      await _pageApi.addToWatchLater(aid: aid);
       return const ActionResult('已添加至稍后再看', ok: true);
     } catch (error) {
-      _logger.warn(LogCategory.ui, 'watch later failed', {'error': '$error'});
+      _logger.warn(LogCategory.ui, 'watch later failed', {'error': '${error.runtimeType}'});
       if (error is BiliError && error.needsLogin) return _login();
       return ActionResult(requestFailureMessage(error), ok: false);
     }
