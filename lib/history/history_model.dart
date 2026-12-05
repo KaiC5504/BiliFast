@@ -131,23 +131,33 @@ class HistoryModel extends ChangeNotifier {
     _loading = true;
     _notify();
     var next = replacing ? null : _cursor;
-    var kept = replacing ? <HistoryItem>[] : [..._items];
+    final added = <HistoryItem>[];
     var end = false;
     try {
       for (var attempt = 0; attempt < _emptyPagesAllowed; attempt++) {
         final page = await api.history(after: next);
         if (mine != _generation || _disposed) return null;
-        final seen = {for (final item in kept) item.id, ..._deleted};
-        final fresh = [
+        // Against the rows as they are now: one deleted during the call must not come back.
+        final seen = {
+          if (!replacing)
+            for (final item in _items) item.id,
+          for (final item in added) item.id,
+          ..._deleted,
+        };
+        added.addAll([
           for (final item in page.items)
             if (seen.add(item.id)) item,
-        ];
-        kept = [...kept, ...fresh];
+        ]);
         next = page.next;
         end = page.next == null || page.items.isEmpty;
-        if (fresh.isNotEmpty || end) break;
+        if (added.isNotEmpty || end) break;
       }
-      _items = kept;
+      if (added.isEmpty && !end) {
+        // Page after page of rows already listed: stop until 重试 rather than keep asking.
+        if (!replacing || _items.isEmpty) _cursor = next;
+        return _failed(StateError('pages repeat listed rows'), replacing: replacing);
+      }
+      _items = replacing ? added : [..._items, ...added];
       _cursor = next;
       _isEnd = end;
       _error = null;
@@ -192,12 +202,20 @@ class HistoryModel extends ChangeNotifier {
   }
 
   String? _failed(Object error, {required bool replacing}) {
-    _logger.warn(LogCategory.ui, 'history failed', {'error': '$error'});
+    _logger.warn(LogCategory.ui, 'history failed', {'error': _reason(error)});
     final message = requestFailureMessage(error);
     if (replacing && _items.isNotEmpty) return message;
     _error = message;
     return null;
   }
+
+  /// The error without its words: a transport error's text can end with the request's URL.
+  static String _reason(Object error) => switch (error) {
+    BiliHTTPError(:final status) => 'http $status',
+    BiliAPIError(:final code) => 'api $code',
+    StateError(:final message) => message,
+    _ => '${error.runtimeType}',
+  };
 
   /// Takes [item] off at once and deletes it on the server; if that fails the row comes back where it was and the
   /// words for a toast are returned (null on success). A -101 instead turns the page to its login state.
