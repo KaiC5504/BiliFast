@@ -4,6 +4,7 @@ import 'package:bili_core/api.dart';
 import 'package:bilifast/app/app_scope.dart';
 import 'package:bilifast/app/route_observer.dart';
 import 'package:bilifast/live/danmaku/live_send_input.dart';
+import 'package:bilifast/live/fake_live_api.dart';
 import 'package:bilifast/live/player/live_player_panels.dart';
 import 'package:bilifast/live/player/live_player_view.dart';
 import 'package:bilifast/live/rank/live_rank_sheet.dart';
@@ -129,6 +130,27 @@ void main() {
     await settle(tester);
     expect(find.text('不能关注自己'), findsOneWidget);
     await toastGone(tester);
+  });
+
+  testWidgets("关注 shares the app's book: it starts from it, writes to it, and follows a change made elsewhere", (
+    tester,
+  ) async {
+    final services = await roomServices(
+      gate: gate,
+      liveApi: FakeLiveApi(rooms: {roomEntry.roomId: roomInfo()}),
+    );
+    services.follows.changed(roomEntry.uid, following: true);
+    await pumpRoom(tester, services, realModel: true);
+    expect(key('live-follow'), findsNothing, reason: 'followed elsewhere, though the info says not');
+
+    services.follows.changed(roomEntry.uid, following: false);
+    await settle(tester);
+    expect(key('live-follow'), findsOneWidget);
+
+    await tester.tap(key('live-follow'));
+    await settle(tester);
+    expect(key('live-follow'), findsNothing);
+    expect(services.follows.last, (mid: roomEntry.uid, following: true));
   });
 
   testWidgets('the rank chips and 更多直播 toast 暂未开放', (tester) async {

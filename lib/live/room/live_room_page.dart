@@ -230,6 +230,7 @@ class _LiveRoomPageState extends State<LiveRoomPage> with RouteAware {
             },
             face: services.environment.face ?? '',
           ),
+          follows: services.follows,
         );
     final controller =
         widget.createController?.call(services, model) ?? LivePlayerController(room: model, services: services);
