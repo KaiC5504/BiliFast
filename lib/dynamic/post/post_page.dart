@@ -96,6 +96,10 @@ class _DynamicPostPageState extends State<DynamicPostPage> {
   PagedList<DynamicReaction>? _reactions;
   NearEnd? _reactionsPaging;
   PagedPhase? _reactionsPhase;
+  final _reactionFollows = PostReactionFollows();
+
+  /// The account read logged in when it last changed.
+  bool _accountIn = false;
   final _drafts = CommentDrafts();
   final _overlays = CommentOverlayController();
   bool _threadOpen = false;
@@ -132,17 +136,24 @@ class _DynamicPostPageState extends State<DynamicPostPage> {
     super.didChangeDependencies();
     if (_services != null) return;
     final services = _services = AppScope.of(context);
-    _logins = services.environment.logins..addListener(_loggedIn);
+    final environment = services.environment..addListener(_accountChanged);
+    _accountIn = environment.account is LoggedIn;
+    _logins = environment.logins..addListener(_loggedIn);
     services.dynamicLikes.addListener(_likesChanged);
     _inline = FeedInlineHost(viewport: _viewport, pip: services.pipKeeper, autoplay: InlineAutoplay.list);
-    final reactions = _reactions = postReactionsList(services.dynamicApi, widget.id, calls: _calls)
-      ..addListener(_reactionsChanged);
+    final reactions = _reactions = postReactionsList(
+      services.dynamicApi,
+      widget.id,
+      calls: _calls,
+      isLoggedIn: () => environment.account is LoggedIn,
+    )..addListener(_reactionsChanged);
     _reactionsPaging = postReactionsPaging(reactions);
     unawaited(_load());
   }
 
   @override
   void dispose() {
+    _services?.environment.removeListener(_accountChanged);
     _logins?.removeListener(_loggedIn);
     _services?.dynamicLikes.removeListener(_likesChanged);
     _inline?.dispose();
@@ -160,6 +171,7 @@ class _DynamicPostPageState extends State<DynamicPostPage> {
     _reactions
       ?..removeListener(_reactionsChanged)
       ..dispose();
+    _reactionFollows.dispose();
     super.dispose();
   }
 
@@ -247,11 +259,21 @@ class _DynamicPostPageState extends State<DynamicPostPage> {
     if (mounted) setState(() {});
   }
 
-  /// Bilibili wanted a login for the 赞和转发: the login, once each time it says so.
+  /// Bilibili answered the 赞和转发 -101 though the account reads logged in: the login, once each time it says so.
+  /// Logged out the list shows its 登录 and waits for a tap.
   void _reactionsChanged() {
     final phase = _reactions?.phase;
-    if (phase == PagedPhase.needsLogin && _reactionsPhase != PagedPhase.needsLogin) _askLogin();
+    final askedLoggedIn = _services?.environment.account is LoggedIn;
+    if (phase == PagedPhase.needsLogin && _reactionsPhase != PagedPhase.needsLogin && askedLoggedIn) _askLogin();
     _reactionsPhase = phase;
+  }
+
+  /// The account came to read logged in, as at launch once the check answers: 赞和转发 asks if it showed its 登录.
+  /// Only the turn counts, so an account check that finds it as it was asks nothing.
+  void _accountChanged() {
+    final loggedIn = _services?.environment.account is LoggedIn;
+    if (loggedIn && !_accountIn) _reactionsAgain();
+    _accountIn = loggedIn;
   }
 
   /// The account changed under the page: the rows ask again whose comments offer 删除, and 赞和转发 asks again if it
@@ -565,6 +587,7 @@ class _DynamicPostPageState extends State<DynamicPostPage> {
             comments: _commentCount(stat),
             reactions: stat.like + stat.forward,
             chosen: _tab,
+            pages: _pages,
             onComments: () => _choose(PostTab.comments),
             onReactions: () => _choose(PostTab.reactions),
           ),
@@ -579,6 +602,7 @@ class _DynamicPostPageState extends State<DynamicPostPage> {
                   key: const ValueKey('post-reactions'),
                   list: _reactions!,
                   paging: _reactionsPaging!,
+                  follows: _reactionFollows,
                   onLogin: _askLogin,
                 ),
               ],

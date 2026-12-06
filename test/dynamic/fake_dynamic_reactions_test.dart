@@ -44,6 +44,22 @@ void main() {
     expect(page.total, 0);
   });
 
+  test('logged out, a post with reactions answers an empty last page, as Bilibili does', () async {
+    final api = FakeDynamicApi(postReactions: {'9001': rows(5)}, pageSize: 2)..loggedIn = false;
+    final page = await api.reactions('9001');
+    expect(page.items, isEmpty);
+    expect(page.hasMore, isFalse);
+    expect(page.offset, isEmpty);
+    expect(api.calls, ['reactions 9001 offset=']);
+  });
+
+  test('skippedReactions is reported on every page', () async {
+    final api = FakeDynamicApi(postReactions: {'9001': rows(5)}, pageSize: 2)..skippedReactions = 2;
+    final first = await api.reactions('9001');
+    expect(first.skipped, 2);
+    expect((await api.reactions('9001', offset: first.offset)).skipped, 2);
+  });
+
   test('a failure throws, and the ask is still counted', () async {
     final api = FakeDynamicApi(postReactions: {'9001': rows(5)})
       ..failures['reactions'] = const BiliError.api(code: -352, message: '风控校验失败');
