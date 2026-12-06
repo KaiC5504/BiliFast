@@ -1,8 +1,14 @@
 import 'dart:async';
 
 import 'package:bili_core/api.dart';
+import 'package:bili_core/devlog.dart';
+import 'package:bilifast/account/keychain_store.dart';
+import 'package:bilifast/account/login_gate.dart';
+import 'package:bilifast/app/app_environment.dart';
+import 'package:bilifast/app/app_scope.dart';
 import 'package:bilifast/app/zoom_back_route.dart';
 import 'package:bilifast/home/feed_model.dart' show FeedModel;
+import 'package:bilifast/home/recent_store.dart';
 import 'package:bilifast/live/fake_live_api.dart';
 import 'package:bilifast/live/following/live_following_page.dart';
 import 'package:bilifast/live/room/live_room_page.dart';
@@ -11,8 +17,10 @@ import 'package:bilifast/shared/theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../app/fake_keychain.dart';
 import '../../home/fake_login_gate.dart';
 import '../../home/live/live_support.dart';
+import '../../playback/fakes.dart' show Canned, CannedHttp;
 
 void main() {
   final list = find.byKey(const ValueKey('live-following-list'));
@@ -21,9 +29,9 @@ void main() {
   final login = find.byKey(const ValueKey('live-following-login'));
   final retry = find.byKey(const ValueKey('live-following-retry'));
 
-  /// 206 pushed over a page, as 查看全部 opens it; the login gate it asks.
-  Future<FakeLoginGate> show(WidgetTester tester, FakeLiveApi api) async {
-    final services = await liveServices(api: api);
+  /// 206 pushed over a page, as 查看全部 opens it, over [services] or the logged-in ones.
+  Future<AppServices> show(WidgetTester tester, FakeLiveApi api, {AppServices? services}) async {
+    services ??= await liveServices(api: api);
     await pumpLive(
       tester,
       services,
@@ -40,7 +48,7 @@ void main() {
     );
     await tester.tap(find.byKey(const ValueKey('open')));
     await settle(tester, 20);
-    return services.loginGate as FakeLoginGate;
+    return services;
   }
 
   /// Pulls the list down from its top far enough to refresh.
@@ -160,7 +168,7 @@ void main() {
   testWidgets('a -101 on the first page asks for 登录, never 重试; a login made shows the rooms', (tester) async {
     final calls = api();
     calls.failures['following'] = expired;
-    final gate = await show(tester, calls);
+    final gate = (await show(tester, calls)).loginGate as FakeLoginGate;
     expect(find.byKey(const ValueKey('live-following-logged-out')), findsOneWidget);
     expect(find.text('登录后查看关注的直播'), findsOneWidget);
     expect(login, findsOneWidget);
@@ -248,4 +256,122 @@ void main() {
     expect(find.byKey(const ValueKey('live-following-card-9120')), findsNothing);
     await toastGone(tester);
   });
+
+  testWidgets('the count stays through a failed pull over no rooms and its 重试; a sign-out clears it', (tester) async {
+    final calls = api(pages: const []);
+    final services = await liveServices(api: calls);
+    await show(tester, calls, services: services);
+    expect(find.text('0人正在直播'), findsOneWidget);
+
+    calls.failures['following'] = Exception('offline');
+    await pull(tester);
+    expect(find.byKey(const ValueKey('live-following-error')), findsOneWidget);
+    expect(find.text('0人正在直播'), findsOneWidget);
+
+    calls.failures.clear();
+    final hold = calls.holds['following'] = Completer<void>();
+    await tester.tap(retry);
+    await settle(tester);
+    expect(find.byType(LoadingTvState), findsOneWidget);
+    expect(find.text('0人正在直播'), findsOneWidget);
+    calls.holds.clear();
+    hold.complete();
+    await settle(tester);
+    expect(find.byKey(const ValueKey('live-following-empty')), findsOneWidget);
+
+    await services.environment.logout();
+    await settle(tester);
+    expect(find.byKey(const ValueKey('live-following-logged-out')), findsOneWidget);
+    expect(find.text('0人正在直播'), findsNothing);
+  });
+
+  testWidgets('logged out it shows 登录 without asking; a login on another page lifts it and loads', (tester) async {
+    final http = Canned.http(loggedIn: false);
+    final calls = api();
+    final services = await _services(calls, http);
+    await show(tester, calls, services: services);
+    expect(calls.calls, isEmpty);
+    expect(find.byKey(const ValueKey('live-following-logged-out')), findsOneWidget);
+    expect(find.text('3人正在直播'), findsNothing);
+
+    http.routes[Canned.navPath] = (200, Canned.navLoggedIn);
+    expect(await services.environment.didLogin(const {'SESSDATA': 's2'}), isTrue);
+    await settle(tester);
+    expect(calls.calls, ['following page=1']);
+    expect(login, findsNothing);
+    expect(find.byKey(const ValueKey('live-following-card-9070')), findsOneWidget);
+    expect(find.text('3人正在直播'), findsOneWidget);
+  });
+
+  testWidgets('its 登录 through the login page asks page 1 once', (tester) async {
+    final http = Canned.http(loggedIn: false);
+    final calls = api();
+    late final AppServices services;
+    final gate = _LoggingIn(http, () => services.environment);
+    services = await _services(calls, http, gate: gate);
+    await show(tester, calls, services: services);
+    await tester.tap(login);
+    await settle(tester, 20);
+    expect(gate.requests, 1);
+    expect(calls.calls, ['following page=1']);
+    expect(find.byKey(const ValueKey('live-following-card-9070')), findsOneWidget);
+  });
+
+  testWidgets('the next page is asked once the end comes within 600 of the bottom', (tester) async {
+    final calls = api(
+      pages: [
+        LiveCardPage(page: 1, cards: liveCards(20, from: 100), total: 30, hasMore: true),
+        LiveCardPage(page: 2, cards: liveCards(10, from: 120)),
+      ],
+    );
+    await show(tester, calls);
+    expect(calls.calls, ['following page=1']);
+    final position = tester
+        .state<ScrollableState>(find.descendant(of: list, matching: find.byType(Scrollable)))
+        .position;
+    position.jumpTo(position.maxScrollExtent - (LiveTabTheme.loadAhead + position.viewportDimension) / 2);
+    await settle(tester);
+    expect(calls.calls, ['following page=1'], reason: 'within a screen, but not within 600');
+
+    position.jumpTo(position.maxScrollExtent - 550);
+    await settle(tester);
+    expect(calls.calls, ['following page=1', 'following page=2']);
+  });
+}
+
+/// The app's services logged out, over [http] for the account checks.
+Future<AppServices> _services(FakeLiveApi api, CannedHttp http, {LoginGate? gate}) async {
+  final logger = Logger(session: 'test');
+  final environment = await AppEnvironment.load(
+    keychain: FakeKeychain(const StoredCookies(Canned.cookies)),
+    http: http,
+    logger: logger,
+  );
+  await environment.refreshAccount();
+  final playback = AppPlayback(() async => throw UnimplementedError());
+  addTearDown(playback.dispose);
+  return AppServices(
+    environment: environment,
+    playback: playback,
+    recents: await RecentStore.load(null, logger: logger),
+    loginGate: gate ?? FakeLoginGate(),
+    liveApi: api,
+  );
+}
+
+/// Logs in as the login page would: Bilibili's nav answers logged in from then on, and the environment takes the new
+/// cookies through didLogin's account check, which counts the login.
+final class _LoggingIn implements LoginGate {
+  _LoggingIn(this.http, this.environment);
+
+  final CannedHttp http;
+  final AppEnvironment Function() environment;
+  int requests = 0;
+
+  @override
+  Future<bool> request(BuildContext context) async {
+    requests++;
+    http.routes[Canned.navPath] = (200, Canned.navLoggedIn);
+    return environment().didLogin(const {'SESSDATA': 's2'});
+  }
 }
