@@ -10,7 +10,6 @@ import '../app/app_environment.dart';
 import '../app/app_scope.dart';
 import '../dynamic/card/dynamic_open.dart' show DynamicArt;
 import '../dynamic/follow_tab/follow_parts.dart';
-import '../home/feed_model.dart' show requestFailureMessage;
 import '../home/home_tab_bar.dart' show TabCount;
 import '../home/tab_bar_icons.dart' show SkinDecodeGate;
 import '../shared/loading_tv.dart';
@@ -25,6 +24,7 @@ import 'message_routes.dart';
 import 'message_sheets.dart';
 import 'session_row.dart';
 import 'session_swipe.dart';
+import '../shared/request_failure.dart';
 
 /// The bottom bar's 消息 (196): the header with 一键已读 and ⋮, the three entries, and the session list.
 class MessagePage extends StatefulWidget {

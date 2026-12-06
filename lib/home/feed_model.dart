@@ -1,5 +1,4 @@
-import 'dart:async' show Completer, TimeoutException, Timer, unawaited;
-import 'dart:io' show IOException;
+import 'dart:async' show Completer, Timer, unawaited;
 import 'dart:math' as math;
 
 import 'package:bili_core/api.dart';
@@ -8,22 +7,10 @@ import 'package:flutter/foundation.dart';
 
 import '../app/form_factor.dart';
 import '../devtools/crash_log.dart';
-import '../playback/playback_controller.dart' show PlaybackFailure;
 import '../shared/cover_format.dart';
 import '../shared/image_disk_cache.dart';
 import '../shared/remote_image.dart' show secureImageUrl;
-
-/// The words for a failed request: the BiliError's or PlaybackFailure's message (a 番剧 link), a network message
-/// when the connection failed or timed out, otherwise [fallback].
-String requestFailureMessage(Object error, {String fallback = '加载失败，请稍后重试'}) {
-  if (error is BiliError) return error.userMessage;
-  if (error is PlaybackFailure) return error.userMessage;
-  // package:http's ClientException, which this file does not import, from both transports.
-  if (error is IOException || error is TimeoutException || '$error'.startsWith('ClientException')) {
-    return '网络连接失败，请检查网络后重试';
-  }
-  return fallback;
-}
+import '../shared/request_failure.dart';
 
 /// Where the cards on screen came from.
 enum FeedSource {
@@ -51,14 +38,6 @@ final class DislikeError extends DislikeFailure {
 final class DislikeTokenRefused extends DislikeFailure {
   const DislikeTokenRefused();
 }
-
-/// A failure's log fields: its type, and Bilibili's code or the HTTP status. Never `'$error'`, as a transport
-/// error's text can carry the request's URL and with it the app token.
-Map<String, Object> feedLogFields(Object error) => {
-  'error': '${error.runtimeType}',
-  if (error case BiliAPIError(:final code)) 'code': code,
-  if (error case BiliHTTPError(:final status)) 'status': status,
-};
 
 typedef _Page = ({List<FeedCard> cards, FeedSource source, int index});
 
@@ -424,7 +403,7 @@ class FeedModel extends ChangeNotifier {
       }
     } catch (error) {
       if (_disposed || mine != _generation) return null;
-      _logger.warn(LogCategory.ui, 'feed refresh failed', feedLogFields(error));
+      _logger.warn(LogCategory.ui, 'feed refresh failed', failureLogFields(error));
       failure = requestFailureMessage(error);
     }
     _loading = extras != null && !extras.done;
@@ -468,7 +447,7 @@ class FeedModel extends ChangeNotifier {
       }
     } catch (error) {
       if (_disposed || mine != _generation) return _stopped();
-      _logger.warn(LogCategory.ui, 'feed extra page failed', {...feedLogFields(error), 'page': asked + 1});
+      _logger.warn(LogCategory.ui, 'feed extra page failed', {...failureLogFields(error), 'page': asked + 1});
     } finally {
       extras.done = true;
       if (!_disposed && mine == _generation && extras.shown) {
@@ -526,7 +505,7 @@ class FeedModel extends ChangeNotifier {
       _exhausted = added == 0;
     } catch (error) {
       if (_disposed || mine != _generation) return;
-      _logger.warn(LogCategory.ui, 'feed load more failed', feedLogFields(error));
+      _logger.warn(LogCategory.ui, 'feed load more failed', failureLogFields(error));
       _error = requestFailureMessage(error);
     } finally {
       if (mine == _generation) {
@@ -573,7 +552,7 @@ class FeedModel extends ChangeNotifier {
             ..landed = _now()
             ..failed = true;
           if (!_disposed && identical(_early, early)) {
-            _logger.warn(LogCategory.ui, 'feed early page failed', feedLogFields(error));
+            _logger.warn(LogCategory.ui, 'feed early page failed', failureLogFields(error));
           }
         },
       ),
@@ -743,7 +722,7 @@ class FeedModel extends ChangeNotifier {
         return (cards: cards, source: FeedSource.official, index: official);
       } catch (error) {
         if (!_refused(error)) rethrow;
-        _logger.warn(LogCategory.ui, 'official feed refused, web feed instead', feedLogFields(error));
+        _logger.warn(LogCategory.ui, 'official feed refused, web feed instead', failureLogFields(error));
         if (!early && (generation == null || generation == _generation)) _officialRefused = true;
       } finally {
         if (cold) _coldOut = false;
@@ -784,7 +763,7 @@ class FeedModel extends ChangeNotifier {
       await _send(data, reason);
       return null;
     } catch (error) {
-      _logger.warn(LogCategory.ui, 'feed dislike failed', feedLogFields(error));
+      _logger.warn(LogCategory.ui, 'feed dislike failed', failureLogFields(error));
       _dislikes.remove(key);
       return _failure(error);
     } finally {
@@ -811,7 +790,7 @@ class FeedModel extends ChangeNotifier {
       );
       return null;
     } catch (error) {
-      _logger.warn(LogCategory.ui, 'feed dislike undo failed', feedLogFields(error));
+      _logger.warn(LogCategory.ui, 'feed dislike undo failed', failureLogFields(error));
       _dislikes[key] = standing;
       return _failure(error);
     } finally {
@@ -832,7 +811,7 @@ class FeedModel extends ChangeNotifier {
       await _send(data, feedback);
       return null;
     } catch (error) {
-      _logger.warn(LogCategory.ui, 'feed dislike reason failed', feedLogFields(error));
+      _logger.warn(LogCategory.ui, 'feed dislike reason failed', failureLogFields(error));
       if (_dislikes[key]?.feedback == feedback) _dislikes[key] = standing;
       return _failure(error);
     } finally {

@@ -11,7 +11,6 @@ import '../app/app_environment.dart';
 import '../app/app_scope.dart';
 import '../app/swipe_back_route.dart';
 import '../history/history_glyphs.dart' show HistoryBackPainter;
-import '../home/feed_model.dart' show requestFailureMessage;
 import '../player_ui/end_screen_portrait.dart' show ShareLink, shareThroughSystem;
 import '../shared/loading_tv.dart';
 import '../shared/paging/near_end.dart';
@@ -27,6 +26,7 @@ import 'favourites_model.dart';
 import 'folder_page.dart';
 import 'new_folder_page.dart';
 import 'unfavourite_sheet.dart';
+import '../shared/request_failure.dart';
 
 /// 收藏夹 or 视频, the chips under the bar.
 enum FavouritesChip { folders, videos }

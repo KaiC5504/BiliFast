@@ -7,7 +7,6 @@ import 'package:flutter/widgets.dart';
 
 import '../../friends/friends_route.dart';
 import '../../friends/friends_rows.dart' show FriendsRow, RelationPillKind;
-import '../../home/feed_model.dart' show feedLogFields;
 import '../../shared/loading_tv.dart';
 import '../../shared/paging/paged_list.dart';
 import '../../shared/theme.dart';
@@ -17,6 +16,7 @@ import 'feed_list.dart';
 import 'feed_page_state.dart';
 import 'feed_parts.dart';
 import 'feed_targets.dart';
+import '../../shared/request_failure.dart';
 
 /// 新增粉丝 (199): the account's fans, newest first, as 我的好友's 粉丝 rows (199 shows no row); 回关 follows back.
 /// Empty, the APK's picture under the plain bar.
@@ -82,7 +82,7 @@ class _NewFansPageState extends State<NewFansPage> with SkinRefreshRoom, FeedPag
       services.follows.changed(mid, following: true);
       toast('关注成功');
     } catch (error) {
-      Logger.shared.warn(LogCategory.api, 'new fans follow failed', feedLogFields(error));
+      Logger.shared.warn(LogCategory.api, 'new fans follow failed', failureLogFields(error));
       if (error is BiliError && error.needsLogin) {
         unawaited(login());
       } else {

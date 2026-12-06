@@ -7,13 +7,13 @@ import 'package:flutter/widgets.dart';
 import '../../app/app_environment.dart';
 import '../../app/app_scope.dart';
 import '../../friends/friends_rows.dart' show FriendsMessage;
-import '../../home/feed_model.dart' show feedLogFields;
 import '../../shared/paging/paged_list.dart';
 import '../../shared/toast.dart';
 import '../../video/video_route.dart';
 import '../message_routes.dart';
 import 'feed_sheet.dart';
 import 'feed_targets.dart';
+import '../../shared/request_failure.dart';
 
 /// What the three pages share: the account (its lists start once it is known and again after a login; logged out
 /// they offer 登录), toasts, opening what a row points at, the gear, and the ⋮ sheet's two calls.
@@ -207,7 +207,7 @@ mixin FeedPageState<T extends StatefulWidget> on State<T> {
   void muted(FeedSheetTarget target) {}
 
   void _failed(String action, Object error) {
-    Logger.shared.warn(LogCategory.api, 'message feed $action failed', feedLogFields(error));
+    Logger.shared.warn(LogCategory.api, 'message feed $action failed', failureLogFields(error));
     if (error is BiliError && error.needsLogin) {
       unawaited(login());
     } else {

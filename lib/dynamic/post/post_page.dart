@@ -14,7 +14,6 @@ import '../../comments/comment_overlays.dart';
 import '../../comments/comments_model.dart';
 import '../../comments/comments_tab.dart';
 import '../../home/feed_inline_player.dart';
-import '../../home/feed_model.dart' show requestFailureMessage;
 import '../../playback/playback_controller.dart' show resolveVideoLink;
 import '../../player_ui/end_screen_portrait.dart' show ShareLink, shareThroughSystem;
 import '../../shared/loading_tv.dart';
@@ -36,6 +35,7 @@ import 'post_bottom_bar.dart';
 import 'post_failure.dart';
 import 'post_reactions.dart';
 import 'post_tabs.dart';
+import '../../shared/request_failure.dart';
 
 /// A post on its own page (131-134, 140, 306): ‹ and 正在努力加载... until its detail is in (133), then the author, the
 /// whole text, its pictures, video or repost (a video, its own or the repost's, plays muted, 132), 评论 N / 赞和转发 N

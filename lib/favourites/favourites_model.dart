@@ -6,11 +6,11 @@ import 'package:bili_core/devlog.dart';
 import 'package:bili_core/logic.dart' show CountFormat;
 import 'package:flutter/foundation.dart';
 
-import '../home/feed_model.dart' show requestFailureMessage;
 import '../video/queue/play_queue.dart';
 import '../video/queue/queue_sources.dart';
 import '../video/video_route.dart';
 import 'favourites_api.dart';
+import '../shared/request_failure.dart';
 
 /// One row of a folder (81) or of 视频 (83), whichever list it came from.
 @immutable

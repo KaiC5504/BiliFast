@@ -12,12 +12,12 @@ import '../app/swipe_back_route.dart';
 import '../comments/composer_model.dart' show PickedPicture;
 import '../comments/picture_attach.dart' show PickFailure, askPhotoAccess, withoutLocation;
 import '../history/history_glyphs.dart' show HistoryBackPainter;
-import '../home/feed_model.dart' show requestFailureMessage;
 import '../shared/menu.dart' show PressHighlight;
 import '../shared/theme.dart';
 import '../shared/toast.dart';
 import 'favourite_rows.dart';
 import 'favourites_glyphs.dart';
+import '../shared/request_failure.dart';
 
 /// Makes the folder; [cover] is an address [UploadCover] gave, empty for none.
 typedef CreateFolder = Future<FavFolder> Function({

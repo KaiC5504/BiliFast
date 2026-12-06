@@ -2,7 +2,7 @@ import 'package:bili_core/api.dart';
 import 'package:bili_core/devlog.dart';
 import 'package:flutter/foundation.dart';
 
-import '../../home/feed_model.dart' show feedLogFields, requestFailureMessage;
+import '../request_failure.dart';
 
 /// A page of a list and where the next starts; [next] is null at the end.
 final class PageChunk<T> {
@@ -319,7 +319,7 @@ class PagedList<T> extends ChangeNotifier {
       _logger.warn(LogCategory.api, 'paged list failed', {
         'list': name,
         'page': after == null ? 'first' : 'later',
-        ...feedLogFields(error),
+        ...failureLogFields(error),
       });
       if (!_current(generation)) return null;
       if (error is BiliError && error.needsLogin) {

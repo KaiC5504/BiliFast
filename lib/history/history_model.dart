@@ -3,10 +3,10 @@ import 'package:bili_core/devlog.dart';
 import 'package:bili_core/logic.dart' show TimeFormat;
 import 'package:flutter/foundation.dart';
 
-import '../home/feed_model.dart' show feedLogFields;
 import '../shared/paging/paged_list.dart';
 import '../video/page_api.dart';
 import '../video/video_route.dart';
+import '../shared/request_failure.dart';
 
 /// One day group of 历史记录: 今天, 昨天, or everything older under 更早 (the official 45-47).
 @immutable
@@ -104,7 +104,7 @@ class HistoryModel {
       await api.deleteHistory(item);
       return null;
     } catch (error) {
-      _logger.warn(LogCategory.ui, 'history delete failed', feedLogFields(error));
+      _logger.warn(LogCategory.ui, 'history delete failed', failureLogFields(error));
       if (signOuts != _signOuts) return null;
       if (error is BiliError && error.needsLogin) {
         signOut();

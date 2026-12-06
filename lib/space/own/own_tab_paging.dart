@@ -5,9 +5,9 @@ import 'package:bili_core/devlog.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
-import '../../home/feed_model.dart' show requestFailureMessage;
 import '../../search/results/video_row.dart' show searchLogReason;
 import '../../shared/theme.dart';
+import '../../shared/request_failure.dart';
 
 /// One page of a list, as [OwnPager] asks for it.
 typedef OwnPage<T> = ({List<T> items, bool hasMore});

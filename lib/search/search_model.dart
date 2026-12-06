@@ -4,10 +4,10 @@ import 'package:bili_core/api.dart';
 import 'package:bili_core/devlog.dart';
 import 'package:flutter/foundation.dart';
 
-import '../home/feed_model.dart' show requestFailureMessage;
 import 'search_api.dart';
 import 'search_filters.dart';
 import 'search_history_store.dart';
+import '../shared/request_failure.dart';
 
 /// What the page shows under the field: the empty page (52-54), suggestions (55), or results (56-61).
 enum SearchStage { home, typing, results }

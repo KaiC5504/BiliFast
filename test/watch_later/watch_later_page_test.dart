@@ -1,7 +1,6 @@
 import 'package:bili_core/api.dart';
 import 'package:bilifast/app/app_scope.dart';
 import 'package:bilifast/favourites/new_folder_page.dart';
-import 'package:bilifast/home/feed_model.dart' show requestFailureMessage;
 import 'package:bilifast/shared/loading_tv.dart';
 import 'package:bilifast/video/fake_page_api.dart';
 import 'package:bilifast/video/queue/play_queue.dart';
@@ -17,6 +16,8 @@ import 'package:flutter_test/flutter_test.dart';
 import '../home/fake_login_gate.dart';
 import '../search/results/results_support.dart';
 import 'watch_later_fakes.dart';
+
+import 'package:bilifast/shared/request_failure.dart';
 
 void main() {
   late FakeWatchLaterApi api;

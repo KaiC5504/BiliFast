@@ -5,11 +5,11 @@ import 'package:bili_core/api.dart';
 import 'package:bili_core/devlog.dart';
 import 'package:flutter/foundation.dart';
 
-import '../home/feed_model.dart' show requestFailureMessage;
 import '../video/queue/play_queue.dart';
 import '../video/queue/queue_sources.dart';
 import '../video/video_route.dart';
 import 'watch_later_api.dart';
+import '../shared/request_failure.dart';
 
 /// 稍后再看 (85, 86, 95, 96): the chosen chip and order, the list a page at a time, the edit mode's choice, and the
 /// calls that change the list.

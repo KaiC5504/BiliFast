@@ -42,6 +42,7 @@ import 'home_header.dart';
 import 'hot/hot_list.dart';
 import 'live/live_tab.dart';
 import 'tab_bar_icons.dart' show SkinDecodeGate;
+import '../shared/request_failure.dart';
 
 /// 首页 (01, 204, 205): the avatar and the search entry, the tab row, and 直播, 推荐's feed and
 /// 热门 side by side as pages, swiped between or chosen in the row, opening on 推荐, above the bottom bar `MainShell`
@@ -375,7 +376,7 @@ class _HomePageState extends State<HomePage> {
         if (mounted) await _services.loginGate.request(context);
         return;
       }
-      Logger.shared.warn(LogCategory.ui, 'watch later failed', feedLogFields(error));
+      Logger.shared.warn(LogCategory.ui, 'watch later failed', failureLogFields(error));
       if (mounted) showToast(context, requestFailureMessage(error));
     }
   }

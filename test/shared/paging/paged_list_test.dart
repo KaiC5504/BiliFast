@@ -2,9 +2,9 @@ import 'dart:async';
 
 import 'package:bili_core/api.dart';
 import 'package:bili_core/devlog.dart';
-import 'package:bilifast/home/feed_model.dart' show requestFailureMessage;
 import 'package:bilifast/shared/paging/paged_list.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:bilifast/shared/request_failure.dart';
 
 typedef Row = ({int id, String title});
 

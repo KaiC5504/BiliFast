@@ -26,8 +26,9 @@ import '../video/video_route.dart';
 import 'feed_card.dart' show FeedCardView;
 import 'feed_dislike.dart';
 import 'feed_inline_player.dart';
-import 'feed_model.dart' show CardDislike, feedLogFields;
+import 'feed_model.dart' show CardDislike;
 import 'feed_more_sheet.dart';
+import '../shared/request_failure.dart';
 
 /// The big card's sizes, for the feed's layout and its covers.
 abstract final class FeedBigCardSize {
@@ -258,7 +259,7 @@ class _FeedBigCardViewState extends State<FeedBigCardView> with TickerProviderSt
     try {
       await services.pageApi.like(aid: card.aid, bvid: card.bvid, on: on);
     } catch (error) {
-      Logger.shared.warn(LogCategory.api, 'feed like failed', feedLogFields(error));
+      Logger.shared.warn(LogCategory.api, 'feed like failed', failureLogFields(error));
       if (mounted) setState(() => _setLiked(!on));
       if (!mounted) return;
       if (error is BiliError && error.needsLogin) {
