@@ -459,6 +459,31 @@ void main() {
     semantics.dispose();
   });
 
+  testWidgets('pages that only repeat the rows shown stop on 加载失败，点击重试, which asks on from them', (tester) async {
+    final rows = [...today];
+    final repeating = _RepeatingApi([
+      HistoryPage(items: rows, next: const HistoryCursor(max: 2, viewAt: 1)),
+      for (var i = 2; i <= 4; i++)
+        HistoryPage(
+          items: rows,
+          next: HistoryCursor(max: 2, viewAt: i),
+        ),
+      HistoryPage(items: yesterday, next: null),
+    ]);
+    api = repeating;
+    await show(tester);
+    expect(repeating.afters, hasLength(4), reason: 'the first page, then three that add nothing');
+    final footer = find.byKey(const ValueKey('history-footer-retry'));
+    expect(footer, findsOneWidget);
+    expect(find.byKey(const ValueKey('history-end')), findsNothing);
+
+    await tester.tap(footer);
+    await tester.pumpAndSettle();
+    expect(repeating.afters.last, const HistoryCursor(max: 2, viewAt: 4));
+    expect(find.text('昨天看的'), findsOneWidget);
+    expect(find.byKey(const ValueKey('history-end')), findsOneWidget);
+  });
+
   testWidgets('a failed next page\'s 加载失败，点击重试 hides while a pull is out', (tester) async {
     api.historyPageSize = 2;
     final model = await show(tester);
@@ -534,4 +559,19 @@ void main() {
   testWidgets('with no Material above it, the page names the system font fallback itself', (tester) async {
     await expectSystemFallback(tester, () => show(tester), find.text('今天看的一'));
   });
+}
+
+/// Answers [pages] in turn, whatever the cursor, and keeps the cursors it was asked after.
+class _RepeatingApi extends FakePageApi {
+  _RepeatingApi(this.pages);
+
+  final List<HistoryPage> pages;
+  final List<HistoryCursor?> afters = [];
+  var _next = 0;
+
+  @override
+  Future<HistoryPage> history({HistoryCursor? after}) async {
+    afters.add(after);
+    return _next < pages.length ? pages[_next++] : const HistoryPage(items: [], next: null);
+  }
 }

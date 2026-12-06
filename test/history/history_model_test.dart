@@ -297,10 +297,11 @@ void main() {
             ),
           HistoryPage(items: [historyItem(3, viewAt: wall(17, 8, 0))], next: null),
         ]);
+        final memory = MemorySink();
         final history = HistoryModel(
           api: api,
           isLoggedIn: () => true,
-          logger: Logger(session: 'test'),
+          logger: Logger(session: 'test')..add(memory),
         );
         await history.list.start();
         for (final row in rows) {
@@ -312,6 +313,7 @@ void main() {
         expect(history.list.error, isNotNull);
         expect(history.list.phase, isNot(PagedPhase.ended));
         expect(history.list.canLoadMore, isFalse);
+        expect(memory.events.last.f['error']?.toJson(), 'pages repeat listed rows');
 
         await history.list.retry();
         expect(api.afters.last, lastRepeat);
