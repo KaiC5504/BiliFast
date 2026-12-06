@@ -82,8 +82,8 @@ class LivePlayerController extends ChangeNotifier with WidgetsBindingObserver {
   /// How long the stream may load or wait for data before it counts as stalled.
   final Duration stallLimit;
 
-  /// With 后台听视频 off, how long after the app leaves the stream is paused and the lock screen comes off (the small
-  /// window can report its start after the app is away).
+  /// With 后台听视频 off, how long after the app leaves the stream is paused (the small window can report its start
+  /// after the app is away). The lock screen comes off then, or when a call under way by then ends.
   final Duration awayGrace;
 
   final Future<BiliPlayer> Function() _createPlayer;
@@ -145,8 +145,8 @@ class LivePlayerController extends ChangeNotifier with WidgetsBindingObserver {
   /// When the controller last asked the player to pause ([_pause]); forgotten once it plays again.
   double? _pauseAskedAtMs;
 
-  /// It was playing, or the player had paused by itself within [interruptionPause], when the interruption under way
-  /// began.
+  /// The interruption under way is to resume at its end: it was playing, or the player had paused by itself within
+  /// [interruptionPause], when it began, and the stream hasn't played again or been paused with ⏸ since.
   bool _resumeAfterInterruption = false;
 
   NowPlayingInfo? _nowPlaying;
@@ -463,6 +463,10 @@ class LivePlayerController extends ChangeNotifier with WidgetsBindingObserver {
         _willPlay();
         _quietly(player.play, 'play');
       }
+    } else if (_status == PlayerStatus.paused && _wantsPlay && !_covered && _loaded != null && !_refreshing) {
+      // Paused while away (a call): ▶ on the page shown, and a pending resume still plays at the call's end.
+      _wantsPlay = false;
+      notifyListeners();
     }
     _updateNowPlaying();
   }
@@ -566,7 +570,10 @@ class LivePlayerController extends ChangeNotifier with WidgetsBindingObserver {
       case PlayerStatus.playing:
         _stall?.cancel();
         _refreshing = false;
-        if (was != PlayerStatus.playing) _pauseAskedAtMs = null;
+        if (was != PlayerStatus.playing) {
+          _pauseAskedAtMs = null;
+          _resumeAfterInterruption = false;
+        }
         // Past the away check (its grace lets the small window start), nothing may play.
         if (_heldAway && _awayCheck == null) {
           if (_wantsPlay) _pausedAway = true;
@@ -595,8 +602,9 @@ class LivePlayerController extends ChangeNotifier with WidgetsBindingObserver {
         if (_pauseExpected) {
           _pauseExpected = false;
         } else if (was == PlayerStatus.playing) {
-          // Paused by something other than the page (the small window's own button, AVKit, a call): the page follows.
-          // A call's pause can land before its interruption, which then takes it for its own.
+          // Paused by something other than the controller (the small window's own button, AVKit, a call): the page
+          // follows while it shows or the small window plays, else on return to the screen. A call's pause can land
+          // before its interruption, which then takes it for its own.
           _pausedAtMs = _monotonic.nowMs();
           if ((!_background && !_covered) || _pictureInPicture) _wantsPlay = false;
         }
@@ -714,10 +722,15 @@ class LivePlayerController extends ChangeNotifier with WidgetsBindingObserver {
       _updateNowPlaying();
       return;
     }
-    final resume = _resumeAfterInterruption && shouldResume && !_covered && !_heldAway;
+    final resume = _resumeAfterInterruption && shouldResume && !_covered;
     _resumeAfterInterruption = false;
     final player = _player;
-    if (resume && player != null) {
+    if (resume && _heldAway) {
+      // Kept for the return to the screen, which plays it whether it comes before the end or after.
+      _wantsPlay = true;
+      _pausedAway = true;
+      notifyListeners();
+    } else if (resume && player != null) {
       _logger.info(LogCategory.player, 'live resumed after the interruption');
       _wantsPlay = true;
       _willPlay();
