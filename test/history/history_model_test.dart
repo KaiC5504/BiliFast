@@ -117,7 +117,7 @@ void main() {
       expect(history.items.map((item) => item.aid), [1, 2, 3]);
     });
 
-    test('pages that only repeat listed rows stop until retry, which asks on from the last one', () async {
+    test('three pages that only repeat listed rows end the list, and nothing asks again', () async {
       final rows = historyRows(2, from: wall(18, 22, 0));
       final api = _PagedApi([
         HistoryPage(items: rows, next: const HistoryCursor(max: 2, viewAt: 1)),
@@ -136,16 +136,14 @@ void main() {
       await history.start();
       await history.loadMore();
       expect(api.afters, hasLength(4), reason: 'the first page, then three that add nothing');
-      expect(history.error, isNotNull);
-      expect(history.isEnd, isFalse);
+      expect(history.error, isNull);
+      expect(history.isEnd, isTrue);
       expect(history.canLoadMore, isFalse, reason: 'nothing asks again by itself');
       expect(history.items.map((item) => item.aid), [1, 2]);
 
       await history.loadMore();
-      expect(api.afters.last, const HistoryCursor(max: 2, viewAt: 4), reason: 'the repeats are not asked again');
-      expect(history.error, isNull);
-      expect(history.items.map((item) => item.aid), [1, 2, 3]);
-      expect(history.isEnd, isTrue);
+      await history.retry();
+      expect(api.afters, hasLength(4));
     });
 
     test('a failed call logs the kind of error, never its words', () async {
@@ -159,7 +157,8 @@ void main() {
       await history.start();
       api.failures['history'] = const BiliError.http(503);
       await history.reload();
-      expect([for (final event in memory.events) event.f['error']?.toJson()], ['_AddressError', 'http 503']);
+      expect([for (final event in memory.events) event.f['error']?.toJson()], ['_AddressError', 'BiliHTTPError']);
+      expect(memory.events.last.f['status']?.toJson(), 503);
 
       api.failures.remove('history');
       api.historyItems = historyRows(2, from: wall(18, 22, 0));
@@ -181,7 +180,7 @@ void main() {
       expect(history.canLoadMore, isFalse);
 
       api.failures.remove('history');
-      await history.loadMore();
+      await history.retry();
       expect(history.error, isNull);
       expect(history.items.length, 25);
     });
@@ -247,42 +246,47 @@ void main() {
       final more = history.loadMore();
       await Future<void>.delayed(Duration.zero);
       api.holds.remove('history');
-      await history.reload();
+      // The reload's call waits behind the one out.
+      final reloading = history.reload();
       hold.complete();
       await more;
+      await reloading;
       expect(history.items.length, 20);
     });
 
-    test('a reload of pages that only repeat keeps the rows shown and where they page on from', () async {
-      final rows = historyRows(3, from: wall(18, 22, 0));
-      const shownEnd = HistoryCursor(max: 3, viewAt: 1);
-      final api = _PagedApi([
-        HistoryPage(items: rows, next: shownEnd),
-        for (var i = 2; i <= 4; i++)
-          HistoryPage(
-            items: [rows.first],
-            next: HistoryCursor(max: 1, viewAt: i),
-          ),
-      ]);
-      final history = HistoryModel(
-        api: api,
-        isLoggedIn: () => true,
-        logger: Logger(session: 'test'),
-      );
-      await history.start();
-      await history.delete(rows.first);
-      expect(await history.reload(), isNotNull, reason: 'words for a toast');
-      expect(history.error, isNull);
-      expect(history.items.map((item) => item.aid), [2, 3]);
-
-      await history.loadMore();
-      expect(api.afters.last, shownEnd);
-    });
     test(
-      'a reload of pages that only repeat rows deleted from a list now empty pages on from the last repeat',
+      'a reload of three pages that only repeat a deleted row ends the list there, and nothing asks again',
+      () async {
+        final rows = historyRows(3, from: wall(18, 22, 0));
+        const shownEnd = HistoryCursor(max: 3, viewAt: 1);
+        final api = _PagedApi([
+          HistoryPage(items: rows, next: shownEnd),
+          for (var i = 2; i <= 4; i++)
+            HistoryPage(
+              items: [rows.first],
+              next: HistoryCursor(max: 1, viewAt: i),
+            ),
+        ]);
+        final history = HistoryModel(
+          api: api,
+          isLoggedIn: () => true,
+          logger: Logger(session: 'test'),
+        );
+        await history.start();
+        await history.delete(rows.first);
+        expect(await history.reload(), isNull);
+        expect(history.error, isNull);
+        expect(history.isEnd, isTrue);
+        expect(history.items, isEmpty);
+
+        await history.loadMore();
+        expect(api.afters, hasLength(4), reason: 'the first page, then the reload\'s three');
+      },
+    );
+    test(
+      'a reload of pages that only repeat rows deleted from a list now empty ends it, with nothing logged',
       () async {
         final rows = historyRows(2, from: wall(18, 22, 0));
-        const lastRepeat = HistoryCursor(max: 2, viewAt: 4);
         final api = _PagedApi([
           HistoryPage(items: rows, next: const HistoryCursor(max: 2, viewAt: 1)),
           for (var i = 2; i <= 4; i++)
@@ -304,16 +308,15 @@ void main() {
         }
         expect(history.items, isEmpty);
 
-        expect(await history.reload(), isNull, reason: 'no rows, so the error shows on the page, not as a toast');
-        expect(history.error, isNotNull);
+        expect(await history.reload(), isNull);
+        expect(history.error, isNull);
         expect(history.canLoadMore, isFalse);
-        expect(memory.events.last.f['error']?.toJson(), 'pages repeat listed rows');
+        expect(history.isEnd, isTrue);
+        expect(history.items, isEmpty);
+        expect(memory.events, isEmpty);
 
         await history.loadMore();
-        expect(api.afters.last, lastRepeat);
-        expect(history.error, isNull);
-        expect(history.items.map((item) => item.aid), [3]);
-        expect(history.isEnd, isTrue);
+        expect(api.afters, hasLength(4), reason: 'the first page, then the reload\'s three');
       },
     );
   });
@@ -433,6 +436,26 @@ void main() {
       expect(history.needsLogin, isTrue);
       expect(history.items, isEmpty);
       expect(history.loading, isFalse);
+    });
+
+    test('after a -101, another delete failing late neither toasts nor puts its row back', () async {
+      api.historyItems = historyRows(3, from: wall(18, 22, 0));
+      final history = model();
+      await history.start();
+      final hold = Completer<void>();
+      api.holds['deleteHistory'] = hold;
+      final first = history.delete(history.items[0]);
+      await Future<void>.delayed(Duration.zero);
+      api.holds.remove('deleteHistory');
+      api.failures['deleteHistory'] = const BiliError.api(code: -101, message: '账号未登录');
+      expect(await history.delete(history.items[1]), isNull);
+      expect(history.needsLogin, isTrue);
+
+      api.failures['deleteHistory'] = const BiliError.http(500);
+      hold.complete();
+      expect(await first, isNull);
+      expect(history.items, isEmpty);
+      expect(history.needsLogin, isTrue);
     });
 
     test('a deleted row does not come back with a later page', () async {
