@@ -84,6 +84,7 @@ class _ThreadViewState extends State<ThreadView> {
           thread.error == null;
     },
     ask: model.loadMoreThread,
+    rows: () => model.thread?.replies.length ?? 0,
   );
 
   ThreadState get _shown => switch (widget.model.thread) {

@@ -51,7 +51,11 @@ class _WatchHistoryPageState extends State<WatchHistoryPage> {
   bool _ownsModel = false;
   AppEnvironment? _environment;
   final _menu = ValueNotifier<HistoryItem?>(null);
-  late final _paging = NearEnd(canAsk: () => _model?.list.canLoadMore ?? false, ask: () => _model!.list.loadMore());
+  late final _paging = NearEnd(
+    canAsk: () => _model?.list.canLoadMore ?? false,
+    ask: () => _model!.list.loadMore(),
+    rows: () => _model?.list.items.length ?? 0,
+  );
 
   @override
   void didChangeDependencies() {

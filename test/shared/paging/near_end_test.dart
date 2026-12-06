@@ -11,12 +11,22 @@ const _row = 100.0;
 const _screen = 600.0;
 
 class _List extends StatefulWidget {
-  const _List({required this.nearEnd, required this.rows, this.controller, this.listened = true, this.heard});
+  const _List({
+    required this.nearEnd,
+    required this.rows,
+    this.controller,
+    this.listened = true,
+    this.heard,
+    this.columns = 1,
+  });
 
   final NearEnd nearEnd;
+
+  /// The list's items, [columns] to a row.
   final int rows;
   final ScrollController? controller;
   final bool listened;
+  final int columns;
 
   /// The phase each of the list's scroll notifications came in.
   final List<SchedulerPhase>? heard;
@@ -45,14 +55,21 @@ class _ListState extends State<_List> {
           _jump = null;
           widget.controller!.jumpTo(to);
         }
+        final delegate = SliverChildBuilderDelegate((context, index) => const SizedBox.shrink(), childCount: rows);
         return CustomScrollView(
           controller: widget.controller,
           physics: const ClampingScrollPhysics(),
           slivers: [
-            SliverFixedExtentList(
-              itemExtent: _row,
-              delegate: SliverChildBuilderDelegate((context, index) => const SizedBox.shrink(), childCount: rows),
-            ),
+            if (widget.columns == 1)
+              SliverFixedExtentList(itemExtent: _row, delegate: delegate)
+            else
+              SliverGrid(
+                delegate: delegate,
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: widget.columns,
+                  mainAxisExtent: _row,
+                ),
+              ),
           ],
         );
       },
@@ -77,9 +94,10 @@ Future<_ListState> _show(
   ScrollController? controller,
   bool listened = true,
   List<SchedulerPhase>? heard,
+  int columns = 1,
 }) async {
   await tester.pumpWidget(
-    _List(nearEnd: nearEnd, rows: rows, controller: controller, listened: listened, heard: heard),
+    _List(nearEnd: nearEnd, rows: rows, controller: controller, listened: listened, heard: heard, columns: columns),
   );
   return tester.state<_ListState>(find.byType(_List));
 }
@@ -270,6 +288,97 @@ void main() {
     expect(asks, 2);
     await gesture.up();
     await tester.pumpAndSettle();
+  });
+
+  testWidgets('a page still short of the screen asks for the next, the extent unchanged', (tester) async {
+    _ListState? shown;
+    var ready = false;
+    var asks = 0;
+    final nearEnd = NearEnd(
+      canAsk: () => ready,
+      ask: () {
+        asks++;
+        if (asks == 3) return _staysOut();
+        shown!.grow(2);
+        return Future.value();
+      },
+      rows: () => shown!.rows,
+    );
+    addTearDown(nearEnd.dispose);
+    shown = await _show(tester, nearEnd, rows: 2);
+    ready = true;
+    nearEnd.check();
+    await tester.pumpAndSettle();
+
+    expect(asks, 3, reason: 'two rows, then four, then six fit the screen with nothing to scroll');
+    expect(shown.rows, 6);
+  });
+
+  testWidgets("a page filling a grid's last row asks for the next with the end on screen", (tester) async {
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+    _ListState? shown;
+    var ready = false;
+    var asks = 0;
+    final nearEnd = NearEnd(
+      canAsk: () => ready,
+      ask: () {
+        asks++;
+        if (asks == 2) return _staysOut();
+        shown!.grow(1);
+        return Future.value();
+      },
+      rows: () => shown!.rows,
+    );
+    addTearDown(nearEnd.dispose);
+    // Thirteen items two to a row: seven rows, the last half empty.
+    shown = await _show(tester, nearEnd, rows: 13, controller: controller, columns: 2);
+    ready = true;
+    controller.jumpTo(_row);
+    await tester.pumpAndSettle();
+
+    expect(asks, 2);
+    expect(shown.rows, 14);
+    expect(controller.position.maxScrollExtent, _row, reason: 'the fourteenth item filled the half row');
+  });
+
+  testWidgets('a page that adds no rows asks nothing more', (tester) async {
+    var asks = 0;
+    final nearEnd = NearEnd(canAsk: () => true, ask: () async => asks++, rows: () => 3);
+    addTearDown(nearEnd.dispose);
+    await _show(tester, nearEnd, rows: 3);
+    nearEnd.check();
+    await tester.pumpAndSettle();
+
+    expect(asks, 1);
+  });
+
+  testWidgets('a page landing past the rows laid out asks no further page at rest', (tester) async {
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+    _ListState? shown;
+    var asks = 0;
+    final nearEnd = NearEnd(
+      canAsk: () => true,
+      ask: () async {
+        asks++;
+        shown!.grow(20);
+      },
+      rows: () => shown?.rows ?? 0,
+    );
+    addTearDown(nearEnd.dispose);
+    shown = await _show(tester, nearEnd, rows: 30, controller: controller);
+    // The rows laid out end at the screen's bottom and the 250 cached under it, short of the thirtieth.
+    controller.jumpTo(30 * _row - _screen - 450);
+    await tester.pumpAndSettle();
+
+    expect(asks, 1);
+    expect(shown.rows, 50);
+    expect(
+      controller.position.maxScrollExtent,
+      30 * _row - _screen,
+      reason: 'the list is not laid out again, so its extent still ends at the thirtieth row',
+    );
   });
 
   testWidgets('ahead moves the point it asks at', (tester) async {

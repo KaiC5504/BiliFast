@@ -77,7 +77,7 @@ class PostReactionFollows extends ChangeNotifier {
 
 /// [list] asks for its next page as the end of the view [NearEnd.listen] wraps nears.
 NearEnd postReactionsPaging(PagedList<DynamicReaction> list) =>
-    NearEnd(canAsk: () => list.canLoadMore, ask: list.loadMore);
+    NearEnd(canAsk: () => list.canLoadMore, ask: list.loadMore, rows: () => list.items.length);
 
 /// 赞和转发 (306), the post page's second list: the TV over its first page, then a row for each 赞 and 转发 with
 /// + 关注, and under them the small spinner or 重试. Asks for its first page once it first shows. Its scroll

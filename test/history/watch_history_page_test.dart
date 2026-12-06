@@ -439,17 +439,15 @@ void main() {
 
   testWidgets('a failed next page retries from the footer on a VoiceOver press', (tester) async {
     final semantics = tester.ensureSemantics();
-    api.historyPageSize = 2;
+    final failing = _LaterPagesFail()..historyPageSize = 2;
+    api = failing;
     final model = await show(tester);
-    api.failures['history'] = const BiliError.http(502);
-    await model.list.loadMore();
-    await tester.pumpAndSettle();
     await tester.dragUntilVisible(
       find.byKey(const ValueKey('history-footer-retry')),
       find.byKey(const ValueKey('history-list')),
       const Offset(0, -300),
     );
-    api.failures.remove('history');
+    failing.failing = false;
     final footer = find.semantics.byLabel('加载失败，点击重试');
     expect(footer.evaluate().single.getSemanticsData().hasAction(SemanticsAction.tap), isTrue);
     tester.semantics.tap(footer);
@@ -485,15 +483,13 @@ void main() {
   });
 
   testWidgets('a failed next page\'s 加载失败，点击重试 hides while a pull is out', (tester) async {
-    api.historyPageSize = 2;
-    final model = await show(tester);
-    api.failures['history'] = const BiliError.http(502);
-    await model.list.loadMore();
-    await tester.pumpAndSettle();
+    final failing = _LaterPagesFail()..historyPageSize = 2;
+    api = failing;
+    await show(tester);
     final footer = find.byKey(const ValueKey('history-footer-retry'), skipOffstage: false);
     expect(footer, findsOneWidget);
 
-    api.failures.remove('history');
+    failing.failing = false;
     final hold = Completer<void>();
     api.holds['history'] = hold;
     await tester.fling(find.byKey(const ValueKey('history-list')), const Offset(0, 300), 1500);
@@ -573,5 +569,17 @@ class _RepeatingApi extends FakePageApi {
   Future<HistoryPage> history({HistoryCursor? after}) async {
     afters.add(after);
     return _next < pages.length ? pages[_next++] : const HistoryPage(items: [], next: null);
+  }
+}
+
+/// Fails each page after the first while [failing].
+class _LaterPagesFail extends FakePageApi {
+  bool failing = true;
+
+  @override
+  Future<HistoryPage> history({HistoryCursor? after}) {
+    if (!failing || after == null) return super.history(after: after);
+    calls.add('history after=${after.max}');
+    return Future.error(const BiliError.http(502));
   }
 }

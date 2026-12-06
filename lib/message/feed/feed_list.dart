@@ -44,7 +44,11 @@ class FeedList<T> extends StatefulWidget {
 }
 
 class _FeedListState<T> extends State<FeedList<T>> {
-  late final _paging = NearEnd(canAsk: () => widget.lane.canLoadMore, ask: () => widget.lane.loadMore());
+  late final _paging = NearEnd(
+    canAsk: () => widget.lane.canLoadMore,
+    ask: () => widget.lane.loadMore(),
+    rows: () => widget.lane.items.length,
+  );
 
   @override
   void dispose() {
