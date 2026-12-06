@@ -462,7 +462,8 @@ final class DynamicReaction {
   final String face;
   final DynamicReactionKind kind;
 
-  /// `attend` as Bilibili sends it: 1 when only they follow the poster, 2 when the poster follows them.
+  /// `attend` as Bilibili sends it: 2 when 发送者 follows them, 1 when only they follow 发送者. 发送者 is read as the
+  /// account asking, since each row's ＋关注 is that account's.
   final int attend;
   final String desc;
 

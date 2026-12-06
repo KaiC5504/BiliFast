@@ -39,7 +39,8 @@ class LiveFollowingModel {
 
   /// Page 1 again in place of the list; with rooms on screen a failure comes back for a toast.
   Future<String?> refresh() {
-    _generation += 1;
+    // A pull during the first load joins the page already out, which must still set the count.
+    if (list.phase != PagedPhase.loadingFirst) _generation += 1;
     if (list.phase == PagedPhase.needsLogin) _answered = false;
     return list.refresh();
   }
