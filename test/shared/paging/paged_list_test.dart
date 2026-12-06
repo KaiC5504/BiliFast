@@ -174,19 +174,36 @@ void main() {
       expect(ids(list), [1, 2, 3, 4]);
     });
 
-    test('a page that adds nothing ends the list by default', () async {
+    test('a page that adds nothing yet points on stops for 重试 by default, and nothing asks by itself', () async {
       final list = await showing([1, 2]);
       unawaited(list.loadMore());
       await pages.answer([1, 2], next: 'c');
-      expect(list.phase, PagedPhase.ended);
+      expect(list.phase, PagedPhase.moreFailed);
+      expect(list.error, requestFailureMessage(StateError('')));
+      expect(list.moreError, list.error);
       expect(ids(list), [1, 2]);
       await list.loadMore();
       await pumpEventQueue();
       expect(pages.asked, [null, 'b']);
+
+      unawaited(list.retry());
+      await pumpEventQueue();
+      expect(pages.asked, [null, 'b', 'c']);
+      await pages.answer([3], next: 'd');
+      expect(ids(list), [1, 2, 3]);
+      expect(list.phase, PagedPhase.ready);
+    });
+
+    test('a page that adds nothing and has no next still ends the list', () async {
+      final list = await showing([1, 2]);
+      unawaited(list.loadMore());
+      await pages.answer([1, 2], next: null);
+      expect(list.phase, PagedPhase.ended);
+      expect(list.error, isNull);
     });
 
     test(
-      'three pages in a row that repeat rows end the list with emptyPagesAllowed 3, and nothing asks again',
+      'three pages in a row that repeat rows stop with emptyPagesAllowed 3; 重试 asks on with the count started again',
       () async {
         final list = await showing([1, 2], emptyPagesAllowed: 3);
         unawaited(list.loadMore());
@@ -195,16 +212,61 @@ void main() {
         await pages.answer([2], next: 'd');
         expect(list.phase, PagedPhase.loadingMore);
         await pages.answer([1, 2], next: 'e');
-        expect(list.phase, PagedPhase.ended);
+        expect(list.phase, PagedPhase.moreFailed);
         expect(ids(list), [1, 2]);
         expect(pages.asked, [null, 'b', 'c', 'd']);
 
         await list.loadMore();
-        await list.retry();
         await pumpEventQueue();
-        expect(pages.asked, [null, 'b', 'c', 'd']);
+        expect(pages.asked, [null, 'b', 'c', 'd'], reason: 'only 重试 asks again');
+
+        unawaited(list.retry());
+        await pages.answer([1], next: 'f');
+        await pages.answer([2], next: 'g');
+        expect(list.phase, PagedPhase.loadingMore, reason: 'two pages that add nothing, of three allowed');
+        await pages.answer([3], next: 'h');
+        expect(pages.asked, [null, 'b', 'c', 'd', 'e', 'f', 'g']);
+        expect(ids(list), [1, 2, 3]);
+        expect(list.phase, PagedPhase.ready);
       },
     );
+
+    test('pages that only repeat rows log a reason with no error text', () async {
+      final list = paged(name: 'replies');
+      unawaited(list.start());
+      await pages.answer([1], next: 'b');
+      unawaited(list.loadMore());
+      await pages.answer([1], next: 'c');
+      expect(events.warnings, [
+        {'list': 'replies', 'page': 'later', 'error': 'pages repeat listed rows'},
+      ]);
+    });
+
+    test('a first page that adds nothing yet points on is firstFailed, and 重试 asks on from there', () async {
+      final list = await showing([], next: 'b');
+      expect(list.phase, PagedPhase.firstFailed);
+      expect(list.error, requestFailureMessage(StateError('')));
+      expect(list.loaded, isFalse);
+
+      unawaited(list.retry());
+      await pumpEventQueue();
+      expect(list.phase, PagedPhase.loadingFirst);
+      expect(pages.asked, [null, 'b']);
+      await pages.answer([1], next: 'c');
+      expect(ids(list), [1]);
+      expect(list.phase, PagedPhase.ready);
+    });
+
+    test('a pull whose pages only repeat rows keeps the rows and returns the words', () async {
+      final list = await showing([1, 2]);
+      list.remove(2);
+      final refreshed = list.refresh();
+      await pages.answer([2], next: 'c');
+      expect(await refreshed, requestFailureMessage(StateError('')));
+      expect(ids(list), [1]);
+      expect(list.phase, PagedPhase.ready);
+      expect(list.refreshing, isFalse);
+    });
 
     test('a page that adds a row starts the count again', () async {
       final list = await showing([1], emptyPagesAllowed: 2);
@@ -229,7 +291,7 @@ void main() {
       unawaited(list.retry());
       await pages.answer([1], next: 'd');
       expect(pages.asked, [null, 'b', 'c', 'c']);
-      expect(list.phase, PagedPhase.ended);
+      expect(list.phase, PagedPhase.moreFailed, reason: 'the second page in a row that added nothing');
     });
   });
 
@@ -376,6 +438,23 @@ void main() {
       await pages.answer([1], next: 'b');
       expect(list.phase, PagedPhase.ready);
       expect(ids(list), [1]);
+    });
+
+    test("a pull during the first page's loading waits for it instead of asking again", () async {
+      final list = paged();
+      unawaited(list.start());
+      await pumpEventQueue();
+      var pulled = false;
+      unawaited(list.refresh().then((words) => pulled = words == null));
+      await pumpEventQueue();
+      expect(pages.asked, [null]);
+      expect(list.refreshing, isFalse);
+      expect(pulled, isFalse);
+
+      await pages.answer([1], next: 'b');
+      expect(pulled, isTrue);
+      expect(ids(list), [1]);
+      expect(pages.asked, [null]);
     });
 
     test('a refresh overtaken by another lands nowhere', () async {
@@ -626,6 +705,25 @@ void main() {
       await pages.answer([1], next: 'b');
       undo();
       expect(ids(list), [1, 3]);
+    });
+
+    test('backAt places the row among the rows there are when it goes back', () async {
+      final list = await showing([1, 2, 3]);
+      List<int>? given;
+      final undo = list.remove(
+        2,
+        backAt: (item, rows) {
+          given = [for (final row in rows) row.id];
+          return rows.indexWhere((row) => row.id == 1) + 1;
+        },
+      );
+      unawaited(list.refresh());
+      await pages.answer([5, 1, 2, 3], next: 'b');
+      expect(ids(list), [5, 1, 3]);
+
+      undo();
+      expect(given, [5, 1, 3]);
+      expect(ids(list), [5, 1, 2, 3], reason: 'after 1, not at the index it had');
     });
 
     test('two removals of one row put it back once', () async {

@@ -55,11 +55,12 @@ enum PagedPhase {
 
 /// One paged list: its rows, where the next page starts, and the call out.
 ///
-/// It drops a row whose id is already listed; ends the list once [emptyPagesAllowed] pages in a row add nothing, so a
-/// server answering the same page can't keep it asking; has one call out at a time; keeps the rows on screen through
-/// a refresh until it answers; turns a -101 into [PagedPhase.needsLogin] rather than an error whose 重试 asks again;
-/// drops an answer that lands after a refresh, a reset or a sign-out; and keeps a removed row out of every page that
-/// answers after its removal. A failure is logged by its kind and code only.
+/// It drops a row whose id is already listed; stops as a failed page once [emptyPagesAllowed] pages in a row add
+/// nothing yet still point on, so a server answering the same page can't keep it asking, and 重试 asks on from there;
+/// has one call out at a time; keeps the rows on screen through a refresh until it answers; turns a -101 into
+/// [PagedPhase.needsLogin] rather than an error whose 重试 asks again; drops an answer that lands after a refresh, a
+/// reset or a sign-out; and keeps a removed row out of every page that answers after its removal. A failure is logged
+/// by its kind and code only.
 ///
 /// A list gives it a fetch and an id and keeps only what is its own (sections, counts, its server calls) outside.
 class PagedList<T> extends ChangeNotifier {
@@ -85,8 +86,8 @@ class PagedList<T> extends ChangeNotifier {
   /// Shared with the page's other lists, when they must not call at once.
   final PagedCalls? calls;
 
-  /// Pages in a row that may add no new row before the list ends. A load more asks that many pages at most, one after
-  /// another, until one adds a row.
+  /// Pages in a row that may add no new row before the list stops for 重试. A load more asks that many pages at most,
+  /// one after another, until one adds a row.
   final int emptyPagesAllowed;
 
   /// Checked before the first page and before a refresh from [PagedPhase.needsLogin]: false shows the 登录 without
@@ -102,12 +103,21 @@ class PagedList<T> extends ChangeNotifier {
   PagedPhase _phase = PagedPhase.idle;
   String? _error;
   bool _refreshing = false;
+
+  /// Where the next page starts; in [PagedPhase.firstFailed], where 重试 asks on after pages that only repeated rows.
   Object? _next;
 
   /// Pages in a row that added nothing, kept past a failed load more so its 重试 doesn't start the count again.
   int _emptyInRow = 0;
 
-  final Map<Object, _Removal<T>> _removed = {};
+  /// The first page's load while [PagedPhase.loadingFirst], which a refresh then waits for.
+  Future<String?>? _firstLoad;
+
+  /// The ids [remove] keeps out of later pages, each with the token its put-back callbacks hold.
+  final Map<Object, Object> _excluded = {};
+
+  /// The rows [remove] took off the list, by id, with the index each had.
+  final Map<Object, (T, int)> _taken = {};
 
   /// Bumped by a refresh, a reset, a sign-out and dispose: an answer to a call made before changes nothing.
   int _generation = 0;
@@ -150,11 +160,12 @@ class PagedList<T> extends ChangeNotifier {
     await _more();
   }
 
-  /// 重试: the first page again after [PagedPhase.firstFailed], the next after [PagedPhase.moreFailed].
+  /// 重试: the first page again after [PagedPhase.firstFailed], the next after [PagedPhase.moreFailed]; after pages
+  /// that only repeated rows, the page they pointed on to.
   Future<void> retry() async {
     if (_disposed || _refreshing) return;
     if (_phase == PagedPhase.firstFailed) {
-      await _first();
+      await _first(from: _next);
     } else if (_phase == PagedPhase.moreFailed) {
       await _more();
     }
@@ -163,11 +174,16 @@ class PagedList<T> extends ChangeNotifier {
   /// The first page again, put in place of the rows once it answers; a load more out meanwhile lands nowhere and its
   /// spinner goes. With rows on screen a failure keeps them and comes back as words for a toast (null otherwise); with
   /// none, the list shows it. From [PagedPhase.idle] or [PagedPhase.needsLogin] it is the first page, in
-  /// [PagedPhase.loadingFirst] with no pull, unless [isLoggedIn] says no.
+  /// [PagedPhase.loadingFirst] with no pull, unless [isLoggedIn] says no; in [PagedPhase.loadingFirst] it waits for the
+  /// first page already out.
   Future<String?> refresh() async {
     if (_disposed) return null;
     if (_phase == PagedPhase.idle || _phase == PagedPhase.needsLogin) {
       await _first();
+      return null;
+    }
+    if (_phase == PagedPhase.loadingFirst) {
+      await _firstLoad;
       return null;
     }
     _generation += 1;
@@ -188,7 +204,8 @@ class PagedList<T> extends ChangeNotifier {
       _refreshing = false;
       _next = null;
       _emptyInRow = 0;
-      _removed.clear();
+      _excluded.clear();
+      _taken.clear();
     });
   }
 
@@ -203,10 +220,13 @@ class PagedList<T> extends ChangeNotifier {
   /// or the list is reset or signed out. The callback puts the row back, for a removal the server refused: at the
   /// index [backAt] gives for the rows as they are then, or else where it was.
   VoidCallback remove(Object id, {int Function(T item, List<T> rows)? backAt}) {
+    final token = _excluded[id] ??= Object();
     final index = _items.indexWhere((item) => idOf(item) == id);
-    final removal = _removed[id] ??= _Removal(index < 0 ? null : _items[index], index);
-    if (index >= 0) _change(() => _items = [..._items]..removeAt(index));
-    return () => _putBack(id, removal, backAt);
+    if (index >= 0) {
+      _taken[id] = (_items[index], index);
+      _change(() => _items = [..._items]..removeAt(index));
+    }
+    return () => _putBack(id, token, backAt);
   }
 
   void update(Object id, T Function(T item) change) {
@@ -215,17 +235,19 @@ class PagedList<T> extends ChangeNotifier {
     _change(() => _items = [..._items]..[index] = change(_items[index]));
   }
 
-  void _putBack(Object id, _Removal<T> removal, int Function(T item, List<T> rows)? backAt) {
-    if (_disposed || !identical(_removed[id], removal)) return;
-    _removed.remove(id);
+  void _putBack(Object id, Object token, int Function(T item, List<T> rows)? backAt) {
+    if (_disposed || !identical(_excluded[id], token)) return;
+    _excluded.remove(id);
+    final taken = _taken.remove(id);
     // A list showing its loading TV or its failure has no rows for this one to sit among.
-    if (removal.index < 0 || !loaded || _items.any((item) => idOf(item) == id)) return;
-    final item = removal.item as T;
-    final at = backAt?.call(item, _items) ?? removal.index;
+    if (taken == null || !loaded || _items.any((item) => idOf(item) == id)) return;
+    final (item, index) = taken;
+    final at = backAt?.call(item, _items) ?? index;
     _change(() => _items = [..._items]..insert(at.clamp(0, _items.length), item));
   }
 
-  Future<void> _first() async {
+  /// The first page, or the page at [from] that pages repeating rows pointed on to.
+  Future<void> _first({Object? from}) async {
     if (isLoggedIn?.call() == false) {
       _change(_loggedOut);
       return;
@@ -234,7 +256,7 @@ class PagedList<T> extends ChangeNotifier {
       _phase = PagedPhase.loadingFirst;
       _error = null;
     });
-    await _load(first: true, pull: false);
+    await (_firstLoad = _load(first: true, pull: false, from: from));
   }
 
   Future<void> _more() async {
@@ -245,22 +267,23 @@ class PagedList<T> extends ChangeNotifier {
     await _load(first: false, pull: false);
   }
 
-  /// The first page or the next, then the ones after it while each adds no row, up to [emptyPagesAllowed] in a row.
-  Future<String?> _load({required bool first, required bool pull}) async {
+  /// The first page (or the one at [from]) or the next, then the ones after it while each adds no row, up to
+  /// [emptyPagesAllowed] in a row.
+  Future<String?> _load({required bool first, required bool pull, Object? from}) async {
     final generation = _generation;
-    var after = first ? null : _next;
+    var after = first ? from : _next;
     var empty = first ? 0 : _emptyInRow;
     try {
       while (true) {
-        final from = after;
+        final asked = after;
         // A call queued behind another that a refresh or reset has since made pointless is never sent.
-        final chunk = await _calls.run(() async => _current(generation) ? await fetch(from) : null);
+        final chunk = await _calls.run(() async => _current(generation) ? await fetch(asked) : null);
         if (chunk == null || !_current(generation)) return null;
         // Against the rows and removals as they are now, not as they were when the call went out.
         final seen = <Object>{
           if (!first)
             for (final item in _items) idOf(item),
-          ..._removed.keys,
+          ..._excluded.keys,
         };
         final added = [
           for (final item in chunk.items)
@@ -268,8 +291,16 @@ class PagedList<T> extends ChangeNotifier {
         ];
         after = chunk.next;
         empty = added.isEmpty ? empty + 1 : 0;
-        final ended = after == null || empty >= emptyPagesAllowed;
-        if (added.isEmpty && !ended) continue;
+        if (added.isEmpty && after != null) {
+          if (empty < emptyPagesAllowed) continue;
+          // The server keeps pointing on to pages of rows already listed: stop until 重试, which asks on from there.
+          _logger.warn(LogCategory.api, 'paged list failed', {
+            'list': name,
+            'page': asked == null ? 'first' : 'later',
+            'error': 'pages repeat listed rows',
+          });
+          return _failed(requestFailureMessage(StateError('pages repeat listed rows')), first, pull, after, 0);
+        }
         _change(() {
           if (first) {
             _items = added;
@@ -278,7 +309,7 @@ class PagedList<T> extends ChangeNotifier {
           }
           _next = after;
           _emptyInRow = 0;
-          _phase = ended ? PagedPhase.ended : PagedPhase.ready;
+          _phase = after == null ? PagedPhase.ended : PagedPhase.ready;
           _error = null;
           _refreshing = false;
         });
@@ -287,7 +318,7 @@ class PagedList<T> extends ChangeNotifier {
     } catch (error) {
       _logger.warn(LogCategory.api, 'paged list failed', {
         'list': name,
-        'page': first && after == null ? 'first' : 'later',
+        'page': after == null ? 'first' : 'later',
         ...feedLogFields(error),
       });
       if (!_current(generation)) return null;
@@ -295,22 +326,25 @@ class PagedList<T> extends ChangeNotifier {
         _change(_loggedOut);
         return null;
       }
-      final message = requestFailureMessage(error);
-      if (pull && _items.isNotEmpty) {
-        _change(() => _refreshing = false);
-        return message;
-      }
-      _change(() {
-        if (!first) {
-          _next = after;
-          _emptyInRow = empty;
-        }
-        _phase = first ? PagedPhase.firstFailed : PagedPhase.moreFailed;
-        _error = message;
-        _refreshing = false;
-      });
-      return null;
+      return _failed(requestFailureMessage(error), first, pull, after, first ? 0 : empty);
     }
+  }
+
+  /// Shows a failure: as words for a toast over the rows on a pull, else as [PagedPhase.firstFailed] or
+  /// [PagedPhase.moreFailed] with [next] and [empty] kept for 重试.
+  String? _failed(String message, bool first, bool pull, Object? next, int empty) {
+    if (pull && _items.isNotEmpty) {
+      _change(() => _refreshing = false);
+      return message;
+    }
+    _change(() {
+      _next = next;
+      _emptyInRow = empty;
+      _phase = first ? PagedPhase.firstFailed : PagedPhase.moreFailed;
+      _error = message;
+      _refreshing = false;
+    });
+    return null;
   }
 
   bool _current(int generation) => !_disposed && generation == _generation;
@@ -322,7 +356,8 @@ class PagedList<T> extends ChangeNotifier {
     _refreshing = false;
     _next = null;
     _emptyInRow = 0;
-    _removed.clear();
+    _excluded.clear();
+    _taken.clear();
   }
 
   /// Runs [change] and tells the listeners if the rows, the phase, the error or the pull changed.
@@ -340,12 +375,4 @@ class PagedList<T> extends ChangeNotifier {
     _generation += 1;
     super.dispose();
   }
-}
-
-/// A row [PagedList.remove] took off and the index it had; -1 when it wasn't listed.
-final class _Removal<T> {
-  _Removal(this.item, this.index);
-
-  final T? item;
-  final int index;
 }
