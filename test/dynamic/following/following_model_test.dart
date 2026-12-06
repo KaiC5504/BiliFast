@@ -426,6 +426,57 @@ void main() {
       expect(api.calls, ['followings recommended page=1', 'ups offset=']);
       expect(model.list.users.length, 20);
     });
+
+    test("on the list's next page keeps its rows, asks once, and nothing asks on until a login", () async {
+      final api = FakeDynamicApi(following: _named);
+      final model = make(api)..start();
+      await pumpEventQueue();
+      expect(model.list.users.length, 20);
+      api.failures['followings'] = expired;
+      model.loadMore();
+      await pumpEventQueue();
+      expect(logins, 1);
+      expect(model.needsLogin, isTrue);
+      expect(model.list.error, isNull);
+      expect(model.list.loading, isFalse);
+      expect(model.list.users.length, 20);
+      model
+        ..loadMore()
+        ..retry();
+      await pumpEventQueue();
+      expect(api.calls.where((call) => call.startsWith('followings')), [
+        'followings recommended page=1',
+        'followings recommended page=2',
+      ]);
+      api.failures.remove('followings');
+      model.loggedIn();
+      await pumpEventQueue();
+      expect(api.calls.where((call) => call.startsWith('followings')).last, 'followings recommended page=1');
+      expect(model.list.users.length, 20);
+      expect(model.needsLogin, isFalse);
+    });
+
+    test('a list and a search answering it together ask for the login once', () async {
+      final api = FakeDynamicApi(following: _named);
+      final listHold = api.holds['followings'] = Completer<void>();
+      final searchHold = api.holds['searchFollowings'] = Completer<void>();
+      final model = make(api)..start();
+      model
+        ..textChanged('ab')
+        ..submit();
+      await pumpEventQueue();
+      expect(api.calls, containsAll(['followings recommended page=1', 'searchFollowings page=1']));
+      api.failures
+        ..['followings'] = expired
+        ..['searchFollowings'] = expired;
+      listHold.complete();
+      searchHold.complete();
+      await pumpEventQueue();
+      expect(logins, 1);
+      expect(model.needsLogin, isTrue);
+      expect(model.list.error, isNull);
+      expect(model.results.error, isNull);
+    });
   });
 }
 

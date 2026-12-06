@@ -835,6 +835,50 @@ void main() {
       await toastGone(tester);
     });
 
+    testWidgets('a change elsewhere while the press is out: the pill keeps the press, and its acceptance wins', (
+      tester,
+    ) async {
+      final hold = Completer<void>();
+      api.holds['follow'] = hold;
+      final services = await showUsers(tester, [user(1)]);
+      await tester.tap(find.byKey(const ValueKey('search-follow-701')));
+      await settle(tester);
+      expect(pill(tester, 701), isTrue);
+      services.follows.changed(701, following: false);
+      await settle(tester);
+      expect(pill(tester, 701), isTrue, reason: 'its own press is still out');
+      hold.complete();
+      await settle(tester);
+      expect(pill(tester, 701), isTrue);
+      expect(services.follows.following(701), isTrue);
+    });
+
+    testWidgets('a press refused after a 关注 elsewhere meanwhile shows the book, not the row before the press', (
+      tester,
+    ) async {
+      final hold = Completer<void>();
+      api.holds['follow'] = hold;
+      final services = await showUsers(tester, [user(1)]);
+      await tester.tap(find.byKey(const ValueKey('search-follow-701')));
+      await settle(tester);
+      services.follows.changed(701, following: true);
+      api.failures['follow'] = const BiliAPIError(code: -400, message: '关注失败了');
+      hold.complete();
+      await settle(tester);
+      expect(pill(tester, 701), isTrue);
+      await toastGone(tester);
+    });
+
+    testWidgets('an account change clears the book: the row goes back to the search answer', (tester) async {
+      final services = await showUsers(tester, [user(1)]);
+      services.follows.changed(701, following: true);
+      await settle(tester);
+      expect(pill(tester, 701), isTrue);
+      services.follows.clear();
+      await settle(tester);
+      expect(pill(tester, 701), isFalse);
+    });
+
     testWidgets('stops listening to the book when it goes', (tester) async {
       final services = await showUsers(tester, [user(1)]);
       expect(listened(services.follows), isTrue);
