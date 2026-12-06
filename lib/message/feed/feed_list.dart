@@ -100,8 +100,8 @@ class _FeedListState<T> extends State<FeedList<T>> {
             SliverToBoxAdapter(
               child: _Footer(
                 name: name,
-                loading: lane.phase == PagedPhase.loadingMore,
-                error: lane.phase == PagedPhase.moreFailed ? lane.error : null,
+                loading: lane.loadingMore,
+                error: lane.moreError,
                 onRetry: () => unawaited(lane.retry()),
               ),
             ),

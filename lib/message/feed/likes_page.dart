@@ -69,7 +69,7 @@ class _LikesPageState extends State<LikesPage> with SkinRefreshRoom, FeedPageSta
   NoticeFeed get openedFeed => NoticeFeed.like;
 
   @override
-  void startLists() => unawaited(_lane.start());
+  void startLists() => startLane(_lane);
 
   @override
   void muted(FeedSheetTarget target) => _muted.add(target.id);

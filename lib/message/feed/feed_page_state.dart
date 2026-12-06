@@ -7,19 +7,13 @@ import 'package:flutter/widgets.dart';
 import '../../app/app_environment.dart';
 import '../../app/app_scope.dart';
 import '../../friends/friends_rows.dart' show FriendsMessage;
+import '../../home/feed_model.dart' show feedLogFields;
 import '../../shared/paging/paged_list.dart';
 import '../../shared/toast.dart';
 import '../../video/video_route.dart';
 import '../message_routes.dart';
 import 'feed_sheet.dart';
 import 'feed_targets.dart';
-
-/// What a failed call logs: its status or code, never its message.
-String feedLogReason(Object error) => switch (error) {
-  BiliHTTPError(:final status) => 'http $status',
-  BiliAPIError(:final code) => 'api $code',
-  _ => '${error.runtimeType}',
-};
 
 /// What the three pages share: the account (its lists start once it is known and again after a login; logged out
 /// they offer 登录), toasts, opening what a row points at, the gear, and the ⋮ sheet's two calls.
@@ -28,6 +22,10 @@ mixin FeedPageState<T extends StatefulWidget> on State<T> {
   int _logins = 0;
   bool _wasLoggedIn = false;
   bool _askingLogin = false;
+
+  /// The lanes the last turn to logged in asked from nothing, with the cookies already in: the login's count that
+  /// follows it leaves them be rather than ask them twice.
+  Set<PagedList<Object?>> _askedOnArrival = const {};
 
   AppServices get services => _services!;
   AppEnvironment get environment => services.environment;
@@ -40,7 +38,8 @@ mixin FeedPageState<T extends StatefulWidget> on State<T> {
   /// The count opening the page clears in 消息; none on 新增粉丝.
   NoticeFeed? get openedFeed => null;
 
-  /// Starts what shows once the account is known; called again when it turns logged in and after a login.
+  /// Starts what shows once the account is known, through [startLane]; called again when it turns logged in, after a
+  /// login and on a tab chosen again.
   void startLists();
 
   /// Once, with [services] in reach.
@@ -78,26 +77,38 @@ mixin FeedPageState<T extends StatefulWidget> on State<T> {
   };
 
   /// The environment speaks on every account check (each return to the app): only the turn to logged in starts the
-  /// lists, so a list that failed waits for 重试 or a pull rather than asking again unpressed.
+  /// lists and asks a failed first page again, so a check that only confirms the login leaves a failed list waiting
+  /// for 重试 or a pull.
   void _accountChanged() {
     if (!mounted) return;
     setState(() {});
     final loggedIn = environment.account is LoggedIn;
     final arrived = loggedIn && !_wasLoggedIn;
     _wasLoggedIn = loggedIn;
-    if (arrived) startLists();
+    if (!arrived) return;
+    _askedOnArrival = {
+      for (final lane in lanes)
+        if (lane.phase == PagedPhase.idle || lane.phase == PagedPhase.firstFailed) lane,
+    };
+    startLists();
   }
 
-  /// A login, perhaps of another account: every list starts again.
+  /// A login, perhaps of another account: every list starts again, but for those its account check just asked.
   void _loggedIn() {
     final logins = environment.logins.value;
     if (logins == _logins || !mounted) return;
     _logins = logins;
+    final asked = _askedOnArrival;
+    _askedOnArrival = const {};
     for (final lane in lanes) {
-      lane.reset();
+      if (!asked.contains(lane)) lane.reset();
     }
     startLists();
   }
+
+  /// [lane]'s first page, asked again if it failed.
+  void startLane(PagedList<Object?> lane) =>
+      unawaited(lane.phase == PagedPhase.firstFailed ? lane.retry() : lane.start());
 
   void toast(String message) {
     if (mounted) showToast(context, message);
@@ -196,7 +207,7 @@ mixin FeedPageState<T extends StatefulWidget> on State<T> {
   void muted(FeedSheetTarget target) {}
 
   void _failed(String action, Object error) {
-    Logger.shared.warn(LogCategory.api, 'message feed $action failed', {'error': feedLogReason(error)});
+    Logger.shared.warn(LogCategory.api, 'message feed $action failed', feedLogFields(error));
     if (error is BiliError && error.needsLogin) {
       unawaited(login());
     } else {
