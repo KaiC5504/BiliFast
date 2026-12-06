@@ -6876,7 +6876,8 @@ abstract final class DynamicPostTheme {
   static const endGap = 12.0;
 
   /// 评论 N / 赞和转发 N: 14 pt in a 40 pt row (its last 2/3 pt the hairline), the first 12 in, 20 between them; the
-  /// chosen one pink over a 4/3 pt pink line as wide as its words, standing on the hairline.
+  /// chosen one pink; a 4/3 pt pink line as wide as its words stands on the hairline, and slides and stretches from
+  /// one tab's words to the other's as the pages turn.
   static const tabsHeight = 40.0;
   static const tabText = 14.0;
   static const tabFirst = 12.0;
@@ -6931,6 +6932,48 @@ abstract final class DynamicPostTheme {
   static Color get retryInk => BiliColors.pink;
   static const retryPressedScale = SearchResultTheme.followPressedScale;
   static const retryPressMotion = SearchResultTheme.followPressMotion;
+}
+
+/// A post's 赞和转发 (306), measured in px / 3: 56 pt rows on the card with no rule between them; the 40 pt face 12 in
+/// and centred; the name 14 pt semibold in the text's black 10 after it, then 赞了 or 转发了 14 pt grey 4 after that;
+/// + 关注 a 72 × 24 box 12 from the right with a 1 pt pink rim and 3 pt corners, its 13 pt 关注 a touch tracked after
+/// a 25 px cross with 1 pt strokes, 5 px before it, which puts the cross 17⅓ in. Followed, 简介's grey 已关注 in the
+/// same box.
+abstract final class DynamicReactionsTheme {
+  static Color get row => BiliColors.card;
+  static const rowHeight = 56.0;
+  static const gutter = 12.0;
+  static const face = 40.0;
+  static const nameGap = 10.0;
+  static const nameText = 14.0;
+  static const nameWeight = FontWeight.w600;
+  static const nameLine = 20.0;
+  static Color get nameInk => BiliColors.text;
+  static const verbGap = 4.0;
+  static const verbText = 14.0;
+  static const verbTracking = 0.0;
+  static Color get verbInk => BiliColors.secondaryText;
+  static const followGap = 12.0;
+
+  static const followWidth = 72.0;
+  static const followHeight = 24.0;
+  static const followRadius = 3.0;
+  static const followRim = 1.0;
+  static Color get followInk => BiliColors.pink;
+  static const followText = 13.0;
+  static const followTracking = 2 / 3;
+  static const followPlus = 25 / 3;
+  static const followPlusStroke = 1.0;
+  static const followPlusGap = 5 / 3;
+  static Color get followedFill => IntroTheme.followedFill;
+  static Color get followedInk => IntroTheme.followedText;
+  static const followPressedScale = SearchResultTheme.followPressedScale;
+  static const followPressMotion = SearchResultTheme.followPressMotion;
+  static const followMotion = SearchResultTheme.followMotion;
+
+  /// A tab tap slides the pages over this long.
+  static const slide = Duration(milliseconds: 300);
+  static const slideCurve = Curves.easeOutCubic;
 }
 
 /// 我的好友 (163-168). Measured in px / 3; the shots' colours are Display P3, so the pink reads #EA7A99 there. The bar is

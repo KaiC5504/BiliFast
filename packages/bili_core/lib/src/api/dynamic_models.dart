@@ -442,6 +442,56 @@ final class FollowedBangumiPage {
   final bool hasMore;
 }
 
+/// What a row of a post's 赞和转发 did: `action` 赞了 or 转发了.
+enum DynamicReactionKind { like, forward }
+
+/// A row of a post's 赞和转发 (`/x/polymer/web-dynamic/v1/detail/reaction`). A user who liked and forwarded has two
+/// rows, so a row is known by [key], not by [mid].
+final class DynamicReaction {
+  const DynamicReaction({
+    required this.mid,
+    required this.name,
+    required this.face,
+    required this.kind,
+    this.attend = 0,
+    this.desc = '',
+  });
+
+  final int mid;
+  final String name;
+  final String face;
+  final DynamicReactionKind kind;
+
+  /// `attend` as Bilibili sends it: 2 when 发送者 follows them, 1 when only they follow 发送者. 发送者 is read as the
+  /// account asking, since each row's ＋关注 is that account's.
+  final int attend;
+  final String desc;
+
+  ({int mid, DynamicReactionKind kind}) get key => (mid: mid, kind: kind);
+}
+
+final class DynamicReactionPage {
+  const DynamicReactionPage({
+    required this.items,
+    this.offset = '',
+    this.hasMore = false,
+    this.total = 0,
+    this.skipped = 0,
+  });
+
+  final List<DynamicReaction> items;
+
+  /// Where the next page starts, as the answer gave it (a JSON object in a string); empty at the end.
+  final String offset;
+  final bool hasMore;
+
+  /// The likes and forwards together.
+  final int total;
+
+  /// The answer's rows left out of [items] because they wouldn't decode.
+  final int skipped;
+}
+
 /// The decoders, filled in by the 动态 client: every one takes the envelope's `data`.
 abstract final class DynamicDecode {
   /// An item that won't decode costs only itself, counted in [DynamicPage.skipped].
@@ -516,6 +566,21 @@ abstract final class DynamicDecode {
       items: lossy(raw, _bangumi),
       total: total,
       hasMore: raw.isNotEmpty && page * pageSize < total,
+    );
+  }
+
+  /// A row with another action or without a mid is left out, counted in [DynamicReactionPage.skipped]. Logged out,
+  /// the answer has no rows.
+  static DynamicReactionPage reactions(Object? json) {
+    final data = JsonObject.from(json, 'dynamic reactions');
+    final raw = _list(data.map['items']);
+    final items = lossy(raw, _reaction);
+    return DynamicReactionPage(
+      items: items,
+      offset: _string(data.map['offset']),
+      hasMore: data.flag('has_more'),
+      total: data.count('total'),
+      skipped: raw.length - items.length,
     );
   }
 }
@@ -929,6 +994,25 @@ FollowedBangumi _bangumi(Object? json) {
     title: season.text('title') ?? '',
     cover: season.text('cover') ?? '',
     progress: season.nested('new_ep')?.text('index_show') ?? '',
+  );
+}
+
+DynamicReaction _reaction(Object? json) {
+  final row = JsonObject.from(json, 'reaction');
+  final mid = _int(row.map['mid']);
+  if (mid == null || mid <= 0) throw const DecodeError('reaction: missing mid');
+  final kind = switch (row.text('action')) {
+    '赞了' => DynamicReactionKind.like,
+    '转发了' => DynamicReactionKind.forward,
+    _ => throw const DecodeError('reaction: unknown action'),
+  };
+  return DynamicReaction(
+    mid: mid,
+    name: row.text('name') ?? '',
+    face: row.text('face') ?? '',
+    kind: kind,
+    attend: row.count('attend'),
+    desc: row.text('desc') ?? '',
   );
 }
 

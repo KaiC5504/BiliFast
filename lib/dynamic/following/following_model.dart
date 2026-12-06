@@ -4,8 +4,8 @@ import 'package:bili_core/api.dart';
 import 'package:bili_core/devlog.dart';
 import 'package:flutter/foundation.dart';
 
-import '../../home/feed_model.dart' show requestFailureMessage;
 import '../dynamic_api.dart';
+import '../../shared/request_failure.dart';
 
 /// One list on the page, the account's followings or a search's: its rows so far, pages loaded, and the call out.
 final class FollowingLane {

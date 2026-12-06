@@ -4,12 +4,12 @@ import 'package:bili_core/api.dart';
 import 'package:bili_core/devlog.dart';
 import 'package:flutter/foundation.dart';
 
-import '../../home/feed_model.dart' show requestFailureMessage;
 import '../../offline/auto/fav_auto_cache.dart';
 import '../../offline/offline_models.dart' show OfflineFavFolder;
 import '../page_api.dart';
 import 'actions_model.dart';
 import 'video_actions.dart';
+import '../../shared/request_failure.dart';
 
 /// The account's folders for one video: which hold it now, which the user has ticked, and folders made here. It
 /// starts loading when made. Without an account, or with one Bilibili no longer takes, it asks the page for the

@@ -4,12 +4,12 @@ import 'package:bili_core/api.dart';
 import 'package:bili_core/devlog.dart';
 import 'package:flutter/foundation.dart';
 
-import '../home/feed_model.dart' show requestFailureMessage;
 import '../search/results/video_row.dart' show searchLogReason;
 import '../space/follow_book.dart';
 import '../video/actions/actions_model.dart' show ActionsModel;
 import 'friends_api.dart';
 import 'friends_route.dart';
+import '../shared/request_failure.dart';
 
 /// One of the page's lists, its rows so far, pages answered and the call out.
 final class RelationLane {

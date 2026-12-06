@@ -8,7 +8,6 @@ import 'package:flutter/services.dart';
 import '../account/login_gate.dart';
 import '../app/app_environment.dart';
 import '../app/app_scope.dart';
-import '../comments/comments_tab.dart' show NearEndPaging;
 import '../history/history_glyphs.dart' show HistoryBackPainter;
 import '../offline/auto/folder_cache.dart';
 import '../offline/offline_models.dart' show OfflineFavFolder;
@@ -16,6 +15,7 @@ import '../player_ui/end_screen_portrait.dart' show ShareLink, shareThroughSyste
 import '../settings/autoplay_policy.dart';
 import '../shared/action_glyphs.dart';
 import '../shared/bili_alert.dart';
+import '../shared/paging/near_end.dart';
 import '../shared/release_refresh.dart';
 import '../shared/theme.dart';
 import '../shared/toast.dart';
@@ -71,7 +71,11 @@ class _FolderPageState extends State<FolderPage> {
   final _sheet = ValueNotifier<FavouriteRow?>(null);
   final _more = ValueNotifier(false);
   late final _sheets = Listenable.merge([_sheet, _more]);
-  late final _paging = NearEndPaging(canAsk: () => _model?.canLoadMore ?? false, ask: () => _model!.loadMore());
+  late final _paging = NearEnd(
+    canAsk: () => _model?.canLoadMore ?? false,
+    ask: () => _model!.loadMore(),
+    rows: () => _model?.rows.length ?? 0,
+  );
   bool _playingAll = false;
 
   @override

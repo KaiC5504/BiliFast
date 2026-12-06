@@ -10,11 +10,10 @@ import '../account/login_gate.dart';
 import '../app/app_environment.dart';
 import '../app/app_scope.dart';
 import '../app/swipe_back_route.dart';
-import '../comments/comments_tab.dart' show NearEndPaging;
 import '../history/history_glyphs.dart' show HistoryBackPainter;
-import '../home/feed_model.dart' show requestFailureMessage;
 import '../player_ui/end_screen_portrait.dart' show ShareLink, shareThroughSystem;
 import '../shared/loading_tv.dart';
+import '../shared/paging/near_end.dart';
 import '../shared/release_refresh.dart';
 import '../shared/remote_image.dart';
 import '../shared/theme.dart';
@@ -27,6 +26,7 @@ import 'favourites_model.dart';
 import 'folder_page.dart';
 import 'new_folder_page.dart';
 import 'unfavourite_sheet.dart';
+import '../shared/request_failure.dart';
 
 /// 收藏夹 or 视频, the chips under the bar.
 enum FavouritesChip { folders, videos }
@@ -73,7 +73,11 @@ class _FavouritesPageState extends State<FavouritesPage> {
   /// 播放 is finding a folder's first video.
   bool _playing = false;
   final _sheet = ValueNotifier<FavouriteRow?>(null);
-  late final _paging = NearEndPaging(canAsk: () => _videos?.canLoadMore ?? false, ask: () => _videos!.loadMore());
+  late final _paging = NearEnd(
+    canAsk: () => _videos?.canLoadMore ?? false,
+    ask: () => _videos!.loadMore(),
+    rows: () => _videos?.rows.length ?? 0,
+  );
 
   @override
   void didChangeDependencies() {

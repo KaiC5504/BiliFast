@@ -13,7 +13,7 @@ import '../../search/results/video_row.dart' show searchStyle;
 import '../../shared/theme.dart';
 import '../../shared/toast.dart';
 import '../../video/actions/actions_model.dart' show ActionsModel;
-import '../feed_model.dart' show feedLogFields;
+import '../../shared/request_failure.dart';
 
 /// 217's share targets, in its order. The row runs on past QQ off the screen; 217 shows no further.
 enum HotShareTarget {
@@ -68,7 +68,7 @@ Future<void> _share(BuildContext context, PopularVideo video, ShareLink share) a
   try {
     await share(Uri.parse('https://www.bilibili.com/video/${video.card.bvid}'));
   } catch (error) {
-    Logger.shared.warn(LogCategory.ui, 'hot share failed', feedLogFields(error));
+    Logger.shared.warn(LogCategory.ui, 'hot share failed', failureLogFields(error));
     if (context.mounted) showToast(context, '分享失败');
   }
 }
@@ -85,7 +85,7 @@ Future<void> _watchLater(BuildContext context, PopularVideo video) async {
     await services.pageApi.addToWatchLater(aid: video.card.aid);
     if (context.mounted) showToast(context, '已添加至稍后再看');
   } catch (error) {
-    Logger.shared.warn(LogCategory.ui, 'hot watch later failed', feedLogFields(error));
+    Logger.shared.warn(LogCategory.ui, 'hot watch later failed', failureLogFields(error));
     if (!context.mounted) return;
     if (error is BiliError && error.needsLogin) {
       await services.loginGate.request(context);

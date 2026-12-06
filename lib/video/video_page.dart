@@ -24,7 +24,6 @@ import '../comments/comments_tab.dart';
 import '../device/orientation.dart';
 import '../device/orientation_host.dart' show TurnStart;
 import '../device/status_bar.dart' show StatusNetwork;
-import '../home/feed_model.dart' show requestFailureMessage;
 import '../offline/offline_models.dart';
 import '../offline/page/offline_page_body.dart';
 import '../offline/page/offline_row_sheet.dart';
@@ -70,6 +69,7 @@ import 'story/story_sheet_view.dart';
 import 'turn_recorder.dart';
 import 'video_player_area.dart';
 import 'video_route.dart';
+import '../shared/request_failure.dart';
 
 typedef PageDetailsFactory = PageDetails Function({
   required PlayerSession session,

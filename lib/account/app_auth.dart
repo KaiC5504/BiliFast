@@ -9,11 +9,11 @@ import 'package:flutter/widgets.dart';
 
 import '../app/app_environment.dart';
 import '../device/ios/device_api.g.dart';
-import '../home/feed_model.dart' show requestFailureMessage;
 import '../playback/playback_setup.dart' show supportFilePath;
 import '../shared/toast.dart';
 import 'app_auth_client.dart';
 import 'app_auth_prompt.dart';
+import '../shared/request_failure.dart';
 
 /// The official API's login, the app token (PiliPlus's `access_key`): loaded at launch, got by one confirm in the
 /// official app, renewed once near its end, dropped on 退出登录 or when Bilibili rejects it. What needs it

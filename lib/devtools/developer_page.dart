@@ -11,7 +11,6 @@ import '../account/app_auth.dart';
 import '../app/app_scope.dart';
 import '../app/form_factor.dart';
 import '../app/swipe_back_route.dart';
-import '../home/feed_model.dart' show requestFailureMessage;
 import '../playback/playback_controller.dart';
 import '../playback/playback_setup.dart';
 import '../playback/shared_engine.dart';
@@ -30,6 +29,7 @@ import 'developer_speed_test.dart';
 import 'developer_status.dart';
 import 'log_forwarder.dart';
 import 'node_probe_section.dart';
+import '../shared/request_failure.dart';
 
 export 'developer_speed_test.dart' show StageBuilder;
 
