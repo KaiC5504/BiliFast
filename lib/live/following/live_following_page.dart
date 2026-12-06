@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:bili_core/api.dart';
 import 'package:flutter/cupertino.dart' show CupertinoActivityIndicator;
-import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -11,6 +10,8 @@ import '../../app/zoom_back_route.dart';
 import '../../dynamic/following/following_page.dart' show FollowingBarLook;
 import '../../home/live/live_cards.dart';
 import '../../shared/loading_tv.dart';
+import '../../shared/paging/near_end.dart';
+import '../../shared/paging/paged_list.dart';
 import '../../shared/release_refresh.dart';
 import '../../shared/theme.dart';
 import '../../shared/toast.dart';
@@ -35,61 +36,43 @@ class LiveFollowingPage extends StatefulWidget {
 
 class _LiveFollowingPageState extends State<LiveFollowingPage> with SkinRefreshRoom {
   LiveFollowingModel? _model;
-  final _scroll = ScrollController();
-  bool _checkQueued = false;
+  late final _paging = NearEnd(
+    canAsk: () => _model?.list.canLoadMore ?? false,
+    ask: () => _model!.list.loadMore(),
+    ahead: LiveTabTheme.loadAhead,
+  );
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_model != null) return;
     final api = widget.api ?? AppScope.of(context).liveApi;
-    _model = LiveFollowingModel(api: api)
-      ..addListener(_changed)
-      ..start();
+    final model = _model = LiveFollowingModel(api: api);
+    model.list.addListener(_changed);
+    model.start();
   }
 
   @override
   void dispose() {
+    _paging.dispose();
     _model?.dispose();
-    _scroll.dispose();
     super.dispose();
   }
 
   void _changed() {
     if (!mounted) return;
     setState(() {});
-    _checkAfterFrame();
-  }
-
-  void _checkAfterFrame() {
-    if (_checkQueued) return;
-    _checkQueued = true;
-    SchedulerBinding.instance.addPostFrameCallback((_) {
-      _checkQueued = false;
-      if (mounted) _loadMoreNearEnd();
-    });
-  }
-
-  void _loadMoreNearEnd() {
-    final model = _model!;
-    if (!model.canLoadMore || !_scroll.hasClients) return;
-    final position = _scroll.position;
-    if (!position.hasContentDimensions || position.extentAfter >= LiveTabTheme.loadAhead) return;
-    if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.persistentCallbacks) {
-      _checkAfterFrame();
-    } else {
-      unawaited(model.loadMore());
-    }
-  }
-
-  bool _scrolled(ScrollNotification notification) {
-    if (notification.depth == 0) _loadMoreNearEnd();
-    return false;
+    _paging.check();
   }
 
   Future<void> _pull() async {
     final failure = await _model!.refresh();
     if (failure != null && mounted) showToast(context, failure);
+  }
+
+  Future<void> _login() async {
+    final loggedIn = await AppScope.of(context).loginGate.request(context);
+    if (loggedIn && mounted) await _model!.refresh();
   }
 
   void _open(LiveCard card, ZoomSource source) =>
@@ -105,6 +88,7 @@ class _LiveFollowingPageState extends State<LiveFollowingPage> with SkinRefreshR
 
   Widget _page(BuildContext context, FollowingBarLook look) {
     final model = _model!;
+    final list = model.list;
     final inset = MediaQuery.paddingOf(context).bottom;
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: look.lightStatus ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
@@ -113,16 +97,14 @@ class _LiveFollowingPageState extends State<LiveFollowingPage> with SkinRefreshR
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _Bar(look: look, title: model.answered ? '${model.total}人正在直播' : '', onBack: _back),
+            _Bar(look: look, title: list.loaded ? '${model.total}人正在直播' : '', onBack: _back),
             Expanded(
               child: MediaQuery.removePadding(
                 context: context,
                 removeTop: true,
-                child: NotificationListener<ScrollNotification>(
-                  onNotification: _scrolled,
-                  child: CustomScrollView(
+                child: _paging.listen(
+                  CustomScrollView(
                     key: const ValueKey('live-following-list'),
-                    controller: _scroll,
                     physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
                     slivers: [
                       ReleaseRefreshControl(
@@ -130,12 +112,12 @@ class _LiveFollowingPageState extends State<LiveFollowingPage> with SkinRefreshR
                         refreshIndicatorExtent: refreshRoom,
                         onRefresh: _pull,
                       ),
-                      if (model.cards.isEmpty)
+                      if (list.items.isEmpty)
                         SliverFillRemaining(
                           hasScrollBody: false,
                           child: Padding(
                             padding: EdgeInsets.only(bottom: inset),
-                            child: Center(child: _state(model)),
+                            child: Center(child: _state(list)),
                           ),
                         )
                       else ...[
@@ -152,18 +134,18 @@ class _LiveFollowingPageState extends State<LiveFollowingPage> with SkinRefreshR
                                   mainAxisExtent: LiveFollowedCard.height(column),
                                 ),
                                 delegate: SliverChildBuilderDelegate((context, index) {
-                                  final card = model.cards[index];
+                                  final card = list.items[index];
                                   return LiveFollowedCard(
                                     key: ValueKey('live-following-card-${card.roomId}'),
                                     card: card,
                                     onOpen: (source) => _open(card, source),
                                   );
-                                }, childCount: model.cards.length),
+                                }, childCount: list.items.length),
                               );
                             },
                           ),
                         ),
-                        SliverToBoxAdapter(child: _footer(model)),
+                        SliverToBoxAdapter(child: _footer(list)),
                         SliverToBoxAdapter(child: SizedBox(height: inset)),
                       ],
                     ],
@@ -177,24 +159,38 @@ class _LiveFollowingPageState extends State<LiveFollowingPage> with SkinRefreshR
     );
   }
 
-  Widget _state(LiveFollowingModel model) {
-    if (model.error case final error? when !model.loadingFirst) {
-      return _Failure(message: error, onRetry: () => unawaited(model.retry()));
-    }
-    if (model.answered && !model.loadingFirst) {
-      return const _Words(LiveFollowingPage.emptyMessage, key: ValueKey('live-following-empty'));
-    }
-    return const LoadingTvState(key: ValueKey('live-following-loading'));
+  /// In place of the rows; a pull over none shows the TV until it answers.
+  Widget _state(PagedList<LiveCard> list) {
+    if (list.refreshing) return const LoadingTvState(key: ValueKey('live-following-loading'));
+    return switch (list.phase) {
+      PagedPhase.needsLogin => _StateMessage(
+        message: '登录后查看关注的直播',
+        messageKey: const ValueKey('live-following-logged-out'),
+        action: '登录',
+        actionKey: const ValueKey('live-following-login'),
+        onAction: () => unawaited(_login()),
+      ),
+      PagedPhase.firstFailed => _failure(list),
+      PagedPhase.ended => const _Words(LiveFollowingPage.emptyMessage, key: ValueKey('live-following-empty')),
+      _ => const LoadingTvState(key: ValueKey('live-following-loading')),
+    };
   }
 
-  Widget _footer(LiveFollowingModel model) {
-    final error = model.error;
+  Widget _failure(PagedList<LiveCard> list) => _StateMessage(
+    message: list.error ?? '',
+    messageKey: const ValueKey('live-following-error'),
+    action: '重试',
+    actionKey: const ValueKey('live-following-retry'),
+    onAction: () => unawaited(list.retry()),
+  );
+
+  Widget _footer(PagedList<LiveCard> list) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: LiveTabTheme.footerPad),
       child: Center(
-        child: error != null
-            ? _Failure(message: error, onRetry: () => unawaited(model.retry()))
-            : model.loadingMore
+        child: list.phase == PagedPhase.moreFailed && !list.refreshing
+            ? _failure(list)
+            : list.phase == PagedPhase.loadingMore
             ? const SizedBox(
                 height: LiveTabTheme.footerLine,
                 child: CupertinoActivityIndicator(
@@ -304,11 +300,21 @@ class _Words extends StatelessWidget {
   }
 }
 
-class _Failure extends StatelessWidget {
-  const _Failure({required this.message, required this.onRetry});
+/// Words over a pink-ringed button: a failure with 重试, or 登录.
+class _StateMessage extends StatelessWidget {
+  const _StateMessage({
+    required this.message,
+    required this.messageKey,
+    required this.action,
+    required this.actionKey,
+    required this.onAction,
+  });
 
   final String message;
-  final VoidCallback onRetry;
+  final Key messageKey;
+  final String action;
+  final Key actionKey;
+  final VoidCallback onAction;
 
   @override
   Widget build(BuildContext context) => Column(
@@ -316,20 +322,20 @@ class _Failure extends StatelessWidget {
     children: [
       Text(
         message,
-        key: const ValueKey('live-following-error'),
+        key: messageKey,
         textAlign: TextAlign.center,
         style: liveStyle(LiveTabTheme.stateText, LiveTabTheme.secondary),
       ),
       const SizedBox(height: LiveTabTheme.stateGap),
       Semantics(
         button: true,
-        label: '重试',
-        onTap: onRetry,
+        label: action,
+        onTap: onAction,
         excludeSemantics: true,
         child: GestureDetector(
-          key: const ValueKey('live-following-retry'),
+          key: actionKey,
           behavior: HitTestBehavior.opaque,
-          onTap: onRetry,
+          onTap: onAction,
           child: Container(
             height: LiveTabTheme.retryHeight,
             padding: const EdgeInsets.symmetric(horizontal: LiveTabTheme.retryPadX),
@@ -339,7 +345,7 @@ class _Failure extends StatelessWidget {
                 side: BorderSide(color: BiliColors.pink, width: LiveTabTheme.retryRim),
               ),
             ),
-            child: Text('重试', style: liveStyle(LiveTabTheme.retryText, BiliColors.pink)),
+            child: Text(action, style: liveStyle(LiveTabTheme.retryText, BiliColors.pink)),
           ),
         ),
       ),
