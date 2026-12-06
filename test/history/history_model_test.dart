@@ -148,7 +148,7 @@ void main() {
       expect(history.isEnd, isTrue);
     });
 
-    test('a failed page logs the kind of error, never its words', () async {
+    test('a failed call logs the kind of error, never its words', () async {
       final memory = MemorySink();
       api.failures['history'] = _AddressError();
       final history = HistoryModel(
@@ -160,6 +160,13 @@ void main() {
       api.failures['history'] = const BiliError.http(503);
       await history.reload();
       expect([for (final event in memory.events) event.f['error']?.toJson()], ['_AddressError', 'http 503']);
+
+      api.failures.remove('history');
+      api.historyItems = historyRows(2, from: wall(18, 22, 0));
+      await history.reload();
+      api.failures['deleteHistory'] = _AddressError();
+      expect(await history.delete(history.items.first), HistoryModel.deleteFailed);
+      expect(memory.events.last.f['error']?.toJson(), '_AddressError');
       expect(memory.events.any((event) => event.encode().contains('example.invalid')), isFalse);
     });
 
@@ -271,6 +278,44 @@ void main() {
       await history.loadMore();
       expect(api.afters.last, shownEnd);
     });
+    test(
+      'a reload of pages that only repeat rows deleted from a list now empty pages on from the last repeat',
+      () async {
+        final rows = historyRows(2, from: wall(18, 22, 0));
+        const lastRepeat = HistoryCursor(max: 2, viewAt: 4);
+        final api = _PagedApi([
+          HistoryPage(items: rows, next: const HistoryCursor(max: 2, viewAt: 1)),
+          for (var i = 2; i <= 4; i++)
+            HistoryPage(
+              items: rows,
+              next: HistoryCursor(max: 2, viewAt: i),
+            ),
+          HistoryPage(items: [historyItem(3, viewAt: wall(17, 8, 0))], next: null),
+        ]);
+        final memory = MemorySink();
+        final history = HistoryModel(
+          api: api,
+          isLoggedIn: () => true,
+          logger: Logger(session: 'test')..add(memory),
+        );
+        await history.start();
+        for (final row in rows) {
+          await history.delete(row);
+        }
+        expect(history.items, isEmpty);
+
+        expect(await history.reload(), isNull, reason: 'no rows, so the error shows on the page, not as a toast');
+        expect(history.error, isNotNull);
+        expect(history.canLoadMore, isFalse);
+        expect(memory.events.last.f['error']?.toJson(), 'pages repeat listed rows');
+
+        await history.loadMore();
+        expect(api.afters.last, lastRepeat);
+        expect(history.error, isNull);
+        expect(history.items.map((item) => item.aid), [3]);
+        expect(history.isEnd, isTrue);
+      },
+    );
   });
 
   group('login', () {

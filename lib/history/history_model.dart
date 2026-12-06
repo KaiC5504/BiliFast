@@ -137,7 +137,6 @@ class HistoryModel extends ChangeNotifier {
       for (var attempt = 0; attempt < _emptyPagesAllowed; attempt++) {
         final page = await api.history(after: next);
         if (mine != _generation || _disposed) return null;
-        // Against the rows as they are now: one deleted during the call must not come back.
         final seen = {
           if (!replacing)
             for (final item in _items) item.id,
@@ -157,6 +156,7 @@ class HistoryModel extends ChangeNotifier {
         if (!replacing || _items.isEmpty) _cursor = next;
         return _failed(StateError('pages repeat listed rows'), replacing: replacing);
       }
+      // Onto the rows as they are now, not a copy from before the call: one deleted meanwhile must not come back.
       _items = replacing ? added : [..._items, ...added];
       _cursor = next;
       _isEnd = end;
@@ -209,7 +209,8 @@ class HistoryModel extends ChangeNotifier {
     return null;
   }
 
-  /// The error without its words: a transport error's text can end with the request's URL.
+  /// What to log for a failed call: a transport error's text can end with the request's URL, so only its kind or code;
+  /// the model's own [StateError] keeps its words.
   static String _reason(Object error) => switch (error) {
     BiliHTTPError(:final status) => 'http $status',
     BiliAPIError(:final code) => 'api $code',
@@ -230,7 +231,7 @@ class HistoryModel extends ChangeNotifier {
       await api.deleteHistory(item);
       return null;
     } catch (error) {
-      _logger.warn(LogCategory.ui, 'history delete failed', {'error': '$error'});
+      _logger.warn(LogCategory.ui, 'history delete failed', {'error': _reason(error)});
       if (signOuts != _signOuts) return null;
       _deleted.remove(item.id);
       if (_disposed) return deleteFailed;

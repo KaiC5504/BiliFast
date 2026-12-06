@@ -408,6 +408,24 @@ void main() {
     ]);
   });
 
+  testWidgets('after an expired login, a login made on another page loads the list without asking again', (
+    tester,
+  ) async {
+    final gate = FakeLoginGate();
+    final api = FakeDynamicApi(following: followingUsers(3))..failures['followings'] = _expired;
+    final services = await followingServices(api: api, loginGate: gate);
+    await _open(tester, api, services: services);
+    expect(_key('following-logged-out'), findsOneWidget);
+
+    api.failures.remove('followings');
+    unawaited(services.environment.didLogin(Canned.cookies));
+    await settle(tester);
+    expect(_key('following-logged-out'), findsNothing);
+    expect(_key('following-row-3'), findsOneWidget);
+    expect(gate.requests, 1);
+    expect(_count(api, 'followings'), 2);
+  });
+
   testWidgets('an expired login under a search asks for the login once, and the next text asks nothing', (
     tester,
   ) async {
