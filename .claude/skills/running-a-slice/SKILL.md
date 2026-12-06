@@ -148,6 +148,13 @@ never thin the round to save usage: the checks are where the quality comes from.
 - Test gaps, with sketch tests run against the code.
 - Spec and phone checklist.
 - Comments against KaiC's comment style.
+- Structure, only when the slice is large or changes a core (both as the plan's landing rule has them): the checker
+  reads the global `thermo-nuclear-code-quality-review` skill's `SKILL.md` (under `~/.claude/skills/`) as its rubric
+  and holds the slice's diff to it, never the whole tree: one rule spread over several places, an event kept as
+  state, one state kept in loose booleans, branches bolted onto a busy flow, a file pushed past 1,000 lines. Each
+  finding names the simpler shape, what it deletes, and any behaviour it would change. A restructure too big for the
+  fix round goes to KaiC with the report and is not started. Where the skill isn't installed, leave this checker out
+  and say so.
 - Look-alike check, for every screen the slice touches: render ours at the phone's size and safe areas (a widget test
   at 440×956 or 956×440, 3×, fake data, PNGs to the scratchpad, never committed) and compare each with its reference
   screenshot, by eye and with `tools/screen_diff.py`. Render under the system font, as the phone draws by default:
