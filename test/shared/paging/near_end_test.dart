@@ -205,7 +205,7 @@ void main() {
       },
     );
     addTearDown(nearEnd.dispose);
-    await _show(tester, nearEnd, rows: 10, controller: controller);
+    final list = await _show(tester, nearEnd, rows: 10, controller: controller);
     await tester.pumpAndSettle();
     expect(asks, 1);
 
@@ -217,11 +217,59 @@ void main() {
 
     out.complete();
     out = Completer<void>();
-    await tester.pump();
-    nearEnd.check();
+    list.grow(1);
     await tester.pumpAndSettle();
     expect(asks, 2);
     out.complete();
+  });
+
+  testWidgets('after an ask, nothing until the end moves or the user scrolls', (tester) async {
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+    var asks = 0;
+    final nearEnd = NearEnd(canAsk: () => true, ask: () async => asks++);
+    addTearDown(nearEnd.dispose);
+    await _show(tester, nearEnd, rows: 30, controller: controller);
+    controller.jumpTo(30 * _row - _screen - 300);
+    await tester.pumpAndSettle();
+    expect(asks, 1);
+
+    controller.jumpTo(30 * _row - _screen - 200);
+    await tester.pumpAndSettle();
+    nearEnd.check();
+    await tester.pumpAndSettle();
+    expect(asks, 1, reason: 'the page it asked for has not moved the end');
+
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -50));
+    await tester.pumpAndSettle();
+    expect(asks, 2);
+  });
+
+  testWidgets('a position given to check counts a drag as a user scroll', (tester) async {
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+    var asks = 0;
+    final nearEnd = NearEnd(canAsk: () => true, ask: () async => asks++);
+    addTearDown(nearEnd.dispose);
+    await _show(tester, nearEnd, rows: 30, controller: controller, listened: false);
+    controller.jumpTo(30 * _row - _screen - 300);
+    await tester.pumpAndSettle();
+    nearEnd.check(position: controller.position);
+    await tester.pumpAndSettle();
+    expect(asks, 1);
+    nearEnd.check(position: controller.position);
+    await tester.pumpAndSettle();
+    expect(asks, 1);
+
+    final gesture = await tester.startGesture(const Offset(400, 300));
+    await gesture.moveBy(const Offset(0, -40));
+    await tester.pump();
+    await gesture.moveBy(const Offset(0, -40));
+    nearEnd.check(position: controller.position);
+    await tester.pump();
+    expect(asks, 2);
+    await gesture.up();
+    await tester.pumpAndSettle();
   });
 
   testWidgets('ahead moves the point it asks at', (tester) async {

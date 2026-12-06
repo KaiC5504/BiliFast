@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
@@ -9,6 +10,9 @@ import 'package:flutter/widgets.dart';
 ///
 /// It reads the list's live position after the frame rather than a notification's copy: metrics notifications arrive
 /// in a microtask, and a page answered just before one would be judged by the layout from before it landed.
+///
+/// After an ask it asks again only once the end has moved or the user has scrolled: a page appended past the rows
+/// laid out leaves the list's extent where it was for a frame, and the end would look as near as before it landed.
 class NearEnd {
   NearEnd({required this.canAsk, required this.ask, this.ahead});
 
@@ -28,6 +32,13 @@ class NearEnd {
   bool _asking = false;
   bool _disposed = false;
 
+  /// The position and its max scroll extent when the last ask went out; null once the end has moved or the user has
+  /// scrolled.
+  (ScrollPosition, double)? _askedAt;
+
+  /// The user has scrolled since the last ask answered.
+  bool _scrolled = false;
+
   /// Watches [scrollView]: scrolling, and its content growing or shrinking without a scroll, as when a page arrives
   /// that still leaves the end on screen.
   Widget listen(Widget scrollView) => NotificationListener<ScrollMetricsNotification>(
@@ -37,7 +48,9 @@ class NearEnd {
     },
     child: NotificationListener<ScrollNotification>(
       onNotification: (notification) {
-        if (notification.depth == 0) _heard(notification.context);
+        if (notification.depth != 0) return false;
+        if (notification is ScrollUpdateNotification && notification.dragDetails != null) _scrolled = true;
+        _heard(notification.context);
         return false;
       },
       child: scrollView,
@@ -82,14 +95,24 @@ class NearEnd {
   void _check() {
     if (_asking || _disposed || !canAsk()) return;
     final position = _live;
-    if (position == null ||
-        !position.hasPixels ||
-        !position.hasContentDimensions ||
-        !position.hasViewportDimension ||
-        position.extentAfter > (ahead ?? position.viewportDimension)) {
+    if (position == null || !position.hasPixels || !position.hasContentDimensions || !position.hasViewportDimension) {
       return;
     }
+    // A position given to [check] tells of no drag; its user scroll direction does, while the drag lasts.
+    if (position.userScrollDirection != ScrollDirection.idle) _scrolled = true;
+    if (_askedAt case (final asked, final extent)
+        when identical(asked, position) && extent == position.maxScrollExtent && !_scrolled) {
+      return;
+    }
+    _askedAt = null;
+    if (position.extentAfter > (ahead ?? position.viewportDimension)) return;
     _asking = true;
-    unawaited(ask().whenComplete(() => _asking = false));
+    _askedAt = (position, position.maxScrollExtent);
+    unawaited(
+      ask().whenComplete(() {
+        _asking = false;
+        _scrolled = false;
+      }),
+    );
   }
 }
