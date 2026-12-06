@@ -166,6 +166,9 @@ class FakeDynamicApi implements DynamicApi {
   }
 
   @override
+  Future<DynamicReactionPage> reactions(String id, {String? offset}) => throw UnimplementedError();
+
+  @override
   Future<FollowedBangumiPage> bangumi(int mid, {required int page}) => _answer(
     'bangumi',
     'bangumi page=$page',

@@ -442,6 +442,46 @@ final class FollowedBangumiPage {
   final bool hasMore;
 }
 
+/// What a row of a post's 赞和转发 did: `action` 赞了 or 转发了.
+enum DynamicReactionKind { like, forward }
+
+/// A row of a post's 赞和转发 (`/x/polymer/web-dynamic/v1/detail/reaction`). A user who liked and forwarded has two
+/// rows, so a row is known by [key], not by [mid].
+final class DynamicReaction {
+  const DynamicReaction({
+    required this.mid,
+    required this.name,
+    required this.face,
+    required this.kind,
+    this.attend = 0,
+    this.desc = '',
+  });
+
+  final int mid;
+  final String name;
+  final String face;
+  final DynamicReactionKind kind;
+
+  /// `attend` as Bilibili sends it: 1 when only they follow the poster, 2 when the poster follows them.
+  final int attend;
+  final String desc;
+
+  ({int mid, DynamicReactionKind kind}) get key => (mid: mid, kind: kind);
+}
+
+final class DynamicReactionPage {
+  const DynamicReactionPage({required this.items, this.offset = '', this.hasMore = false, this.total = 0});
+
+  final List<DynamicReaction> items;
+
+  /// Where the next page starts, as the answer gave it (a JSON object in a string); empty at the end.
+  final String offset;
+  final bool hasMore;
+
+  /// The likes and forwards together.
+  final int total;
+}
+
 /// The decoders, filled in by the 动态 client: every one takes the envelope's `data`.
 abstract final class DynamicDecode {
   /// An item that won't decode costs only itself, counted in [DynamicPage.skipped].

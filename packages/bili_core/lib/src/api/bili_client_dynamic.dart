@@ -87,6 +87,9 @@ extension BiliClientDynamic on BiliClient {
     decode: DynamicDecode.detail,
   );
 
+  /// A post's 赞和转发, from [offset] (the last page's; null for the first).
+  Future<DynamicReactionPage> dynamicReactions(String id, {String? offset}) => throw UnimplementedError();
+
   /// 👍 on a post (`up` 1) or taken back (2).
   Future<void> likeDynamic(String id, {required bool on}) async {
     final envelope = await _postJsonEnvelope(
