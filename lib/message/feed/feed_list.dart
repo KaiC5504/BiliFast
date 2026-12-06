@@ -3,9 +3,9 @@ import 'dart:math' as math;
 
 import 'package:flutter/cupertino.dart';
 
-import '../../comments/comments_tab.dart' show NearEndPaging;
 import '../../friends/friends_rows.dart' show FriendsMessage;
 import '../../shared/loading_tv.dart';
+import '../../shared/paging/near_end.dart';
 import '../../shared/release_refresh.dart';
 import '../../shared/theme.dart';
 import 'feed_lane.dart';
@@ -44,7 +44,7 @@ class FeedList<T> extends StatefulWidget {
 }
 
 class _FeedListState<T> extends State<FeedList<T>> {
-  late final _paging = NearEndPaging(canAsk: () => widget.lane.canLoadMore, ask: () => widget.lane.loadMore());
+  late final _paging = NearEnd(canAsk: () => widget.lane.canLoadMore, ask: () => widget.lane.loadMore());
 
   @override
   void dispose() {

@@ -14,6 +14,7 @@ import '../home/feed_model.dart' show requestFailureMessage;
 import '../home/home_tab_bar.dart' show TabCount;
 import '../home/tab_bar_icons.dart' show SkinDecodeGate;
 import '../shared/loading_tv.dart';
+import '../shared/paging/near_end.dart';
 import '../shared/release_refresh.dart';
 import '../shared/theme.dart';
 import '../shared/toast.dart';
@@ -78,7 +79,7 @@ class _MessagePageState extends State<MessagePage> with SkinRefreshRoom, Widgets
   /// Rows with a 置顶 or 删除 out, from its tap to Bilibili's answer: their actions only close the row meanwhile.
   final _busy = <String>{};
 
-  late final _paging = FollowPaging(
+  late final _paging = NearEnd(
     canAsk: () {
       final model = _model!;
       return model.hasMore && model.error == null && !model.loading && model.sessions.isNotEmpty;
@@ -482,7 +483,6 @@ class _MessagePageState extends State<MessagePage> with SkinRefreshRoom, Widgets
     final room = refreshRoom;
     final bottom = MediaQuery.paddingOf(context).bottom;
     return _paging.listen(
-      _scroll,
       NotificationListener<ScrollStartNotification>(
         onNotification: (notification) {
           if (notification.dragDetails != null) _swipes.closeAll();

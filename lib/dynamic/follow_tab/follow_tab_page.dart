@@ -12,6 +12,7 @@ import '../../app/form_factor.dart';
 import '../../home/feed_inline_player.dart';
 import '../../home/tab_bar_icons.dart' show SkinDecodeGate;
 import '../../shared/loading_tv.dart';
+import '../../shared/paging/near_end.dart';
 import '../../shared/release_refresh.dart';
 import '../../shared/theme.dart';
 import '../../shared/toast.dart';
@@ -85,7 +86,7 @@ class _FollowTabPageState extends State<FollowTabPage> with SkinRefreshRoom, Tic
   final _faces = ScrollController();
   final _facesKey = GlobalKey();
   final _listKey = GlobalKey();
-  late final _paging = FollowPaging(
+  late final _paging = NearEnd(
     canAsk: () => _model?.current.canLoadMore ?? false,
     ask: () => _model!.current.loadMore(),
   );
@@ -497,7 +498,6 @@ class _FollowTabPageState extends State<FollowTabPage> with SkinRefreshRoom, Tic
     final still = _still;
     final room = refreshRoom;
     final list = _paging.listen(
-      _scroll,
       NotificationListener<ScrollEndNotification>(
         onNotification: (notification) {
           if (notification.depth == 0) inline.settleSoon();
