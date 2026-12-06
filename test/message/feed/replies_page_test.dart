@@ -338,6 +338,87 @@ void main() {
     expect(byKey('feed-reply-1'), findsOneWidget);
   });
 
+  testWidgets('a later page that fails says so under the rows, and its 重试 asks that page again', (tester) async {
+    final api = FakeMessageApi(replyList: [for (var id = 1; id <= 30; id++) reply(id)], pageSize: 10);
+    await open(tester, api);
+    api.failures['replies'] = const BiliError.http(500);
+    await tester.drag(byKey('feed-replies-list'), const Offset(0, -600));
+    await settle(tester);
+    expect(api.calls, ['replies 0', 'replies 10', 'replies 20']);
+    await tester.drag(byKey('feed-replies-list'), const Offset(0, -2000));
+    await settle(tester);
+    expect(api.calls, hasLength(3), reason: 'nothing asks again until 重试');
+    expect(byKey('feed-replies-footer-retry'), findsOneWidget);
+    api.failures.clear();
+    await tester.tap(byKey('feed-replies-footer-retry'));
+    await settle(tester);
+    expect(api.calls, ['replies 0', 'replies 10', 'replies 20', 'replies 20']);
+    expect(byKey('feed-replies-footer-retry'), findsNothing);
+    await tester.drag(byKey('feed-replies-list'), const Offset(0, -2000));
+    await settle(tester);
+    expect(byKey('feed-reply-30'), findsOneWidget);
+  });
+
+  testWidgets('a pull that fails keeps the rows and says why in a toast', (tester) async {
+    final api = FakeMessageApi(replyList: [reply(1)]);
+    await open(tester, api);
+    api.failures['replies'] = const BiliError.http(500);
+    await tester.fling(byKey('feed-replies-list'), const Offset(0, 300), 1500);
+    await settle(tester, 30);
+    expect(api.calls, ['replies 0', 'replies 0']);
+    expect(byKey('feed-reply-1'), findsOneWidget);
+    expect(find.text(const BiliError.http(500).userMessage), findsOneWidget);
+    await toastGone(tester);
+  });
+
+  testWidgets('a pull on an empty list that fails shows the failure with 重试', (tester) async {
+    final api = FakeMessageApi();
+    await open(tester, api);
+    expect(find.text('这里还什么都没有呢～'), findsOneWidget);
+    api.failures['replies'] = const BiliError.http(500);
+    await tester.fling(byKey('feed-replies-list'), const Offset(0, 300), 1500);
+    await settle(tester, 30);
+    expect(byKey('feed-replies-failed'), findsOneWidget);
+    api.failures.clear();
+    api.replyList.add(reply(1));
+    await tester.tap(byKey('feed-replies-retry'));
+    await settle(tester);
+    expect(byKey('feed-reply-1'), findsOneWidget);
+  });
+
+  testWidgets('a first page answering -101 offers 登录, and a login asks it again', (tester) async {
+    final gate = FakeLoginGate()..answer = true;
+    final api = FakeMessageApi(replyList: [reply(1)]);
+    api.failures['replies'] = const BiliError.api(code: -101, message: '');
+    await open(tester, api, gate: gate);
+    expect(byKey('feed-logged-out'), findsOneWidget);
+    expect(byKey('feed-replies-retry'), findsNothing);
+    api.failures.clear();
+    await tester.tap(byKey('feed-login'));
+    await settle(tester);
+    expect(gate.requests, 1);
+    expect(api.calls, ['replies 0', 'replies 0']);
+    expect(byKey('feed-reply-1'), findsOneWidget);
+  });
+
+  testWidgets('a later page answering -101 puts 登录 in place of the rows; a login starts from the first page', (
+    tester,
+  ) async {
+    final gate = FakeLoginGate()..answer = true;
+    final api = FakeMessageApi(replyList: [for (var id = 1; id <= 30; id++) reply(id)], pageSize: 10);
+    await open(tester, api, gate: gate);
+    api.failures['replies'] = const BiliError.api(code: -101, message: '');
+    await tester.drag(byKey('feed-replies-list'), const Offset(0, -600));
+    await settle(tester);
+    expect(byKey('feed-logged-out'), findsOneWidget);
+    expect(byKey('feed-reply-1'), findsNothing);
+    api.failures.clear();
+    await tester.tap(byKey('feed-login'));
+    await settle(tester);
+    expect(api.calls.sublist(3), ['replies 0', 'replies 10']);
+    expect(byKey('feed-reply-1'), findsOneWidget);
+  });
+
   testWidgets('to accessibility the row is one button and its face, 回复, 点赞 and ⋮ stay buttons of their own', (
     tester,
   ) async {

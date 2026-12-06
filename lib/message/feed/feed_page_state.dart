@@ -7,12 +7,19 @@ import 'package:flutter/widgets.dart';
 import '../../app/app_environment.dart';
 import '../../app/app_scope.dart';
 import '../../friends/friends_rows.dart' show FriendsMessage;
+import '../../shared/paging/paged_list.dart';
 import '../../shared/toast.dart';
 import '../../video/video_route.dart';
 import '../message_routes.dart';
-import 'feed_lane.dart';
 import 'feed_sheet.dart';
 import 'feed_targets.dart';
+
+/// What a failed call logs: its status or code, never its message.
+String feedLogReason(Object error) => switch (error) {
+  BiliHTTPError(:final status) => 'http $status',
+  BiliAPIError(:final code) => 'api $code',
+  _ => '${error.runtimeType}',
+};
 
 /// What the three pages share: the account (its lists start once it is known and again after a login; logged out
 /// they offer 登录), toasts, opening what a row points at, the gear, and the ⋮ sheet's two calls.
@@ -26,7 +33,7 @@ mixin FeedPageState<T extends StatefulWidget> on State<T> {
   AppEnvironment get environment => services.environment;
 
   /// The page's lists, reset for another account.
-  List<FeedLane<Object?>> get lanes;
+  List<PagedList<Object?>> get lanes;
 
   FeedOpeners get opens;
 
@@ -118,7 +125,7 @@ mixin FeedPageState<T extends StatefulWidget> on State<T> {
       final loggedIn = await services.loginGate.request(context);
       if (!loggedIn || !mounted) return;
       for (final lane in lanes) {
-        if (lane.needsLogin) lane.reset();
+        if (lane.phase == PagedPhase.needsLogin) lane.reset();
       }
       startLists();
     } finally {
@@ -139,8 +146,8 @@ mixin FeedPageState<T extends StatefulWidget> on State<T> {
   }
 
   /// In place of a list: 登录 while logged out or after a list answered -101.
-  Widget? accountState(FeedLane<Object?> lane) {
-    if (!loggedOut && !lane.needsLogin) return null;
+  Widget? accountState(PagedList<Object?> lane) {
+    if (!loggedOut && lane.phase != PagedPhase.needsLogin) return null;
     return FriendsMessage(
       key: const ValueKey('feed-logged-out'),
       message: '登录后查看消息',
@@ -174,7 +181,7 @@ mixin FeedPageState<T extends StatefulWidget> on State<T> {
   }
 
   /// 删除 (214): the row goes once Bilibili agrees.
-  Future<void> delete(FeedSheetTarget target, FeedLane<Object?> lane) async {
+  Future<void> delete(FeedSheetTarget target, PagedList<Object?> lane) async {
     if (!canAct()) return;
     try {
       await services.messageApi.deleteNotice(target.feed, target.id);
