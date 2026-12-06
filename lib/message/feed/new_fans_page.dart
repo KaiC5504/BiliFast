@@ -8,10 +8,10 @@ import 'package:flutter/widgets.dart';
 import '../../friends/friends_route.dart';
 import '../../friends/friends_rows.dart' show FriendsRow, RelationPillKind;
 import '../../shared/loading_tv.dart';
+import '../../shared/paging/paged_list.dart';
 import '../../shared/theme.dart';
 import '../../space/uploader_tap.dart';
 import 'feed_bar.dart';
-import 'feed_lane.dart';
 import 'feed_list.dart';
 import 'feed_page_state.dart';
 import 'feed_parts.dart';
@@ -29,14 +29,13 @@ class NewFansPage extends StatefulWidget {
 }
 
 class _NewFansPageState extends State<NewFansPage> with SkinRefreshRoom, FeedPageState {
-  late final _lane = FeedLane<RelationUser>(
+  late final _lane = PagedList<RelationUser>(
     name: 'fans',
-    calls: FeedCalls(),
     idOf: (user) => user.mid,
     fetch: (after) async {
       final page = (after as int?) ?? 1;
       final answer = await services.messageApi.newFans(environment.mid ?? 0, page: page);
-      return FeedChunk(answer.users, next: answer.hasMore ? page + 1 : null);
+      return PageChunk(answer.users, next: answer.hasMore ? page + 1 : null);
     },
   );
   final _scroll = ScrollController();
@@ -45,7 +44,7 @@ class _NewFansPageState extends State<NewFansPage> with SkinRefreshRoom, FeedPag
   final _pending = <int, bool>{};
 
   @override
-  List<FeedLane<Object?>> get lanes => [_lane];
+  List<PagedList<Object?>> get lanes => [_lane];
 
   @override
   FeedOpeners get opens => widget.opens;
