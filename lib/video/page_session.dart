@@ -13,7 +13,7 @@ import 'package:flutter/widgets.dart';
 
 import '../app/app_environment.dart';
 import '../app/app_scope.dart';
-import '../home/feed_model.dart' show requestFailureMessage;
+import '../home/feed_model.dart' show feedLogFields, requestFailureMessage;
 import '../playback/overlay_stats.dart';
 import '../playback/playback_controller.dart';
 import '../player/bili_player.dart';
@@ -73,7 +73,7 @@ extension SeekAndPlay on PlayerSession {
     try {
       await player.play();
     } catch (error) {
-      Logger.shared.warn(LogCategory.player, 'play failed', {'error': '$error'});
+      Logger.shared.warn(LogCategory.player, 'play failed', feedLogFields(error));
     }
   }
 }
@@ -683,7 +683,11 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
       if (_disposed || _seekFramesFor != item) return;
       _seekFrames.value = shot.usable ? shot : null;
     } catch (error) {
-      _logger.warn(LogCategory.api, 'seek frames failed', {'bvid': item.bvid, 'cid': item.cid, 'error': '$error'});
+      _logger.warn(LogCategory.api, 'seek frames failed', {
+        'bvid': item.bvid,
+        'cid': item.cid,
+        ...feedLogFields(error),
+      });
     }
   }
 
@@ -696,7 +700,11 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
       _logMask(item.cid, info);
       notifyListeners();
     } catch (error) {
-      _logger.warn(LogCategory.api, 'player info failed', {'bvid': item.bvid, 'cid': item.cid, 'error': '$error'});
+      _logger.warn(LogCategory.api, 'player info failed', {
+        'bvid': item.bvid,
+        'cid': item.cid,
+        ...feedLogFields(error),
+      });
     }
   }
 
@@ -766,7 +774,7 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
       readout.refresh();
       await seeked;
     } catch (error) {
-      _logger.warn(LogCategory.player, 'seek failed', {'error': '$error'});
+      _logger.warn(LogCategory.player, 'seek failed', feedLogFields(error));
     } finally {
       // The bar holds the target until the seek lands, so it doesn't jump back to the old position first.
       if (!_disposed && _seekCount == count) scrubbing.value = null;
@@ -1250,7 +1258,7 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
     _setEnded(false);
     unawaited(
       player.seek(0, precise: true).catchError((Object error) {
-        _logger.warn(LogCategory.player, 'seek failed', {'error': '$error'});
+        _logger.warn(LogCategory.player, 'seek failed', feedLogFields(error));
       }),
     );
     _controller.userSeeked(0);
@@ -1259,7 +1267,7 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
     try {
       await player.play();
     } catch (error) {
-      _logger.warn(LogCategory.player, 'play failed', {'error': '$error'});
+      _logger.warn(LogCategory.player, 'play failed', feedLogFields(error));
     }
   }
 
@@ -1374,7 +1382,7 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
       await _pageApi.addToWatchLater(aid: aid);
       return const ActionResult('已添加至稍后再看', ok: true);
     } catch (error) {
-      _logger.warn(LogCategory.ui, 'watch later failed', {'error': '${error.runtimeType}'});
+      _logger.warn(LogCategory.ui, 'watch later failed', feedLogFields(error));
       if (error is BiliError && error.needsLogin) return _login();
       return ActionResult(requestFailureMessage(error), ok: false);
     }
@@ -1400,7 +1408,7 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
       if (await player.captureFrame()) return const ActionResult('已保存到相册', ok: true);
       _logger.warn(LogCategory.ui, 'frame capture failed');
     } catch (error) {
-      _logger.warn(LogCategory.ui, 'frame capture failed', {'error': '$error'});
+      _logger.warn(LogCategory.ui, 'frame capture failed', feedLogFields(error));
     }
     return const ActionResult('保存失败', ok: false);
   }
@@ -1733,7 +1741,7 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
       await action();
       return null;
     } catch (error) {
-      _logger.warn(LogCategory.player, '$what failed', {'error': '$error'});
+      _logger.warn(LogCategory.player, '$what failed', feedLogFields(error));
       return toast;
     }
   }
@@ -1741,7 +1749,7 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
   void _quietly(Future<void> Function() action, String what) {
     unawaited(
       Future.sync(action).catchError((Object error) {
-        _logger.warn(LogCategory.player, '$what failed', {'error': '$error'});
+        _logger.warn(LogCategory.player, '$what failed', feedLogFields(error));
       }),
     );
   }
