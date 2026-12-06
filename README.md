@@ -29,7 +29,7 @@ BiliFast 是一个从零开始写的第三方 B 站客户端，用 Flutter 开�
 <summary><b>SideStore（推荐，续签不用电脑）</b></summary>
 
 1. 用电脑装好 SideStore（iOS 27 及以上可以按 [SideInstaller](https://github.com/FrizzleM/SideInstaller) 的步骤，不用电脑）
-2. 从 App Store 装 LocalDevVPN
+2. 从 App Store 下载 LocalDevVPN
 3. 打开 LocalDevVPN，在 SideStore 的 My Apps 里点 +，选下载好的 IPA
 
 续签：打开 LocalDevVPN，在 SideStore 里刷新。
