@@ -176,19 +176,28 @@ class LivePhaseLayer extends StatelessWidget {
   }
 }
 
-/// A double tap's 点赞, through the login page when logged out.
+/// A double tap's 点赞, through the login page when logged out; logged in there, or found logged in, it likes.
 void likeRoom(BuildContext context, LiveRoomModel room) {
   if (!room.loggedIn()) {
-    unawaited(requestLiveLogin(context));
+    unawaited(_likeAfterLogin(context, room));
     return;
   }
+  if (!_like(room)) unawaited(_likeAfterLogin(context, room));
+}
+
+/// False when the model refused the 点赞 for want of a login: the account may have gone between the check and the call.
+bool _like(LiveRoomModel room) {
   try {
     room.like();
+    return true;
   } catch (error) {
-    // The model refuses a logged-out 点赞; the account may have gone between the check and the call.
     Logger.shared.info(LogCategory.ui, 'live like refused', {'error': '${error.runtimeType}'});
-    if (!room.loggedIn()) unawaited(requestLiveLogin(context));
+    return room.loggedIn();
   }
+}
+
+Future<void> _likeAfterLogin(BuildContext context, LiveRoomModel room) async {
+  if (await requestLiveLogin(context) && context.mounted) _like(room);
 }
 
 /// 207's box: the picture, a double tap's 点赞, and 弹 and the full-screen button at its bottom right; 208's note under

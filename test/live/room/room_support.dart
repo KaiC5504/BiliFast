@@ -71,8 +71,9 @@ LiveSuperChat roomSuperChat(int id, {int price = 30, Duration left = const Durat
 
 /// A room model the test drives by hand: its answers are fields, and what the page asks of it is recorded.
 class TestRoomModel extends LiveRoomModel {
-  TestRoomModel({this._info, this._following = false})
-    : super(api: FakeLiveApi(), entry: roomEntry, loggedIn: () => true, now: () => roomNow);
+  /// [loggedIn] is the account as the model reads it: 关注 refuses with [LiveNotLoggedIn] while it says no.
+  TestRoomModel({this._info, this._following = false, bool Function()? loggedIn})
+    : super(api: FakeLiveApi(), entry: roomEntry, loggedIn: loggedIn ?? () => true, now: () => roomNow);
 
   LiveRoomInfo? _info;
   bool _following;
@@ -127,6 +128,7 @@ class TestRoomModel extends LiveRoomModel {
 
   @override
   Future<void> setFollowing(bool on) async {
+    if (!loggedIn()) throw const LiveNotLoggedIn();
     follows.add(on);
     if (followError case final error?) throw error;
     _following = on;

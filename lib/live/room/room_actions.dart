@@ -23,18 +23,24 @@ bool roomLoggedOut(AppServices services) => switch (services.environment.account
 bool liveNeedsLogin(Object error) => (error is BiliError && error.needsLogin) || error is LiveNotLoggedIn;
 
 /// Runs [action] for a logged-in viewer: logged out it opens the login page instead, as does a refusal that needs a
-/// login; any other failure toasts.
+/// login; any other failure toasts. Refused before anything reached Bilibili, it runs once more when the account turns
+/// out logged in or the login page logs it in; a refusal from Bilibili is never sent again.
 Future<void> roomWrite(BuildContext context, Future<void> Function() action) async {
   if (roomLoggedOut(AppScope.of(context))) {
-    await requestLiveLogin(context);
+    if (await requestLiveLogin(context) && context.mounted) await _write(context, action, again: false);
     return;
   }
+  await _write(context, action, again: true);
+}
+
+Future<void> _write(BuildContext context, Future<void> Function() action, {required bool again}) async {
   try {
     await action();
   } catch (error) {
     if (!context.mounted) return;
     if (liveNeedsLogin(error)) {
-      await requestLiveLogin(context);
+      final loggedIn = await requestLiveLogin(context);
+      if (loggedIn && again && error is LiveNotLoggedIn && context.mounted) await _write(context, action, again: false);
     } else {
       showToast(context, ActionsModel.failureMessage(error));
     }
@@ -44,7 +50,7 @@ Future<void> roomWrite(BuildContext context, Future<void> Function() action) asy
 /// The 弹幕 input (on its emote panel with [emotes]), through the login page when logged out.
 Future<void> openRoomSend(BuildContext context, LiveOverlays overlays, {bool emotes = false}) async {
   if (roomLoggedOut(AppScope.of(context))) {
-    await requestLiveLogin(context);
+    if (await requestLiveLogin(context) && context.mounted) overlays.openSend(emotes: emotes);
     return;
   }
   overlays.openSend(emotes: emotes);

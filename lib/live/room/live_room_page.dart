@@ -161,6 +161,9 @@ class _LiveRoomPageState extends State<LiveRoomPage> with RouteAware {
   PageRoute<dynamic>? _route;
   bool _covered = false;
   bool _away = false;
+
+  /// Popped or replaced: through its slide out the room still stands, but asks nothing more.
+  bool _left = false;
   StreamSubscription<Object>? _writeFailures;
 
   @override
@@ -198,6 +201,12 @@ class _LiveRoomPageState extends State<LiveRoomPage> with RouteAware {
       pageRoutes.unsubscribe(this);
       _route = route;
       pageRoutes.subscribe(this, route);
+      // Completes on a pop and on a pushReplacement too, which RouteAware never reports.
+      unawaited(
+        route.popped.then((_) {
+          if (identical(route, _route)) _left = true;
+        }),
+      );
     }
   }
 
@@ -309,15 +318,17 @@ class _LiveRoomPageState extends State<LiveRoomPage> with RouteAware {
   /// turning off until it closes. True when the account turned out logged in, or the login page logged it in.
   Future<bool> _requestLogin() async {
     final services = _services;
-    if (_askingLogin || services == null || _covered || !mounted) return false;
+    if (_askingLogin || services == null || _covered || _left || !mounted) return false;
     _askingLogin = true;
     try {
       // An account still being checked (or whose check failed) may well be logged in: the login page would invite a
-      // second login, so it is asked again first and the page shows only for a verdict of logged out.
+      // second login, so the room waits for the check that is out, or asks again after one that failed, and the page
+      // shows only for a verdict of logged out.
       final environment = services.environment;
       if (environment.account is AccountUnknown) {
         await environment.refreshAccount();
-        if (!mounted || _covered) return environment.account is LoggedIn;
+        if (!mounted || _left) return false;
+        if (_covered) return environment.account is LoggedIn;
         switch (environment.account) {
           case LoggedIn():
             return true;
@@ -343,7 +354,7 @@ class _LiveRoomPageState extends State<LiveRoomPage> with RouteAware {
         }
         if (mounted) await Future<void>.delayed(_turnSettle);
       }
-      if (!mounted || _covered) return false;
+      if (!mounted || _covered || _left) return false;
       _controller.holdTurns(true);
       try {
         return await services.loginGate.request(context);

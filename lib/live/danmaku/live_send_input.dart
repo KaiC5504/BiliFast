@@ -190,10 +190,10 @@ class _LiveSendInputState extends State<LiveSendInput> {
     );
   }
 
+  /// True when the send stops for want of a login; an account found logged in, or logged in on the login page, sends.
   Future<bool> _loginFirst() async {
     if (widget.room.loggedIn()) return false;
-    await requestLiveLogin(context);
-    return true;
+    return !await requestLiveLogin(context);
   }
 
   Future<void> _send() async {

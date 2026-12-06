@@ -119,6 +119,30 @@ void main() {
     expect(harness.model!.follows, isEmpty);
   });
 
+  testWidgets('logged out, a login on the login page follows once; so does the bar input open', (tester) async {
+    gate.answer = true;
+    final harness = await pumpRoom(tester, await roomServices(loggedIn: false, gate: gate));
+    await tester.tap(key('live-follow'));
+    await settle(tester);
+    expect(gate.requests, 1);
+    expect(harness.model!.follows, [true]);
+
+    await tester.tap(key('live-bar-input'));
+    await settle(tester);
+    expect(gate.requests, 2);
+    expect(find.byType(LiveSendInput), findsOneWidget);
+  });
+
+  testWidgets('a -101 from Bilibili logged in on the login page is not sent again', (tester) async {
+    gate.answer = true;
+    final model = TestRoomModel(info: roomInfo())..followError = const BiliAPIError(code: -101, message: '账号未登录');
+    await pumpRoom(tester, await roomServices(gate: gate), model: model);
+    await tester.tap(key('live-follow'));
+    await settle(tester);
+    expect(gate.requests, 1);
+    expect(model.follows, [true]);
+  });
+
   testWidgets('a 关注 Bilibili answers with a login request opens the login page; another failure toasts', (
     tester,
   ) async {
@@ -164,7 +188,8 @@ void main() {
     Future<RoomHarness> open(WidgetTester tester, {bool loggedIn = true, bool landscape = false}) async {
       http = Canned.http(loggedIn: loggedIn);
       services = await roomServices(gate: gate, http: http, checkAccount: false);
-      final model = TestRoomModel(info: roomInfo())..followError = const LiveNotLoggedIn();
+      final environment = services.environment;
+      final model = TestRoomModel(info: roomInfo(), loggedIn: () => environment.account is LoggedIn);
       final harness = await pumpRoom(tester, services, model: model, landscape: landscape);
       expect(services.environment.account, isA<AccountUnknown>());
       return harness;
@@ -177,16 +202,48 @@ void main() {
       return answers;
     }
 
-    testWidgets('is checked again first; found logged in, nothing shows and the answer is logged in', (tester) async {
+    testWidgets('is checked again first; found logged in, nothing shows and the 关注 goes out once', (tester) async {
       final harness = await open(tester, landscape: true);
       harness.controller!.full = true;
-      final answers = ask(tester);
+      await tester.tap(key('live-follow'));
       await settle(tester);
-      expect(answers, [true]);
       expect(services.environment.account, isA<LoggedIn>());
+      expect(harness.model!.follows, [true]);
       expect(gate.requests, 0);
       expect(harness.controller!.fullScreenAsks, isEmpty, reason: 'nothing turns upright');
       expect(find.text(checkFailed), findsNothing);
+    });
+
+    testWidgets('found logged in, the 关注 tap that asked still follows, on the real model', (tester) async {
+      final api = FakeLiveApi(rooms: {roomEntry.roomId: roomInfo()});
+      services = await roomServices(gate: gate, http: Canned.http(), checkAccount: false, liveApi: api);
+      await pumpRoom(tester, services, realModel: true);
+      expect(services.environment.account, isA<AccountUnknown>());
+      await tester.tap(key('live-follow'));
+      await settle(tester);
+      expect(services.environment.account, isA<LoggedIn>());
+      expect(gate.requests, 0);
+      expect(api.calls.where((call) => call.startsWith('follow')), ['follow ${roomEntry.uid} on=true']);
+      expect(key('live-follow'), findsNothing);
+    });
+
+    testWidgets('a room popped while it is checked shows no login page as it slides out', (tester) async {
+      await open(tester, loggedIn: false);
+      final check = http.gates[Canned.navPath] = Completer<void>();
+      final answers = ask(tester);
+      await tester.pump();
+      unawaited(tester.binding.handlePopRoute());
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      check.complete();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(find.byType(LiveRoomPage), findsOneWidget, reason: 'still sliding out');
+      expect(services.environment.account, isA<LoginExpired>());
+      await settle(tester);
+      expect(find.byType(LiveRoomPage), findsNothing);
+      expect(answers, [false]);
+      expect(gate.requests, 0);
     });
 
     testWidgets('a check that fails again says so instead of offering a second login', (tester) async {

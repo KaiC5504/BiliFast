@@ -324,7 +324,8 @@ class LiveRoomModel extends ChangeNotifier {
     _notify();
   }
 
-  /// 关注 at once, back as it was if the call fails (which throws). Logged out, it throws [LiveNotLoggedIn].
+  /// 关注 at once. A call that fails throws and shows the app's book for the anchor when a change made elsewhere was
+  /// accepted meanwhile, else 关注 as it was. Logged out, it throws [LiveNotLoggedIn].
   Future<void> setFollowing(bool on) async {
     if (!loggedIn()) throw const LiveNotLoggedIn();
     if (_followBusy || _following == on) return;
