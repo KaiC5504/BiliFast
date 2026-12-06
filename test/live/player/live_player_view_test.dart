@@ -139,7 +139,7 @@ void main() {
       await finish(tester, rig);
     });
 
-    testWidgets('a double tap is 点赞; logged out it opens the login page', (tester) async {
+    testWidgets('a double tap is 点赞; logged out it opens the login page, and a login there likes', (tester) async {
       final rig = await liveRig();
       await show(tester, rig, landscape: false);
       final box = tester.getCenter(_key('live-box-gestures'));
@@ -159,6 +159,17 @@ void main() {
       expect(out.room.asked, isEmpty);
       expect(out.gate.requests, 1);
       await finish(tester, out);
+
+      final signing = await liveRig(loggedIn: false);
+      signing.gate.answer = true;
+      await show(tester, signing, landscape: false);
+      await tester.tapAt(box);
+      await tester.pump(const Duration(milliseconds: 60));
+      await tester.tapAt(box);
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(signing.gate.requests, 1);
+      expect(signing.room.asked, ['like'], reason: 'logged in on the login page, the 点赞 goes out');
+      await finish(tester, signing);
     });
 
     testWidgets('the loading TV while waiting, 重试 after a failure', (tester) async {

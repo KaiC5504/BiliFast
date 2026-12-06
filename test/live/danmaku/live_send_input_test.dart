@@ -182,6 +182,18 @@ void main() {
       expect(field(tester).text, '你好');
     });
 
+    testWidgets('logged out, a login on the login page sends at once', (tester) async {
+      await open(tester);
+      room.signedIn = false;
+      harness.loginGate.answer = true;
+      await tester.enterText(byKey('live-send-field'), '你好');
+      await tester.pump();
+      await tester.tap(byKey('live-send-button'));
+      await tester.pump();
+      expect(harness.loginGate.requests, 1);
+      expect(room.sent, ['你好']);
+    });
+
     testWidgets('a send Bilibili answers -101 goes to the login', (tester) async {
       await open(tester);
       room.failure = const BiliError.api(code: -101, message: '账号未登录');
