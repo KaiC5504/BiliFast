@@ -129,6 +129,12 @@ class PagedList<T> extends ChangeNotifier {
     PagedPhase.idle || PagedPhase.loadingFirst || PagedPhase.firstFailed || PagedPhase.needsLogin => false,
   };
 
+  /// The small spinner under the rows: the next page is out.
+  bool get loadingMore => _phase == PagedPhase.loadingMore;
+
+  /// The words under the rows after a failed next page, with its 重试; hidden while a pull is out, as 重试 then waits.
+  String? get moreError => _phase == PagedPhase.moreFailed && !_refreshing ? _error : null;
+
   /// [loadMore] would ask: [PagedPhase.ready] and no pull out.
   bool get canLoadMore => _phase == PagedPhase.ready && !_refreshing && !_disposed;
 
@@ -194,13 +200,13 @@ class PagedList<T> extends ChangeNotifier {
   }
 
   /// Takes the row off at once and keeps its id out of every page that answers later, until the returned callback runs
-  /// or the list is reset or signed out. The callback puts the row back where it was, for a removal the server
-  /// refused, unless a page has listed it again meanwhile.
-  VoidCallback remove(Object id) {
+  /// or the list is reset or signed out. The callback puts the row back, for a removal the server refused: at the
+  /// index [backAt] gives for the rows as they are then, or else where it was.
+  VoidCallback remove(Object id, {int Function(T item, List<T> rows)? backAt}) {
     final index = _items.indexWhere((item) => idOf(item) == id);
     final removal = _removed[id] ??= _Removal(index < 0 ? null : _items[index], index);
     if (index >= 0) _change(() => _items = [..._items]..removeAt(index));
-    return () => _putBack(id, removal);
+    return () => _putBack(id, removal, backAt);
   }
 
   void update(Object id, T Function(T item) change) {
@@ -209,12 +215,14 @@ class PagedList<T> extends ChangeNotifier {
     _change(() => _items = [..._items]..[index] = change(_items[index]));
   }
 
-  void _putBack(Object id, _Removal<T> removal) {
+  void _putBack(Object id, _Removal<T> removal, int Function(T item, List<T> rows)? backAt) {
     if (_disposed || !identical(_removed[id], removal)) return;
     _removed.remove(id);
     // A list showing its loading TV or its failure has no rows for this one to sit among.
     if (removal.index < 0 || !loaded || _items.any((item) => idOf(item) == id)) return;
-    _change(() => _items = [..._items]..insert(removal.index.clamp(0, _items.length), removal.item as T));
+    final item = removal.item as T;
+    final at = backAt?.call(item, _items) ?? removal.index;
+    _change(() => _items = [..._items]..insert(at.clamp(0, _items.length), item));
   }
 
   Future<void> _first() async {
