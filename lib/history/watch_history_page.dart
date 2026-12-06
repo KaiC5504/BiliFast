@@ -9,11 +9,11 @@ import 'package:flutter/services.dart';
 import '../account/login_gate.dart';
 import '../app/app_environment.dart';
 import '../app/app_scope.dart';
-import '../comments/comments_tab.dart' show NearEndPaging;
 import '../player_ui/end_screen_portrait.dart' show ShareLink, shareThroughSystem;
 import '../shared/cover_preset.dart';
 import '../shared/loading_tv.dart';
 import '../shared/menu.dart';
+import '../shared/paging/near_end.dart';
 import '../shared/release_refresh.dart';
 import '../shared/remote_image.dart';
 import '../shared/theme.dart';
@@ -50,7 +50,7 @@ class _WatchHistoryPageState extends State<WatchHistoryPage> {
   bool _ownsModel = false;
   AppEnvironment? _environment;
   final _menu = ValueNotifier<HistoryItem?>(null);
-  late final _paging = NearEndPaging(canAsk: () => _model?.canLoadMore ?? false, ask: () => _model!.loadMore());
+  late final _paging = NearEnd(canAsk: () => _model?.canLoadMore ?? false, ask: () => _model!.loadMore());
 
   @override
   void didChangeDependencies() {

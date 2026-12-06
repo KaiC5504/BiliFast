@@ -20,6 +20,7 @@ import '../../home/feed_model.dart' show requestFailureMessage;
 import '../../playback/playback_controller.dart' show resolveVideoLink;
 import '../../player_ui/end_screen_portrait.dart' show ShareLink, shareThroughSystem;
 import '../../shared/loading_tv.dart';
+import '../../shared/paging/near_end.dart';
 import '../../shared/theme.dart';
 import '../../shared/toast.dart';
 import '../../video/video_page.dart' show VideoPageOpener;
@@ -87,7 +88,7 @@ class _DynamicPostPageState extends State<DynamicPostPage> {
   int _loads = 0;
 
   CommentsModel? _comments;
-  NearEndPaging? _paging;
+  NearEnd? _paging;
   final _drafts = CommentDrafts();
   final _overlays = CommentOverlayController();
   bool _threadOpen = false;
