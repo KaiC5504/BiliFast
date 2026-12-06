@@ -409,8 +409,8 @@ class FakeDynamicApi implements DynamicApi {
     ),
   ];
 
-  /// The demo's 赞和转发 by post: three pages under the first picture post, where 演示阿木 both 赞了 and 转发了, one or
-  /// two under the others, and none under the text-only post (9005).
+  /// The demo's 赞和转发 by post: three pages under the picture post 9001, where 演示阿木 both 赞了 and 转发了, one or
+  /// two under the others, and none under the text-only 9005.
   static final demoReactions = <String, List<DynamicReaction>>{
     '9001': [
       const DynamicReaction(mid: 102, name: '演示阿木', face: '', kind: DynamicReactionKind.forward, attend: 2),
