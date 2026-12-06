@@ -111,6 +111,7 @@ class _FollowingListPageState extends State<FollowingListPage> with SingleTicker
     if (_modelOrNull != null) return;
     final services = AppScope.of(context);
     final environment = _environment = services.environment..addListener(_accountChanged);
+    environment.logins.addListener(_loginMade);
     _modelOrNull = FollowingListModel(
       api: widget.api ?? services.dynamicApi,
       mid: () => environment.mid,
@@ -124,6 +125,7 @@ class _FollowingListPageState extends State<FollowingListPage> with SingleTicker
   @override
   void dispose() {
     _environment?.removeListener(_accountChanged);
+    _environment?.logins.removeListener(_loginMade);
     _modelOrNull?.dispose();
     _field.dispose();
     _focus.dispose();
@@ -150,6 +152,12 @@ class _FollowingListPageState extends State<FollowingListPage> with SingleTicker
       _model.start();
     }
     setState(() {});
+  }
+
+  /// A login completed on any page lifts a -101's 登录. Not on every [LoggedIn]: a nav check reads logged in while the
+  /// list can still answer -101, which would ask for the login over and over.
+  void _loginMade() {
+    if (mounted) _model.loggedIn();
   }
 
   void _checkAccount() => unawaited(_environment!.refreshAccount());
