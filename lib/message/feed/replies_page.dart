@@ -111,8 +111,8 @@ class _RepliesPageState extends State<RepliesPage> with SkinRefreshRoom, FeedPag
   /// it only once @我 is read: so its first page is asked as well while there are unread mentions.
   @override
   void startLists() {
-    unawaited(_shown.start());
-    if (!_mentions && services.messages.unread.at > 0) unawaited(_at.start());
+    startLane(_shown);
+    if (!_mentions && services.messages.unread.at > 0) startLane(_at);
   }
 
   @override

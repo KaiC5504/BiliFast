@@ -5,6 +5,7 @@ import 'package:flutter/cupertino.dart' show CupertinoActivityIndicator;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../../app/app_environment.dart';
 import '../../app/app_scope.dart';
 import '../../app/zoom_back_route.dart';
 import '../../dynamic/following/following_page.dart' show FollowingBarLook;
@@ -36,6 +37,7 @@ class LiveFollowingPage extends StatefulWidget {
 
 class _LiveFollowingPageState extends State<LiveFollowingPage> with SkinRefreshRoom {
   LiveFollowingModel? _model;
+  AppEnvironment? _environment;
   late final _paging = NearEnd(
     canAsk: () => _model?.list.canLoadMore ?? false,
     ask: () => _model!.list.loadMore(),
@@ -46,17 +48,42 @@ class _LiveFollowingPageState extends State<LiveFollowingPage> with SkinRefreshR
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_model != null) return;
-    final api = widget.api ?? AppScope.of(context).liveApi;
-    final model = _model = LiveFollowingModel(api: api);
+    final services = AppScope.of(context);
+    final environment = _environment = services.environment..addListener(_accountChanged);
+    environment.logins.addListener(_loginMade);
+    final model = _model = LiveFollowingModel(api: widget.api ?? services.liveApi, isLoggedIn: () => !_loggedOut);
     model.list.addListener(_changed);
     model.start();
   }
 
   @override
   void dispose() {
+    _environment?.removeListener(_accountChanged);
+    _environment?.logins.removeListener(_loginMade);
     _paging.dispose();
     _model?.dispose();
     super.dispose();
+  }
+
+  bool get _loggedOut => switch (_environment!.account) {
+    LoggedOut() || LoginExpired() => true,
+    LoggedIn() || AccountUnknown() => false,
+  };
+
+  void _accountChanged() {
+    final model = _model;
+    if (!mounted || model == null || !_loggedOut || model.list.phase == PagedPhase.needsLogin) return;
+    model.signOut();
+  }
+
+  /// A login completed on any page lifts the 登录.
+  void _loginMade() {
+    if (mounted) _loggedIn();
+  }
+
+  void _loggedIn() {
+    final model = _model!;
+    if (model.list.phase == PagedPhase.needsLogin) unawaited(model.refresh());
   }
 
   void _changed() {
@@ -72,7 +99,8 @@ class _LiveFollowingPageState extends State<LiveFollowingPage> with SkinRefreshR
 
   Future<void> _login() async {
     final loggedIn = await AppScope.of(context).loginGate.request(context);
-    if (loggedIn && mounted) await _model!.refresh();
+    // A login through the login page has usually lifted the 登录 already.
+    if (loggedIn && mounted) _loggedIn();
   }
 
   void _open(LiveCard card, ZoomSource source) =>
@@ -97,7 +125,7 @@ class _LiveFollowingPageState extends State<LiveFollowingPage> with SkinRefreshR
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _Bar(look: look, title: list.loaded ? '${model.total}人正在直播' : '', onBack: _back),
+            _Bar(look: look, title: model.answered ? '${model.total}人正在直播' : '', onBack: _back),
             Expanded(
               child: MediaQuery.removePadding(
                 context: context,
@@ -188,9 +216,9 @@ class _LiveFollowingPageState extends State<LiveFollowingPage> with SkinRefreshR
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: LiveTabTheme.footerPad),
       child: Center(
-        child: list.phase == PagedPhase.moreFailed && !list.refreshing
+        child: list.moreError != null
             ? _failure(list)
-            : list.phase == PagedPhase.loadingMore
+            : list.loadingMore
             ? const SizedBox(
                 height: LiveTabTheme.footerLine,
                 child: CupertinoActivityIndicator(

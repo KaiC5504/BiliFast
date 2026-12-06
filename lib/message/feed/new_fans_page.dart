@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../friends/friends_route.dart';
 import '../../friends/friends_rows.dart' show FriendsRow, RelationPillKind;
+import '../../home/feed_model.dart' show feedLogFields;
 import '../../shared/loading_tv.dart';
 import '../../shared/paging/paged_list.dart';
 import '../../shared/theme.dart';
@@ -55,7 +56,7 @@ class _NewFansPageState extends State<NewFansPage> with SkinRefreshRoom, FeedPag
   /// The fans need the account's mid, which a cold start's check may not have yet.
   @override
   void startLists() {
-    if (environment.mid != null) unawaited(_lane.start());
+    if (environment.mid != null) startLane(_lane);
   }
 
   @override
@@ -81,7 +82,7 @@ class _NewFansPageState extends State<NewFansPage> with SkinRefreshRoom, FeedPag
       services.follows.changed(mid, following: true);
       toast('关注成功');
     } catch (error) {
-      Logger.shared.warn(LogCategory.api, 'new fans follow failed', {'error': feedLogReason(error)});
+      Logger.shared.warn(LogCategory.api, 'new fans follow failed', feedLogFields(error));
       if (error is BiliError && error.needsLogin) {
         unawaited(login());
       } else {
