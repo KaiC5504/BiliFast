@@ -558,6 +558,17 @@ abstract final class DynamicDecode {
       hasMore: raw.isNotEmpty && page * pageSize < total,
     );
   }
+
+  /// A row with another action or without a mid is left out. Logged out, the answer has no rows.
+  static DynamicReactionPage reactions(Object? json) {
+    final data = JsonObject.from(json, 'dynamic reactions');
+    return DynamicReactionPage(
+      items: lossy(_list(data.map['items']), _reaction),
+      offset: _string(data.map['offset']),
+      hasMore: data.flag('has_more'),
+      total: data.count('total'),
+    );
+  }
 }
 
 /// [original] is a repost's `orig`, which may come without its id, author or anything else (a deleted original);
@@ -969,6 +980,25 @@ FollowedBangumi _bangumi(Object? json) {
     title: season.text('title') ?? '',
     cover: season.text('cover') ?? '',
     progress: season.nested('new_ep')?.text('index_show') ?? '',
+  );
+}
+
+DynamicReaction _reaction(Object? json) {
+  final row = JsonObject.from(json, 'reaction');
+  final mid = _int(row.map['mid']);
+  if (mid == null || mid <= 0) throw const DecodeError('reaction: missing mid');
+  final kind = switch (row.text('action')) {
+    '赞了' => DynamicReactionKind.like,
+    '转发了' => DynamicReactionKind.forward,
+    _ => throw const DecodeError('reaction: unknown action'),
+  };
+  return DynamicReaction(
+    mid: mid,
+    name: row.text('name') ?? '',
+    face: row.text('face') ?? '',
+    kind: kind,
+    attend: row.count('attend'),
+    desc: row.text('desc') ?? '',
   );
 }
 
