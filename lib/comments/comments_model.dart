@@ -5,6 +5,7 @@ import 'package:bili_core/devlog.dart';
 import 'package:flutter/foundation.dart';
 
 import '../shared/paging/paged_list.dart' show PagedCalls;
+import '../shared/request_failure.dart' show failureLogFields;
 import '../video/page_api.dart';
 import 'composer_model.dart' show PickedPicture;
 
@@ -357,16 +358,13 @@ class CommentsModel extends ChangeNotifier {
       _isEnd = page.isEnd || stuck;
       // The list scrolls on only when its content grows, so a page that adds nothing asks for the next itself.
       again = !_isEnd && added.isEmpty;
-    } catch (error, stack) {
+    } catch (error) {
       if (started != _generation || _disposed) return;
       _loading = false;
       if (error is BiliAPIError && closedCodes.contains(error.code)) {
         _closedMessage = error.message.isEmpty ? '评论区已关闭' : error.message;
       } else {
-        _logger.warn(LogCategory.api, 'comments failed', {
-          'error': '$error',
-          if (error is! BiliError) 'stack': '$stack',
-        });
+        _logger.warn(LogCategory.api, 'comments failed', failureLogFields(error));
         _error = messageFor(error);
       }
     }
@@ -521,7 +519,7 @@ class CommentsModel extends ChangeNotifier {
   /// composer's. Anything but a [BiliError] is logged with its stack, so a bug in the app isn't read as the network.
   void fail(Object error, [StackTrace? stack]) {
     _logger.warn(LogCategory.api, 'comment action failed', {
-      'error': '$error',
+      ...failureLogFields(error),
       if (error is! BiliError) 'stack': '${stack ?? StackTrace.current}',
     });
     if (_disposed) return;
@@ -678,13 +676,10 @@ class CommentsModel extends ChangeNotifier {
         loading: false,
         prompt: state.page == 0 ? () => page.childPrompt : null,
       );
-    } catch (error, stack) {
+    } catch (error) {
       final thread = _thread;
       if (started != _threadGeneration || thread == null || _disposed) return;
-      _logger.warn(LogCategory.api, 'comment thread failed', {
-        'error': '$error',
-        if (error is! BiliError) 'stack': '$stack',
-      });
+      _logger.warn(LogCategory.api, 'comment thread failed', failureLogFields(error));
       _thread = thread.copyWith(loading: false, error: () => messageFor(error));
     }
     _notify();

@@ -337,6 +337,27 @@ void main() {
     await settle(tester);
     expect(calls.calls, ['following page=1', 'following page=2']);
   });
+
+  testWidgets('a page filling the last row leaves the extent as it was; at the end it asks the next', (tester) async {
+    final calls = api(
+      pages: [
+        LiveCardPage(page: 1, cards: liveCards(9, from: 100), total: 20, hasMore: true),
+        LiveCardPage(page: 2, cards: [...liveCards(8, from: 101), ...liveCards(1, from: 109)], hasMore: true),
+        LiveCardPage(page: 3, cards: liveCards(4, from: 110)),
+      ],
+    );
+    await show(tester, calls);
+    expect(calls.calls, ['following page=1', 'following page=2']);
+    final position = tester
+        .state<ScrollableState>(find.descendant(of: list, matching: find.byType(Scrollable)))
+        .position;
+    expect(position.maxScrollExtent, moreOrLessEquals(178.3, epsilon: 0.1));
+    expect(find.byKey(const ValueKey('live-following-card-9109')), findsOneWidget);
+
+    position.jumpTo(position.maxScrollExtent);
+    await settle(tester);
+    expect(calls.calls, ['following page=1', 'following page=2', 'following page=3']);
+  });
 }
 
 /// The app's services logged out, over [http] for the account checks.

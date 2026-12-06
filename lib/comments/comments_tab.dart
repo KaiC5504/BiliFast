@@ -120,6 +120,7 @@ class _CommentsTabState extends State<CommentsTab> {
 NearEnd commentsPaging(CommentsModel model) => NearEnd(
   canAsk: () => model.hasLoaded && !model.loading && !model.isEnd && model.error == null && model.closedMessage == null,
   ask: model.loadMore,
+  rows: () => model.comments.length,
 );
 
 /// Nothing to show yet: the first page (of a sort) is out or not yet asked for.

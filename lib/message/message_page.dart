@@ -85,6 +85,7 @@ class _MessagePageState extends State<MessagePage> with SkinRefreshRoom, Widgets
       return model.hasMore && model.error == null && !model.loading && model.sessions.isNotEmpty;
     },
     ask: () => _model!.loadMore(),
+    rows: () => _model?.sessions.length ?? 0,
   );
 
   /// The refresh running, from a pull, a tap on 消息 or the page showing; another waits on it.

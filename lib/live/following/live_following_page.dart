@@ -42,6 +42,7 @@ class _LiveFollowingPageState extends State<LiveFollowingPage> with SkinRefreshR
     canAsk: () => _model?.list.canLoadMore ?? false,
     ask: () => _model!.list.loadMore(),
     ahead: LiveTabTheme.loadAhead,
+    rows: () => _model?.list.items.length ?? 0,
   );
 
   @override

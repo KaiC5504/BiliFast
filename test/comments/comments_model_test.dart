@@ -519,6 +519,35 @@ void main() {
       expect(failed[2]['stack']?.toJson(), isNotEmpty, reason: 'a caller with no stack gets where it was called');
     });
 
+    test('a transport failure logs its type alone, never its text with the request\'s address', () async {
+      final logs = MemorySink();
+      final rig = CommentsRig(
+        api: threadApi(),
+        logger: Logger(session: 'test')..add(logs),
+      );
+      rig.api.failures['comments'] = const _TransportFailure();
+      await rig.model.loadMore();
+      rig.api.failures.remove('comments');
+      await rig.model.loadMore();
+      rig.api.failures['thread'] = const _TransportFailure();
+      await rig.model.openThread(rig.model.comments.first);
+      rig.api.failures['likeComment'] = const _TransportFailure();
+      await rig.model.toggleLike(rig.model.comments.first);
+
+      final failed = {
+        for (final event in logs.events)
+          if (event.msg.endsWith('failed'))
+            event.msg: {for (final MapEntry(:key, :value) in event.f.entries) key: value.toJson()},
+      };
+      expect(failed.keys, unorderedEquals(['comments failed', 'comment thread failed', 'comment action failed']));
+      for (final MapEntry(key: message, value: fields) in failed.entries) {
+        expect(fields['error'], '_TransportFailure', reason: message);
+        expect('$fields', isNot(contains('example.invalid')), reason: message);
+      }
+      expect(failed['comments failed']!.keys, ['error'], reason: 'no stack');
+      expect(failed['comment thread failed']!.keys, ['error'], reason: 'no stack');
+    });
+
     test('isOwn compares the comment\'s mids with the account\'s', () {
       final rig = CommentsRig(mid: 2001);
       expect(rig.model.isOwn(comment(1)), isTrue);
@@ -782,4 +811,12 @@ void main() {
     expect(notified, 1);
     expect(rig.api.calls, isEmpty);
   });
+}
+
+/// A transport error whose text, like package:http's, carries the request's address.
+class _TransportFailure implements Exception {
+  const _TransportFailure();
+
+  @override
+  String toString() => 'ClientException: Connection reset, uri=https://example.invalid/x/v2/reply?key=made-up';
 }

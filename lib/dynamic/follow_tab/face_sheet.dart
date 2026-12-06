@@ -87,7 +87,11 @@ class _FaceSheetLayerState extends State<FaceSheetLayer> with SingleTickerProvid
   ScrollController? _faces;
   final _list = GlobalKey();
   final _scroll = ScrollController();
-  late final _paging = NearEnd(canAsk: () => _feed?.canLoadMore ?? false, ask: () => _feed!.loadMore());
+  late final _paging = NearEnd(
+    canAsk: () => _feed?.canLoadMore ?? false,
+    ask: () => _feed!.loadMore(),
+    rows: () => _feed?.items.length ?? 0,
+  );
   FeedInlineHost? _inline;
 
   /// Reduce Motion and the home indicator's inset, as the last build saw them.

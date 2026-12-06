@@ -71,7 +71,11 @@ class _FolderPageState extends State<FolderPage> {
   final _sheet = ValueNotifier<FavouriteRow?>(null);
   final _more = ValueNotifier(false);
   late final _sheets = Listenable.merge([_sheet, _more]);
-  late final _paging = NearEnd(canAsk: () => _model?.canLoadMore ?? false, ask: () => _model!.loadMore());
+  late final _paging = NearEnd(
+    canAsk: () => _model?.canLoadMore ?? false,
+    ask: () => _model!.loadMore(),
+    rows: () => _model?.rows.length ?? 0,
+  );
   bool _playingAll = false;
 
   @override

@@ -89,6 +89,7 @@ class _FollowTabPageState extends State<FollowTabPage> with SkinRefreshRoom, Tic
   late final _paging = NearEnd(
     canAsk: () => _model?.current.canLoadMore ?? false,
     ask: () => _model!.current.loadMore(),
+    rows: () => _model?.current.items.length ?? 0,
   );
   FeedInlineHost? _inline;
 

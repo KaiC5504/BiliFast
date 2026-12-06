@@ -73,7 +73,11 @@ class _FavouritesPageState extends State<FavouritesPage> {
   /// 播放 is finding a folder's first video.
   bool _playing = false;
   final _sheet = ValueNotifier<FavouriteRow?>(null);
-  late final _paging = NearEnd(canAsk: () => _videos?.canLoadMore ?? false, ask: () => _videos!.loadMore());
+  late final _paging = NearEnd(
+    canAsk: () => _videos?.canLoadMore ?? false,
+    ask: () => _videos!.loadMore(),
+    rows: () => _videos?.rows.length ?? 0,
+  );
 
   @override
   void didChangeDependencies() {
