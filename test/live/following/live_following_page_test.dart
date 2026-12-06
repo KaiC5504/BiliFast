@@ -11,13 +11,18 @@ import 'package:bilifast/shared/theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../home/fake_login_gate.dart';
 import '../../home/live/live_support.dart';
 
 void main() {
   final list = find.byKey(const ValueKey('live-following-list'));
 
-  /// 206 pushed over a page, as 查看全部 opens it.
-  Future<void> show(WidgetTester tester, FakeLiveApi api) async {
+  const expired = BiliError.api(code: -101, message: '账号未登录');
+  final login = find.byKey(const ValueKey('live-following-login'));
+  final retry = find.byKey(const ValueKey('live-following-retry'));
+
+  /// 206 pushed over a page, as 查看全部 opens it; the login gate it asks.
+  Future<FakeLoginGate> show(WidgetTester tester, FakeLiveApi api) async {
     final services = await liveServices(api: api);
     await pumpLive(
       tester,
@@ -34,6 +39,18 @@ void main() {
       ),
     );
     await tester.tap(find.byKey(const ValueKey('open')));
+    await settle(tester, 20);
+    return services.loginGate as FakeLoginGate;
+  }
+
+  /// Pulls the list down from its top far enough to refresh.
+  Future<void> pull(WidgetTester tester) async {
+    final gesture = await tester.startGesture(tester.getTopLeft(list) + const Offset(220, 300));
+    for (var i = 0; i < 20; i++) {
+      await gesture.moveBy(const Offset(0, 15));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await gesture.up();
     await settle(tester, 20);
   }
 
@@ -138,5 +155,97 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('live-following-retry')));
     await settle(tester);
     expect(find.byKey(const ValueKey('live-following-card-9070')), findsOneWidget);
+  });
+
+  testWidgets('a -101 on the first page asks for 登录, never 重试; a login made shows the rooms', (tester) async {
+    final calls = api();
+    calls.failures['following'] = expired;
+    final gate = await show(tester, calls);
+    expect(find.byKey(const ValueKey('live-following-logged-out')), findsOneWidget);
+    expect(find.text('登录后查看关注的直播'), findsOneWidget);
+    expect(login, findsOneWidget);
+    expect(retry, findsNothing);
+    expect(find.byKey(const ValueKey('live-following-error')), findsNothing);
+    expect(find.byType(LoadingTvState), findsNothing);
+    expect(find.text('3人正在直播'), findsNothing);
+
+    gate.answer = false;
+    await tester.tap(login);
+    await settle(tester);
+    expect(gate.requests, 1);
+    expect(calls.calls, ['following page=1'], reason: 'no login made, nothing asked');
+    expect(login, findsOneWidget);
+
+    calls.failures.clear();
+    gate.answer = true;
+    await tester.tap(login);
+    await settle(tester);
+    expect(gate.requests, 2);
+    expect(calls.calls, ['following page=1', 'following page=1']);
+    expect(find.byKey(const ValueKey('live-following-card-9070')), findsOneWidget);
+    expect(find.text('3人正在直播'), findsOneWidget);
+    expect(login, findsNothing);
+  });
+
+  testWidgets('a -101 on a later page takes the rooms off for 登录, never 重试', (tester) async {
+    final calls = api(
+      pages: [
+        LiveCardPage(page: 1, cards: liveCards(20, from: 100), total: 30, hasMore: true),
+        LiveCardPage(page: 2, cards: liveCards(10, from: 120), hasMore: true),
+      ],
+    );
+    calls.failures['following page=2'] = expired;
+    await show(tester, calls);
+    await tester.drag(list, const Offset(0, -2000));
+    await settle(tester);
+    expect(calls.calls, ['following page=1', 'following page=2']);
+    expect(find.byKey(const ValueKey('live-following-card-9100')), findsNothing);
+    expect(find.byKey(const ValueKey('live-following-logged-out')), findsOneWidget);
+    expect(login, findsOneWidget);
+    expect(retry, findsNothing);
+  });
+
+  testWidgets("a later page without a count keeps the first page's", (tester) async {
+    final calls = api(
+      pages: [
+        LiveCardPage(page: 1, cards: liveCards(20, from: 100), total: 30, hasMore: true),
+        LiveCardPage(page: 2, cards: liveCards(10, from: 120)),
+      ],
+    );
+    await show(tester, calls);
+    await tester.drag(list, const Offset(0, -2000));
+    await settle(tester);
+    expect(calls.calls, ['following page=1', 'following page=2']);
+    expect(find.text('30人正在直播'), findsOneWidget);
+  });
+
+  testWidgets('with no count in the answer, the rooms shown count', (tester) async {
+    await show(tester, api(total: 0));
+    expect(find.text('3人正在直播'), findsOneWidget);
+  });
+
+  testWidgets('a page sent before a pull never sets the count', (tester) async {
+    final calls = api(
+      pages: [
+        LiveCardPage(page: 1, cards: liveCards(20, from: 100), total: 30, hasMore: true),
+        LiveCardPage(page: 2, cards: liveCards(10, from: 120), total: 99, hasMore: true),
+      ],
+    );
+    await show(tester, calls);
+    final hold = calls.holds['following page=2'] = Completer<void>();
+    await tester.drag(list, const Offset(0, -2000));
+    await settle(tester);
+    expect(calls.calls, ['following page=1', 'following page=2']);
+    tester.state<ScrollableState>(find.descendant(of: list, matching: find.byType(Scrollable))).position.jumpTo(0);
+    await settle(tester);
+
+    calls.failures['following page=1'] = Exception('offline');
+    await pull(tester);
+    hold.complete();
+    await settle(tester, 20);
+    expect(calls.calls, ['following page=1', 'following page=2', 'following page=1']);
+    expect(find.text('30人正在直播'), findsOneWidget);
+    expect(find.byKey(const ValueKey('live-following-card-9120')), findsNothing);
+    await toastGone(tester);
   });
 }
