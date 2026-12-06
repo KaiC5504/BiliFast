@@ -5,6 +5,7 @@ import 'package:bili_core/devlog.dart';
 import 'package:bilifast/comments/comment_callbacks.dart';
 import 'package:bilifast/comments/comments_model.dart';
 import 'package:bilifast/comments/comments_tab.dart';
+import 'package:bilifast/shared/paging/paged_list.dart';
 import 'package:bilifast/video/fake_page_api.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -343,6 +344,37 @@ void main() {
       hold.complete();
       await load;
       expect(rig.model.comments, isEmpty);
+    });
+
+    test("a page waits behind the page's other list's call on the shared line", () async {
+      final api = pagedApi();
+      final calls = PagedCalls();
+      final model = CommentsModel(
+        aid: testAid,
+        upMid: 42,
+        api: api,
+        drafts: CommentDrafts(),
+        isLoggedIn: () => true,
+        accountMid: () => 1,
+        requestLogin: () {},
+        toast: (_) {},
+        calls: calls,
+        logger: Logger(session: 'test'),
+      );
+      addTearDown(model.dispose);
+      final other = Completer<void>();
+      final otherDone = calls.run(() => other.future);
+
+      final load = model.loadMore();
+      await pumpEventQueue();
+      expect(api.calls.where((call) => call.startsWith('comments')), isEmpty);
+      expect(model.loading, isTrue);
+
+      other.complete();
+      await otherDone;
+      await load;
+      expect(api.calls.where((call) => call.startsWith('comments')), ['comments sort=hot offset=']);
+      expect(rpids(model.comments), [1, 2]);
     });
   });
 
