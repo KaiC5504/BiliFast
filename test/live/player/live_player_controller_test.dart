@@ -742,6 +742,148 @@ void main() {
     expect(rig.player.calls, contains('play'), reason: 'back on the screen, it plays as it did when it left');
   });
 
+  testWidgets('with 后台听视频 off, ▶ during a call whose end never comes lets the lock screen go after the away grace', (
+    tester,
+  ) async {
+    final rig = await playing(tester, playerPrefs: PlayerPrefs.memory()..backgroundListen = false);
+    rig.player.emit(const AudioInterruption(began: true));
+    rig.player.emit(const StatusChanged(PlayerStatus.paused));
+    await tester.pump();
+    expect(rig.controller.playing, isFalse);
+    await rig.controller.togglePlay();
+    rig.player.emit(const StatusChanged(PlayerStatus.playing));
+    await tester.pump();
+
+    rig.controller.didChangeAppLifecycleState(AppLifecycleState.paused);
+    rig.player.calls.clear();
+    await tester.pump(rig.controller.awayGrace);
+    expect(rig.player.calls, contains('pause'));
+    expect(rig.player.nowPlaying, isNull, reason: 'no resume is pending once the stream played again');
+  });
+
+  testWidgets("in the small window, its ⏸ after its ▶ during a call is not undone by the call's end", (tester) async {
+    final rig = await playing(tester);
+    rig.player.emit(const PictureInPictureChanged(true));
+    rig.controller.didChangeAppLifecycleState(AppLifecycleState.paused);
+    rig.player.emit(const AudioInterruption(began: true));
+    rig.player.emit(const StatusChanged(PlayerStatus.paused));
+    await tester.pump();
+    rig.time.advance(5000);
+    rig.player.emit(const StatusChanged(PlayerStatus.playing));
+    rig.time.advance(5000);
+    rig.player.emit(const StatusChanged(PlayerStatus.paused));
+    await tester.pump();
+    expect(rig.controller.playing, isFalse);
+
+    rig.player.calls.clear();
+    rig.player.emit(const AudioInterruption(began: false, shouldResume: true));
+    await tester.pump();
+    expect(rig.player.calls, isNot(contains('play')));
+    expect(rig.controller.playing, isFalse);
+  });
+
+  for (final endFirst in [true, false]) {
+    final order = endFirst ? "the call's end first" : 'the return first';
+    testWidgets('with 后台听视频 off, a call that paused the room plays it again once both it ended and the app is back, '
+        '$order', (tester) async {
+      final rig = await playing(tester, playerPrefs: PlayerPrefs.memory()..backgroundListen = false);
+      rig.player.emit(const AudioInterruption(began: true));
+      rig.player.emit(const StatusChanged(PlayerStatus.paused));
+      await tester.pump();
+      rig.controller.didChangeAppLifecycleState(AppLifecycleState.paused);
+      await tester.pump(rig.controller.awayGrace * 2);
+      rig.player.calls.clear();
+
+      if (endFirst) {
+        rig.player.emit(const AudioInterruption(began: false, shouldResume: true));
+        await tester.pump();
+        expect(rig.player.calls, isNot(contains('play')), reason: 'nothing sounds away from the screen');
+        expect(rig.player.nowPlaying, isNull);
+        expect(rig.controller.phase, LivePlayerPhase.paused);
+        rig.controller.didChangeAppLifecycleState(AppLifecycleState.resumed);
+      } else {
+        rig.controller.didChangeAppLifecycleState(AppLifecycleState.resumed);
+        rig.player.emit(const AudioInterruption(began: false, shouldResume: true));
+      }
+      await tester.pump();
+      expect(rig.player.calls, contains('play'));
+      expect(rig.controller.playing, isTrue);
+    });
+  }
+
+  for (final shouldResume in [true, false]) {
+    testWidgets('with 后台听视频 on, a call that began away shows ▶ on return; its end '
+        '${shouldResume ? 'asking to resume plays it' : 'without the hint plays nothing'}', (tester) async {
+      final rig = await playing(tester);
+      rig.controller.didChangeAppLifecycleState(AppLifecycleState.paused);
+      rig.player.emit(const AudioInterruption(began: true));
+      rig.player.emit(const StatusChanged(PlayerStatus.paused));
+      await tester.pump();
+      var told = 0;
+      rig.controller.addListener(() => told++);
+
+      rig.controller.didChangeAppLifecycleState(AppLifecycleState.resumed);
+      expect(told, greaterThan(0));
+      expect(rig.controller.playing, isFalse);
+      expect(rig.controller.phase, LivePlayerPhase.paused);
+
+      rig.player.calls.clear();
+      rig.player.emit(AudioInterruption(began: false, shouldResume: shouldResume));
+      await tester.pump();
+      if (shouldResume) {
+        expect(rig.player.calls, ['play']);
+        expect(rig.controller.playing, isTrue);
+      } else {
+        expect(rig.player.calls, isNot(contains('play')));
+        expect(rig.controller.phase, LivePlayerPhase.paused);
+      }
+    });
+  }
+
+  testWidgets("⏸ on the page just before a call is not undone, even after the player's own pause a moment before", (
+    tester,
+  ) async {
+    final rig = await playing(tester);
+    rig.player.emit(const StatusChanged(PlayerStatus.paused));
+    await rig.controller.togglePlay();
+    await rig.controller.togglePlay();
+    expect(rig.player.calls.last, 'pause');
+    rig.time.advance(200);
+    rig.player.calls.clear();
+    rig.player.emit(const AudioInterruption(began: true));
+    rig.player.emit(const AudioInterruption(began: false, shouldResume: true));
+    await tester.pump();
+    expect(rig.player.calls, isNot(contains('play')));
+    expect(rig.controller.playing, isFalse);
+  });
+
+  testWidgets('a resume after a call tells the page at once', (tester) async {
+    final rig = await playing(tester);
+    rig.player.emit(const AudioInterruption(began: true));
+    rig.player.emit(const StatusChanged(PlayerStatus.paused));
+    await tester.pump();
+    var told = 0;
+    rig.controller.addListener(() => told++);
+    rig.player.emit(const AudioInterruption(began: false, shouldResume: true));
+    expect(told, greaterThan(0));
+    expect(rig.controller.playing, isTrue);
+  });
+
+  testWidgets('with 后台听视频 on, a call begun on screen and ended away plays again in the background', (tester) async {
+    final rig = await playing(tester);
+    rig.player.emit(const AudioInterruption(began: true));
+    rig.player.emit(const StatusChanged(PlayerStatus.paused));
+    await tester.pump();
+    rig.controller.didChangeAppLifecycleState(AppLifecycleState.paused);
+    await tester.pump(const Duration(seconds: 2));
+    rig.player.calls.clear();
+    rig.player.emit(const AudioInterruption(began: false, shouldResume: true));
+    await tester.pump();
+    expect(rig.player.calls, ['play']);
+    expect(rig.controller.playing, isTrue);
+    expect(rig.player.nowPlaying?.title, '演示比赛 AA vs BB');
+  });
+
   testWidgets('弹 is kept between rooms and toasts its state', (tester) async {
     final prefs = LivePlayerPrefs.memory();
     final rig = await liveRig(prefs: prefs);
