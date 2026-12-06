@@ -187,7 +187,7 @@ class _WatchHistoryPageState extends State<WatchHistoryPage> {
     if (model.items.isEmpty) {
       final error = model.error;
       if (error != null && !model.loading) {
-        return _Failed(message: error, onRetry: () => unawaited(model.loadMore()));
+        return _Failed(message: error, onRetry: () => unawaited(model.retry()));
       }
       if (model.isEnd && !model.loading) {
         return const Center(key: ValueKey('history-empty'), child: _StateText('还没有看过视频'));
@@ -232,7 +232,7 @@ class _WatchHistoryPageState extends State<WatchHistoryPage> {
               loading: model.loading && !model.refreshing,
               error: model.error,
               isEnd: model.isEnd,
-              onRetry: () => unawaited(model.loadMore()),
+              onRetry: () => unawaited(model.retry()),
             ),
           ),
           SliverToBoxAdapter(child: SizedBox(height: MediaQuery.paddingOf(context).bottom)),

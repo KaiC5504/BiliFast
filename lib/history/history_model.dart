@@ -3,7 +3,8 @@ import 'package:bili_core/devlog.dart';
 import 'package:bili_core/logic.dart' show TimeFormat;
 import 'package:flutter/foundation.dart';
 
-import '../home/feed_model.dart' show requestFailureMessage;
+import '../home/feed_model.dart' show feedLogFields;
+import '../shared/paging/paged_list.dart';
 import '../video/page_api.dart';
 import '../video/video_route.dart';
 
@@ -17,66 +18,70 @@ final class HistorySection {
 }
 
 /// 历史记录: pages through the cursor, groups by day, and knows where each video resumes.
-class HistoryModel extends ChangeNotifier {
-  HistoryModel({required this.api, required this.isLoggedIn, DateTime Function()? now, this.utcOffset, Logger? logger})
-    : _now = now ?? DateTime.now,
-      _logger = logger ?? Logger.shared;
+class HistoryModel implements Listenable {
+  HistoryModel({
+    required this.api,
+    required bool Function() isLoggedIn,
+    DateTime Function()? now,
+    this.utcOffset,
+    Logger? logger,
+  }) : _now = now ?? DateTime.now,
+       _logger = logger ?? Logger.shared {
+    _list = PagedList<HistoryItem>(
+      name: 'history',
+      fetch: (after) async {
+        final page = await api.history(after: after as HistoryCursor?);
+        return PageChunk(page.items, next: page.next);
+      },
+      idOf: (item) => item.id,
+      emptyPagesAllowed: 3,
+      isLoggedIn: isLoggedIn,
+      logger: _logger,
+    );
+  }
 
   static const today = '今天';
   static const yesterday = '昨天';
   static const earlier = '更早';
   static const deleteFailed = '删除失败，请稍后重试';
 
-  /// Pages in a row that may add nothing (every row already listed) before a load more stops asking.
-  static const _emptyPagesAllowed = 3;
-
   final PageApi api;
-  final bool Function() isLoggedIn;
 
   /// The calendar the days are counted in; null is the device's.
   final Duration? utcOffset;
   final DateTime Function() _now;
   final Logger _logger;
-
-  List<HistoryItem> _items = const [];
-  bool _loading = false;
-  bool _refreshing = false;
-  String? _error;
-  bool _isEnd = false;
-  bool _needsLogin = false;
-  HistoryCursor? _cursor;
-
-  /// Rows deleted here: a page still in flight, or the server answering before its delete lands, must not bring one
-  /// back.
-  final Set<String> _deleted = {};
-
-  /// Bumped by a reload, so a load more still running cannot append to the new list.
-  int _generation = 0;
+  late final PagedList<HistoryItem> _list;
 
   /// Bumped by [signOut], so a delete answering for the account that left changes nothing in the next one's list.
   int _signOuts = 0;
   bool _disposed = false;
 
-  List<HistoryItem> get items => _items;
-  bool get loading => _loading;
+  List<HistoryItem> get items => _list.items;
+
+  /// A page is out: the first, the next or a pull's.
+  bool get loading => switch (_list.phase) {
+    PagedPhase.loadingFirst || PagedPhase.loadingMore => true,
+    _ => _list.refreshing,
+  };
 
   /// A pull to refresh is running; the rows already shown stay until it answers.
-  bool get refreshing => _refreshing;
+  bool get refreshing => _list.refreshing;
 
-  /// Why the next page (or, with no rows, the first) failed; nothing asks again until [loadMore].
-  String? get error => _error;
-  bool get isEnd => _isEnd;
+  /// Why the next page (or, with no rows, the first) failed; nothing asks again until [retry].
+  String? get error => _list.error;
+  bool get isEnd => _list.phase == PagedPhase.ended;
 
   /// Logged out, or Bilibili answered -101.
-  bool get needsLogin => _needsLogin;
+  bool get needsLogin => _list.phase == PagedPhase.needsLogin;
 
-  bool get canLoadMore => !_loading && !_isEnd && !_needsLogin && _error == null;
+  bool get canLoadMore => _list.canLoadMore;
 
   List<HistorySection> get sections {
     final todayStart = _dayOf(_now());
     final yesterdayStart = todayStart.subtract(const Duration(days: 1));
     final groups = <String, List<HistoryItem>>{today: [], yesterday: [], earlier: []};
-    for (final item in _items) {
+    for (final item in items) {
       final day = _dayOf(DateTime.fromMillisecondsSinceEpoch(item.viewAt * 1000, isUtc: true));
       final String title;
       if (!day.isBefore(todayStart)) {
@@ -100,168 +105,56 @@ class HistoryModel extends ChangeNotifier {
     return DateTime.utc(wall.year, wall.month, wall.day);
   }
 
-  /// The first page, unless logged out (then the page shows 登录后查看历史记录 without asking Bilibili).
-  Future<void> start() async {
-    if (!isLoggedIn()) {
-      _needsLogin = true;
-      _notify();
-      return;
-    }
-    await loadMore();
-  }
+  @override
+  void addListener(VoidCallback listener) => _list.addListener(listener);
 
-  Future<void> loadMore() async {
-    if (_loading || _isEnd || _needsLogin) return;
-    _error = null;
-    await _load(replacing: false);
-  }
+  @override
+  void removeListener(VoidCallback listener) => _list.removeListener(listener);
+
+  /// The first page, unless logged out (then the page shows 登录后查看历史记录 without asking Bilibili).
+  Future<void> start() => _list.start();
+
+  Future<void> loadMore() => _list.loadMore();
+
+  /// 重试 after a failed page: the first again with no rows, otherwise the next.
+  Future<void> retry() => _list.retry();
 
   /// Starts over, as on pull to refresh and after logging in. The rows already shown stay until the first page
   /// answers; a failure then keeps them and comes back as words for a toast (null otherwise).
-  Future<String?> reload() async {
-    _generation++;
-    _needsLogin = false;
-    _error = null;
-    _refreshing = _items.isNotEmpty;
-    return _load(replacing: true);
-  }
-
-  Future<String?> _load({required bool replacing}) async {
-    final mine = _generation;
-    _loading = true;
-    _notify();
-    var next = replacing ? null : _cursor;
-    final added = <HistoryItem>[];
-    var end = false;
-    try {
-      for (var attempt = 0; attempt < _emptyPagesAllowed; attempt++) {
-        final page = await api.history(after: next);
-        if (mine != _generation || _disposed) return null;
-        final seen = {
-          if (!replacing)
-            for (final item in _items) item.id,
-          for (final item in added) item.id,
-          ..._deleted,
-        };
-        added.addAll([
-          for (final item in page.items)
-            if (seen.add(item.id)) item,
-        ]);
-        next = page.next;
-        end = page.next == null || page.items.isEmpty;
-        if (added.isNotEmpty || end) break;
-      }
-      if (added.isEmpty && !end) {
-        // Page after page of rows already listed: stop until 重试 rather than keep asking.
-        if (!replacing || _items.isEmpty) _cursor = next;
-        return _failed(StateError('pages repeat listed rows'), replacing: replacing);
-      }
-      // Onto the rows as they are now, not a copy from before the call: one deleted meanwhile must not come back.
-      _items = replacing ? added : [..._items, ...added];
-      _cursor = next;
-      _isEnd = end;
-      _error = null;
-      return null;
-    } on BiliError catch (error) {
-      if (mine != _generation || _disposed) return null;
-      if (error.needsLogin) {
-        _loggedOut();
-        return null;
-      }
-      return _failed(error, replacing: replacing);
-    } catch (error) {
-      if (mine != _generation || _disposed) return null;
-      return _failed(error, replacing: replacing);
-    } finally {
-      if (mine == _generation && !_disposed) {
-        _loading = false;
-        _refreshing = false;
-        _notify();
-      }
-    }
-  }
+  Future<String?> reload() => _list.refresh();
 
   /// The account logged out: its rows go at once, a page still loading lands nowhere, and [needsLogin] holds until
   /// the next [reload].
   void signOut() {
-    _generation++;
     _signOuts++;
-    _loading = false;
-    _refreshing = false;
-    _error = null;
-    _deleted.clear();
-    _loggedOut();
-    _notify();
+    _list.signOut();
   }
-
-  void _loggedOut() {
-    _needsLogin = true;
-    _items = const [];
-    _cursor = null;
-    _isEnd = false;
-  }
-
-  String? _failed(Object error, {required bool replacing}) {
-    _logger.warn(LogCategory.ui, 'history failed', {'error': _reason(error)});
-    final message = requestFailureMessage(error);
-    if (replacing && _items.isNotEmpty) return message;
-    _error = message;
-    return null;
-  }
-
-  /// What to log for a failed call: a transport error's text can end with the request's URL, so only its kind or code;
-  /// the model's own [StateError] keeps its words.
-  static String _reason(Object error) => switch (error) {
-    BiliHTTPError(:final status) => 'http $status',
-    BiliAPIError(:final code) => 'api $code',
-    StateError(:final message) => message,
-    _ => '${error.runtimeType}',
-  };
 
   /// Takes [item] off at once and deletes it on the server; if that fails the row comes back where it was and the
   /// words for a toast are returned (null on success). A -101 instead turns the page to its login state.
   Future<String?> delete(HistoryItem item) async {
-    final index = _items.indexWhere((row) => row.id == item.id);
-    if (index < 0) return null;
-    _items = [..._items]..removeAt(index);
-    _deleted.add(item.id);
-    _notify();
+    if (!items.any((row) => row.id == item.id)) return null;
+    final putBack = _list.remove(item.id);
     final signOuts = _signOuts;
     try {
       await api.deleteHistory(item);
       return null;
     } catch (error) {
-      _logger.warn(LogCategory.ui, 'history delete failed', {'error': _reason(error)});
+      _logger.warn(LogCategory.ui, 'history delete failed', feedLogFields(error));
       if (signOuts != _signOuts) return null;
-      _deleted.remove(item.id);
       if (_disposed) return deleteFailed;
       if (error is BiliError && error.needsLogin) {
-        // A page still loading would land in a list that is gone.
-        _generation++;
-        _loading = false;
-        _refreshing = false;
-        _loggedOut();
-        _notify();
+        signOut();
         return null;
       }
-      if (!_items.any((row) => row.id == item.id)) {
-        // Rows may have come and gone meanwhile; the list is newest first, so it goes back before the first older one.
-        final at = _items.indexWhere((row) => row.viewAt < item.viewAt);
-        _items = [..._items]..insert(at < 0 ? _items.length : at, item);
-        _notify();
-      }
+      putBack();
       return deleteFailed;
     }
   }
 
-  void _notify() {
-    if (!_disposed) notifyListeners();
-  }
-
-  @override
   void dispose() {
     _disposed = true;
-    super.dispose();
+    _list.dispose();
   }
 
   /// A finished video (progress -1) starts again from the beginning.
