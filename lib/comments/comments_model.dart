@@ -4,6 +4,7 @@ import 'package:bili_core/api.dart';
 import 'package:bili_core/devlog.dart';
 import 'package:flutter/foundation.dart';
 
+import '../shared/paging/paged_list.dart' show PagedCalls;
 import '../video/page_api.dart';
 import 'composer_model.dart' show PickedPicture;
 
@@ -201,6 +202,7 @@ class CommentsModel extends ChangeNotifier {
     required this._accountMid,
     required this._requestLogin,
     required this._toast,
+    this._calls,
     Logger? logger,
   }) : _logger = logger ?? Logger.shared;
 
@@ -230,6 +232,9 @@ class CommentsModel extends ChangeNotifier {
 
   final PageApi api;
   final CommentDrafts drafts;
+
+  /// Shared with the page's other lists, so the list's pages never go out while another list's call is.
+  final PagedCalls? _calls;
 
   final bool Function() _isLoggedIn;
   final int? Function() _accountMid;
@@ -324,7 +329,9 @@ class CommentsModel extends ChangeNotifier {
     _error = null;
     _notify();
     try {
-      final page = await api.comments(aid: aid, sort: _sort, offset: offset, type: type);
+      final sort = _sort;
+      Future<CommentPage> ask() => api.comments(aid: aid, sort: sort, offset: offset, type: type);
+      final page = await (_calls?.run(ask) ?? ask());
       if (started != _generation || _disposed) return;
       _loading = false;
       _answered = true;

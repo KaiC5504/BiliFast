@@ -4,24 +4,32 @@ import 'package:flutter/widgets.dart';
 import '../../shared/theme.dart';
 import 'post_author.dart';
 
-/// 评论 N and 赞和转发 N over the comments (132, 140), pinned under the bar once scrolled to (134). 评论 is the one
-/// shown; [onReactions] answers 赞和转发.
+/// The post page's two lists.
+enum PostTab { comments, reactions }
+
+/// 评论 N and 赞和转发 N over the post's lists (132, 140, 306), under the bar once the post has scrolled away (134):
+/// [chosen] pink over its underline, the other grey.
 class PostTabs extends StatelessWidget {
-  const PostTabs({super.key, required this.comments, required this.reactions, required this.onReactions});
+  const PostTabs({
+    super.key,
+    required this.comments,
+    required this.reactions,
+    required this.chosen,
+    required this.onComments,
+    required this.onReactions,
+  });
 
   final int comments;
   final int reactions;
+  final PostTab chosen;
+  final VoidCallback onComments;
   final VoidCallback onReactions;
 
   static String label(String name, int count) => count > 0 ? '$name ${CountFormat.short(count)}' : name;
 
   @override
   Widget build(BuildContext context) {
-    final chosen = postStyle(DynamicPostTheme.tabText, DynamicPostTheme.tabChosen);
-    final other = postStyle(DynamicPostTheme.tabText, DynamicPostTheme.tabInk);
     const half = DynamicPostTheme.tabSpacing / 2;
-    final commentsLabel = label('评论', comments);
-    final reactionsLabel = label('赞和转发', reactions);
     return ColoredBox(
       color: DynamicPostTheme.page,
       child: SizedBox(
@@ -42,49 +50,17 @@ class PostTabs extends StatelessWidget {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Semantics(
+                  _Tab(
                     key: const ValueKey('post-tab-comments'),
-                    button: true,
-                    selected: true,
-                    label: commentsLabel,
-                    excludeSemantics: true,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: half),
-                      child: Stack(
-                        alignment: Alignment.center,
-                        children: [
-                          Text(commentsLabel, maxLines: 1, softWrap: false, style: chosen),
-                          Positioned(
-                            left: 0,
-                            right: 0,
-                            bottom: DynamicPostTheme.tabHairline,
-                            height: DynamicPostTheme.tabUnderline,
-                            child: ColoredBox(
-                              key: const ValueKey('post-tab-underline'),
-                              color: DynamicPostTheme.tabChosen,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
+                    label: label('评论', comments),
+                    chosen: chosen == PostTab.comments,
+                    onTap: onComments,
                   ),
-                  Semantics(
-                    button: true,
-                    label: reactionsLabel,
+                  _Tab(
+                    key: const ValueKey('post-tab-reactions'),
+                    label: label('赞和转发', reactions),
+                    chosen: chosen == PostTab.reactions,
                     onTap: onReactions,
-                    excludeSemantics: true,
-                    child: GestureDetector(
-                      key: const ValueKey('post-tab-reactions'),
-                      behavior: HitTestBehavior.opaque,
-                      onTap: onReactions,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: half),
-                        child: Center(
-                          widthFactor: 1,
-                          child: Text(reactionsLabel, maxLines: 1, softWrap: false, style: other),
-                        ),
-                      ),
-                    ),
                   ),
                 ],
               ),
@@ -96,22 +72,44 @@ class PostTabs extends StatelessWidget {
   }
 }
 
-/// [PostTabs] as a sliver header that stays under the bar once the post has scrolled away.
-class PostTabsDelegate extends SliverPersistentHeaderDelegate {
-  const PostTabsDelegate(this.tabs);
+class _Tab extends StatelessWidget {
+  const _Tab({super.key, required this.label, required this.chosen, required this.onTap});
 
-  final PostTabs tabs;
-
-  @override
-  double get minExtent => DynamicPostTheme.tabsHeight;
+  final String label;
+  final bool chosen;
+  final VoidCallback onTap;
 
   @override
-  double get maxExtent => DynamicPostTheme.tabsHeight;
-
-  @override
-  Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) => tabs;
-
-  @override
-  bool shouldRebuild(PostTabsDelegate oldDelegate) =>
-      oldDelegate.tabs.comments != tabs.comments || oldDelegate.tabs.reactions != tabs.reactions;
+  Widget build(BuildContext context) {
+    const half = DynamicPostTheme.tabSpacing / 2;
+    final style = postStyle(DynamicPostTheme.tabText, chosen ? DynamicPostTheme.tabChosen : DynamicPostTheme.tabInk);
+    return Semantics(
+      button: true,
+      selected: chosen,
+      label: label,
+      onTap: onTap,
+      excludeSemantics: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: half),
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              Text(label, maxLines: 1, softWrap: false, style: style),
+              if (chosen)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: DynamicPostTheme.tabHairline,
+                  height: DynamicPostTheme.tabUnderline,
+                  child: ColoredBox(key: const ValueKey('post-tab-underline'), color: DynamicPostTheme.tabChosen),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }

@@ -6933,6 +6933,47 @@ abstract final class DynamicPostTheme {
   static const retryPressMotion = SearchResultTheme.followPressMotion;
 }
 
+/// A post's 赞和转发 (306), measured in px / 3: 56 pt rows on the card with no rule between them; the 40 pt face 12 in
+/// and centred; the name 14 pt semibold in the text's black 10 after it, then 赞了 or 转发了 14 pt grey 4 after that,
+/// a touch tracked; + 关注 a 72 × 24 box 12 from the right with a 1 pt pink rim and 3 pt corners, its 13 pt 关注 a
+/// touch tracked after a 22 px cross with 1 pt strokes, 4.5 before it. Followed, 简介's grey 已关注 in the same box.
+abstract final class DynamicReactionsTheme {
+  static Color get row => BiliColors.card;
+  static const rowHeight = 56.0;
+  static const gutter = 12.0;
+  static const face = 40.0;
+  static const nameGap = 10.0;
+  static const nameText = 14.0;
+  static const nameWeight = FontWeight.w600;
+  static const nameLine = 20.0;
+  static Color get nameInk => BiliColors.text;
+  static const verbGap = 4.0;
+  static const verbText = 14.0;
+  static const verbTracking = 0.5;
+  static Color get verbInk => BiliColors.secondaryText;
+  static const followGap = 12.0;
+
+  static const followWidth = 72.0;
+  static const followHeight = 24.0;
+  static const followRadius = 3.0;
+  static const followRim = 1.0;
+  static Color get followInk => BiliColors.pink;
+  static const followText = 13.0;
+  static const followTracking = 2 / 3;
+  static const followPlus = 22 / 3;
+  static const followPlusStroke = 1.0;
+  static const followPlusGap = 4.5;
+  static Color get followedFill => IntroTheme.followedFill;
+  static Color get followedInk => IntroTheme.followedText;
+  static const followPressedScale = SearchResultTheme.followPressedScale;
+  static const followPressMotion = SearchResultTheme.followPressMotion;
+  static const followMotion = SearchResultTheme.followMotion;
+
+  /// A tab tap slides the pages over this long.
+  static const slide = Duration(milliseconds: 300);
+  static const slideCurve = Curves.easeOutCubic;
+}
+
 /// 我的好友 (163-168). Measured in px / 3; the shots' colours are Display P3, so the pink reads #EA7A99 there. The bar is
 /// 我的关注's ([FollowingListTheme]: the skin's second-page colour and the round ‹).
 abstract final class FriendsTheme {
