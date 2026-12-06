@@ -14,6 +14,7 @@ import '../shared/cover_preset.dart';
 import '../shared/loading_tv.dart';
 import '../shared/menu.dart';
 import '../shared/paging/near_end.dart';
+import '../shared/paging/paged_list.dart';
 import '../shared/release_refresh.dart';
 import '../shared/remote_image.dart';
 import '../shared/theme.dart';
@@ -50,7 +51,7 @@ class _WatchHistoryPageState extends State<WatchHistoryPage> {
   bool _ownsModel = false;
   AppEnvironment? _environment;
   final _menu = ValueNotifier<HistoryItem?>(null);
-  late final _paging = NearEnd(canAsk: () => _model?.canLoadMore ?? false, ask: () => _model!.loadMore());
+  late final _paging = NearEnd(canAsk: () => _model?.list.canLoadMore ?? false, ask: () => _model!.list.loadMore());
 
   @override
   void didChangeDependencies() {
@@ -72,14 +73,14 @@ class _WatchHistoryPageState extends State<WatchHistoryPage> {
         },
       );
     }
-    unawaited(_model!.start());
+    unawaited(_model!.list.start());
   }
 
   /// Logging in elsewhere (or the account check finishing) while the page asks for a login loads the list.
   void _accountChanged() {
-    final model = _model;
-    if (model == null || !model.needsLogin) return;
-    if (_environment?.account is LoggedIn) unawaited(model.reload());
+    final list = _model?.list;
+    if (list == null || list.phase != PagedPhase.needsLogin) return;
+    if (_environment?.account is LoggedIn) unawaited(list.refresh());
   }
 
   @override
@@ -95,12 +96,12 @@ class _WatchHistoryPageState extends State<WatchHistoryPage> {
     final gate = widget.loginGate ?? AppScope.of(context).loginGate;
     final loggedIn = await gate.request(context);
     // The account change has usually reloaded the list already.
-    final model = _model;
-    if (loggedIn && mounted && model != null && model.needsLogin) await model.reload();
+    final list = _model?.list;
+    if (loggedIn && mounted && list != null && list.phase == PagedPhase.needsLogin) await list.refresh();
   }
 
   Future<void> _refresh() async {
-    final message = await _model?.reload();
+    final message = await _model?.list.refresh();
     if (message != null && mounted) showToast(context, message);
   }
 
@@ -163,7 +164,7 @@ class _WatchHistoryPageState extends State<WatchHistoryPage> {
                       child: ColoredBox(color: HistoryTheme.divider),
                     ),
                     Expanded(
-                      child: ListenableBuilder(listenable: model, builder: (context, _) => _body(model)),
+                      child: ListenableBuilder(listenable: model.list, builder: (context, _) => _body(model)),
                     ),
                   ],
                 ),
@@ -183,13 +184,14 @@ class _WatchHistoryPageState extends State<WatchHistoryPage> {
   }
 
   Widget _body(HistoryModel model) {
-    if (model.needsLogin) return _LoggedOut(onLogin: () => unawaited(_login()));
-    if (model.items.isEmpty) {
-      final error = model.error;
-      if (error != null && !model.loading) {
-        return _Failed(message: error, onRetry: () => unawaited(model.retry()));
+    final list = model.list;
+    if (list.phase == PagedPhase.needsLogin) return _LoggedOut(onLogin: () => unawaited(_login()));
+    if (list.items.isEmpty) {
+      final error = list.error;
+      if (error != null && !list.refreshing) {
+        return _Failed(message: error, onRetry: () => unawaited(list.retry()));
       }
-      if (model.isEnd && !model.loading) {
+      if (list.phase == PagedPhase.ended && !list.refreshing) {
         return const Center(key: ValueKey('history-empty'), child: _StateText('还没有看过视频'));
       }
       return const Align(
@@ -229,10 +231,10 @@ class _WatchHistoryPageState extends State<WatchHistoryPage> {
             ),
           SliverToBoxAdapter(
             child: _Footer(
-              loading: model.loading && !model.refreshing,
-              error: model.error,
-              isEnd: model.isEnd,
-              onRetry: () => unawaited(model.retry()),
+              loading: list.loadingMore,
+              error: list.moreError,
+              isEnd: list.phase == PagedPhase.ended,
+              onRetry: () => unawaited(list.retry()),
             ),
           ),
           SliverToBoxAdapter(child: SizedBox(height: MediaQuery.paddingOf(context).bottom)),
@@ -700,7 +702,7 @@ class _Footer extends StatelessWidget {
   Widget build(BuildContext context) {
     const padding = EdgeInsets.symmetric(vertical: HistoryTheme.footerPad);
     final style = _style(HistoryTheme.footerText, HistoryTheme.footerInk);
-    if (error != null && !loading) {
+    if (error != null) {
       return Semantics(
         key: const ValueKey('history-footer-retry'),
         button: true,
@@ -728,7 +730,7 @@ class _Footer extends StatelessWidget {
         ),
       );
     }
-    if (isEnd && !loading) {
+    if (isEnd) {
       return Padding(
         padding: padding,
         child: Text('没有更多了', key: const ValueKey('history-end'), textAlign: TextAlign.center, style: style),

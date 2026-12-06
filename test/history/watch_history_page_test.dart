@@ -442,7 +442,7 @@ void main() {
     api.historyPageSize = 2;
     final model = await show(tester);
     api.failures['history'] = const BiliError.http(502);
-    await model.loadMore();
+    await model.list.loadMore();
     await tester.pumpAndSettle();
     await tester.dragUntilVisible(
       find.byKey(const ValueKey('history-footer-retry')),
@@ -455,8 +455,31 @@ void main() {
     tester.semantics.tap(footer);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('history-footer-retry')), findsNothing);
-    expect(model.items, hasLength(4));
+    expect(model.list.items, hasLength(4));
     semantics.dispose();
+  });
+
+  testWidgets('a failed next page\'s 加载失败，点击重试 hides while a pull is out', (tester) async {
+    api.historyPageSize = 2;
+    final model = await show(tester);
+    api.failures['history'] = const BiliError.http(502);
+    await model.list.loadMore();
+    await tester.pumpAndSettle();
+    final footer = find.byKey(const ValueKey('history-footer-retry'), skipOffstage: false);
+    expect(footer, findsOneWidget);
+
+    api.failures.remove('history');
+    final hold = Completer<void>();
+    api.holds['history'] = hold;
+    await tester.fling(find.byKey(const ValueKey('history-list')), const Offset(0, 300), 1500);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(api.calls.last, 'history after=0');
+    expect(footer, findsNothing, reason: 'its 重试 waits for the pull');
+
+    hold.complete();
+    await tester.pumpAndSettle();
+    expect(footer, findsNothing);
   });
 
   testWidgets('the 登录 pill hugs its words, centred', (tester) async {
