@@ -119,18 +119,18 @@ void main() {
     expect(harness.model!.follows, isEmpty);
   });
 
-  testWidgets('logged out, a login on the login page follows once; so does the bar input open', (tester) async {
+  testWidgets('logged out, a login on the login page follows nothing; nor does the bar input open', (tester) async {
     gate.answer = true;
     final harness = await pumpRoom(tester, await roomServices(loggedIn: false, gate: gate));
     await tester.tap(key('live-follow'));
     await settle(tester);
     expect(gate.requests, 1);
-    expect(harness.model!.follows, [true]);
+    expect(harness.model!.follows, isEmpty);
 
     await tester.tap(key('live-bar-input'));
     await settle(tester);
     expect(gate.requests, 2);
-    expect(find.byType(LiveSendInput), findsOneWidget);
+    expect(find.byType(LiveSendInput), findsNothing);
   });
 
   testWidgets('a -101 from Bilibili logged in on the login page is not sent again', (tester) async {
@@ -227,6 +227,21 @@ void main() {
       expect(key('live-follow'), findsNothing);
     });
 
+    testWidgets('found logged in, the double tap that asked still likes once, on the real model', (tester) async {
+      final api = FakeLiveApi(rooms: {roomEntry.roomId: roomInfo()});
+      services = await roomServices(gate: gate, http: Canned.http(), checkAccount: false, liveApi: api);
+      await pumpRoom(tester, services, realModel: true);
+      expect(services.environment.account, isA<AccountUnknown>());
+      final box = tester.getCenter(key('live-box-gestures'));
+      await tester.tapAt(box);
+      await tester.pump(const Duration(milliseconds: 60));
+      await tester.tapAt(box);
+      await settle(tester, 30);
+      expect(services.environment.account, isA<LoggedIn>());
+      expect(gate.requests, 0);
+      expect(api.calls.where((call) => call.startsWith('like')), ['like ${roomEntry.roomId} clicks=1']);
+    });
+
     testWidgets('a room popped while it is checked shows no login page as it slides out', (tester) async {
       await open(tester, loggedIn: false);
       final check = http.gates[Canned.navPath] = Completer<void>();
@@ -268,6 +283,20 @@ void main() {
       await settle(tester);
       expect(services.environment.account, isA<LoginExpired>());
       expect(gate.requests, 1);
+    });
+
+    testWidgets('found logged out, a login on the login page answers no and the 关注 is not sent', (tester) async {
+      final harness = await open(tester, loggedIn: false);
+      gate.answer = true;
+      await tester.tap(key('live-follow'));
+      await settle(tester);
+      expect(gate.requests, 1);
+      expect(harness.model!.follows, isEmpty);
+
+      final answers = ask(tester);
+      await settle(tester);
+      expect(gate.requests, 2);
+      expect(answers, [false]);
     });
 
     testWidgets('a page over the room while it is checked: no login page and no toast', (tester) async {
@@ -730,6 +759,23 @@ void main() {
         ..padding = const FakeViewPadding(top: 62, bottom: 34);
       await settle(tester, 20);
       expect(gate.requests, 1);
+    });
+
+    testWidgets('logged out, a login on the login page from full screen follows nothing', (tester) async {
+      gate.answer = true;
+      final harness = await pumpRoom(tester, await roomServices(loggedIn: false, gate: gate), landscape: true);
+      harness.controller!.full = true;
+      await tester.tap(key('live-follow'));
+      await tester.pump();
+      await tester.pump();
+      expect(harness.controller!.fullScreenAsks, [false], reason: 'upright first');
+
+      tester.view
+        ..physicalSize = const Size(440, 956)
+        ..padding = const FakeViewPadding(top: 62, bottom: 34);
+      await settle(tester, 20);
+      expect(gate.requests, 1);
+      expect(harness.model!.follows, isEmpty);
     });
 
     testWidgets('back closes an overlay, then leaves full screen, never the page', (tester) async {

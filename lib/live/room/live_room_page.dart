@@ -315,7 +315,10 @@ class _LiveRoomPageState extends State<LiveRoomPage> with RouteAware {
 
   /// Every logged-out action in the room (关注, sending, 点赞) and every answer that wants a login, as the video page's:
   /// the overlays go, full screen turns upright, and the login page goes up once the turn is over, with the phone's
-  /// turning off until it closes. True when the account turned out logged in, or the login page logged it in.
+  /// turning off until it closes. True only when the account, still unknown, was checked again and found logged in
+  /// with no login page shown: nothing has turned, so the control that asked can still run its tap. After the login
+  /// page it is false whatever the page answered, as on the video page: nothing pressed is sent afterwards, and from
+  /// full screen the turn upright has taken the control that asked away.
   Future<bool> _requestLogin() async {
     final services = _services;
     if (_askingLogin || services == null || _covered || _left || !mounted) return false;
@@ -357,7 +360,8 @@ class _LiveRoomPageState extends State<LiveRoomPage> with RouteAware {
       if (!mounted || _covered || _left) return false;
       _controller.holdTurns(true);
       try {
-        return await services.loginGate.request(context);
+        await services.loginGate.request(context);
+        return false;
       } finally {
         if (mounted) _controller.holdTurns(false);
       }
