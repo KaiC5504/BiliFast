@@ -470,7 +470,13 @@ final class DynamicReaction {
 }
 
 final class DynamicReactionPage {
-  const DynamicReactionPage({required this.items, this.offset = '', this.hasMore = false, this.total = 0});
+  const DynamicReactionPage({
+    required this.items,
+    this.offset = '',
+    this.hasMore = false,
+    this.total = 0,
+    this.skipped = 0,
+  });
 
   final List<DynamicReaction> items;
 
@@ -480,6 +486,9 @@ final class DynamicReactionPage {
 
   /// The likes and forwards together.
   final int total;
+
+  /// The answer's rows left out of [items] because they wouldn't decode.
+  final int skipped;
 }
 
 /// The decoders, filled in by the 动态 client: every one takes the envelope's `data`.
@@ -559,14 +568,18 @@ abstract final class DynamicDecode {
     );
   }
 
-  /// A row with another action or without a mid is left out. Logged out, the answer has no rows.
+  /// A row with another action or without a mid is left out, counted in [DynamicReactionPage.skipped]. Logged out,
+  /// the answer has no rows.
   static DynamicReactionPage reactions(Object? json) {
     final data = JsonObject.from(json, 'dynamic reactions');
+    final raw = _list(data.map['items']);
+    final items = lossy(raw, _reaction);
     return DynamicReactionPage(
-      items: lossy(_list(data.map['items']), _reaction),
+      items: items,
       offset: _string(data.map['offset']),
       hasMore: data.flag('has_more'),
       total: data.count('total'),
+      skipped: raw.length - items.length,
     );
   }
 }

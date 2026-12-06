@@ -42,10 +42,17 @@ void main() {
       );
     });
 
-    test('skips a row with another action and a row without a mid', () {
-      final names = [for (final row in decodedFixture().items) row.name];
+    test('skips a row with another action and a row without a mid, and counts them', () {
+      final page = decodedFixture();
+      final names = [for (final row in page.items) row.name];
       expect(names, isNot(contains('测试其他动作')));
       expect(names, isNot(contains('测试没有编号')));
+      expect(page.skipped, 2);
+    });
+
+    test('a page whose rows all decode skips none', () {
+      final page = DynamicDecode.reactions((jsonDecode(lastPage) as Map<String, Object?>)['data']);
+      expect(page.skipped, 0);
     });
 
     test('one person who liked and forwarded keeps two rows with different keys', () {
