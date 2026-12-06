@@ -69,6 +69,12 @@ class FakeDynamicApi implements DynamicApi {
   /// between two asks and pushes the list down.
   int repeatedReactions = 0;
 
+  /// Rows each page of 赞和转发 says it left out because they wouldn't decode.
+  int skippedReactions = 0;
+
+  /// Logged out, a post's 赞和转发 answer as Bilibili's do: an empty last page.
+  bool loggedIn = true;
+
   /// What [updateCount] answers.
   int newPosts;
 
@@ -181,6 +187,7 @@ class FakeDynamicApi implements DynamicApi {
     'reactions',
     'reactions $id offset=${offset ?? ''}',
     () {
+      if (!loggedIn) return const DynamicReactionPage(items: []);
       final all = postReactions[id] ?? const <DynamicReaction>[];
       final page = offset == null || offset.isEmpty ? 1 : (jsonDecode(offset) as Map<String, Object?>)['page']! as int;
       final end = (page * pageSize).clamp(0, all.length);
@@ -191,6 +198,7 @@ class FakeDynamicApi implements DynamicApi {
         offset: hasMore ? '{"page":${page + 1}}' : '',
         hasMore: hasMore,
         total: all.length,
+        skipped: skippedReactions,
       );
     },
   );

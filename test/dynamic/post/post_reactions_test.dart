@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:bili_core/api.dart';
 import 'package:bili_core/devlog.dart';
 import 'package:bilifast/account/keychain_store.dart';
+import 'package:bilifast/account/login_gate.dart';
 import 'package:bilifast/app/app_environment.dart';
 import 'package:bilifast/app/app_scope.dart';
 import 'package:bilifast/app/swipe_back_route.dart';
@@ -13,6 +14,7 @@ import 'package:bilifast/home/recent_store.dart';
 import 'package:bilifast/playback/playback_controller.dart';
 import 'package:bilifast/shared/loading_tv.dart';
 import 'package:bilifast/shared/theme.dart';
+import 'package:bilifast/video/actions/actions_model.dart' show ActionsModel;
 import 'package:bilifast/video/fake_page_api.dart';
 import 'package:flutter/cupertino.dart' show CupertinoActivityIndicator;
 import 'package:flutter/material.dart';
@@ -36,14 +38,42 @@ List<DynamicReaction> _crowd(int count, {int from = 1001}) => [
     ),
 ];
 
+/// Counts the requests and answers with [onRequest], which may log in first.
+final class _ScriptedGate implements LoginGate {
+  _ScriptedGate(this.onRequest);
+
+  final Future<bool> Function() onRequest;
+  int requests = 0;
+
+  @override
+  Future<bool> request(BuildContext context) {
+    requests++;
+    return onRequest();
+  }
+}
+
 class _Harness {
-  _Harness(this.services, this.dynamicApi, this.pageApi, this.gate, this.navigator);
+  _Harness(this.services, this.dynamicApi, this.pageApi, this.gate, this.navigator, this.http);
 
   final AppServices services;
   final FakeDynamicApi dynamicApi;
   final FakePageApi pageApi;
-  final FakeLoginGate gate;
+  final LoginGate gate;
   final GlobalKey<NavigatorState> navigator;
+  final CannedHttp http;
+
+  int get gateRequests => switch (gate) {
+    final FakeLoginGate fake => fake.requests,
+    final _ScriptedGate scripted => scripted.requests,
+    _ => 0,
+  };
+
+  /// A login made on another page: Bilibili now answers as logged in, and [AppEnvironment.didLogin] runs.
+  Future<bool> logIn() {
+    http.routes[Canned.navPath] = (200, Canned.navLoggedIn);
+    dynamicApi.loggedIn = true;
+    return services.environment.didLogin(Canned.cookies);
+  }
 
   List<String> get reactionCalls => [
     for (final call in dynamicApi.calls)
@@ -60,6 +90,11 @@ void main() {
   Finder reaction(int mid, DynamicReactionKind kind) => key('post-reaction-$mid-${kind.name}');
   Finder comment(int rpid) => find.byKey(ValueKey(rpid));
   Finder inReactions(Finder finder) => find.descendant(of: key('post-reactions'), matching: finder);
+  Finder followOf(int mid, DynamicReactionKind kind) =>
+      find.descendant(of: reaction(mid, kind), matching: key('post-reaction-follow'));
+  Finder followLabel(int mid, DynamicReactionKind kind, String text) =>
+      find.descendant(of: followOf(mid, kind), matching: find.text(text));
+  Iterable<String> follows(_Harness harness) => harness.pageApi.calls.where((call) => call.startsWith('follow'));
 
   Future<void> frames(WidgetTester tester, [int count = 12]) async {
     for (var i = 0; i < count; i++) {
@@ -76,6 +111,7 @@ void main() {
     bool holdComments = false,
     bool holdReactions = false,
     Object? reactionsFailure,
+    LoginGate? gate,
   }) async {
     tester.view
       ..physicalSize = const Size(440, 956)
@@ -85,9 +121,10 @@ void main() {
     addTearDown(tester.view.reset);
     addTearDown(DynamicOpen.reset);
     final logger = Logger(session: 'test');
+    final http = Canned.http(loggedIn: loggedIn);
     final environment = await AppEnvironment.load(
       keychain: FakeKeychain(const StoredCookies(Canned.cookies)),
-      http: Canned.http(loggedIn: loggedIn),
+      http: http,
       logger: logger,
     );
     if (loggedIn) {
@@ -101,7 +138,7 @@ void main() {
       posts: FakeDynamicApi.demoPosts,
       postReactions: {_id: reactions ?? _crowd(70)},
       pageSize: pageSize,
-    );
+    )..loggedIn = loggedIn;
     if (holdReactions) dynamicApi.holds['reactions'] = Completer<void>();
     if (reactionsFailure != null) dynamicApi.failures['reactions'] = reactionsFailure;
     final pageApi = FakePageApi()
@@ -118,14 +155,14 @@ void main() {
           ),
       ];
     if (holdComments) pageApi.holds['comments'] = Completer<void>();
-    final gate = FakeLoginGate();
+    final loginGate = gate ?? FakeLoginGate();
     final services = AppServices(
       environment: environment,
       playback: playback,
       recents: await RecentStore.load(null, logger: logger),
       pageApi: pageApi,
       dynamicApi: dynamicApi,
-      loginGate: gate,
+      loginGate: loginGate,
     );
     final navigator = GlobalKey<NavigatorState>();
     await tester.pumpWidget(
@@ -137,7 +174,7 @@ void main() {
     );
     unawaited(navigator.currentState!.push(SwipeBackPageRoute<void>(builder: (_) => const DynamicPostPage(id: _id))));
     await frames(tester);
-    return _Harness(services, dynamicApi, pageApi, gate, navigator);
+    return _Harness(services, dynamicApi, pageApi, loginGate, navigator, http);
   }
 
   Future<void> close(WidgetTester tester, _Harness harness) async {
@@ -150,8 +187,15 @@ void main() {
     await frames(tester);
   }
 
-  bool chosen(WidgetTester tester, String tab) =>
-      find.descendant(of: key(tab), matching: key('post-tab-underline')).evaluate().isNotEmpty;
+  Finder words(String tab) => find.descendant(of: key(tab), matching: find.byType(Text));
+
+  /// The tab's words are pink and the underline sits under them.
+  bool chosen(WidgetTester tester, String tab) {
+    final pink = tester.widget<Text>(words(tab)).style?.color == DynamicPostTheme.tabChosen;
+    final under = tester.getRect(key('post-tab-underline'));
+    final over = tester.getRect(words(tab));
+    return pink && (under.left - over.left).abs() < 0.01 && (under.width - over.width).abs() < 0.01;
+  }
 
   /// A drag up at [speed] px/s, each move stamped 20 ms after the last, as a finger's are.
   Future<void> swipeUp(WidgetTester tester, Offset from, {int steps = 20, double speed = 1500}) async {
@@ -340,14 +384,14 @@ void main() {
   testWidgets('-101 asks for the login, and offers 登录 rather than 重试', (tester) async {
     final harness = await show(tester, reactionsFailure: const BiliAPIError(code: -101, message: '账号未登录'));
     await toReactions(tester);
-    expect(harness.gate.requests, 1);
+    expect(harness.gateRequests, 1);
     expect(key('post-reactions-login'), findsOneWidget);
     expect(key('post-reactions-failed'), findsNothing);
     expect(find.textContaining('重试', findRichText: true), findsNothing);
 
     await tester.tap(key('post-reactions-login'));
     await frames(tester);
-    expect(harness.gate.requests, 2);
+    expect(harness.gateRequests, 2);
     expect(harness.reactionCalls, hasLength(1), reason: 'a login that was turned down asks nothing');
     await close(tester, harness);
   });
@@ -395,15 +439,201 @@ void main() {
     await close(tester, harness);
   });
 
-  testWidgets('logged out, + 关注 goes to the login gate and follows nobody', (tester) async {
+  testWidgets('a login that lapses under the rows: + 关注 goes to the login gate and follows nobody', (tester) async {
     final harness = await show(tester, loggedIn: false);
     await toReactions(tester);
-    await tester.tap(
-      find.descendant(of: reaction(1001, DynamicReactionKind.like), matching: key('post-reaction-follow')),
-    );
+    unawaited(harness.logIn());
     await frames(tester);
-    expect(harness.gate.requests, 1);
-    expect(harness.pageApi.calls.where((call) => call.startsWith('follow')), isEmpty);
+    expect(reaction(1001, DynamicReactionKind.like), findsOneWidget);
+    harness.http.routes[Canned.navPath] = (200, Canned.navLoggedOut);
+    unawaited(harness.services.environment.refreshAccount());
+    await frames(tester);
+    expect(harness.services.environment.account, isA<LoginExpired>());
+    await tester.tap(followOf(1001, DynamicReactionKind.like));
+    await frames(tester);
+    expect(harness.gateRequests, 1);
+    expect(follows(harness), isEmpty);
+    await close(tester, harness);
+  });
+
+  group('logged out', () {
+    testWidgets('赞和转发 shows 登录后查看, asking nothing and opening no login by itself', (tester) async {
+      final harness = await show(tester, loggedIn: false);
+      await toReactions(tester);
+      expect(key('post-reactions-login'), findsOneWidget);
+      expect(find.text('还没有人赞和转发'), findsNothing);
+      expect(harness.reactionCalls, isEmpty);
+      expect(harness.gateRequests, 0);
+      await close(tester, harness);
+    });
+
+    testWidgets('a login on another page asks for page 1 once, and the rows show', (tester) async {
+      final harness = await show(tester, loggedIn: false);
+      await toReactions(tester);
+      final login = harness.logIn();
+      await frames(tester);
+      expect(await login, isTrue);
+      expect(harness.reactionCalls, ['reactions $_id offset=']);
+      expect(reaction(1001, DynamicReactionKind.like), findsOneWidget);
+      expect(harness.gateRequests, 0);
+      await close(tester, harness);
+    });
+
+    testWidgets('a login through 登录 asks for page 1 once, and the rows show', (tester) async {
+      late _Harness harness;
+      final gate = _ScriptedGate(() => harness.logIn());
+      harness = await show(tester, loggedIn: false, gate: gate);
+      await toReactions(tester);
+      await tester.tap(key('post-reactions-login'));
+      await frames(tester);
+      expect(gate.requests, 1);
+      expect(harness.reactionCalls, ['reactions $_id offset=']);
+      expect(reaction(1001, DynamicReactionKind.like), findsOneWidget);
+      await close(tester, harness);
+    });
+  });
+
+  testWidgets('after a -101, a login the gate grants asks again and the rows show', (tester) async {
+    late _Harness harness;
+    final gate = _ScriptedGate(() async {
+      harness.dynamicApi.failures.remove('reactions');
+      return true;
+    });
+    harness = await show(
+      tester,
+      reactionsFailure: const BiliAPIError(code: -101, message: '账号未登录'),
+      gate: gate,
+    );
+    await toReactions(tester);
+    expect(gate.requests, 1);
+    expect(harness.reactionCalls, ['reactions $_id offset=', 'reactions $_id offset=']);
+    expect(reaction(1001, DynamicReactionKind.like), findsOneWidget);
+    expect(key('post-reactions-login'), findsNothing);
+    await close(tester, harness);
+  });
+
+  testWidgets('a refused + 关注 turns back to 关注, toasts and logs only a reason', (tester) async {
+    final harness = await show(tester);
+    harness.pageApi.failures['follow'] = const BiliHTTPError(500);
+    await toReactions(tester);
+    await tester.tap(followOf(1001, DynamicReactionKind.like));
+    await tester.pump();
+    expect(followLabel(1001, DynamicReactionKind.like, '关注'), findsOneWidget);
+    expect(find.text(ActionsModel.failureMessage(const BiliHTTPError(500))), findsOneWidget);
+    expect(harness.services.follows.following(1001), isNull);
+    final failed = logs.events.where((event) => event.msg == 'reaction follow failed').toList();
+    expect(failed, hasLength(1));
+    expect(failed.single.toJson()['f'], {'error': 'http 500'});
+    await frames(tester, 60);
+    await close(tester, harness);
+  });
+
+  testWidgets('a + 关注 answered -101 goes to the login gate and turns back', (tester) async {
+    final harness = await show(tester);
+    harness.pageApi.failures['follow'] = const BiliAPIError(code: -101, message: '账号未登录');
+    await toReactions(tester);
+    await tester.tap(followOf(1001, DynamicReactionKind.like));
+    await frames(tester);
+    expect(harness.gateRequests, 1);
+    expect(followLabel(1001, DynamicReactionKind.like, '关注'), findsOneWidget);
+    expect(harness.services.follows.following(1001), isNull);
+    await close(tester, harness);
+  });
+
+  testWidgets('a + 关注 still out when the list slides away shows, and takes no second press, back on it', (
+    tester,
+  ) async {
+    final harness = await show(tester);
+    final hold = harness.pageApi.holds['follow'] = Completer<void>();
+    await toReactions(tester);
+    await tester.tap(followOf(1001, DynamicReactionKind.like));
+    await frames(tester);
+    expect(followLabel(1001, DynamicReactionKind.like, '已关注'), findsOneWidget);
+
+    await tester.tap(key('post-tab-comments'));
+    await frames(tester);
+    expect(key('post-reactions'), findsNothing);
+    await toReactions(tester);
+    expect(followLabel(1001, DynamicReactionKind.like, '已关注'), findsOneWidget);
+    await tester.tap(followOf(1001, DynamicReactionKind.like));
+    await frames(tester);
+    expect(follows(harness), ['follow on=true']);
+
+    hold.complete();
+    await frames(tester);
+    expect(harness.services.follows.following(1001), isTrue);
+    expect(followLabel(1001, DynamicReactionKind.like, '已关注'), findsOneWidget);
+    await close(tester, harness);
+  });
+
+  testWidgets('rows a page left out are logged by count', (tester) async {
+    final harness = await show(tester);
+    harness.dynamicApi.skippedReactions = 3;
+    await toReactions(tester);
+    final skipped = logs.events.where((event) => event.msg == 'post reactions skipped').toList();
+    expect(skipped, hasLength(1));
+    expect(skipped.single.level, LogLevel.warn);
+    expect(skipped.single.cat, LogCategory.api);
+    expect(skipped.single.toJson()['f'], {'skipped': 3});
+    await close(tester, harness);
+  });
+
+  testWidgets('💬 pressed on 赞和转发 slides to 评论 with the tabs under the bar', (tester) async {
+    final harness = await show(tester);
+    await toReactions(tester);
+    await tester.tap(key('post-comments'));
+    await frames(tester, 20);
+    expect(chosen(tester, 'post-tab-comments'), isTrue);
+    expect(key('post-reactions'), findsNothing);
+    expect(comment(301), findsOneWidget);
+    expect(tester.getTopLeft(key('post-tab-comments')).dy, 62 + DynamicPostTheme.barRow);
+    await close(tester, harness);
+  });
+
+  testWidgets('the underline follows a sideways drag, sliding and stretching between the words', (tester) async {
+    final harness = await show(tester);
+    final comments = tester.getRect(words('post-tab-comments'));
+    final reactions = tester.getRect(words('post-tab-reactions'));
+    final gesture = await tester.startGesture(tester.getCenter(key('post-pages')));
+    for (var i = 0; i < 12; i++) {
+      await gesture.moveBy(const Offset(-20, 0));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    final turn = 1 - tester.getTopLeft(key('post-reactions')).dx / 440;
+    expect(turn, inExclusiveRange(0.2, 0.8));
+    final under = tester.getRect(key('post-tab-underline'));
+    expect(under.left, closeTo(comments.left + (reactions.left - comments.left) * turn, 0.01));
+    expect(under.width, closeTo(comments.width + (reactions.width - comments.width) * turn, 0.01));
+    expect(under.bottom, closeTo(comments.bottom, 40));
+    await gesture.up();
+    await frames(tester, 30);
+    expect(chosen(tester, 'post-tab-reactions'), isTrue);
+    await close(tester, harness);
+  });
+
+  testWidgets('a tab tap slides the underline with the pages', (tester) async {
+    final harness = await show(tester);
+    final comments = tester.getRect(words('post-tab-comments'));
+    await tester.tap(key('post-tab-reactions'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+    final under = tester.getRect(key('post-tab-underline'));
+    expect(under.left, greaterThan(comments.left));
+    expect(under.left, lessThan(tester.getRect(words('post-tab-reactions')).left));
+    await frames(tester);
+    expect(chosen(tester, 'post-tab-reactions'), isTrue);
+    await close(tester, harness);
+  });
+
+  testWidgets("+ 关注's cross is 25 px, 17⅓ pt into its box", (tester) async {
+    final harness = await show(tester);
+    await toReactions(tester);
+    final box = tester.getRect(followOf(1001, DynamicReactionKind.like));
+    final plus = tester.getRect(
+      find.descendant(of: followOf(1001, DynamicReactionKind.like), matching: key('post-reaction-plus')),
+    );
+    expect(plus.width, closeTo(25 / 3, 0.01));
+    expect(plus.left - box.left, closeTo(52 / 3, 0.01));
     await close(tester, harness);
   });
 

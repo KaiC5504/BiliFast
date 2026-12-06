@@ -22,17 +22,58 @@ import '../dynamic_api.dart';
 import 'post_author.dart';
 
 /// A post's 赞和转发 as a paged list: rows known by [DynamicReaction.key], the next page from the answer's offset.
-PagedList<DynamicReaction> postReactionsList(DynamicApi api, String id, {PagedCalls? calls}) =>
-    PagedList<DynamicReaction>(
-      name: 'post reactions',
-      calls: calls,
-      idOf: (reaction) => reaction.key,
-      fetch: (after) async {
-        final page = await api.reactions(id, offset: after as String?);
-        final more = page.hasMore && page.offset.isNotEmpty;
-        return PageChunk(page.items, next: more ? page.offset : null);
-      },
-    );
+/// Bilibili answers a logged-out ask with an empty last page, so while [isLoggedIn] says no the list shows its 登录
+/// without asking.
+PagedList<DynamicReaction> postReactionsList(
+  DynamicApi api,
+  String id, {
+  PagedCalls? calls,
+  bool Function()? isLoggedIn,
+  Logger? logger,
+}) {
+  final log = logger ?? Logger.shared;
+  return PagedList<DynamicReaction>(
+    name: 'post reactions',
+    calls: calls,
+    isLoggedIn: isLoggedIn,
+    logger: log,
+    idOf: (reaction) => reaction.key,
+    fetch: (after) async {
+      final page = await api.reactions(id, offset: after as String?);
+      if (page.skipped > 0) log.warn(LogCategory.api, 'post reactions skipped', {'skipped': page.skipped});
+      final more = page.hasMore && page.offset.isNotEmpty;
+      return PageChunk(page.items, next: more ? page.offset : null);
+    },
+  );
+}
+
+/// The 关注 calls out from the 赞和转发, each with what its box shows until it answers. The page keeps it, so a call
+/// still out when the list slides away shows, and holds its presses, when the list comes back.
+class PostReactionFollows extends ChangeNotifier {
+  final _out = <int, bool>{};
+  bool _disposed = false;
+
+  /// What [mid]'s box shows while a call is out, null with none.
+  bool? out(int mid) => _out[mid];
+
+  /// False, changing nothing, when a call for [mid] is already out.
+  bool send(int mid, {required bool on}) {
+    if (_out.containsKey(mid)) return false;
+    _out[mid] = on;
+    notifyListeners();
+    return true;
+  }
+
+  void answered(int mid) {
+    if (_out.remove(mid) != null && !_disposed) notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+}
 
 /// [list] asks for its next page as the end of the view [NearEnd.listen] wraps nears.
 NearEnd postReactionsPaging(PagedList<DynamicReaction> list) =>
@@ -42,12 +83,19 @@ NearEnd postReactionsPaging(PagedList<DynamicReaction> list) =>
 /// + 关注, and under them the small spinner or 重试. Asks for its first page once it first shows. Its scroll
 /// view takes the page's primary controller.
 class PostReactionsView extends StatefulWidget {
-  const PostReactionsView({super.key, required this.list, required this.paging, required this.onLogin});
+  const PostReactionsView({
+    super.key,
+    required this.list,
+    required this.paging,
+    required this.follows,
+    required this.onLogin,
+  });
 
   final PagedList<DynamicReaction> list;
   final NearEnd paging;
+  final PostReactionFollows follows;
 
-  /// The login, for a list Bilibili answered -101.
+  /// The page's login, for 登录, a logged-out + 关注 and a call Bilibili answered -101.
   final VoidCallback onLogin;
 
   @override
@@ -57,13 +105,11 @@ class PostReactionsView extends StatefulWidget {
 class _PostReactionsViewState extends State<PostReactionsView> {
   FollowBook? _follows;
 
-  /// People whose 关注 call is out, with what their box shows until it answers: a press meanwhile is ignored.
-  final _followsOut = <int, bool>{};
-
   @override
   void initState() {
     super.initState();
     widget.list.addListener(_changed);
+    widget.follows.addListener(_followsChanged);
     // Starting notifies, which mustn't happen while the page builds this.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) unawaited(widget.list.start());
@@ -82,14 +128,20 @@ class _PostReactionsViewState extends State<PostReactionsView> {
   @override
   void didUpdateWidget(PostReactionsView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (identical(oldWidget.list, widget.list)) return;
-    oldWidget.list.removeListener(_changed);
-    widget.list.addListener(_changed);
+    if (!identical(oldWidget.list, widget.list)) {
+      oldWidget.list.removeListener(_changed);
+      widget.list.addListener(_changed);
+    }
+    if (!identical(oldWidget.follows, widget.follows)) {
+      oldWidget.follows.removeListener(_followsChanged);
+      widget.follows.addListener(_followsChanged);
+    }
   }
 
   @override
   void dispose() {
     widget.list.removeListener(_changed);
+    widget.follows.removeListener(_followsChanged);
     _follows?.removeListener(_followsChanged);
     super.dispose();
   }
@@ -106,34 +158,34 @@ class _PostReactionsViewState extends State<PostReactionsView> {
 
   /// Its press still out, else a change Bilibili took on any page this run, else what the list said.
   bool _following(DynamicReaction reaction) =>
-      _followsOut[reaction.mid] ?? _follows?.following(reaction.mid) ?? reaction.attend == 2;
+      widget.follows.out(reaction.mid) ?? _follows?.following(reaction.mid) ?? reaction.attend == 2;
 
-  /// Logged out it asks for a login and changes nothing; otherwise the box turns at once and turns back with a toast
-  /// if Bilibili refuses. Once Bilibili takes it, every page showing the person is told.
+  /// Logged out it asks for a login and changes nothing; otherwise the box turns at once and turns back if Bilibili
+  /// refuses, with a toast, or with the login for a -101. Once Bilibili takes it, every page showing the person is
+  /// told.
   Future<void> _follow(DynamicReaction reaction) async {
     final services = AppScope.of(context);
+    final login = widget.onLogin;
     if (services.environment.account case LoggedOut() || LoginExpired()) {
-      await services.loginGate.request(context);
+      login();
       return;
     }
+    final follows = widget.follows;
     final mid = reaction.mid;
-    if (_followsOut.containsKey(mid)) return;
     final on = !_following(reaction);
-    setState(() => _followsOut[mid] = on);
+    if (!follows.send(mid, on: on)) return;
     try {
       await services.pageApi.follow(mid: mid, on: on);
       services.follows.changed(mid, following: on);
     } catch (error) {
-      if (mounted) setState(() => _followsOut[mid] = !on);
       if (error is BiliError && error.needsLogin) {
-        if (mounted) await services.loginGate.request(context);
+        login();
         return;
       }
       Logger.shared.warn(LogCategory.ui, 'reaction follow failed', {'error': _reason(error)});
       if (mounted) showToast(context, ActionsModel.failureMessage(error));
     } finally {
-      _followsOut.remove(mid);
-      if (mounted) setState(() {});
+      follows.answered(mid);
     }
   }
 
@@ -474,6 +526,7 @@ class _PostReactionFollowState extends State<PostReactionFollow> {
                       spacing: DynamicReactionsTheme.followPlusGap,
                       children: [
                         CustomPaint(
+                          key: const ValueKey('post-reaction-plus'),
                           size: const Size.square(DynamicReactionsTheme.followPlus),
                           painter: _PlusPainter(ink),
                         ),
