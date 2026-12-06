@@ -235,15 +235,15 @@ void main() {
     final api = FakeFavouritesApi(
       folders: [folder],
       contents: {
-        7: [for (var i = 0; i < 85; i++) favVideo(300 + i, invalid: i < 60)],
+        7: [for (var i = 0; i < 85; i++) favVideo(300 + i, invalid: i < 40)],
       },
     );
     await show(tester, api: api, folder: folder);
-    expect(api.calls, hasLength(2), reason: 'the page lists two pages of these short rows');
+    expect(api.calls, hasLength(1), reason: 'the first page leaves the end more than a screen below');
     await openMore(tester);
     await tester.tap(find.byKey(const ValueKey('fav-more-play')));
     await settle(tester, 30);
-    expect(api.calls, hasLength(3));
+    expect(api.calls, hasLength(2));
     expect(find.text('前面的视频已失效，再点一次继续找'), findsOneWidget);
     expect(find.text('没有可播放的视频'), findsNothing);
     expect(opened, isEmpty);
@@ -252,7 +252,7 @@ void main() {
     await openMore(tester);
     await tester.tap(find.byKey(const ValueKey('fav-more-play')));
     await settle(tester, 30);
-    expect(opened.single.bvid, bvidOf(7360));
+    expect(opened.single.bvid, bvidOf(7340));
   });
 
   testWidgets('a first page that failed says why instead', (tester) async {

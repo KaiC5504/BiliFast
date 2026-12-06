@@ -159,7 +159,12 @@ void main() {
   testWidgets('scrolling near the end asks for the next page', (tester) async {
     await show(tester, items: laterItems(23));
     expect(api.calls, ['list all newest page=1']);
-    await tester.drag(find.byKey(const ValueKey('later-list')), const Offset(0, -1500));
+    final gesture = await tester.startGesture(tester.getCenter(find.byKey(const ValueKey('later-list'))));
+    for (var step = 0; step < 15; step++) {
+      await gesture.moveBy(const Offset(0, -100));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await gesture.up();
     await settle(tester, 20);
     expect(api.calls.last, 'list all newest page=2');
     expect(find.text('测试视频 23'), findsOneWidget);
