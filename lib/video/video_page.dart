@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:math' show max, min, pi;
+import 'dart:math' show max, pi;
 
 import 'package:bili_core/api.dart'
     as bili
@@ -16,7 +16,6 @@ import '../app/form_factor.dart';
 import '../app/route_observer.dart';
 import '../comments/comment_callbacks.dart';
 import '../comments/comment_overlays.dart';
-import '../danmaku/danmaku_layer.dart' show videoPicture;
 import '../danmaku/danmaku_overlays.dart';
 import '../danmaku/danmaku_session.dart';
 import '../comments/comments_model.dart';
@@ -549,17 +548,14 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
     if (to == null || !_slide.isAnimating) return null;
     final box = Rect.fromLTWH(0, top, screen.width, _collapse.height);
     final session = _session;
-    final upright = session != null && VerticalChrome.uprightShape(session);
-    final band = Offset.zero & Size(screen.width, screen.height * verticalBand(upright: upright));
     final shape = session?.videoShape;
-    final picture =
-        videoPicture(
-          band.size,
-          fit: session?.fit ?? FitMode.fit,
-          video: shape == null ? null : Size(shape.width.toDouble(), shape.height.toDouble()),
-        ) ??
-        (upright ? band : videoPicture(band.size, fit: FitMode.ratio16x9)!);
-    final place = Rect.fromLTRB(0, max(picture.top, band.top), screen.width, min(picture.bottom, band.bottom));
+    final picture = verticalPicture(
+      screen,
+      upright: session != null && VerticalChrome.uprightShape(session),
+      fit: session?.fit ?? FitMode.fit,
+      video: shape == null ? null : Size(shape.width.toDouble(), shape.height.toDouble()),
+    );
+    final place = Rect.fromLTRB(0, picture.top, screen.width, picture.bottom);
     return to == Presentation.vertical
         ? Rect.lerp(box, place, VerticalEnterTheme.enterCurve.transform(_slide.value))
         : Rect.lerp(place, box, VerticalEnterTheme.exitCurve.transform(_slide.value));

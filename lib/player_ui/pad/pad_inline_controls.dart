@@ -166,7 +166,7 @@ class _PadInlineControlsState extends State<PadInlineControls> {
                 ),
               ),
             ),
-            PlayerNotesView.overVideo(session: _session, floor: PlayerNotesTheme.padInlineRows),
+            OverVideoNotes(session: _session, floor: CentredNoteTheme.padInlineRows),
           ],
         );
       },

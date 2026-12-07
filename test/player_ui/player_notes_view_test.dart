@@ -24,7 +24,7 @@ void main() {
   ) async {
     final rig = Rig();
     await rig.mount(tester);
-    expect(find.byType(PlayerNotesView), findsOne);
+    expect(find.byType(CornerNotes), findsOne);
 
     rig.session.notes
       ..add('Hi-Res无损音质开启中，请稍候')

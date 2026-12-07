@@ -136,7 +136,7 @@ class _PortraitControlsState extends State<PortraitControls> {
                 ),
               ),
             ),
-            PlayerNotesView.overVideo(session: _session, floor: PlayerNotesTheme.smallRows),
+            OverVideoNotes(session: _session, floor: CentredNoteTheme.smallRows),
           ],
         );
       },

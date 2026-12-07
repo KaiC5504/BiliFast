@@ -54,7 +54,7 @@ class PadFullScreenChrome extends StatelessWidget {
           children: [
             _ChapterStrip(ui: ui, shown: !ui.chrome.visible && ui.panels.value == null && ui.overlay?.value == null),
             _controls(context, media.padding, shown),
-            PlayerNotesView(
+            CornerNotes(
               notes: ui.session.notes,
               place:
                   PlayerNotesTheme.padFullScreen +
