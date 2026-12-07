@@ -203,7 +203,6 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
       muted: () => controller.player.muted,
       setMuted: controller.player.setMuted,
       notes: notes,
-      marks: barMarks,
       prefs: _prefs,
       api: sponsorApi,
       monotonic: _monotonic,
@@ -261,7 +260,7 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
   late final StreamSubscription<String> _fastFellBack;
   final _toasts = StreamController<String>.broadcast();
 
-  /// 空降助手: told each part as the page follows it, and the prefs again as the page shows.
+  /// 空降助手: told each part as the page follows it.
   late final SponsorSkipper _sponsor;
 
   @override
@@ -616,9 +615,9 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
       _quietly(() => player.setRate(speedUpRate), 'speed up');
     }
     _phaseSeen = phase;
+    final item = video == null || page == null ? null : logic.PlayItem(bvid: video.bvid, cid: page.cid);
+    _sponsor.follow(item);
     if (offline) {
-      final item = video == null || page == null ? null : logic.PlayItem(bvid: video.bvid, cid: page.cid);
-      _sponsor.follow(item);
       if (item != null && item != _current) {
         _current = item;
         _ended = false;
@@ -641,8 +640,6 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
         if (!_disposed && _active && _controller.requestedBvid == requested) _askRelated(requested);
       });
     }
-    final item = video == null || page == null ? null : logic.PlayItem(bvid: video.bvid, cid: page.cid);
-    _sponsor.follow(item);
     if (item != null && item != _current) {
       _current = item;
       _ended = false;
@@ -1138,7 +1135,7 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
   final notes = PlayerNotes();
 
   @override
-  final ValueNotifier<List<BarMark>> barMarks = ValueNotifier(const []);
+  ValueListenable<List<BarMark>> get barMarks => _sponsor.marks;
 
   @override
   bool get chapterBar => _prefs.chapterBar;
@@ -1479,7 +1476,6 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
     _resumeSleepTimer();
     if (_background) _startBackgroundCheck();
     _follow();
-    _sponsor.refresh();
   }
 
   @override
@@ -1821,7 +1817,6 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
     _danmakuMask.dispose();
     sleepRemaining.dispose();
     notes.dispose();
-    barMarks.dispose();
     super.dispose();
   }
 }

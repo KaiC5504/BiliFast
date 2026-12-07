@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:bili_core/api.dart' show SponsorCategory, VideoCodec;
 import 'package:bili_core/devlog.dart';
 import 'package:bili_core/engine.dart' show NodeMode;
+import 'package:flutter/foundation.dart';
 
 import '../player/bili_player.dart';
 import '../sponsor/sponsor_look.dart';
@@ -77,6 +78,7 @@ class PlayerPrefs {
   final String? _path;
   final Logger _logger;
   Future<void> _writing = Future.value();
+  final _sponsorChanges = _Changes();
 
   bool _autoplay = true;
   LoopMode _loop = LoopMode.off;
@@ -220,23 +222,32 @@ class PlayerPrefs {
   bool get preferHdr => _preferHdr;
   set preferHdr(bool value) => _set(() => _preferHdr = value);
 
+  /// Fires on every change to 空降助手's settings below, so a player under way follows them at once, its page shown
+  /// or not.
+  Listenable get sponsorChanges => _sponsorChanges;
+
   /// 空降助手: the community's segments are looked up and acted on; off, no lookup leaves the phone.
   bool get sponsorOn => _sponsorOn;
-  set sponsorOn(bool value) => _set(() => _sponsorOn = value);
+  set sponsorOn(bool value) => _setSponsor(() => _sponsorOn = value);
 
   /// 空降助手's 进度条标记片段: the segments' marks on the seek bar.
   bool get sponsorBar => _sponsorBar;
-  set sponsorBar(bool value) => _set(() => _sponsorBar = value);
+  set sponsorBar(bool value) => _setSponsor(() => _sponsorBar = value);
 
   /// 空降助手's 上报跳过次数: each skip the player makes is counted on the node, anonymously.
   bool get sponsorReport => _sponsorReport;
-  set sponsorReport(bool value) => _set(() => _sponsorReport = value);
+  set sponsorReport(bool value) => _setSponsor(() => _sponsorReport = value);
 
   /// What [category]'s segments do; its [SponsorLook.defaultMode] until chosen.
   SkipMode sponsorMode(SponsorCategory category) => _sponsorModes[category] ?? category.defaultMode;
 
   void setSponsorMode(SponsorCategory category, SkipMode mode) =>
-      _set(() => _sponsorModes = {..._sponsorModes, category: mode});
+      _setSponsor(() => _sponsorModes = {..._sponsorModes, category: mode});
+
+  void _setSponsor(void Function() change) {
+    _set(change);
+    _sponsorChanges.changed();
+  }
 
   void _read(Map<String, Object?> values) {
     void ignored(String key) => _logger.warn(LogCategory.app, 'player prefs value ignored', {'key': key});
@@ -368,4 +379,8 @@ class PlayerPrefs {
 
   /// Waits for the writes made so far; for tests.
   Future<void> settle() => _writing;
+}
+
+final class _Changes extends ChangeNotifier {
+  void changed() => notifyListeners();
 }

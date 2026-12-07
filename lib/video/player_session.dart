@@ -280,7 +280,8 @@ abstract interface class PlayerSession implements Listenable {
   /// Completes with a failure's toast text, or null.
   Future<String?> setHiRes(bool on);
 
-  /// The notes at the player's bottom left (274).
+  /// The player's notes: at full screen's bottom left (274), centred over the video in the small player, 竖屏 and the
+  /// iPad's page player (307).
   PlayerNotes get notes;
 
   /// 空降助手's segments of the part playing as the seek bar draws them; empty while it is off, its marks are off, or

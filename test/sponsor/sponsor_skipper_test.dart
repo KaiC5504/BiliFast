@@ -34,9 +34,11 @@ SkipSegment point(String uuid, double at, {int cid = 1}) =>
     segment(uuid, SponsorCategory.poiHighlight, at, at, action: SponsorAction.poi, cid: cid);
 
 /// A player on fake time: its playhead runs at [rate] while playing and is reported every 100 ms, as the players do;
-/// a seek moves it at once and the bar holds the target for the 50 ms the seek takes to land.
+/// a seek moves it at once and the bar holds the target for the 50 ms the seek takes to land, or with [seekFails] it
+/// stays where it is and the seek says it didn't land.
 final class Rig {
-  Rig(this.async, {Map<String, List<SkipSegment>>? parts, bool on = true}) : api = FakeSponsorApi(byPart: parts) {
+  Rig(this.async, {Map<String, List<SkipSegment>>? parts, bool on = true, FakeSponsorApi? api})
+    : api = api ?? FakeSponsorApi(byPart: parts) {
     time = MonotonicClock(() => async.elapsed.inMicroseconds / 1000);
     clock = PlaybackClock(clock: time);
     prefs.sponsorOn = on;
@@ -45,10 +47,15 @@ final class Rig {
       clock: clock,
       duration: duration,
       scrubbing: scrubbing,
-      seek: (seconds) {
+      seek: (seconds) async {
         seeks.add(seconds);
         seekedFrom.add(clock.seconds);
-        return _land(seconds);
+        if (seekFails) {
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+          return false;
+        }
+        await _land(seconds);
+        return true;
       },
       muted: () => muted,
       setMuted: (value) async {
@@ -56,9 +63,8 @@ final class Rig {
         muted = value;
       },
       notes: notes,
-      marks: marks,
       prefs: prefs,
-      api: api,
+      api: this.api,
       monotonic: time,
       logger: Logger(session: 'test')..add(logs),
     );
@@ -75,7 +81,6 @@ final class Rig {
   final duration = ValueNotifier<double>(300);
   final scrubbing = ValueNotifier<double?>(null);
   final notes = PlayerNotes();
-  final marks = ValueNotifier<List<BarMark>>(const []);
   final logs = MemorySink();
   final _events = StreamController<PlayerEvent>.broadcast(sync: true);
 
@@ -84,6 +89,7 @@ final class Rig {
   final seekedFrom = <double>[];
   final mutes = <bool>[];
   bool muted = false;
+  bool seekFails = false;
   double rate = 1;
 
   double _from = 0;
@@ -93,6 +99,7 @@ final class Rig {
   double get _now => time.nowMs();
   double get playhead => _playing ? math.min(_from + (_now - _atMs) / 1000 * rate, duration.value) : _from;
 
+  ValueListenable<List<BarMark>> get marks => skipper.marks;
   List<String> get shown => [for (final note in notes.shown) note.text];
   List<String> get logged => [for (final event in logs.events) event.msg];
 
@@ -170,9 +177,15 @@ final class Rig {
 
   void run(double seconds) => async.elapse(Duration(microseconds: (seconds * 1e6).round()));
 
-  /// Presses the pink word [label] of the newest note showing it.
+  /// Presses the pink word [label] of the newest note showing it, as the notes view does.
   void press(String label) {
-    notes.shown.lastWhere((note) => note.action?.label == label).action!.onPressed();
+    notes.press(notes.shown.lastWhere((note) => note.action?.label == label).id);
+    async.flushMicrotasks();
+  }
+
+  /// The lookup of part [cid] a [GatedSponsorApi] holds answers now.
+  void answer(int cid, List<SkipSegment> segments) {
+    (api as GatedSponsorApi).gates['$bv/$cid']!.complete(segments);
     async.flushMicrotasks();
   }
 
@@ -185,7 +198,7 @@ final class Rig {
 
 void main() {
   group('off', () {
-    test('makes no lookup and marks and does nothing; on in 设置, the page shown again looks the part up', () {
+    test('makes no lookup and marks and does nothing; turned on in 设置, the part playing is looked up at once', () {
       fakeAsync((async) {
         final rig = Rig(
           async,
@@ -195,23 +208,55 @@ void main() {
           on: false,
         );
         rig.open(1);
-        rig.run(12);
+        rig.run(3);
         expect(rig.api.lookups, isEmpty);
         expect(rig.marks.value, isEmpty);
         expect(rig.seeks, isEmpty);
         expect(rig.shown, isEmpty);
 
         rig.prefs.sponsorOn = true;
-        rig.run(1);
-        expect(rig.api.lookups, isEmpty, reason: 'nothing changes while the page shows');
-        rig.skipper.refresh();
         async.flushMicrotasks();
         expect(rig.api.lookups, ['$bv/1']);
         expect(rig.marks.value, [const BarMark(5, 10, SponsorTheme.sponsor)]);
+        rig.run(2.2);
+        expect(rig.seeks, [10], reason: 'played on into it from where it was turned on');
 
         rig.prefs.sponsorOn = false;
-        rig.skipper.refresh();
         expect(rig.marks.value, isEmpty);
+        expect(rig.shown, isEmpty);
+        rig.dispose();
+      });
+    });
+
+    test('mid-mute gives the sound back and clears the notes and marks; on again looks up and mutes again', () {
+      fakeAsync((async) {
+        final rig = Rig(
+          async,
+          parts: {
+            '$bv/1': [
+              segment('a', SponsorCategory.jumpscare, 10, 20, action: SponsorAction.mute),
+              segment('b', SponsorCategory.sponsor, 30, 40),
+            ],
+          },
+        );
+        rig.open(1, at: 9);
+        rig.run(1.2);
+        expect(rig.mutes, [true]);
+        expect(rig.shown, ['已静音惊吓片段']);
+
+        rig.prefs.sponsorOn = false;
+        expect(rig.mutes, [true, false]);
+        expect(rig.shown, isEmpty);
+        expect(rig.marks.value, isEmpty);
+        rig.run(1);
+        expect(rig.mutes, [true, false]);
+
+        rig.prefs.sponsorOn = true;
+        async.flushMicrotasks();
+        expect(rig.api.lookups, ['$bv/1', '$bv/1']);
+        expect(rig.mutes, [true, false, true]);
+        expect(rig.shown, ['已静音惊吓片段']);
+        expect(rig.marks.value, hasLength(2));
         rig.dispose();
       });
     });
@@ -240,13 +285,11 @@ void main() {
       expect(rig.marks.value.last.point, isTrue);
 
       rig.prefs.sponsorBar = false;
-      rig.skipper.refresh();
       expect(rig.marks.value, isEmpty);
 
       rig.prefs
         ..sponsorBar = true
         ..setSponsorMode(SponsorCategory.sponsor, SkipMode.off);
-      rig.skipper.refresh();
       expect(rig.marks.value, [
         const BarMark(20, 30, SponsorTheme.selfpromo),
         const BarMark(60, 60, SponsorTheme.poiHighlight),
@@ -659,7 +702,7 @@ void main() {
       expect(rig.logged, contains('sponsor lookup failed'));
       expect(rig.shown, isEmpty);
       expect(rig.marks.value, isEmpty);
-      rig.skipper.refresh();
+      rig.prefs.setSponsorMode(SponsorCategory.sponsor, SkipMode.manual);
       async.flushMicrotasks();
       expect(rig.api.lookups, ['$bv/1']);
       rig.open(2);
@@ -701,6 +744,455 @@ void main() {
       expect(rig.marks.value, isEmpty);
       expect(rig.shown, isEmpty);
       rig.dispose();
+    });
+  });
+
+  group('a late lookup', () {
+    test('after a resume skips an auto segment the playhead played into from before its start', () {
+      fakeAsync((async) {
+        final rig = Rig(async, api: GatedSponsorApi());
+        rig.open(1, at: 8);
+        rig.run(4);
+        expect(rig.seeks, isEmpty);
+        rig.answer(1, [segment('a', SponsorCategory.sponsor, 10, 20)]);
+        expect(rig.seeks, [20]);
+        expect(rig.shown, ['已跳过恰饭广告']);
+        rig.dispose();
+      });
+    });
+
+    test('from the part\'s beginning still skips', () {
+      fakeAsync((async) {
+        final rig = Rig(async, api: GatedSponsorApi());
+        rig.open(1);
+        rig.run(12);
+        rig.answer(1, [segment('a', SponsorCategory.sponsor, 10, 20)]);
+        expect(rig.seeks, [20]);
+        rig.dispose();
+      });
+    });
+
+    test('after a seek landing inside only offers', () {
+      fakeAsync((async) {
+        final rig = Rig(async, api: GatedSponsorApi());
+        rig.open(1);
+        rig.run(2);
+        rig.userSeek(12);
+        rig.run(1);
+        rig.answer(1, [segment('a', SponsorCategory.sponsor, 10, 20)]);
+        expect(rig.seeks, isEmpty);
+        expect(rig.shown, ['跳过恰饭广告？']);
+        rig.dispose();
+      });
+    });
+  });
+
+  test('a seek or a load landing exactly on a start only offers', () {
+    fakeAsync((async) {
+      final rig = Rig(
+        async,
+        parts: {
+          '$bv/1': [segment('a', SponsorCategory.sponsor, 10, 20)],
+          '$bv/2': [segment('b', SponsorCategory.sponsor, 10, 20, cid: 2)],
+        },
+      );
+      rig.open(1);
+      rig.run(2);
+      rig.userSeek(10);
+      rig.run(0.2);
+      expect(rig.seeks, isEmpty);
+      expect(rig.shown, ['跳过恰饭广告？']);
+
+      rig.open(2, at: 10);
+      rig.run(0.2);
+      expect(rig.seeks, isEmpty);
+      expect(rig.shown, ['跳过恰饭广告？']);
+      rig.dispose();
+    });
+  });
+
+  test('a seek across a segment does nothing', () {
+    fakeAsync((async) {
+      final rig = Rig(
+        async,
+        parts: {
+          '$bv/1': [segment('a', SponsorCategory.sponsor, 10, 20)],
+        },
+      );
+      rig.open(1);
+      rig.run(2);
+      rig.userSeek(25);
+      rig.run(1);
+      expect(rig.seeks, isEmpty);
+      expect(rig.shown, isEmpty);
+      expect(rig.api.reported, isEmpty);
+      rig.dispose();
+    });
+  });
+
+  group('runs', () {
+    test('a segment within 0.05 s of the run joins it; one 0.06 s off is skipped on its own', () {
+      fakeAsync((async) {
+        final rig = Rig(
+          async,
+          parts: {
+            '$bv/1': [
+              segment('a', SponsorCategory.sponsor, 10, 20),
+              segment('b', SponsorCategory.sponsor, 20.04, 30),
+              segment('c', SponsorCategory.sponsor, 30.06, 40),
+            ],
+          },
+        );
+        rig.open(1);
+        rig.run(10.03);
+        expect(rig.seeks, [30], reason: 'b joined a\'s run');
+        rig.run(0.2);
+        expect(rig.seeks, [30, 40], reason: 'c is played into from where the run landed');
+        rig.run(0.1);
+        expect(rig.api.reported, ['a', 'b', 'c']);
+        rig.dispose();
+      });
+    });
+
+    test('a manual segment touching an auto run is offered on landing, and its 跳过 takes the auto run after it', () {
+      fakeAsync((async) {
+        final rig = Rig(
+          async,
+          parts: {
+            '$bv/1': [
+              segment('a', SponsorCategory.sponsor, 10, 20),
+              segment('b', SponsorCategory.selfpromo, 20, 30),
+              segment('c', SponsorCategory.padding, 30, 40),
+            ],
+          },
+        );
+        rig.open(1);
+        rig.run(10.1);
+        expect(rig.seeks, [20]);
+        expect(rig.shown, ['已跳过恰饭广告', '跳过自我推广？']);
+        rig.press('跳过');
+        expect(rig.seeks, [20, 40]);
+        rig.run(0.1);
+        expect(rig.api.reported, ['a', 'b', 'c']);
+        rig.dispose();
+      });
+    });
+  });
+
+  test('after 撤销 a seek back less than a second before the run plays it through; one further back skips it', () {
+    fakeAsync((async) {
+      final rig = Rig(
+        async,
+        parts: {
+          '$bv/1': [segment('a', SponsorCategory.sponsor, 10, 20)],
+        },
+      );
+      rig.open(1);
+      rig.run(10.1);
+      rig.press('撤销');
+      expect(rig.seeks, [20, 10]);
+      rig.run(1);
+      rig.userSeek(9.2);
+      rig.run(1.5);
+      expect(rig.seeks, [20, 10], reason: 'still the run 撤销 brought back');
+      rig.userSeek(8.5);
+      rig.run(2);
+      expect(rig.seeks, [20, 10, 20]);
+      rig.dispose();
+    });
+  });
+
+  group('a mute held', () {
+    test('a segment reaching past the end keeps the player muted until the video ends', () {
+      fakeAsync((async) {
+        final rig = Rig(
+          async,
+          parts: {
+            '$bv/1': [segment('a', SponsorCategory.jumpscare, 295, 310, action: SponsorAction.mute)],
+          },
+        );
+        rig.open(1, at: 294);
+        rig.run(1.1);
+        expect(rig.mutes, [true]);
+        rig.run(4.8);
+        expect(rig.mutes, [true]);
+        expect(rig.shown, ['已静音惊吓片段']);
+        rig.run(0.3);
+        expect(rig.mutes, [true, false]);
+        expect(rig.shown, isEmpty);
+        rig.dispose();
+      });
+    });
+
+    test('overlapping segments hold the mute until the last one ends', () {
+      fakeAsync((async) {
+        final rig = Rig(
+          async,
+          parts: {
+            '$bv/1': [
+              segment('a', SponsorCategory.jumpscare, 10, 15, action: SponsorAction.mute),
+              segment('b', SponsorCategory.jumpscare, 12, 20, action: SponsorAction.mute),
+            ],
+          },
+        );
+        rig.open(1, at: 9);
+        rig.run(1.1);
+        expect(rig.mutes, [true]);
+        rig.run(2);
+        expect(rig.mutes, [true]);
+        expect(rig.shown, ['已静音惊吓片段', '已静音惊吓片段']);
+        rig.run(3);
+        expect(rig.mutes, [true], reason: 'the second still holds it');
+        expect(rig.shown, ['已静音惊吓片段']);
+        rig.run(5);
+        expect(rig.mutes, [true, false]);
+        expect(rig.shown, isEmpty);
+        rig.dispose();
+      });
+    });
+  });
+
+  group('a mode changed in 设置', () {
+    test('to 仅标记 or 关闭 ends its pass under way: the sound back, the offer gone and its 跳过 dead', () {
+      fakeAsync((async) {
+        final rig = Rig(
+          async,
+          parts: {
+            '$bv/1': [
+              segment('a', SponsorCategory.jumpscare, 10, 20, action: SponsorAction.mute),
+              segment('b', SponsorCategory.selfpromo, 10, 20),
+            ],
+          },
+        );
+        rig.open(1, at: 9.5);
+        rig.run(0.6);
+        expect(rig.mutes, [true]);
+        expect(rig.shown, ['已静音惊吓片段', '跳过自我推广？']);
+        final offer = rig.notes.shown.last.id;
+
+        rig.prefs.setSponsorMode(SponsorCategory.jumpscare, SkipMode.mark);
+        expect(rig.mutes, [true, false]);
+        expect(rig.shown, ['跳过自我推广？']);
+        rig.prefs.setSponsorMode(SponsorCategory.selfpromo, SkipMode.off);
+        expect(rig.shown, isEmpty);
+        rig.notes.press(offer);
+        rig.run(1);
+        expect(rig.seeks, isEmpty);
+        expect(rig.api.reported, isEmpty);
+        expect(rig.mutes, [true, false], reason: 'the rest of the pass plays as it is');
+        expect(rig.shown, isEmpty);
+        expect(rig.marks.value, [const BarMark(10, 20, SponsorTheme.jumpscare)]);
+        rig.dispose();
+      });
+    });
+
+    test('before its segment is followed: auto turned manual offers, turned off unmarks it and does nothing', () {
+      fakeAsync((async) {
+        final rig = Rig(
+          async,
+          parts: {
+            '$bv/1': [segment('a', SponsorCategory.sponsor, 10, 20), segment('b', SponsorCategory.padding, 30, 40)],
+          },
+        );
+        rig.open(1);
+        rig.run(5);
+        rig.prefs
+          ..setSponsorMode(SponsorCategory.sponsor, SkipMode.manual)
+          ..setSponsorMode(SponsorCategory.padding, SkipMode.off);
+        expect(rig.marks.value, [const BarMark(10, 20, SponsorTheme.sponsor)]);
+        rig.run(5.2);
+        expect(rig.seeks, isEmpty);
+        expect(rig.shown, ['跳过恰饭广告？']);
+        rig.run(20);
+        expect(rig.seeks, isEmpty);
+        expect(rig.shown, isEmpty);
+        rig.dispose();
+      });
+    });
+
+    test('精彩时刻 turned off takes its offer away', () {
+      fakeAsync((async) {
+        final rig = Rig(
+          async,
+          parts: {
+            '$bv/1': [point('p', 60)],
+          },
+        );
+        rig.open(1);
+        rig.run(0.2);
+        expect(rig.shown, ['跳到精彩时刻？']);
+        rig.prefs.setSponsorMode(SponsorCategory.poiHighlight, SkipMode.off);
+        expect(rig.shown, isEmpty);
+        expect(rig.marks.value, isEmpty);
+        rig.dispose();
+      });
+    });
+  });
+
+  group('精彩时刻 once per load', () {
+    test('manual: offered on open, not again after a seek back, again on a reload', () {
+      fakeAsync((async) {
+        final rig = Rig(
+          async,
+          parts: {
+            '$bv/1': [point('p', 60)],
+          },
+        );
+        rig.open(1);
+        rig.run(0.2);
+        expect(rig.shown, ['跳到精彩时刻？']);
+        rig.run(9);
+        expect(rig.shown, isEmpty);
+        rig.userSeek(0);
+        rig.run(1);
+        expect(rig.shown, isEmpty);
+        rig.open(1);
+        rig.run(0.2);
+        expect(rig.shown, ['跳到精彩时刻？']);
+        rig.dispose();
+      });
+    });
+
+    test('auto, opened paused, jumps once it plays', () {
+      fakeAsync((async) {
+        final rig = Rig(
+          async,
+          parts: {
+            '$bv/1': [point('p', 60)],
+          },
+        );
+        rig.prefs.setSponsorMode(SponsorCategory.poiHighlight, SkipMode.auto);
+        rig.open(1, play: false);
+        rig.run(2);
+        expect(rig.seeks, isEmpty);
+        rig.play();
+        rig.run(0.2);
+        expect(rig.seeks, [60]);
+        expect(rig.shown, ['已跳到精彩时刻']);
+        rig.dispose();
+      });
+    });
+  });
+
+  group('what lands after the part has gone', () {
+    test('an answer for the old part is dropped', () {
+      fakeAsync((async) {
+        final rig = Rig(async, api: GatedSponsorApi());
+        rig.open(1);
+        rig.open(2);
+        rig.answer(1, [segment('a', SponsorCategory.sponsor, 1, 5)]);
+        expect(rig.marks.value, isEmpty);
+        expect(rig.logged, isNot(contains('sponsor segments')));
+        rig.run(6);
+        expect(rig.seeks, isEmpty);
+        rig.answer(2, [segment('b', SponsorCategory.sponsor, 10, 20, cid: 2)]);
+        expect(rig.marks.value, [const BarMark(10, 20, SponsorTheme.sponsor)]);
+        rig.dispose();
+      });
+    });
+
+    test('an answer after dispose sets nothing', () {
+      fakeAsync((async) {
+        final rig = Rig(async, api: GatedSponsorApi());
+        rig.open(1);
+        rig.skipper.dispose();
+        rig.answer(1, [segment('a', SponsorCategory.sponsor, 1, 5)]);
+        expect(rig.logged, isNot(contains('sponsor segments')));
+        expect(rig.marks.value, isEmpty);
+        rig.dispose();
+      });
+    });
+
+    test('a skip whose seek lands after a part change is not reported', () {
+      fakeAsync((async) {
+        final rig = Rig(
+          async,
+          parts: {
+            '$bv/1': [segment('a', SponsorCategory.sponsor, 10, 20)],
+          },
+        );
+        rig.open(1);
+        rig.run(10.01);
+        expect(rig.seeks, [20]);
+        rig.open(2);
+        rig.run(0.1);
+        expect(rig.api.reported, isEmpty);
+        rig.dispose();
+      });
+    });
+
+    test('a skip whose seek lands after dispose is not reported', () {
+      fakeAsync((async) {
+        final rig = Rig(
+          async,
+          parts: {
+            '$bv/1': [segment('a', SponsorCategory.sponsor, 10, 20)],
+          },
+        );
+        rig.open(1);
+        rig.run(10.01);
+        expect(rig.seeks, [20]);
+        rig.skipper.dispose();
+        rig.run(0.1);
+        expect(rig.api.reported, isEmpty);
+        rig.dispose();
+      });
+    });
+  });
+
+  group('reports', () {
+    test('a seek that didn\'t land reports nothing and is logged', () {
+      fakeAsync((async) {
+        final rig = Rig(
+          async,
+          parts: {
+            '$bv/1': [segment('a', SponsorCategory.sponsor, 10, 20)],
+          },
+        )..seekFails = true;
+        rig.open(1);
+        rig.run(10.2);
+        expect(rig.seeks, [20]);
+        expect(rig.api.reported, isEmpty);
+        expect(rig.logged, contains('sponsor seek failed'));
+        rig.dispose();
+      });
+    });
+
+    test('the same part loaded again reports again', () {
+      fakeAsync((async) {
+        final rig = Rig(
+          async,
+          parts: {
+            '$bv/1': [segment('a', SponsorCategory.sponsor, 1, 5)],
+          },
+        );
+        rig.open(1);
+        rig.run(1.2);
+        expect(rig.api.reported, ['a']);
+        rig.open(1);
+        rig.run(1.2);
+        expect(rig.seeks, [5, 5]);
+        expect(rig.api.reported, ['a', 'a']);
+        rig.dispose();
+      });
+    });
+
+    test('上报跳过次数 turned off before the seek lands sends nothing', () {
+      fakeAsync((async) {
+        final rig = Rig(
+          async,
+          parts: {
+            '$bv/1': [segment('a', SponsorCategory.sponsor, 10, 20)],
+          },
+        );
+        rig.open(1);
+        rig.run(10.01);
+        expect(rig.seeks, [20]);
+        rig.prefs.sponsorReport = false;
+        rig.run(0.1);
+        expect(rig.api.reported, isEmpty);
+        rig.dispose();
+      });
     });
   });
 }
