@@ -913,6 +913,74 @@ void main() {
       });
     }
 
+    for (final (name, video) in [('3:4', upright), ('landscape', (width: 1920, height: 1080))]) {
+      testWidgets('$name: 继续播放 brings 评论 back up with the box once it has grown, so a swipe keeps the height', (
+        tester,
+      ) async {
+        session.videoShape = video;
+        collapse
+          ..session = session
+          ..width = 440;
+        await host(tester);
+        final big = collapse.height;
+        collapse.paused = true;
+        scroll(PageTab.intro).jumpTo(150);
+        expect(tabs.offsetOf(PageTab.comments), closeTo(150, 1e-9));
+
+        tabs.scrollToTop();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 60));
+        collapse.paused = false;
+        await tester.pumpAndSettle();
+        expect(collapse.height, closeTo(big, 1e-9));
+        expect(tabs.offsetOf(PageTab.comments), closeTo(0, 1e-9));
+        tabs.pager.jumpTo(220);
+        await tester.pump();
+        expect(collapse.height, closeTo(big, 1e-9), reason: 'mid-swipe');
+      });
+    }
+
+    testWidgets('landscape: played again where it was paused, 评论 comes back to its top under the 16:9 box', (
+      tester,
+    ) async {
+      session.videoShape = (width: 1920, height: 1080);
+      collapse
+        ..session = session
+        ..width = 440;
+      await host(tester);
+      collapse.paused = true;
+      scroll(PageTab.intro).jumpTo(150);
+      collapse.paused = false;
+      await tester.pumpAndSettle();
+      expect(collapse.height, full);
+      expect(tabs.offsetOf(PageTab.comments), closeTo(0, 1e-9));
+      await showComments(tester);
+      expect(top(tester, '评论 0') + bar, closeTo(full, 0.01));
+    });
+
+    testWidgets('after the end screen\'s 重播, 评论 is in step with the 16:9 box again, so a swipe keeps it', (
+      tester,
+    ) async {
+      session.videoShape = upright;
+      collapse
+        ..session = session
+        ..width = 440;
+      await host(tester);
+      await showComments(tester);
+      await showIntro(tester);
+      scroll(PageTab.intro).jumpTo(600);
+      expect(tabs.offsetOf(PageTab.comments), closeTo(tall - full, 1e-9));
+      shaped(ended: true);
+      await tester.pumpAndSettle();
+      shaped();
+      await tester.pumpAndSettle();
+      expect(collapse.height, closeTo(full, 1e-9));
+      expect(tabs.offsetOf(PageTab.comments), closeTo(tall - full, 1e-9));
+      tabs.pager.jumpTo(220);
+      await tester.pump();
+      expect(collapse.height, closeTo(full, 1e-9), reason: 'mid-swipe');
+    });
+
     testWidgets('a lead goes with its list: the next video\'s 评论 shrinks the box from its own top', (tester) async {
       tester.view.physicalSize = const Size(440, 956);
       tester.view.devicePixelRatio = 1;

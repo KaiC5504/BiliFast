@@ -388,7 +388,6 @@ class CollapsingPlayer extends ChangeNotifier {
       final at = _offset(tab);
       if (at < (_from[tab] ?? 0)) _from[tab] = math.max(0, at);
     }
-    _keepInStep();
     _update();
   }
 
@@ -398,7 +397,7 @@ class CollapsingPlayer extends ChangeNotifier {
   /// doesn't shrink the box either (30): the box is one height whichever tab shows. A tab at the end of its list,
   /// which can scroll on no further, holds the smaller height the same way.
   void _keepInStep() {
-    if (_only != null || _steppingIn || (!_paused && _grow.isAnimating)) return;
+    if (_only != null || _steppingIn || (!_paused && _grow.value > 0)) return;
     final position = tabs.position;
     if ((position - position.roundToDouble()).abs() > 1e-6) return;
     final shown = PageTab.values[position.round().clamp(0, PageTab.values.length - 1)];
@@ -408,7 +407,6 @@ class CollapsingPlayer extends ChangeNotifier {
       final needed = _offsetAt(tab, height);
       final offset = _offset(tab);
       if (offset > needed + 1e-6) {
-        if (_following(tab).$1 >= height - 1e-6) continue;
         final back = math.min(_stepped[tab] ?? 0, offset - needed);
         if (back > 0) {
           final before = tabs.offsetOf(tab);
@@ -498,7 +496,10 @@ class CollapsingPlayer extends ChangeNotifier {
     return (lerpDouble(playingHeight(full: _full, floor: _floor, offset: offset), paused, left)!, shrink * left);
   }
 
+  /// Puts the tab out of sight in step first: the box changes height with the grow after a pause and with a change of
+  /// shape as well as with a scroll, and a swipe begun after either finds the tabs at one height.
   void _update() {
+    _keepInStep();
     final (height, progress) = _compute();
     if (height == _height && progress == _progress) return;
     _height = height;
