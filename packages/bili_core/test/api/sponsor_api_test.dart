@@ -5,6 +5,7 @@ import 'package:bili_core/api.dart';
 import 'package:bili_core/devlog.dart';
 import 'package:bili_core/shared.dart';
 import 'package:crypto/crypto.dart';
+import 'package:http/http.dart' show RequestAbortedException;
 import 'package:test/test.dart';
 
 import 'fake_http.dart';
@@ -30,14 +31,13 @@ Map<String, Object?> _segment({
   Object? action = 'skip',
   Object? span = const [10, 20.5],
   Object? uuid = 'uuid-a',
-  Object? duration = 300.5,
 }) => {
   'cid': cid,
   'category': category,
   'actionType': action,
   'segment': span,
   'UUID': uuid,
-  'videoDuration': duration,
+  'videoDuration': 300.5,
   'locked': 0,
   'votes': 1,
   'description': '',
@@ -72,6 +72,60 @@ final class _Gated implements HTTPTransport {
     return response;
   }
 }
+
+/// Never answers [host] until the request's abort fires, then throws as the real transport does, like a node that
+/// trickles its answer a byte at a time. Every other host is answered by [FakeHTTP].
+final class _Stalling implements HTTPTransport {
+  _Stalling(this._inner, this.host);
+
+  final FakeHTTP _inner;
+  final String host;
+
+  @override
+  Future<HTTPResponse> send(HTTPRequest request) async {
+    if (request.url.host != host) return _inner.send(request);
+    _inner.requests.add(request);
+    await (request.abort ?? Completer<void>().future);
+    throw RequestAbortedException(request.url);
+  }
+}
+
+/// A timer the test fires by hand.
+final class _HeldTimer implements Timer {
+  _HeldTimer(this.duration, this._callback);
+
+  final Duration duration;
+  final void Function() _callback;
+  var _active = true;
+
+  void fire() {
+    if (!_active) return;
+    _active = false;
+    _callback();
+  }
+
+  @override
+  void cancel() => _active = false;
+
+  @override
+  bool get isActive => _active;
+
+  @override
+  int get tick => 0;
+}
+
+/// Runs [body] with every timer of a second or longer it starts held in [timers] until the test fires it.
+R _holdingTimers<R>(List<_HeldTimer> timers, R Function() body) => runZoned(
+  body,
+  zoneSpecification: ZoneSpecification(
+    createTimer: (self, parent, zone, duration, callback) {
+      if (duration < const Duration(seconds: 1)) return parent.createTimer(zone, duration, callback);
+      final timer = _HeldTimer(duration, callback);
+      timers.add(timer);
+      return timer;
+    },
+  ),
+);
 
 void main() {
   late FakeHTTP http;
@@ -116,16 +170,14 @@ void main() {
       expect(request.timeout, const Duration(seconds: 6));
     });
 
-    test('asks for every known category and the skip, mute and poi actions, and nothing else', () async {
+    test('sends no query, so a node that turned a category off still answers the rest', () async {
       http.routes[_path(_bv)] = (200, '[]');
 
       await api.segments(_bv, 111);
 
-      final query = http.query(http.requests.single);
-      expect(query.keys, unorderedEquals(['categories', 'actionTypes']));
-      expect(jsonDecode(query['categories']!), [for (final category in SponsorCategory.values) category.key]);
-      expect(jsonDecode(query['categories']!), containsAll(['sponsor', 'poi_highlight', 'music_offtopic']));
-      expect(jsonDecode(query['actionTypes']!), ['skip', 'mute', 'poi']);
+      final url = http.requests.single.url;
+      expect(url.hasQuery, isFalse);
+      expect(url.toString(), 'https://$_main${_path(_bv)}');
     });
 
     test('keeps the asked video\'s segments of the asked part, cid given as text or number, in start order', () async {
@@ -137,7 +189,7 @@ void main() {
             _segment(uuid: 'late', span: [100, 110]),
             _segment(uuid: 'other-part', cid: '222'),
             _segment(uuid: 'number-cid', cid: 111, category: 'intro', span: [0, 8.133]),
-            _segment(uuid: 'text-cid', category: 'outro', span: [8.133, 20.566], duration: 794.683),
+            _segment(uuid: 'text-cid', category: 'outro', span: [8.133, 20.566]),
           ],
         }),
       );
@@ -154,7 +206,6 @@ void main() {
           action: SponsorAction.skip,
           start: 8.133,
           end: 20.566,
-          videoDuration: 794.683,
         ),
       );
       expect(segments.first.category, SponsorCategory.intro);
@@ -221,13 +272,13 @@ void main() {
       expect([for (final segment in segments) segment.uuid], ['kept']);
     });
 
-    test('keeps a zero-length segment and treats an unknown or zero duration as unknown', () async {
+    test('keeps a zero-length segment', () async {
       http.routes[_path(_bv)] = (
         200,
         _body({
           _bv: [
-            _segment(uuid: 'empty', span: [5, 5], duration: 0),
-            _segment(uuid: 'no-duration', span: [6, 9], duration: null),
+            _segment(uuid: 'empty', span: [5, 5]),
+            _segment(uuid: 'after', span: [6, 9]),
           ],
         }),
       );
@@ -236,9 +287,25 @@ void main() {
 
       expect(
         [for (final segment in segments) (segment.uuid, segment.start, segment.end)],
-        [('empty', 5.0, 5.0), ('no-duration', 6.0, 9.0)],
+        [('empty', 5.0, 5.0), ('after', 6.0, 9.0)],
       );
-      expect(segments.every((segment) => segment.videoDuration == null), isTrue);
+    });
+
+    test('puts the shorter first of segments that start together', () async {
+      http.routes[_path(_bv)] = (
+        200,
+        _body({
+          _bv: [
+            _segment(uuid: 'long', span: [10, 30]),
+            _segment(uuid: 'short', span: [10, 15]),
+            _segment(uuid: 'first', span: [2, 40]),
+          ],
+        }),
+      );
+
+      final segments = await api.segments(_bv, 111);
+
+      expect([for (final segment in segments) segment.uuid], ['first', 'short', 'long']);
     });
 
     test('makes a poi a point at its start', () async {
@@ -305,6 +372,48 @@ void main() {
       expect(hosts(), [_main, _mirror]);
       expect(http.requests.last.timeout, const Duration(seconds: 6));
       expect(events.at(LogLevel.warn).single.f['error'], const LogString('timeout'));
+    });
+
+    test('cancels a node still answering 10 s in, however it trickles, and moves to the mirror', () async {
+      http.routes[_path(_bv)] = (
+        200,
+        _body({
+          _bv: [_segment()],
+        }),
+      );
+      final stalled = ClientSponsorApi(
+        _Stalling(http, _main),
+        clock: clock.clock,
+        logger: Logger(session: 'test')..add(events),
+      );
+      final timers = <_HeldTimer>[];
+
+      final lookup = _holdingTimers(timers, () => stalled.segments(_bv, 111));
+      await pumpEventQueue();
+      expect(hosts(), [_main]);
+      expect(timers.single.duration, const Duration(seconds: 10));
+      expect(http.requests.single.abort, isNotNull);
+
+      timers.single.fire();
+
+      expect((await lookup).single.uuid, 'uuid-a');
+      expect(hosts(), [_main, _mirror]);
+      expect(timers.last.duration, const Duration(seconds: 10));
+      expect(timers.last.isActive, isFalse, reason: 'an answered request stops its deadline');
+      final warn = events.at(LogLevel.warn).single;
+      expect(warn.f['node'], const LogString(_main));
+      expect(warn.f['error'], const LogString('timeout'));
+    });
+
+    test('a 200 whose body isn\'t an array backs the node off', () async {
+      http.answer = (request) => request.url.host == _main ? (200, '{"message":"not a list"}') : (200, '[]');
+
+      await api.segments(_others[0], 1);
+      expect(hosts(), [_main, _mirror]);
+
+      http.requests.clear();
+      await api.segments(_others[1], 1);
+      expect(hosts(), [_mirror]);
     });
 
     test('a network error, another status or a body that isn\'t an array moves to the mirror', () async {
@@ -427,6 +536,45 @@ void main() {
       expect(await api.segments(_bv, 1), isEmpty);
       expect(hosts(), [_mirror]);
     });
+
+    test('a 404 clears a node\'s backoff, so its next failure backs off 15 minutes again', () async {
+      (int, String) mainAnswer = (503, '');
+      http.answer = (request) => request.url.host == _main ? mainAnswer : (200, '[]');
+      Future<List<String>> lookUp(int index) async {
+        http.requests.clear();
+        await api.segments(_others[index], 1);
+        return hosts();
+      }
+
+      expect(await lookUp(0), [_main, _mirror]);
+
+      clock.advance(15 * _minute);
+      mainAnswer = (404, '');
+      expect(await lookUp(1), [_main]);
+
+      mainAnswer = (503, '');
+      expect(await lookUp(2), [_main, _mirror]);
+
+      // Still counting the first failure, the backoff would be 30 minutes.
+      clock.advance(15 * _minute);
+      expect(await lookUp(3), [_main, _mirror]);
+    });
+
+    test('with every node backing off, a report goes to the one whose backoff ends soonest', () async {
+      http.routes['POST /api/viewedVideoSponsorTime'] = (200, 'OK');
+      http.answer = (request) => request.method == 'POST' ? null : (503, '');
+
+      await expectLater(api.segments(_bv, 1), throwsA(isA<SponsorUnavailable>()));
+      clock.advance(10 * _minute);
+      await expectLater(api.segments(_bv, 1), throwsA(isA<SponsorUnavailable>()));
+
+      // The main node backs off until minute 40, the mirror until minute 15.
+      clock.advance(_minute);
+      http.requests.clear();
+      await api.reportViewed('a');
+
+      expect(hosts(), [_mirror]);
+    });
   });
 
   group('cache', () {
@@ -449,6 +597,32 @@ void main() {
       clock.advance(1);
       expect((await api.segments(_bv, 1)).single.uuid, 'part-1');
       expect(http.requests, hasLength(2));
+    });
+
+    test('holds 256 prefixes and drops the one stored first', () async {
+      http.answer = (request) => (200, '[]');
+      final byPrefix = <String, String>{};
+      for (var index = 0; byPrefix.length < 257; index++) {
+        byPrefix.putIfAbsent(_prefix('BV$index'), () => 'BV$index');
+      }
+      final bvids = byPrefix.values.toList();
+
+      for (final bvid in bvids.take(256)) {
+        await api.segments(bvid, 1);
+      }
+      expect(http.requests, hasLength(256));
+
+      await api.segments(bvids[0], 1);
+      expect(http.requests, hasLength(256), reason: 'a lookup from memory keeps its place');
+
+      await api.segments(bvids[256], 1);
+      expect(http.requests, hasLength(257));
+
+      await api.segments(bvids[1], 1);
+      expect(http.requests, hasLength(257));
+
+      await api.segments(bvids[0], 1);
+      expect(http.requests, hasLength(258));
     });
 
     test('keeps a 404 as none for the hour too', () async {
@@ -538,10 +712,48 @@ void main() {
       expect(infos[0].f['node'], const LogString(_mirror));
       expect(infos[0].f['cached'], const LogBool(false));
       expect(infos[1].f['cached'], const LogBool(true));
+      expect(infos.any((event) => event.f.containsKey('dropped')), isFalse);
 
       expect(events.text, isNot(contains('secret-uuid')));
       expect(events.text, isNot(contains('main body text')));
       expect(events.text, isNot(contains(_bv)));
+    });
+
+    test('counts the entries and segments that don\'t parse, not the ones left out on purpose', () async {
+      http.routes[_path(_bv)] = (
+        200,
+        jsonEncode([
+          'not an entry',
+          {'videoID': _bv},
+          {
+            'videoID': _bv,
+            'segments': [
+              _segment(uuid: 'kept-uuid'),
+              _segment(uuid: 'whole-video', action: 'full', span: [0, 0]),
+              _segment(uuid: 'new-category', category: 'chapter'),
+              _segment(uuid: 'new-action', action: 'chapter'),
+              _segment(uuid: 'no-cid', cid: null),
+              _segment(uuid: 'no-action', action: null),
+              _segment(uuid: 'backwards', span: [20, 10]),
+              'not a segment',
+            ],
+          },
+          {
+            'videoID': _samePrefixBv,
+            'segments': [_segment(uuid: 'sibling', span: null)],
+          },
+        ]),
+      );
+
+      expect((await api.segments(_bv, 111)).single.uuid, 'kept-uuid');
+      await api.segments(_samePrefixBv, 111);
+
+      final infos = events.at(LogLevel.info);
+      expect(infos[0].f['kept'], const LogInt(1));
+      expect(infos[0].f['dropped'], const LogInt(7));
+      expect(infos[1].f['cached'], const LogBool(true));
+      expect(infos[1].f['dropped'], const LogInt(7));
+      expect(events.text, isNot(contains('uuid')));
     });
   });
 
@@ -559,6 +771,53 @@ void main() {
       expect(request.body, isNull);
       expect(request.headers, isEmpty);
       expect(events.at(LogLevel.warn), isEmpty);
+    });
+
+    test('waits 15 s at most for each part of the answer', () async {
+      http.routes['POST /api/viewedVideoSponsorTime'] = (200, 'OK');
+
+      await api.reportViewed('6a8cf495d207');
+
+      expect(http.requests.single.timeout, const Duration(seconds: 15));
+    });
+
+    test('logs a sent report with its node alone', () async {
+      http.routes['POST /api/viewedVideoSponsorTime'] = (200, 'OK');
+      http.routes[_path(_bv)] = (200, '[]');
+      http.answer = (request) => request.url.host == _main && request.method == 'GET' ? (503, '') : null;
+      await api.segments(_bv, 1);
+
+      await api.reportViewed('6a8cf495d207');
+
+      final reported = events.at(LogLevel.info).last;
+      expect(reported.cat, LogCategory.api);
+      expect(reported.msg, 'sponsor view reported');
+      expect(reported.f.keys, ['node']);
+      expect(reported.f['node'], const LogString(_mirror));
+      expect(events.text, isNot(contains('6a8cf495d207')));
+    });
+
+    test('cancels a report still unanswered 15 s in, with a warn', () async {
+      final stalled = ClientSponsorApi(
+        _Stalling(http, _main),
+        clock: clock.clock,
+        logger: Logger(session: 'test')..add(events),
+      );
+      final timers = <_HeldTimer>[];
+
+      final report = _holdingTimers(timers, () => stalled.reportViewed('a'));
+      await pumpEventQueue();
+      expect(timers.single.duration, const Duration(seconds: 15));
+      expect(http.requests.single.abort, isNotNull);
+
+      timers.single.fire();
+      await report;
+
+      expect(hosts(), [_main]);
+      final warn = events.at(LogLevel.warn).single;
+      expect(warn.f['node'], const LogString(_main));
+      expect(warn.f['error'], const LogString('timeout'));
+      expect(events.at(LogLevel.info), isEmpty);
     });
 
     test('goes to the first node not backing off', () async {

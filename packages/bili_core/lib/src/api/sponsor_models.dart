@@ -53,7 +53,6 @@ final class SkipSegment {
     required this.action,
     required this.start,
     required this.end,
-    this.videoDuration,
   });
 
   /// The server's id for the segment, which the view report names.
@@ -64,9 +63,6 @@ final class SkipSegment {
   final double start;
   final double end;
 
-  /// The part's length when the segment was marked; null when the server doesn't know it.
-  final double? videoDuration;
-
   @override
   bool operator ==(Object other) =>
       other is SkipSegment &&
@@ -75,11 +71,10 @@ final class SkipSegment {
       other.category == category &&
       other.action == action &&
       other.start == start &&
-      other.end == end &&
-      other.videoDuration == videoDuration;
+      other.end == end;
 
   @override
-  int get hashCode => Object.hash(uuid, cid, category, action, start, end, videoDuration);
+  int get hashCode => Object.hash(uuid, cid, category, action, start, end);
 
   @override
   String toString() => 'SkipSegment(${category.key} ${action.key} $start-$end)';
