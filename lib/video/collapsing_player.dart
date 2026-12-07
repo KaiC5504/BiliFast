@@ -397,11 +397,14 @@ class CollapsingPlayer extends ChangeNotifier {
   /// doesn't shrink the box either (30): the box is one height whichever tab shows. A tab at the end of its list,
   /// which can scroll on no further, holds the smaller height the same way.
   void _keepInStep() {
-    if (_only != null || _steppingIn || (!_paused && _grow.value > 0)) return;
+    if (_only != null || _steppingIn) return;
     final position = tabs.position;
     if ((position - position.roundToDouble()).abs() > 1e-6) return;
     final shown = PageTab.values[position.round().clamp(0, PageTab.values.length - 1)];
-    final height = _following(shown).$1;
+    // While the box grows back after a pause, a carried tab only comes back up, toward the playing height the box is
+    // growing to, so a swipe begun meanwhile finds it there; stepping on and holding wait for the grow to end.
+    final growing = !_paused && _grow.value > 0;
+    final height = growing ? playingHeight(full: _full, floor: _floor, offset: _offset(shown)) : _following(shown).$1;
     for (final tab in PageTab.values) {
       if (tab == shown) continue;
       final needed = _offsetAt(tab, height);
@@ -413,10 +416,10 @@ class CollapsingPlayer extends ChangeNotifier {
           if (!_step(tab, before - back)) continue;
           _stepped[tab] = math.max(0, (_stepped[tab] ?? 0) - (before - tabs.offsetOf(tab)));
         }
-        if (_following(tab).$1 < height - 1e-6) _hold(tab, height);
+        if (!growing && _following(tab).$1 < height - 1e-6) _hold(tab, height);
         continue;
       }
-      if (offset >= needed - 1e-6) continue;
+      if (growing || offset >= needed - 1e-6) continue;
       final lead = tabs.offsetOf(tab) - offset;
       if (lead > 0) {
         _lead[tab] = math.max(0, lead - (needed - offset));

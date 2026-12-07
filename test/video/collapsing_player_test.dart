@@ -940,6 +940,40 @@ void main() {
       });
     }
 
+    for (final (name, video) in [('3:4', upright), ('landscape', (width: 1920, height: 1080))]) {
+      testWidgets('$name: a finger swipe begun while the box grows back after 继续播放 lands on 评论 in step', (
+        tester,
+      ) async {
+        session.videoShape = video;
+        collapse
+          ..session = session
+          ..width = 440;
+        await host(tester);
+        collapse.paused = true;
+        scroll(PageTab.intro).jumpTo(150);
+
+        tabs.scrollToTop();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 32));
+        collapse.paused = false;
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.timedDrag(
+          find.byKey(const ValueKey('page-tabs')),
+          const Offset(-300, 0),
+          const Duration(milliseconds: 120),
+        );
+        final intro = tabs.offsetOf(PageTab.intro);
+        await tester.pumpAndSettle();
+        expect(tabs.selected, PageTab.comments);
+        expect(tabs.offsetOf(PageTab.intro), closeTo(intro, 0.01), reason: '简介 stays where the finger stopped it');
+        expect(top(tester, '评论 0') + bar, closeTo(collapse.height, 0.01), reason: 'riding the box, none hidden');
+        final height = collapse.height;
+        tabs.pager.jumpTo(220);
+        await tester.pump();
+        expect(collapse.height, closeTo(height, 1e-9), reason: 'mid-swipe back');
+      });
+    }
+
     testWidgets('landscape: played again where it was paused, 评论 comes back to its top under the 16:9 box', (
       tester,
     ) async {
