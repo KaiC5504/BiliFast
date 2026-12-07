@@ -33,14 +33,14 @@ enum SeekBarStyle {
   bool get face => this != dot;
 }
 
-/// The seek bar: played in pink, buffered in white at 40%, the rest at 20%, a dot where each chapter starts (272), and
-/// the official TV thumb, or the 竖屏 [SeekBarStyle.dot]. It paints from [repaint] without rebuilding. As in the
-/// official app (302), a touch further than [thumbReach] from the thumb jumps it to the finger at touch-down through
-/// [onScrub], with no held look, and a tap there seeks through [onCommit] when it lifts. A touch on the thumb takes
-/// hold of the current position: a drag moves it by the distance dragged and commits when it lifts, and a tap there
-/// seeks nowhere. While held the bar thickens, the TV's eyes look the way it is dragged and each move across a
-/// chapter's dot ticks the hand; the iPad keeps the dark ticks and the chapter's title over the thumb, and no tick of
-/// the hand.
+/// The seek bar: played in pink, buffered in white at 40%, the rest at 20%, 空降助手's segments over them in their
+/// colours, a dot where each chapter starts (272), and the official TV thumb, or the 竖屏 [SeekBarStyle.dot]. It paints
+/// from [repaint] and [marks] without rebuilding. As in the official app (302), a touch further than [thumbReach] from
+/// the thumb jumps it to the finger at touch-down through [onScrub], with no held look, and a tap there seeks through
+/// [onCommit] when it lifts. A touch on the thumb takes hold of the current position: a drag moves it by the distance
+/// dragged and commits when it lifts, and a tap there seeks nowhere. While held the bar thickens, the TV's eyes look
+/// the way it is dragged and each move across a chapter's dot ticks the hand; the iPad keeps the dark ticks and the
+/// chapter's title over the thumb, and no tick of the hand.
 class SeekBar extends StatefulWidget {
   const SeekBar({
     super.key,
@@ -454,13 +454,14 @@ class SeekBarState extends State<SeekBar> with TickerProviderStateMixin {
                         duration: widget.duration,
                         buffered: widget.buffered,
                         chapters: widget.chapters,
+                        marks: widget.marks,
                         ticks: pad,
                         style: widget.style,
                         drag: _dragCurve,
                         faces: _TvFaces.of(widget.style),
                         eyes: _eyes,
                         blink: _blink,
-                        repaint: Listenable.merge([widget.repaint, _drag, _eyes, _blink]),
+                        repaint: Listenable.merge([widget.repaint, _drag, _eyes, _blink, widget.marks]),
                       ),
                     ),
                     // The phone's bar names no chapter while held (272); the iPad's inline controls count on it.
@@ -571,6 +572,7 @@ class _SeekBarPainter extends CustomPainter {
     required this.duration,
     required this.buffered,
     required this.chapters,
+    required this.marks,
     required this.ticks,
     required this.style,
     required this.drag,
@@ -584,6 +586,9 @@ class _SeekBarPainter extends CustomPainter {
   final double Function() duration;
   final double Function() buffered;
   final List<Chapter> chapters;
+
+  /// Read as it paints: [repaint] carries its changes.
+  final ValueListenable<List<BarMark>>? marks;
 
   /// The iPad's dark square ticks in place of the dots.
   final bool ticks;
@@ -623,6 +628,26 @@ class _SeekBarPainter extends CustomPainter {
           SeekBarStyle.pausedDot => BiliColors.verticalPink,
         },
     );
+
+    final marks = this.marks?.value ?? const <BarMark>[];
+    if (duration > 0 && marks.isNotEmpty) {
+      double along(double seconds) => travel * _fraction(seconds, duration) + thumbWidth / 2;
+      canvas
+        ..save()
+        // 竖屏's thumb keeps no travel, so a mark can reach the capsule's round ends.
+        ..clipRRect(capsule(width));
+      for (final mark in marks) {
+        // Wholly outside the part; written so a NaN end is skipped too.
+        if (!(mark.from <= duration && mark.to >= 0)) continue;
+        final from = along(mark.from);
+        final (left, right) = mark.point
+            ? (from - SponsorTheme.pointWidth / 2, from + SponsorTheme.pointWidth / 2)
+            : (from, along(mark.to));
+        final rect = Rect.fromLTRB(math.max(left, 0), top, math.min(right, width), top + barHeight);
+        if (rect.width > 0) canvas.drawRect(rect, Paint()..color = mark.color);
+      }
+      canvas.restore();
+    }
 
     if (duration > 0 && ticks) {
       final tick = Paint()..color = BiliColors.chromeTick;
@@ -674,6 +699,7 @@ class _SeekBarPainter extends CustomPainter {
       oldDelegate.duration != duration ||
       oldDelegate.buffered != buffered ||
       !listEquals(oldDelegate.chapters, chapters) ||
+      oldDelegate.marks != marks ||
       oldDelegate.ticks != ticks ||
       oldDelegate.style != style ||
       oldDelegate.faces != faces;
