@@ -22,6 +22,7 @@ import '../player_ui/player_notes.dart';
 import '../player_ui/player_readout.dart';
 import '../shared/image_disk_cache.dart';
 import '../shared/remote_image.dart' show secureImageUrl;
+import '../sponsor/sponsor_skipper.dart';
 import 'page_api.dart';
 import 'player_prefs.dart';
 import 'player_session.dart';
@@ -123,6 +124,7 @@ PlayerSession createPageSession({
     willPlay: willPlay,
     prefs: prefs,
     playlist: playlist,
+    sponsorApi: services.sponsorApi,
   );
 }
 
@@ -160,6 +162,7 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
     this._willPlay,
     PlayerPrefs? prefs,
     SessionPlaylist? playlist,
+    SponsorApi sponsorApi = const NoSponsorApi(),
     CoverFile? coverFile,
     MonotonicClock? clock,
     PeriodicTimer? periodic,
@@ -191,6 +194,22 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
     _interruptions = controller.interruptions.listen(_interrupted);
     _flacRefusals = controller.hiResRefusals.listen((_) => _flacRefused());
     _fastFellBack = controller.fastFellBack.listen((_) => _fastRefused());
+    _sponsor = SponsorSkipper(
+      events: controller.player.events,
+      clock: controller.clock,
+      duration: controller.duration,
+      scrubbing: scrubbing,
+      seek: (seconds) => commitSeek(seconds, precise: true),
+      muted: () => controller.player.muted,
+      setMuted: controller.player.setMuted,
+      notes: notes,
+      marks: barMarks,
+      prefs: _prefs,
+      api: sponsorApi,
+      monotonic: _monotonic,
+      startTimer: _startTimer,
+      logger: _logger,
+    );
     _applyPrefs();
     _applyBackgroundListen();
     _controllerChanged();
@@ -241,6 +260,9 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
   late final StreamSubscription<void> _flacRefusals;
   late final StreamSubscription<String> _fastFellBack;
   final _toasts = StreamController<String>.broadcast();
+
+  /// 空降助手: told each part as the page follows it, and the prefs again as the page shows.
+  late final SponsorSkipper _sponsor;
 
   @override
   late final PlayerReadout readout;
@@ -596,6 +618,7 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
     _phaseSeen = phase;
     if (offline) {
       final item = video == null || page == null ? null : logic.PlayItem(bvid: video.bvid, cid: page.cid);
+      _sponsor.follow(item);
       if (item != null && item != _current) {
         _current = item;
         _ended = false;
@@ -619,6 +642,7 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
       });
     }
     final item = video == null || page == null ? null : logic.PlayItem(bvid: video.bvid, cid: page.cid);
+    _sponsor.follow(item);
     if (item != null && item != _current) {
       _current = item;
       _ended = false;
@@ -1453,6 +1477,7 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
     _resumeSleepTimer();
     if (_background) _startBackgroundCheck();
     _follow();
+    _sponsor.refresh();
   }
 
   @override
@@ -1765,6 +1790,7 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
     WidgetsBinding.instance.removeObserver(this);
     _controller.removeListener(_controllerChanged);
     _accountChanges?.removeListener(_accountChanged);
+    _sponsor.dispose();
     _hiResSettle?.cancel();
     _playlist
       ?..removeListener(_playlistChanged)
