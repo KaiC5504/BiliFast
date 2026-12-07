@@ -10823,6 +10823,48 @@ abstract final class PlayerNotesTheme {
 
   /// 274: the words' ink sits 1 pt below the box's middle.
   static const textDrop = 1.0;
+
+  /// The small player's 307 notes stay clear of its bottom row: their bottom at least this far above the player's.
+  static const smallRows = BiliMetrics.chromeButton + 8;
+
+  /// 竖屏's 307 notes stay at least this far above the rows from the uploader down, for a video reaching under them.
+  static const verticalRows = 8.0;
+
+  /// The iPad page player's 307 notes stay clear of the chapter line's room over the bottom row.
+  static const padInlineRows = PadInlineControlsTheme.chapterCentre + PadInlineControlsTheme.chapterHeight / 2 + 8;
+
+  /// The iPad full screen's 274 notes, from the safe area: in line with the chapter line, the newest 8 pt above the
+  /// chapter line's room over the bar and the bottom row.
+  static const padFullScreen = EdgeInsets.only(
+    left: PadFullScreenTheme.chapterLeft,
+    bottom:
+        PadFullScreenTheme.rowBottom +
+        BiliMetrics.chromeButton +
+        PadFullScreenTheme.rowToBar +
+        BiliMetrics.barTouchHeight +
+        PadFullScreenTheme.barToChapter +
+        PadFullScreenTheme.chapterBox +
+        8,
+  );
+}
+
+/// 307's note in 竖屏, centred over the bottom of a wide video (已成功切换至720P 准高清, at 3× against the video's rows
+/// 821-1563 px): its box rows 1369-1498 px and columns 344-975, 130 px tall on 80% black with 8 pt corners, its bottom
+/// 65 px above the video's; 16 pt regular white on one line, the ink (384-935, 1413-1455) centred in the box. The
+/// small player and the iPad's page player draw the same note.
+abstract final class CentredNoteTheme {
+  static const height = 130 / 3;
+  static const radius = 8.0;
+  static const fill = PlayerNotesTheme.fill;
+  static const text = 16.0;
+  static const inset = 12.0;
+  static const textDrop = 2.0;
+
+  /// From the video's bottom edge to the box's.
+  static const overVideo = 65 / 3;
+
+  /// A long note stops this far from either side, clear of 竖屏's action column.
+  static const sideRoom = BiliMetrics.verticalColumnRoom;
 }
 
 /// 空降助手's marks on the seek bar, drawn over the video in the colours its browser plugin gives each category, and
