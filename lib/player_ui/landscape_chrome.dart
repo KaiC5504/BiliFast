@@ -76,7 +76,7 @@ class LandscapeChrome extends StatelessWidget {
             ),
             _chapterStrip(context, open: strip),
             _controls(context, insets, shown),
-            PlayerNotesView(notes: ui.session.notes),
+            CornerNotes(notes: ui.session.notes),
             SeekPreview(session: ui.session, shown: shown && ui.chrome.barHeld),
           ],
         );
@@ -1684,6 +1684,7 @@ class FullScreenSeekBar extends StatelessWidget {
       buffered: () => session.readout.bufferedEnd(session.position),
       repaint: repaint,
       chapters: chapters && session.chapterBar ? session.chapters : const [],
+      marks: session.barMarks,
       style: style,
       onScrub: session.scrub,
       onRest: session.hint,

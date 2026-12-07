@@ -1,11 +1,13 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:bili_core/api.dart' show VideoCodec;
+import 'package:bili_core/api.dart' show SponsorCategory, VideoCodec;
 import 'package:bili_core/devlog.dart';
 import 'package:bili_core/engine.dart' show NodeMode;
+import 'package:flutter/foundation.dart';
 
 import '../player/bili_player.dart';
+import '../sponsor/sponsor_look.dart';
 import 'player_session.dart';
 
 /// 设置's CDN 节点.
@@ -76,6 +78,7 @@ class PlayerPrefs {
   final String? _path;
   final Logger _logger;
   Future<void> _writing = Future.value();
+  final _sponsorChanges = _Changes();
 
   bool _autoplay = true;
   LoopMode _loop = LoopMode.off;
@@ -105,6 +108,10 @@ class PlayerPrefs {
   bool _showViewers = true;
   bool _rememberDanmaku = false;
   bool _preferHdr = true;
+  bool _sponsorOn = false;
+  bool _sponsorBar = true;
+  bool _sponsorReport = true;
+  Map<SponsorCategory, SkipMode> _sponsorModes = const {};
 
   bool get autoplay => _autoplay;
   set autoplay(bool value) => _set(() => _autoplay = value);
@@ -215,6 +222,33 @@ class PlayerPrefs {
   bool get preferHdr => _preferHdr;
   set preferHdr(bool value) => _set(() => _preferHdr = value);
 
+  /// Fires on every change to 空降助手's settings below, so a player under way follows them at once, its page shown
+  /// or not.
+  Listenable get sponsorChanges => _sponsorChanges;
+
+  /// 空降助手: the community's segments are looked up and acted on; off, no lookup leaves the phone.
+  bool get sponsorOn => _sponsorOn;
+  set sponsorOn(bool value) => _setSponsor(() => _sponsorOn = value);
+
+  /// 空降助手's 进度条标记片段: the segments' marks on the seek bar.
+  bool get sponsorBar => _sponsorBar;
+  set sponsorBar(bool value) => _setSponsor(() => _sponsorBar = value);
+
+  /// 空降助手's 上报跳过次数: each skip the player makes is counted on the node, anonymously.
+  bool get sponsorReport => _sponsorReport;
+  set sponsorReport(bool value) => _setSponsor(() => _sponsorReport = value);
+
+  /// What [category]'s segments do; its [SponsorLook.defaultMode] until chosen.
+  SkipMode sponsorMode(SponsorCategory category) => _sponsorModes[category] ?? category.defaultMode;
+
+  void setSponsorMode(SponsorCategory category, SkipMode mode) =>
+      _setSponsor(() => _sponsorModes = {..._sponsorModes, category: mode});
+
+  void _setSponsor(void Function() change) {
+    _set(change);
+    _sponsorChanges.changed();
+  }
+
   void _read(Map<String, Object?> values) {
     void ignored(String key) => _logger.warn(LogCategory.app, 'player prefs value ignored', {'key': key});
     T? pick<T>(String key) {
@@ -267,6 +301,17 @@ class PlayerPrefs {
     _showViewers = pick<bool>('showViewers') ?? _showViewers;
     _rememberDanmaku = pick<bool>('rememberDanmaku') ?? _rememberDanmaku;
     _preferHdr = pick<bool>('preferHdr') ?? _preferHdr;
+    _sponsorOn = pick<bool>('sponsorOn') ?? _sponsorOn;
+    _sponsorBar = pick<bool>('sponsorBar') ?? _sponsorBar;
+    _sponsorReport = pick<bool>('sponsorReport') ?? _sponsorReport;
+    final modes = pick<Map<String, Object?>>('sponsorModes') ?? const {};
+    _sponsorModes = {
+      for (final MapEntry(:key, :value) in modes.entries)
+        if (SponsorCategory.byKey(key) case final category?)
+          if (SkipMode.values.where((mode) => mode.name == value).firstOrNull case final mode?)
+            if (category.modes.contains(mode)) category: mode,
+    };
+    if (_sponsorModes.length != modes.length) ignored('sponsorModes');
   }
 
   Map<String, Object?> toJson() => {
@@ -298,6 +343,11 @@ class PlayerPrefs {
     if (!_showViewers) 'showViewers': false,
     if (_rememberDanmaku) 'rememberDanmaku': true,
     if (!_preferHdr) 'preferHdr': false,
+    if (_sponsorOn) 'sponsorOn': true,
+    if (!_sponsorBar) 'sponsorBar': false,
+    if (!_sponsorReport) 'sponsorReport': false,
+    if (_sponsorModes.isNotEmpty)
+      'sponsorModes': {for (final MapEntry(:key, :value) in _sponsorModes.entries) key.key: value.name},
   };
 
   void _set(void Function() change) {
@@ -329,4 +379,8 @@ class PlayerPrefs {
 
   /// Waits for the writes made so far; for tests.
   Future<void> settle() => _writing;
+}
+
+final class _Changes extends ChangeNotifier {
+  void changed() => notifyListeners();
 }

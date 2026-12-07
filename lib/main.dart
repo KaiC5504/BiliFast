@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io' show Directory, File, FileSystemEntity, Platform;
 
+import 'package:bili_core/api.dart' show ClientSponsorApi;
 import 'package:bili_core/devlog.dart';
 import 'package:flutter/cupertino.dart' show CupertinoThemeData;
 import 'package:flutter/material.dart';
@@ -206,6 +207,7 @@ Future<void> main(List<String> args) async {
     recents: recents,
     device: device,
     pageApi: fakeAccount ? FakePageApi.demo() : null,
+    sponsorApi: ClientSponsorApi(httpTransportOrFallback(platformHttpTransport, Logger.shared)),
     searchApi: fakeAccount ? FakeSearchApi.demo() : null,
     spaceApi: fakeAccount ? FakeSpaceApi.demo() : null,
     favouritesApi: fakeAccount ? FakeFavouritesApi.demo() : null,

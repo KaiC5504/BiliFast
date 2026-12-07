@@ -15,6 +15,7 @@ import 'package:flutter/foundation.dart';
 import '../playback/overlay_stats.dart';
 import '../player/bili_player.dart';
 import '../player/playback_clock.dart';
+import '../player_ui/bar_marks.dart';
 import '../player_ui/player_notes.dart';
 import '../player_ui/player_readout.dart';
 import 'queue/play_queue.dart';
@@ -175,8 +176,9 @@ abstract interface class PlayerSession implements Listenable {
   void wantSeekFrames();
 
   /// Seeks at the keyframe nearest [seconds], or exactly with [precise], and holds [scrubbing] there until the seek
-  /// lands. A chapter row seeks precisely: the keyframe before its start belongs to the chapter before.
-  Future<void> commitSeek(double seconds, {bool precise = false});
+  /// lands. A chapter row seeks precisely: the keyframe before its start belongs to the chapter before. Completes with
+  /// whether the seek landed: false when the duration isn't known yet or the player failed it.
+  Future<bool> commitSeek(double seconds, {bool precise = false});
 
   /// The chosen speed; it stays for the next part.
   double get rate;
@@ -278,8 +280,13 @@ abstract interface class PlayerSession implements Listenable {
   /// Completes with a failure's toast text, or null.
   Future<String?> setHiRes(bool on);
 
-  /// The notes at full screen's bottom left (274).
+  /// The player's notes: at full screen's bottom left (274), centred over the video in the small player, 竖屏 and the
+  /// iPad's page player (307).
   PlayerNotes get notes;
+
+  /// 空降助手's segments of the part playing as the seek bar draws them; empty while it is off, its marks are off, or
+  /// the part has none.
+  ValueListenable<List<BarMark>> get barMarks;
 
   /// 章节进度条 (273, PlayerPrefs.chapterBar): the chapters' dots on the bar and their strip under the 章节 panel.
   bool get chapterBar;
