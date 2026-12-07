@@ -99,8 +99,17 @@ class CollapsingPlayer extends ChangeNotifier {
 
   /// How far each tab's content is scrolled past the offset its height is read at. Above 16:9 an upright box's height
   /// comes from the offset alone, so a tab further down than that height asks takes it by its lead and keeps its
-  /// content where it is (30); the lead gives way as the tab scrolls back up.
+  /// content where it is (30); the lead gives way as the tab scrolls back up, or as the box shrinks again.
   final _lead = <PageTab, double>{};
+
+  /// How far [_keepInStep] has scrolled each tab on with the box since the tab last scrolled itself. As the box grows
+  /// back the tab goes back up by as much before it holds the height, so what it was carried with doesn't stay hidden
+  /// under the box.
+  final _stepped = <PageTab, double>{};
+
+  /// Each tab's offset and list as [_scrolled] last saw them, to tell the tab's own scrolling and a new list (the next
+  /// video's) from a step.
+  final _seen = <PageTab, (double, ScrollPosition?)>{};
 
   PlayerSession? _session;
   double _width = 0;
@@ -346,7 +355,10 @@ class CollapsingPlayer extends ChangeNotifier {
         if (position.hasPixels) position.correctBy(moved);
       }
       _from[tab] = math.max(0, (_from[tab] ?? 0) + moved);
-      if (_lead[tab] case final lead?) _lead[tab] = math.min(lead, offset + moved);
+      final now = tabs.offsetOf(tab);
+      if (_lead[tab] case final lead?) _lead[tab] = math.min(lead, now);
+      if (_stepped[tab] case final stepped?) _stepped[tab] = math.min(stepped, now);
+      _seen[tab] = (now, _seen[tab]?.$2);
     }
   }
 
@@ -360,9 +372,21 @@ class CollapsingPlayer extends ChangeNotifier {
     for (final tab in PageTab.values) {
       // A tab with no list in this layout keeps its pause point for when it has one again.
       if (_only != null && _only != tab) continue;
-      if (_lead[tab] case final lead? when tabs.offsetOf(tab) < lead) _lead[tab] = math.max(0, tabs.offsetOf(tab));
-      final offset = _offset(tab);
-      if (offset < (_from[tab] ?? 0)) _from[tab] = math.max(0, offset);
+      final offset = tabs.offsetOf(tab);
+      final positions = tabs.scrollOf(tab).positions;
+      final list = positions.isEmpty ? null : positions.last;
+      if (_seen[tab] case (final seen, final was)?) {
+        if (was != null && list != null && !identical(was, list)) {
+          _lead.remove(tab);
+          _stepped.remove(tab);
+        } else if (!_steppingIn && offset != seen) {
+          _stepped.remove(tab);
+        }
+      }
+      _seen[tab] = (offset, list);
+      if (_lead[tab] case final lead? when offset < lead) _lead[tab] = math.max(0, offset);
+      final at = _offset(tab);
+      if (at < (_from[tab] ?? 0)) _from[tab] = math.max(0, at);
     }
     _keepInStep();
     _update();
@@ -371,7 +395,8 @@ class CollapsingPlayer extends ChangeNotifier {
   /// The tab out of sight scrolls on with the shown one as far as it must to be at the box's height, so switching
   /// tabs never grows the box back: the official page keeps it small whichever tab shrank it. A tab further down
   /// keeps its content where it is and takes the box's height by its pause point or its lead instead, so a swipe to it
-  /// doesn't shrink the box either (30): the box is one height whichever tab shows.
+  /// doesn't shrink the box either (30): the box is one height whichever tab shows. A tab at the end of its list,
+  /// which can scroll on no further, holds the smaller height the same way.
   void _keepInStep() {
     if (_only != null || _steppingIn || (!_paused && _grow.isAnimating)) return;
     final position = tabs.position;
@@ -383,32 +408,56 @@ class CollapsingPlayer extends ChangeNotifier {
       final needed = _offsetAt(tab, height);
       final offset = _offset(tab);
       if (offset > needed + 1e-6) {
+        if (_following(tab).$1 >= height - 1e-6) continue;
+        final back = math.min(_stepped[tab] ?? 0, offset - needed);
+        if (back > 0) {
+          final before = tabs.offsetOf(tab);
+          if (!_step(tab, before - back)) continue;
+          _stepped[tab] = math.max(0, (_stepped[tab] ?? 0) - (before - tabs.offsetOf(tab)));
+        }
         if (_following(tab).$1 < height - 1e-6) _hold(tab, height);
         continue;
       }
       if (offset >= needed - 1e-6) continue;
-      final target = tabs.offsetOf(tab) + needed - offset;
-      final positions = tabs.scrollOf(tab).positions;
-      if (positions.isEmpty) {
-        tabs.carry(tab, target);
-        continue;
+      final lead = tabs.offsetOf(tab) - offset;
+      if (lead > 0) {
+        _lead[tab] = math.max(0, lead - (needed - offset));
+        if (lead >= needed - offset) continue;
       }
-      final scroll = positions.last;
-      if (!scroll.hasContentDimensions) continue;
-      _steppingIn = true;
-      try {
-        scroll.jumpTo(math.min(target, scroll.maxScrollExtent));
-      } finally {
-        _steppingIn = false;
-      }
+      final before = tabs.offsetOf(tab);
+      if (!_step(tab, before + needed - _offset(tab))) continue;
+      _stepped[tab] = (_stepped[tab] ?? 0) + tabs.offsetOf(tab) - before;
+      // Short of it only at the list's end; there it holds the height unless the box would leave a gap above it.
+      if (_following(tab).$1 > height + 1e-6 && tabs.offsetOf(tab) >= _full - height - 1e-6) _hold(tab, height);
     }
   }
 
   bool _steppingIn = false;
 
-  /// Holds [tab], further down than the box's [height] asks, at that height with its content where it is. At 16:9 or
-  /// below its pause point does it: past `full - floor` the start is the floor, so the height is the floor less what
-  /// is scrolled after the point. Above it, its lead reads its offset back to where the box has that height.
+  /// Moves [tab], out of sight, to [offset] within its list, or carries it to a list not yet built; false while its
+  /// list has no size yet.
+  bool _step(PageTab tab, double offset) {
+    final positions = tabs.scrollOf(tab).positions;
+    if (positions.isEmpty) {
+      tabs.carry(tab, offset);
+      _seen[tab] = (offset, null);
+      return true;
+    }
+    final scroll = positions.last;
+    if (!scroll.hasContentDimensions) return false;
+    _steppingIn = true;
+    try {
+      scroll.jumpTo(offset.clamp(scroll.minScrollExtent, scroll.maxScrollExtent));
+    } finally {
+      _steppingIn = false;
+    }
+    return true;
+  }
+
+  /// Holds [tab], further down than the box's [height] asks or at its list's end, at that height with its content where
+  /// it is. At 16:9 or below its pause point does it: past `full - floor` the start is the floor, so the height is the
+  /// floor less what is scrolled after the point. Above it, its lead reads its offset back to where the box has that
+  /// height.
   void _hold(PageTab tab, double height) {
     if (height <= _floor) {
       _from[tab] = height + _offset(tab) - _floor;
