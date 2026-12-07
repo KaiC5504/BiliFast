@@ -83,6 +83,8 @@ void main() {
       'playback-danmaku': (781, 910),
       'playback-quality': (911, 1041),
       'playback-other': (1042, 1171),
+      // Ours, not 171's: one more row at the same pitch.
+      'playback-sponsor': (1172, 1301),
     });
   });
 
