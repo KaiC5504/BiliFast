@@ -10868,7 +10868,7 @@ abstract final class CentredNoteTheme {
 }
 
 /// 空降助手's marks on the seek bar, drawn over the video in the colours its browser plugin gives each category, and
-/// the pink word a note can end with (撤销, 跳过, 跳转).
+/// the pink word a note can end with.
 abstract final class SponsorTheme {
   static const sponsor = Color(0xFF00D400);
   static const selfpromo = Color(0xFFFFFF00);
@@ -10884,6 +10884,9 @@ abstract final class SponsorTheme {
 
   /// A point's mark is this wide, centred on its second.
   static const pointWidth = 3.0;
+
+  /// A short segment's mark is never narrower than this, centred on the segment, so it stays visible on a long video.
+  static const rangeMinWidth = 2.0;
 
   static const noteAction = BiliColors.videoPink;
 

@@ -176,8 +176,9 @@ abstract interface class PlayerSession implements Listenable {
   void wantSeekFrames();
 
   /// Seeks at the keyframe nearest [seconds], or exactly with [precise], and holds [scrubbing] there until the seek
-  /// lands. A chapter row seeks precisely: the keyframe before its start belongs to the chapter before.
-  Future<void> commitSeek(double seconds, {bool precise = false});
+  /// lands. A chapter row seeks precisely: the keyframe before its start belongs to the chapter before. Completes with
+  /// whether the seek landed: false when the duration isn't known yet or the player failed it.
+  Future<bool> commitSeek(double seconds, {bool precise = false});
 
   /// The chosen speed; it stays for the next part.
   double get rate;

@@ -119,13 +119,6 @@ class PlayerNoteColumn extends StatelessWidget {
   final PlayerNotes notes;
   final NoteLook look;
 
-  void _press(PlayerNote note, NoteAction action) {
-    // A second press can land before the frame that takes the note away.
-    if (!notes.shown.any((shown) => shown.id == note.id)) return;
-    notes.remove(note.id);
-    action.onPressed();
-  }
-
   @override
   Widget build(BuildContext context) {
     // Outside the chrome's DefaultTextStyle, so nothing ambient may leak in.
@@ -146,7 +139,7 @@ class PlayerNoteColumn extends StatelessWidget {
               look: look,
               style: style,
               onPressed: switch (note.action) {
-                final action? => () => _press(note, action),
+                _? => () => notes.press(note.id),
                 null => null,
               },
             ),

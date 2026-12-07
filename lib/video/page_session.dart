@@ -782,11 +782,11 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
   }
 
   @override
-  Future<void> commitSeek(double seconds, {bool precise = false}) async {
+  Future<bool> commitSeek(double seconds, {bool precise = false}) async {
     // No duration yet, or it went with the video under the finger: the bar lets go rather than holding a target.
     if (duration.value <= 0) {
       cancelScrub();
-      return;
+      return false;
     }
     _hinted = false;
     final count = ++_seekCount;
@@ -798,8 +798,10 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
       _onSeeked?.call(seconds);
       readout.refresh();
       await seeked;
+      return true;
     } catch (error) {
       _logger.warn(LogCategory.player, 'seek failed', failureLogFields(error));
+      return false;
     } finally {
       // The bar holds the target until the seek lands, so it doesn't jump back to the old position first.
       if (!_disposed && _seekCount == count) scrubbing.value = null;
