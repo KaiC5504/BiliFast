@@ -44,11 +44,14 @@ enum SettingsConfirmKind {
 /// A size as 设置 shows it, "12.3 MB".
 String megabytesLabel(int bytes) => '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
 
-/// The build's version, as "1.0.0 (9)".
-String buildVersionLabel() => switch ((appBuildName, appBuildNumber)) {
-  (final String name, final String number) => '$name ($number)',
-  (final String name, null) => name,
-  _ => '未知',
+/// A version as the app shows it: "1.6.1", with its build only when that isn't a release's 1, as a dev install's
+/// clock number "1.6.1 (2612071640)" or a rebuilt release's "1.6.1 (2)".
+String versionLabel(String name, Object? build) => build == null || '$build' == '1' ? name : '$name ($build)';
+
+/// This build's version, as [versionLabel] shows it.
+String buildVersionLabel() => switch (appBuildName) {
+  final String name => versionLabel(name, appBuildNumber),
+  null => '未知',
 };
 
 /// 设置 (50): 登录 while logged out, the playback pages, 离线缓存设置, 推送设置, 深色设置, 界面设置 on the iPhone, BTR,

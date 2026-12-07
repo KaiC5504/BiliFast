@@ -557,6 +557,6 @@ jobs:
           gh release create "v$BUILD_NAME-$BUILD_NUMBER" "$1" "$RUNNER_TEMP/source.json" \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
-            --title "BiliFast $BUILD_NAME ($BUILD_NUMBER)" \
+            --title "BiliFast $BUILD_NAME$([ "$BUILD_NUMBER" = 1 ] || echo " ($BUILD_NUMBER)")" \
             --notes-file "$notes" \
             --latest
