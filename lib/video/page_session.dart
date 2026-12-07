@@ -17,10 +17,12 @@ import '../playback/overlay_stats.dart';
 import '../playback/playback_controller.dart';
 import '../player/bili_player.dart';
 import '../player/playback_clock.dart';
+import '../player_ui/bar_marks.dart';
 import '../player_ui/player_notes.dart';
 import '../player_ui/player_readout.dart';
 import '../shared/image_disk_cache.dart';
 import '../shared/remote_image.dart' show secureImageUrl;
+import '../sponsor/sponsor_skipper.dart';
 import 'page_api.dart';
 import 'player_prefs.dart';
 import 'player_session.dart';
@@ -122,6 +124,7 @@ PlayerSession createPageSession({
     willPlay: willPlay,
     prefs: prefs,
     playlist: playlist,
+    sponsorApi: services.sponsorApi,
   );
 }
 
@@ -159,6 +162,7 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
     this._willPlay,
     PlayerPrefs? prefs,
     SessionPlaylist? playlist,
+    SponsorApi sponsorApi = const NoSponsorApi(),
     CoverFile? coverFile,
     MonotonicClock? clock,
     PeriodicTimer? periodic,
@@ -190,6 +194,21 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
     _interruptions = controller.interruptions.listen(_interrupted);
     _flacRefusals = controller.hiResRefusals.listen((_) => _flacRefused());
     _fastFellBack = controller.fastFellBack.listen((_) => _fastRefused());
+    _sponsor = SponsorSkipper(
+      events: controller.player.events,
+      clock: controller.clock,
+      duration: controller.duration,
+      scrubbing: scrubbing,
+      seek: (seconds) => commitSeek(seconds, precise: true),
+      muted: () => controller.player.muted,
+      setMuted: controller.player.setMuted,
+      notes: notes,
+      prefs: _prefs,
+      api: sponsorApi,
+      monotonic: _monotonic,
+      startTimer: _startTimer,
+      logger: _logger,
+    );
     _applyPrefs();
     _applyBackgroundListen();
     _controllerChanged();
@@ -240,6 +259,9 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
   late final StreamSubscription<void> _flacRefusals;
   late final StreamSubscription<String> _fastFellBack;
   final _toasts = StreamController<String>.broadcast();
+
+  /// 空降助手: told each part as the page follows it.
+  late final SponsorSkipper _sponsor;
 
   @override
   late final PlayerReadout readout;
@@ -593,8 +615,9 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
       _quietly(() => player.setRate(speedUpRate), 'speed up');
     }
     _phaseSeen = phase;
+    final item = video == null || page == null ? null : logic.PlayItem(bvid: video.bvid, cid: page.cid);
+    _sponsor.follow(item);
     if (offline) {
-      final item = video == null || page == null ? null : logic.PlayItem(bvid: video.bvid, cid: page.cid);
       if (item != null && item != _current) {
         _current = item;
         _ended = false;
@@ -617,7 +640,6 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
         if (!_disposed && _active && _controller.requestedBvid == requested) _askRelated(requested);
       });
     }
-    final item = video == null || page == null ? null : logic.PlayItem(bvid: video.bvid, cid: page.cid);
     if (item != null && item != _current) {
       _current = item;
       _ended = false;
@@ -757,11 +779,11 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
   }
 
   @override
-  Future<void> commitSeek(double seconds, {bool precise = false}) async {
+  Future<bool> commitSeek(double seconds, {bool precise = false}) async {
     // No duration yet, or it went with the video under the finger: the bar lets go rather than holding a target.
     if (duration.value <= 0) {
       cancelScrub();
-      return;
+      return false;
     }
     _hinted = false;
     final count = ++_seekCount;
@@ -773,8 +795,10 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
       _onSeeked?.call(seconds);
       readout.refresh();
       await seeked;
+      return true;
     } catch (error) {
       _logger.warn(LogCategory.player, 'seek failed', failureLogFields(error));
+      return false;
     } finally {
       // The bar holds the target until the seek lands, so it doesn't jump back to the old position first.
       if (!_disposed && _seekCount == count) scrubbing.value = null;
@@ -1109,6 +1133,9 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
 
   @override
   final notes = PlayerNotes();
+
+  @override
+  ValueListenable<List<BarMark>> get barMarks => _sponsor.marks;
 
   @override
   bool get chapterBar => _prefs.chapterBar;
@@ -1761,6 +1788,7 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
     WidgetsBinding.instance.removeObserver(this);
     _controller.removeListener(_controllerChanged);
     _accountChanges?.removeListener(_accountChanged);
+    _sponsor.dispose();
     _hiResSettle?.cancel();
     _playlist
       ?..removeListener(_playlistChanged)
