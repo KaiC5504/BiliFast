@@ -42,7 +42,7 @@ final class SponsorUnavailable implements Exception {
 }
 
 /// The public nodes over [HTTPTransport], with no cookies. A lookup sends only the first four hex digits of the BV's
-/// SHA-256, so the node never learns which video is playing.
+/// SHA-256, so it doesn't tell the node which video is playing; a view report names the skipped segment's UUID.
 final class ClientSponsorApi implements SponsorApi {
   ClientSponsorApi(this._transport, {List<Uri>? nodes, Logger? logger, MonotonicClock? clock})
     : nodes = nodes ?? defaultNodes,
@@ -53,17 +53,13 @@ final class ClientSponsorApi implements SponsorApi {
   static final defaultNodes = [Uri.parse('https://bsb.prts.cc'), Uri.parse('https://bsb.mugendaimewtype.com')];
 
   static const _lookupTimeout = Duration(seconds: 6);
+  static const _lookupDeadline = Duration(seconds: 10);
   static const _reportTimeout = Duration(seconds: 15);
+  static const _reportDeadline = Duration(seconds: 15);
   static const _cacheMs = 60 * 60 * 1000;
   static const _cacheLimit = 256;
   static const _backoffFirstMs = 15 * 60 * 1000;
   static const _backoffMaxMs = 24 * 60 * 60 * 1000;
-
-  // The server answers only the sponsor category unless asked for the rest.
-  static final _lookupQuery = {
-    'categories': jsonEncode([for (final category in SponsorCategory.values) category.key]),
-    'actionTypes': jsonEncode([for (final action in SponsorAction.values) action.key]),
-  };
 
   final List<Uri> nodes;
   final HTTPTransport _transport;
@@ -87,6 +83,7 @@ final class ClientSponsorApi implements SponsorApi {
       'kept': kept.length,
       'node': answer.host,
       'cached': cached != null,
+      if (answer.dropped > 0) 'dropped': answer.dropped,
     });
     return kept;
   }
@@ -98,9 +95,11 @@ final class ClientSponsorApi implements SponsorApi {
     final node = order.first;
     final url = _endpoint(node, '/api/viewedVideoSponsorTime', {'UUID': uuid});
     try {
-      final response = await _transport.send(HTTPRequest(url: url, method: 'POST', timeout: _reportTimeout));
+      final response = await _send(url, method: 'POST', timeout: _reportTimeout, deadline: _reportDeadline);
       if (response.status < 200 || response.status > 299) {
         _logger.warn(LogCategory.api, 'sponsor view report failed', {'node': node.host, 'status': response.status});
+      } else {
+        _logger.info(LogCategory.api, 'sponsor view reported', {'node': node.host});
       }
     } on Object catch (error) {
       _logger.warn(LogCategory.api, 'sponsor view report failed', {'node': node.host, 'error': _errorKind(error)});
@@ -122,21 +121,23 @@ final class ClientSponsorApi implements SponsorApi {
 
   Future<_Answer> _fetch(String prefix) async {
     for (final node in _order()) {
-      final videos = await _ask(node, prefix);
-      if (videos == null) continue;
-      final answer = _Answer(videos, node.host, _clock.nowMs());
+      final decoded = await _ask(node, prefix);
+      if (decoded == null) continue;
+      final answer = _Answer(decoded.videos, decoded.dropped, node.host, _clock.nowMs());
       _remember(prefix, answer);
       return answer;
     }
     throw const SponsorUnavailable();
   }
 
-  /// The node's videos under [prefix] by BV, or null when it failed.
-  Future<Map<String, List<SkipSegment>>?> _ask(Uri node, String prefix) async {
-    final url = _endpoint(node, '/api/skipSegments/$prefix', _lookupQuery);
+  /// The node's answer under [prefix], or null when it failed.
+  Future<_Decoded?> _ask(Uri node, String prefix) async {
+    // No query: the node then answers every category and action it serves, while a list naming one it has turned
+    // off gets 400 for the whole lookup.
+    final url = _endpoint(node, '/api/skipSegments/$prefix');
     final HTTPResponse response;
     try {
-      response = await _transport.send(HTTPRequest(url: url, timeout: _lookupTimeout));
+      response = await _send(url, timeout: _lookupTimeout, deadline: _lookupDeadline);
     } on Object catch (error) {
       _failed(node, {'error': _errorKind(error)});
       return null;
@@ -144,19 +145,40 @@ final class ClientSponsorApi implements SponsorApi {
     // Older servers answer 404 for a prefix with no segments.
     if (response.status == 404) {
       _standing.remove(node);
-      return const {};
+      return (videos: const <String, List<SkipSegment>>{}, dropped: 0);
     }
     if (response.status != 200) {
       _failed(node, {'status': response.status});
       return null;
     }
-    final videos = _decode(response.body);
-    if (videos == null) {
+    final decoded = _decode(response.body);
+    if (decoded == null) {
       _failed(node, {'status': response.status, 'error': 'body'});
       return null;
     }
     _standing.remove(node);
-    return videos;
+    return decoded;
+  }
+
+  /// Sends a request cancelled once [deadline] has passed since it started: the transport's [timeout] bounds each
+  /// wait, so a node that trickles its answer would otherwise hold it for good. A cancelled request throws a
+  /// [TimeoutException].
+  Future<HTTPResponse> _send(
+    Uri url, {
+    String method = 'GET',
+    required Duration timeout,
+    required Duration deadline,
+  }) async {
+    final abort = Completer<void>();
+    final timer = Timer(deadline, abort.complete);
+    try {
+      return await _transport.send(HTTPRequest(url: url, method: method, timeout: timeout, abort: abort.future));
+    } on Object catch (_, stack) {
+      if (!abort.isCompleted) rethrow;
+      Error.throwWithStackTrace(TimeoutException('sponsor request past its deadline', deadline), stack);
+    } finally {
+      timer.cancel();
+    }
   }
 
   /// The nodes to try in order: those not backing off, or else the one whose backoff ends soonest.
@@ -185,7 +207,7 @@ final class ClientSponsorApi implements SponsorApi {
     _cache[prefix] = answer;
   }
 
-  static Uri _endpoint(Uri node, String path, Map<String, String> query) {
+  static Uri _endpoint(Uri node, String path, [Map<String, String>? query]) {
     final base = node.path.endsWith('/') ? node.path.substring(0, node.path.length - 1) : node.path;
     return node.replace(path: '$base$path', queryParameters: query);
   }
@@ -197,8 +219,9 @@ final class ClientSponsorApi implements SponsorApi {
     return byStart != 0 ? byStart : a.end.compareTo(b.end);
   }
 
-  /// Null when the body isn't a JSON array; an entry or segment that doesn't parse is skipped.
-  static Map<String, List<SkipSegment>>? _decode(Uint8List body) {
+  /// Null when the body isn't a JSON array. An entry or segment that doesn't parse is skipped and counted in
+  /// `dropped`; a segment the client leaves out ([_leftOut]) is skipped uncounted.
+  static _Decoded? _decode(Uint8List body) {
     final Object? json;
     try {
       json = jsonDecode(utf8.decode(body));
@@ -207,19 +230,32 @@ final class ClientSponsorApi implements SponsorApi {
     }
     if (json is! List<Object?>) return null;
     final videos = <String, List<SkipSegment>>{};
+    var dropped = 0;
     for (final entry in json) {
-      if (entry is! Map<String, Object?>) continue;
-      final bvid = entry['videoID'];
-      final segments = entry['segments'];
-      if (bvid is! String || segments is! List<Object?>) continue;
-      final kept = videos.putIfAbsent(bvid, () => []);
-      for (final raw in segments) {
-        final segment = _segment(raw);
-        if (segment != null) kept.add(segment);
+      if (entry case {'videoID': final String bvid, 'segments': final List<Object?> segments}) {
+        final kept = videos.putIfAbsent(bvid, () => []);
+        for (final raw in segments) {
+          if (_leftOut(raw)) continue;
+          final segment = _segment(raw);
+          if (segment == null) {
+            dropped += 1;
+          } else {
+            kept.add(segment);
+          }
+        }
+      } else {
+        dropped += 1;
       }
     }
-    return videos;
+    return (videos: videos, dropped: dropped);
   }
+
+  /// A whole-video label (action `full`), or a category or action this client doesn't know.
+  static bool _leftOut(Object? raw) => switch (raw) {
+    {'category': final String key} when SponsorCategory.byKey(key) == null => true,
+    {'actionType': final String key} when SponsorAction.byKey(key) == null => true,
+    _ => false,
+  };
 
   static SkipSegment? _segment(Object? raw) {
     if (raw is! Map<String, Object?>) return null;
@@ -232,7 +268,6 @@ final class ClientSponsorApi implements SponsorApi {
       final String key => SponsorCategory.byKey(key),
       _ => null,
     };
-    // `full` (a whole-video label) and any unknown action come back null and are dropped.
     final action = switch (raw['actionType']) {
       final String key => SponsorAction.byKey(key),
       _ => null,
@@ -244,25 +279,21 @@ final class ClientSponsorApi implements SponsorApi {
     final start = _seconds(span[0]);
     final end = action == SponsorAction.poi ? start : _seconds(span[1]);
     if (start == null || end == null || start < 0 || end < start) return null;
-    final duration = _seconds(raw['videoDuration']);
-    return SkipSegment(
-      uuid: uuid,
-      cid: cid,
-      category: category,
-      action: action,
-      start: start,
-      end: end,
-      videoDuration: duration != null && duration > 0 ? duration : null,
-    );
+    return SkipSegment(uuid: uuid, cid: cid, category: category, action: action, start: start, end: end);
   }
 
   static double? _seconds(Object? value) => value is num && value.isFinite ? value.toDouble() : null;
 }
 
+typedef _Decoded = ({Map<String, List<SkipSegment>> videos, int dropped});
+
 final class _Answer {
-  _Answer(this.videos, this.host, this.atMs);
+  _Answer(this.videos, this.dropped, this.host, this.atMs);
 
   final Map<String, List<SkipSegment>> videos;
+
+  /// The answer's entries and segments that didn't parse.
+  final int dropped;
   final String host;
   final double atMs;
 }
