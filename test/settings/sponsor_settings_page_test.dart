@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:bili_core/api.dart' show SponsorCategory;
@@ -113,7 +114,7 @@ void main() {
       expect(rect.top, greaterThan(above), reason: category.key);
       above = rect.top;
       expect(textIn(categoryRow(category), category.label), findsOneWidget);
-      expect(textIn(categoryRow(category), category.modeLabel(category.defaultMode)), findsOneWidget);
+      expect(textIn(categoryRow(category), category.modeWords(category.defaultMode).label), findsOneWidget);
     }
     expect(textIn(categoryRow(SponsorCategory.sponsor), '自动跳过'), findsOneWidget);
     expect(textIn(categoryRow(SponsorCategory.jumpscare), '自动静音'), findsOneWidget);
@@ -190,11 +191,60 @@ void main() {
       SkipMode.off: ('关闭', null),
     });
     await expectModes(SponsorCategory.poiHighlight, {
-      SkipMode.auto: ('自动跳转', '打开时直接跳到'),
+      SkipMode.auto: ('自动跳转', '打开时直接跳到精彩时刻'),
       SkipMode.manual: ('提示跳转', '提示后点按跳转'),
       SkipMode.mark: ('仅标记', '只在进度条标出'),
       SkipMode.off: ('关闭', null),
     });
+  });
+
+  testWidgets('a category\'s row and its choice page read the same words for every mode', (tester) async {
+    for (final category in SponsorCategory.values) {
+      for (final mode in category.modes) {
+        prefs.setSponsorMode(category, mode);
+        await show(tester, SponsorSettingsPage(prefs: prefs));
+        final (:label, :note) = category.modeWords(mode);
+        final reason = '${category.key} ${mode.name}';
+        expect(textIn(categoryRow(category), label), findsOneWidget, reason: reason);
+        await tap(tester, categoryRow(category));
+        expect(textIn(modeRow(mode), label), findsOneWidget, reason: reason);
+        expect(checkOf(modeRow(mode)), findsOneWidget, reason: reason);
+        if (note != null) expect(textIn(modeRow(mode), note), findsOneWidget, reason: reason);
+        await back(tester);
+      }
+    }
+  });
+
+  testWidgets('the choices survive a save and a load, and 播放设置 reads 已开启 from the loaded file', (tester) async {
+    await show(tester, SponsorSettingsPage(prefs: prefs));
+    await tap(tester, row('sponsor-on'));
+    await tap(tester, row('sponsor-report'));
+    await tap(tester, categoryRow(SponsorCategory.intro));
+    await tap(tester, modeRow(SkipMode.auto));
+
+    final again = await tester.runAsync(() async {
+      final folder = await Directory.systemTemp.createTemp('sponsor-prefs');
+      try {
+        final file = File('${folder.path}/player_prefs.json');
+        await file.writeAsString(jsonEncode(prefs.toJson()));
+        return await PlayerPrefs.load(file.path);
+      } finally {
+        await folder.delete(recursive: true);
+      }
+    });
+    expect(again!.sponsorOn, isTrue);
+    expect(again.sponsorReport, isFalse);
+    expect(again.sponsorBar, isTrue);
+    expect(again.sponsorMode(SponsorCategory.intro), SkipMode.auto);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        key: UniqueKey(),
+        home: PlaybackSettingsPage(prefs: again),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(textIn(row('playback-sponsor'), '已开启'), findsOneWidget);
   });
 
   testWidgets('惊吓片段\'s choice saves 仅标记 and its row shows it', (tester) async {
@@ -251,12 +301,21 @@ void main() {
       SponsorCategory.jumpscare,
       SponsorCategory.poiHighlight,
     ].indexed) {
-      testWidgets('${category.label}\'s choice page', (tester) async {
+      testWidgets('${category.label}\'s choice page, its rows on 170\'s 2 px hairlines', (tester) async {
         await shoot(
           tester,
           'sponsor-3${'abc'[index]}-mode-${category.key}',
           SponsorModePage(category: category, mode: category.defaultMode, onChanged: (_) {}),
         );
+        // In px: 170's rows over 2 px hairlines, the two-line ones 190 px, the first from 360.
+        final tops = [for (final mode in category.modes) tester.getRect(modeRow(mode)).top * 3];
+        final bottoms = [for (final mode in category.modes) tester.getRect(modeRow(mode)).bottom * 3];
+        expect(tops.take(3), [
+          for (final px in [360, 552, 744]) closeTo(px, 0.01),
+        ]);
+        for (var i = 1; i < tops.length; i++) {
+          expect(tops[i] - bottoms[i - 1], closeTo(2, 0.01), reason: category.modes[i].name);
+        }
       });
     }
   });

@@ -5,7 +5,7 @@ import 'package:bili_core/api.dart' show SponsorCategory;
 import '../shared/theme.dart';
 
 /// What the player does with a category's segments: [auto] skips (mutes, or jumps to a point) by itself and says so
-/// with 撤销; [manual] offers it in a note; [mark] only marks the bar; [off] ignores them.
+/// in a note with 撤销 (取消 for a mute); [manual] offers it in a note; [mark] only marks the bar; [off] ignores them.
 enum SkipMode { auto, manual, mark, off }
 
 /// Each category's name, colour, the modes it offers and its default, as 空降助手 settings show them.
@@ -38,7 +38,7 @@ extension SponsorLook on SponsorCategory {
     SponsorCategory.poiHighlight => SponsorTheme.poiHighlight,
   };
 
-  /// 惊吓片段 is only ever muted, so it has no manual mode.
+  /// 惊吓片段 is only ever muted, and an offer to mute it would come with the scare itself, so it has no manual mode.
   List<SkipMode> get modes =>
       this == SponsorCategory.jumpscare ? const [SkipMode.auto, SkipMode.mark, SkipMode.off] : SkipMode.values;
 
@@ -57,14 +57,14 @@ extension SponsorLook on SponsorCategory {
     SponsorCategory.filler => SkipMode.off,
   };
 
-  /// The mode's words in this category's row and choice page.
-  String modeLabel(SkipMode mode) => switch ((this, mode)) {
-    (SponsorCategory.jumpscare, SkipMode.auto) => '自动静音',
-    (SponsorCategory.poiHighlight, SkipMode.auto) => '自动跳转',
-    (SponsorCategory.poiHighlight, SkipMode.manual) => '提示跳转',
-    (_, SkipMode.auto) => '自动跳过',
-    (_, SkipMode.manual) => '手动跳过',
-    (_, SkipMode.mark) => '仅标记',
-    (_, SkipMode.off) => '关闭',
+  /// The mode's words: its label in this category's row and on its choice page, and the note under it there.
+  ({String label, String? note}) modeWords(SkipMode mode) => switch ((this, mode)) {
+    (SponsorCategory.jumpscare, SkipMode.auto) => (label: '自动静音', note: '片段内静音'),
+    (SponsorCategory.poiHighlight, SkipMode.auto) => (label: '自动跳转', note: '打开时直接跳到精彩时刻'),
+    (SponsorCategory.poiHighlight, SkipMode.manual) => (label: '提示跳转', note: '提示后点按跳转'),
+    (_, SkipMode.auto) => (label: '自动跳过', note: '跳过后可撤销'),
+    (_, SkipMode.manual) => (label: '手动跳过', note: '提示后点按跳过'),
+    (_, SkipMode.mark) => (label: '仅标记', note: '只在进度条标出'),
+    (_, SkipMode.off) => (label: '关闭', note: null),
   };
 }
