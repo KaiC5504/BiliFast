@@ -174,6 +174,7 @@ class _PortraitControlsState extends State<PortraitControls> {
               buffered: () => _session.readout.bufferedEnd(_session.position),
               repaint: _bar,
               chapters: _session.chapterBar ? _session.chapters : const [],
+              marks: _session.barMarks,
               onScrub: _scrub,
               onCommit: _commit,
               onCancel: _cancel,

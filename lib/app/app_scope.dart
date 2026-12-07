@@ -3,7 +3,7 @@ import 'interface_prefs.dart';
 
 import 'dart:async';
 
-import 'package:bili_core/api.dart' show BiliClientVideo;
+import 'package:bili_core/api.dart' show BiliClientVideo, NoSponsorApi, SponsorApi;
 import 'package:bili_core/devlog.dart';
 import 'package:bili_core/engine.dart' show NodeMode;
 import 'package:flutter/widgets.dart';
@@ -253,6 +253,7 @@ class AppServices {
     NotifyHost? notify,
     HistoryOutbox? historyOutbox,
     NetworkMonitor? network,
+    this.sponsorApi = const NoSponsorApi(),
     this.logFiles = const NoLogFiles(),
     this.logs,
   }) : appAuth = appAuth ?? NoAppAuth(),
@@ -338,6 +339,9 @@ class AppServices {
   final RecentStore recents;
   final PlayerDevice device;
   final PageApi pageApi;
+
+  /// 空降助手's nodes; [NoSponsorApi] unless the app passes the real one, so tests never reach them.
+  final SponsorApi sponsorApi;
   final SearchApi? _searchApi;
 
   /// Made on first use, so tests whose environment has no client never ask for one.

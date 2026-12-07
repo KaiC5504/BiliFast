@@ -10825,6 +10825,33 @@ abstract final class PlayerNotesTheme {
   static const textDrop = 1.0;
 }
 
+/// 空降助手's marks on the seek bar, drawn over the video in the colours its browser plugin gives each category, and
+/// the pink word a note can end with (撤销, 跳过, 跳转).
+abstract final class SponsorTheme {
+  static const sponsor = Color(0xFF00D400);
+  static const selfpromo = Color(0xFFFFFF00);
+  static const interaction = Color(0xFFCC00FF);
+  static const intro = Color(0xFF00FFFF);
+  static const outro = Color(0xFF0202ED);
+  static const preview = Color(0xFF008FD6);
+  static const padding = Color(0xFF222222);
+  static const musicOfftopic = Color(0xFFFF9900);
+  static const filler = Color(0xFF7300FF);
+  static const jumpscare = Color(0xFFE53935);
+  static const poiHighlight = Color(0xFFFF1684);
+
+  /// A point's mark is this wide, centred on its second.
+  static const pointWidth = 3.0;
+
+  static const noteAction = BiliColors.videoPink;
+
+  /// Between a note's words and its pink word.
+  static const noteActionGap = 12.0;
+
+  /// How long an auto skip's note stays, with its 撤销.
+  static const skippedShown = Duration(seconds: 4);
+}
+
 /// 273's strip along the screen's bottom under the open 章节 panel: the chapters spread over the screen's whole width,
 /// 22 pt of #AEB1B5 fading in over its top 12.6 pt, a 1 pt white rule where each chapter but the first starts (40%
 /// at its middle, clear at its ends), and each title 10 pt light white, centred on its stretch 11.33 pt up.

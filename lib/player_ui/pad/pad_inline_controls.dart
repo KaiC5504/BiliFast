@@ -311,6 +311,7 @@ class _PadInlineControlsState extends State<PadInlineControls> {
                   buffered: () => _session.readout.bufferedEnd(_session.position),
                   repaint: _bar,
                   chapters: _session.chapters,
+                  marks: _session.barMarks,
                   onScrub: _scrub,
                   onCommit: _commit,
                   onCancel: _cancel,

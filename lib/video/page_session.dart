@@ -17,6 +17,7 @@ import '../playback/overlay_stats.dart';
 import '../playback/playback_controller.dart';
 import '../player/bili_player.dart';
 import '../player/playback_clock.dart';
+import '../player_ui/bar_marks.dart';
 import '../player_ui/player_notes.dart';
 import '../player_ui/player_readout.dart';
 import '../shared/image_disk_cache.dart';
@@ -1111,6 +1112,9 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
   final notes = PlayerNotes();
 
   @override
+  final ValueNotifier<List<BarMark>> barMarks = ValueNotifier(const []);
+
+  @override
   bool get chapterBar => _prefs.chapterBar;
 
   @override
@@ -1789,6 +1793,7 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
     _danmakuMask.dispose();
     sleepRemaining.dispose();
     notes.dispose();
+    barMarks.dispose();
     super.dispose();
   }
 }

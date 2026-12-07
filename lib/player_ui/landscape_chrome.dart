@@ -1684,6 +1684,7 @@ class FullScreenSeekBar extends StatelessWidget {
       buffered: () => session.readout.bufferedEnd(session.position),
       repaint: repaint,
       chapters: chapters && session.chapterBar ? session.chapters : const [],
+      marks: session.barMarks,
       style: style,
       onScrub: session.scrub,
       onRest: session.hint,

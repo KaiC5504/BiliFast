@@ -13,6 +13,7 @@ import 'package:bili_core/api.dart'
 import 'package:bilifast/playback/overlay_stats.dart';
 import 'package:bilifast/player/bili_player.dart';
 import 'package:bilifast/player/playback_clock.dart';
+import 'package:bilifast/player_ui/bar_marks.dart';
 import 'package:bilifast/player_ui/player_notes.dart';
 import 'package:bilifast/player_ui/player_readout.dart';
 import 'package:bilifast/shared/theme.dart' show LivePlayerTheme;
@@ -327,6 +328,9 @@ class FakePlayerSession extends ChangeNotifier implements PlayerSession {
   final notes = PlayerNotes(shownFor: LivePlayerTheme.noteShown);
 
   @override
+  final ValueNotifier<List<BarMark>> barMarks = ValueNotifier(const []);
+
+  @override
   bool chapterBar = true;
 
   @override
@@ -416,6 +420,7 @@ class FakePlayerSession extends ChangeNotifier implements PlayerSession {
     sleepRemaining.dispose();
     stats.dispose();
     notes.dispose();
+    barMarks.dispose();
     super.dispose();
   }
 }

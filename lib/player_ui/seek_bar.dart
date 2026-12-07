@@ -4,12 +4,13 @@ import 'dart:ui' show lerpDouble;
 
 import 'package:bili_core/api.dart' show Chapter;
 import 'package:bili_core/logic.dart' show TimeFormat;
-import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/foundation.dart' show ValueListenable, listEquals;
 import 'package:flutter/widgets.dart';
 import 'package:lottie/lottie.dart';
 
 import '../app/form_factor.dart';
 import '../shared/theme.dart';
+import 'bar_marks.dart';
 import 'chapter_crossing.dart';
 
 enum SeekBarStyle {
@@ -53,6 +54,7 @@ class SeekBar extends StatefulWidget {
     this.onRest,
     this.onHold,
     this.chapters = const [],
+    this.marks,
     this.style = SeekBarStyle.tv,
   });
 
@@ -137,6 +139,9 @@ class SeekBar extends StatefulWidget {
 
   /// 章节: a dot (the iPad: a tick) at each start but the first; empty, nothing is drawn or ticked.
   final List<Chapter> chapters;
+
+  /// 空降助手's segments in their colours; null or empty, nothing is drawn.
+  final ValueListenable<List<BarMark>>? marks;
   final SeekBarStyle style;
 
   @override
