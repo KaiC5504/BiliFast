@@ -68,6 +68,63 @@ void main() {
     expect(shot.pixel(333, 35), _near(_track));
   });
 
+  testWidgets("a short segment's mark is rangeMinWidth wide, centred on its seconds", (tester) async {
+    // A second of an hour is 0.06 pt; centred on 109 pt, its 2 pt fall on whole px: 324-329.
+    final bar = _Bar()..duration = 3600;
+    await bar.mount(tester, marks: _marks([const BarMark(1799.5, 1800.5, _green)]));
+    final shot = await bar.shoot(tester);
+    expect(SponsorTheme.rangeMinWidth * 3, 6);
+    for (var y = 33; y <= 38; y++) {
+      expect(shot.row(y, _green), [(324, 329)], reason: 'row $y');
+      expect(shot.pixel(323, y), _near(_track));
+      expect(shot.pixel(330, y), _near(_track));
+    }
+  });
+
+  testWidgets('a segment just under rangeMinWidth grows evenly both ways; one over it keeps its seconds', (
+    tester,
+  ) async {
+    final bar = _Bar();
+    await bar.mount(
+      tester,
+      marks: _marks([const BarMark(50.4, 50.6, _green), const BarMark(70, 71.5, SponsorTheme.intro)]),
+    );
+    final shot = await bar.shoot(tester);
+    // 109.8 to 110.2 pt grows to 109-111.
+    expect(shot.row(35, _green), [(327, 332)]);
+    // 149 to 152 pt, already 3 pt.
+    expect(shot.row(35, SponsorTheme.intro), [(447, 455)]);
+  });
+
+  testWidgets("竖屏's short mark at the bar's start stays inside the capsule's round end", (tester) async {
+    final bar = _Bar()
+      ..style = SeekBarStyle.dot
+      ..position = 50;
+    // Centred on 0.11 pt, so its 2 pt run from -0.89 to 1.11 pt and are cut at the bar's start.
+    await bar.mount(tester, marks: _marks([const BarMark(0, 0.1, _green)]));
+    final shot = await bar.shoot(tester);
+    expect(shot.pixel(0, 33), isNot(_green));
+    expect(shot.pixel(0, 38), isNot(_green));
+    expect(shot.pixel(2, 35), _green);
+    expect(shot.pixel(2, 36), _green);
+    final played = Color.alphaBlend(BiliColors.verticalPlayed, Color.alphaBlend(BiliColors.verticalTrack, _black));
+    expect(shot.pixel(4, 35), _near(played));
+  });
+
+  testWidgets("the TV is drawn over a short segment's mark", (tester) async {
+    final bar = _Bar()..position = 50.5;
+    await bar.mount(tester, marks: _marks([const BarMark(50.4, 50.6, _green)]));
+    expect(
+      bar.painter(tester),
+      paints
+        ..rrect()
+        ..rrect()
+        ..rrect(color: BiliColors.videoPink)
+        ..rect(color: _green),
+    );
+    expect((await bar.shoot(tester)).count(_green), 0, reason: 'the TV, centred on 110 pt, covers all of it');
+  });
+
   testWidgets('marks cover the played and buffered parts', (tester) async {
     final bar = _Bar()
       ..position = 80

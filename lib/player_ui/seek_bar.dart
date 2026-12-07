@@ -640,9 +640,10 @@ class _SeekBarPainter extends CustomPainter {
         // Wholly outside the part; written so a NaN end is skipped too.
         if (!(mark.from <= duration && mark.to >= 0)) continue;
         final from = along(mark.from);
-        final (left, right) = mark.point
-            ? (from - SponsorTheme.pointWidth / 2, from + SponsorTheme.pointWidth / 2)
-            : (from, along(mark.to));
+        final to = mark.point ? from : along(mark.to);
+        final least = mark.point ? SponsorTheme.pointWidth : SponsorTheme.rangeMinWidth;
+        final grow = math.max(least - (to - from), 0.0) / 2;
+        final (left, right) = (from - grow, to + grow);
         final rect = Rect.fromLTRB(math.max(left, 0), top, math.min(right, width), top + barHeight);
         if (rect.width > 0) canvas.drawRect(rect, Paint()..color = mark.color);
       }

@@ -1,6 +1,7 @@
 import 'package:bili_core/api.dart' show SponsorCategory;
 import 'package:flutter/material.dart';
 
+import '../../shared/theme.dart';
 import '../../sponsor/sponsor_look.dart';
 import '../../video/player_prefs.dart';
 import '../settings_page.dart';
@@ -76,7 +77,7 @@ class _SponsorSettingsPageState extends State<SponsorSettingsPage> {
             SettingsRow(
               key: ValueKey('sponsor-category-${category.key}'),
               title: category.label,
-              value: category.modeLabel(_prefs.sponsorMode(category)),
+              value: category.modeWords(_prefs.sponsorMode(category)).label,
               onTap: () => _openCategory(category),
             ),
         ],
@@ -106,6 +107,17 @@ class _SponsorModePageState extends State<SponsorModePage> {
     widget.onChanged(mode);
   }
 
+  Widget _row(SkipMode mode) {
+    final (:label, :note) = widget.category.modeWords(mode);
+    return SettingsPickRow(
+      key: ValueKey('sponsor-mode-${mode.name}'),
+      title: label,
+      subtitle: note,
+      chosen: mode == _mode,
+      onTap: () => _pick(mode),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final category = widget.category;
@@ -113,28 +125,11 @@ class _SponsorModePageState extends State<SponsorModePage> {
       title: category.label,
       children: [
         SettingsSection(
-          children: [
-            for (final mode in category.modes)
-              SettingsPickRow(
-                key: ValueKey('sponsor-mode-${mode.name}'),
-                title: category.modeLabel(mode),
-                subtitle: _modeNote(category, mode),
-                chosen: mode == _mode,
-                onTap: () => _pick(mode),
-              ),
-          ],
+          // 170's ✓ rows sit on its thicker hairlines.
+          look: const SettingsSectionLook(rule: SettingsListTheme.feedRule),
+          children: [for (final mode in category.modes) _row(mode)],
         ),
       ],
     );
   }
 }
-
-String? _modeNote(SponsorCategory category, SkipMode mode) => switch ((category, mode)) {
-  (SponsorCategory.jumpscare, SkipMode.auto) => '片段内静音',
-  (SponsorCategory.poiHighlight, SkipMode.auto) => '打开时直接跳到',
-  (SponsorCategory.poiHighlight, SkipMode.manual) => '提示后点按跳转',
-  (_, SkipMode.auto) => '跳过后可撤销',
-  (_, SkipMode.manual) => '提示后点按跳过',
-  (_, SkipMode.mark) => '只在进度条标出',
-  (_, SkipMode.off) => null,
-};
