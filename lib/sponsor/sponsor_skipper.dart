@@ -51,9 +51,6 @@ final class SponsorSkipper {
   /// jump goes from.
   static const beginning = 1.0;
 
-  /// How long 跳到精彩时刻？ stays up.
-  static const pointOffered = Duration(seconds: 8);
-
   /// Segments this close count as touching, and an auto run skips them in one seek.
   static const touching = 0.05;
 
@@ -241,7 +238,7 @@ final class SponsorSkipper {
         _logged('sponsor jump', [point], SkipMode.manual);
         _seekTo(point.start, reports: [point]);
       }),
-      shownFor: pointOffered,
+      shownFor: SponsorTheme.pointOffered,
     );
     return false;
   }

@@ -10892,6 +10892,9 @@ abstract final class SponsorTheme {
 
   /// How long an auto skip's note stays, with its 撤销.
   static const skippedShown = Duration(seconds: 4);
+
+  /// How long 跳到精彩时刻？ stays up.
+  static const pointOffered = Duration(seconds: 8);
 }
 
 /// 273's strip along the screen's bottom under the open 章节 panel: the chapters spread over the screen's whole width,
