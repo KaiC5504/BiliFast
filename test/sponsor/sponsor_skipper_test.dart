@@ -1158,6 +1158,61 @@ void main() {
       });
     });
 
+    test('a skip at the beginning whose seek fails is tried once, then offered', () {
+      fakeAsync((async) {
+        final rig = Rig(
+          async,
+          parts: {
+            '$bv/1': [segment('a', SponsorCategory.sponsor, 0, 20)],
+          },
+        )..seekFails = true;
+        rig.open(1);
+        rig.run(1.5);
+        expect(rig.seeks, [20]);
+        expect(rig.shown, ['跳过恰饭广告？']);
+        rig.dispose();
+      });
+    });
+
+    test('an auto jump to 精彩时刻 whose seek fails takes its note back and offers the jump', () {
+      fakeAsync((async) {
+        final rig = Rig(
+          async,
+          parts: {
+            '$bv/1': [point('p', 60)],
+          },
+        )..seekFails = true;
+        rig.prefs.setSponsorMode(SponsorCategory.poiHighlight, SkipMode.auto);
+        rig.open(1);
+        rig.run(0.03);
+        expect(rig.shown, ['已跳到精彩时刻']);
+        rig.run(0.3);
+        expect(rig.seeks, [60]);
+        expect(rig.shown, ['跳到精彩时刻？']);
+        expect(rig.api.reported, isEmpty);
+        rig.dispose();
+      });
+    });
+
+    test('a 跳转 whose seek fails offers the jump again', () {
+      fakeAsync((async) {
+        final rig = Rig(
+          async,
+          parts: {
+            '$bv/1': [point('p', 60)],
+          },
+        )..seekFails = true;
+        rig.open(1);
+        rig.run(0.2);
+        rig.press('跳转');
+        expect(rig.shown, isEmpty);
+        rig.run(0.3);
+        expect(rig.seeks, [60]);
+        expect(rig.shown, ['跳到精彩时刻？']);
+        rig.dispose();
+      });
+    });
+
     test('a skip whose seek fails takes its note back and offers the segment instead', () {
       fakeAsync((async) {
         final rig = Rig(

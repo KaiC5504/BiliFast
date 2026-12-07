@@ -102,6 +102,10 @@ final class SponsorSkipper {
   final _muting = <_Pass>{};
   final _noteIds = <int>{};
   final _reported = <String>{};
+
+  /// Segments of this part whose skip or jump didn't land: from then on they are only offered, so a failing seek isn't
+  /// tried again at every position event.
+  final _unlanded = <SkipSegment>{};
   bool _pointJudged = false;
   int? _pointOffer;
 
@@ -131,6 +135,7 @@ final class SponsorSkipper {
     _drop();
     _item = item;
     _reported.clear();
+    _unlanded.clear();
     _pointJudged = false;
     _lastSeen = null;
     if (item != null && _on) unawaited(_lookUp(item));
@@ -235,9 +240,9 @@ final class SponsorSkipper {
     if (point == null || !_acts(point) || at >= point.start) return false;
     final mode = _mode(point);
     final label = point.category.label;
-    if (mode == SkipMode.auto && _from == _fromStart) {
+    if (mode == SkipMode.auto && _from == _fromStart && !_unlanded.contains(point)) {
       _logged('sponsor jump', [point], mode);
-      _note(
+      final note = _note(
         '已跳到$label',
         action: NoteAction('撤销', () {
           _logged('sponsor undo', [point]);
@@ -245,7 +250,7 @@ final class SponsorSkipper {
         }),
         shownFor: SponsorTheme.skippedShown,
       );
-      _seekTo(point.start, reports: [point]);
+      _seekTo(point.start, reports: [point], note: note);
       return true;
     }
     _pointOffer = _note(
@@ -271,7 +276,7 @@ final class SponsorSkipper {
           _mute(pass);
         case SponsorAction.mute:
           _offerMute(pass);
-        case _ when auto && _from < segment.start:
+        case _ when auto && _from < segment.start && !_unlanded.contains(segment):
           skips.add(segment);
         case _:
           _offerSkip(pass);
@@ -429,9 +434,9 @@ final class SponsorSkipper {
     _marks.value = marks;
   }
 
-  /// Every seek here is precise. The segments it skipped are reported once it lands, unless the part changed first.
   /// Seeks for a skip or a jump, and reports [reports] once it lands. One that doesn't land takes back [note], which
-  /// announced it, and ends the skipped segments' passes, so the segment the playhead is still in is offered again.
+  /// announced it, and offers its segments again where the playhead still is: a segment by its pass, 精彩时刻 by its
+  /// offer.
   void _seekTo(double seconds, {List<SkipSegment> reports = const [], int? note}) {
     final epoch = _epoch;
     _lastSeen = null;
@@ -441,9 +446,11 @@ final class SponsorSkipper {
         if (_disposed || epoch != _epoch) return;
         if (landed) return _report(reports);
         _removeNote(note);
+        _unlanded.addAll(reports);
         for (final segment in reports) {
           if (_passes[segment] case final pass?) _endPass(pass);
         }
+        if (_point case final point? when reports.contains(point)) _pointJudged = false;
       }),
     );
   }
