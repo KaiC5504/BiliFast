@@ -294,7 +294,7 @@ void main() {
         final rig = await pausedWide(tester);
         rig.session.notes
           ..add('已跳过片头', action: NoteAction('撤销', () {}), stay: true)
-          ..add('跳到精彩时刻？', action: NoteAction('跳过', () {}), stay: true);
+          ..add('跳到精彩时刻？', action: NoteAction('跳转', () {}), stay: true);
         await tester.pump();
         final older = noteBox(tester, '已跳过片头');
         final newer = noteBox(tester, '跳到精彩时刻？');

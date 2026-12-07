@@ -284,7 +284,7 @@ final class SponsorSkipper {
     final (chain, to) = _run(crossed);
     final from = chain.map((segment) => segment.start).reduce(math.min);
     _logged('sponsor skip', chain, SkipMode.auto);
-    _note(
+    final note = _note(
       '已跳过${_label(chain)}',
       action: NoteAction('撤销', () {
         _held = (segments: chain.toSet(), from: from, to: to);
@@ -293,7 +293,7 @@ final class SponsorSkipper {
       }),
       shownFor: SponsorTheme.skippedShown,
     );
-    _seekTo(to, reports: chain);
+    _seekTo(to, reports: chain, note: note);
   }
 
   void _offerSkip(_Pass pass) {
@@ -430,15 +430,19 @@ final class SponsorSkipper {
   }
 
   /// Every seek here is precise. The segments it skipped are reported once it lands, unless the part changed first.
-  void _seekTo(double seconds, {List<SkipSegment> reports = const []}) {
+  /// Seeks for a skip or a jump, and reports [reports] once it lands. One that doesn't land takes back [note], which
+  /// announced it, and ends the skipped segments' passes, so the segment the playhead is still in is offered again.
+  void _seekTo(double seconds, {List<SkipSegment> reports = const [], int? note}) {
     final epoch = _epoch;
     _lastSeen = null;
     unawaited(
       _seek(seconds).then((landed) {
-        if (!landed) {
-          _logger.warn(LogCategory.player, 'sponsor seek failed');
-        } else if (!_disposed && epoch == _epoch) {
-          _report(reports);
+        if (!landed) _logger.warn(LogCategory.player, 'sponsor seek failed');
+        if (_disposed || epoch != _epoch) return;
+        if (landed) return _report(reports);
+        _removeNote(note);
+        for (final segment in reports) {
+          if (_passes[segment] case final pass?) _endPass(pass);
         }
       }),
     );

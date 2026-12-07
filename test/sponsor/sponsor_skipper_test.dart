@@ -1158,6 +1158,25 @@ void main() {
       });
     });
 
+    test('a skip whose seek fails takes its note back and offers the segment instead', () {
+      fakeAsync((async) {
+        final rig = Rig(
+          async,
+          parts: {
+            '$bv/1': [segment('a', SponsorCategory.sponsor, 10, 20)],
+          },
+        )..seekFails = true;
+        rig.open(1);
+        rig.run(10.03);
+        expect(rig.seeks, [20]);
+        expect(rig.shown, ['已跳过恰饭广告']);
+        rig.run(0.3);
+        expect(rig.shown, ['跳过恰饭广告？']);
+        expect(rig.seeks, [20]);
+        rig.dispose();
+      });
+    });
+
     test('the same part loaded again reports again', () {
       fakeAsync((async) {
         final rig = Rig(
