@@ -10824,14 +10824,10 @@ abstract final class PlayerNotesTheme {
   /// 274: the words' ink sits 1 pt below the box's middle.
   static const textDrop = 1.0;
 
-  /// The small player's 307 notes stay clear of its bottom row: their bottom at least this far above the player's.
-  static const smallRows = BiliMetrics.chromeButton + 8;
-
-  /// 竖屏's 307 notes stay at least this far above the rows from the uploader down, for a video reaching under them.
-  static const verticalRows = 8.0;
-
-  /// The iPad page player's 307 notes stay clear of the chapter line's room over the bottom row.
-  static const padInlineRows = PadInlineControlsTheme.chapterCentre + PadInlineControlsTheme.chapterHeight / 2 + 8;
+  /// A full-width mark set in the left of its em (？！，。) leaves this share of the em blank after it beyond what a
+  /// character leaves. Ending the words before a pink word, in this look or [CentredNoteTheme]'s, it brings the pink
+  /// word that much nearer, so the ink between them is as after a character (measured at 3× under the stand-in fonts).
+  static const markBlank = {'？': 0.475, '！': 0.63, '，': 0.61, '。': 0.58};
 
   /// The iPad full screen's 274 notes, from the safe area: in line with the chapter line, the newest 8 pt above the
   /// chapter line's room over the bar and the bottom row.
@@ -10865,6 +10861,19 @@ abstract final class CentredNoteTheme {
 
   /// A long note stops this far from either side, clear of 竖屏's action column.
   static const sideRoom = BiliMetrics.verticalColumnRoom;
+
+  /// The small player's notes stay clear of its bottom row: their bottom at least this far above the player's.
+  static const smallRows = BiliMetrics.chromeButton + 8;
+
+  /// 竖屏's notes stay at least this far above the rows from the uploader down, for a video reaching under them.
+  static const verticalRows = 8.0;
+
+  /// 竖屏's notes keep this far from the paused ▶ and its time: notes that would come nearer stand above the ▶ instead,
+  /// their bottom this far over its top.
+  static const clearOfPausedPlay = 8.0;
+
+  /// The iPad page player's notes stay clear of the chapter line's room over the bottom row.
+  static const padInlineRows = PadInlineControlsTheme.chapterCentre + PadInlineControlsTheme.chapterHeight / 2 + 8;
 }
 
 /// 空降助手's marks on the seek bar, drawn over the video in the colours its browser plugin gives each category, and

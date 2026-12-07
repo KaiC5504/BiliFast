@@ -1,13 +1,16 @@
 import 'package:bilifast/device/device_controls.dart';
 import 'package:bilifast/device/orientation.dart';
-import 'package:bilifast/player/bili_player.dart' show FitMode;
+import 'package:bilifast/player/bili_player.dart' show FitMode, PlayerStatus, StatusChanged;
 import 'package:bilifast/player_ui/chrome_state.dart';
 import 'package:bilifast/player_ui/pad/pad_fullscreen_chrome.dart';
 import 'package:bilifast/player_ui/panels/panel_controller.dart';
+import 'package:bilifast/player_ui/player_gestures.dart';
 import 'package:bilifast/player_ui/player_notes.dart';
 import 'package:bilifast/player_ui/player_ui.dart';
 import 'package:bilifast/player_ui/portrait_controls.dart';
+import 'package:bilifast/player_ui/speed_lock.dart';
 import 'package:bilifast/shared/theme.dart';
+import 'package:bilifast/video/story/story_feed.dart';
 import 'package:bilifast/video/video_player_area.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -15,6 +18,7 @@ import 'package:flutter_test/flutter_test.dart';
 import '../support/fake_player_session.dart';
 import 'pad/pad_rig.dart' as pad_full;
 import 'pad_inline_controls_test.dart' as pad_inline;
+import 'player_gestures_test.dart' as gestures;
 import 'portrait_controls_test.dart' as small;
 import 'vertical_chrome_test.dart' as vertical;
 
@@ -27,13 +31,17 @@ void main() {
     late FakePlayerSession session;
     late ChromeState chrome;
     late OrientationController orientation;
+    late gestures.RecordingStoryDrag storyDrag;
     late PlayerUi ui;
 
     Future<void> show(WidgetTester tester, Presentation presentation) async {
-      session = FakePlayerSession();
+      session = FakePlayerSession()..duration.value = 600;
       chrome = ChromeState();
       final panels = PanelController();
       orientation = OrientationController();
+      final story = ValueNotifier<StoryFeed?>(gestures.EmptyStoryFeed());
+      storyDrag = gestures.RecordingStoryDrag();
+      final speedLock = SpeedLock();
       switch (presentation) {
         case Presentation.landscape:
           orientation.enterLandscape();
@@ -46,6 +54,9 @@ void main() {
         chrome.dispose();
         panels.dispose();
         orientation.dispose();
+        story.dispose();
+        storyDrag.dispose();
+        speedLock.dispose();
       });
       ui = PlayerUi(
         session: session,
@@ -54,6 +65,9 @@ void main() {
         orientation: orientation,
         device: NoDeviceControls(),
         onBack: () {},
+        story: story,
+        storyDrag: storyDrag,
+        speedLock: speedLock,
       );
       final landscape = presentation == Presentation.landscape;
       tester.view
@@ -110,6 +124,54 @@ void main() {
         expect(find.text('已开启弹幕'), findsOne);
         await tester.pump(const Duration(seconds: 5));
       });
+
+      testWidgets(
+        '${presentation.name}: a drag or a hold from a note with an action is the video’s, a tap the note’s',
+        (tester) async {
+          await show(tester, presentation);
+          var pressed = 0;
+          session.notes.add('已跳过片头', action: NoteAction('撤销', () => pressed += 1), stay: true);
+          await tester.pump();
+
+          // A thumb's 150 pt: 竖屏 swipes to the next video, the others seek.
+          final vertical = presentation == Presentation.vertical;
+          await tester.timedDragFrom(
+            noteBox(tester, '已跳过片头').center,
+            vertical ? const Offset(0, -150) : const Offset(150, 0),
+            gestures.thumb(150),
+          );
+          await tester.pump(const Duration(milliseconds: 400));
+          if (vertical) {
+            expect(storyDrag.events.first, 'start');
+            expect(storyDrag.events.last, 'end');
+            expect(storyDrag.lastVelocity, lessThan(-1000));
+          } else {
+            expect(session.calls.where((call) => call.startsWith('scrub')), isNotEmpty);
+            expect(session.calls.where((call) => call.startsWith('commitSeek')), hasLength(1));
+          }
+          expect(pressed, 0);
+          expect(find.text('已跳过片头'), findsOne);
+
+          session.player.emit(const StatusChanged(PlayerStatus.playing));
+          await tester.pump();
+          final hold = await tester.startGesture(noteBox(tester, '已跳过片头').center);
+          await tester.pump(PlayerGestureLayer.holdDelay + const Duration(milliseconds: 50));
+          expect(session.calls, contains('speedUp true'));
+          await hold.up();
+          await tester.pump(const Duration(milliseconds: 400));
+          expect(session.calls, contains('speedUp false'));
+          expect(pressed, 0);
+          expect(find.text('已跳过片头'), findsOne);
+
+          final before = reaction(presentation);
+          await tester.tapAt(noteBox(tester, '已跳过片头').center);
+          await tester.pump(const Duration(milliseconds: 400));
+          expect(pressed, 1);
+          expect(find.text('已跳过片头'), findsNothing);
+          expect(reaction(presentation), before, reason: 'the tap also reached the video');
+          await tester.pump(const Duration(seconds: 5));
+        },
+      );
     }
   });
 
@@ -123,7 +185,7 @@ void main() {
       final player = tester.getRect(find.byType(PortraitControls));
       final box = noteBox(tester, '已成功切换至720P 准高清');
       expect(box.center.dx, closeTo(player.center.dx, 0.01));
-      expect(player.bottom - box.bottom, closeTo(PlayerNotesTheme.smallRows, 0.01));
+      expect(player.bottom - box.bottom, closeTo(CentredNoteTheme.smallRows, 0.01));
       expect(box.height, closeTo(CentredNoteTheme.height, 0.01));
       final row = tester.getRect(find.byKey(const ValueKey('portrait-play')));
       expect(row.top - box.bottom, closeTo(8, 0.01));
@@ -191,7 +253,85 @@ void main() {
       final block = tester.getRect(find.byWidgetPredicate((widget) => widget.runtimeType.toString() == '_Block'));
       final picture = 956 * verticalBand(upright: true) / 2 + 440 * 16 / 9 / 2;
       expect(picture - CentredNoteTheme.overVideo, greaterThan(block.top));
-      expect(block.top - noteBox(tester, '已开启弹幕').bottom, closeTo(PlayerNotesTheme.verticalRows, 0.01));
+      expect(block.top - noteBox(tester, '已开启弹幕').bottom, closeTo(CentredNoteTheme.verticalRows, 0.01));
+    });
+
+    group('paused', () {
+      Future<vertical.Rig> pausedWide(WidgetTester tester) async {
+        final rig = vertical.Rig();
+        rig.session.videoShape = (width: 1920, height: 1080);
+        await rig.mount(tester);
+        rig.session.player.emit(const StatusChanged(PlayerStatus.paused));
+        await tester.pump();
+        return rig;
+      }
+
+      Rect play(WidgetTester tester) => tester.getRect(find.byKey(const ValueKey('vertical-paused-play')));
+      Rect time(WidgetTester tester) => tester.getRect(find.byKey(const ValueKey('vertical-paused-time')));
+
+      testWidgets('a note stands above the ▶, clear of it and the time, and the ▶ keeps its tap', (tester) async {
+        final rig = await pausedWide(tester);
+        var pressed = 0;
+        rig.session.notes.add('跳过恰饭广告？', action: NoteAction('跳过', () => pressed += 1), stay: true);
+        await tester.pump();
+        final box = noteBox(tester, '跳过恰饭广告？');
+        expect(box.center.dx, closeTo(220, 0.01));
+        expect(play(tester).top - box.bottom, closeTo(CentredNoteTheme.clearOfPausedPlay, 0.01));
+        expect(box.overlaps(time(tester)), isFalse);
+
+        await tester.tapAt(play(tester).bottomCenter - const Offset(0, 6));
+        await tester.pump();
+        expect(rig.session.calls, contains('togglePlay'));
+        expect(pressed, 0);
+        expect(find.text('跳过恰饭广告？'), findsOne);
+
+        rig.session.player.emit(const StatusChanged(PlayerStatus.playing));
+        await tester.pump();
+        expect(wideBottom - noteBox(tester, '跳过恰饭广告？').bottom, closeTo(CentredNoteTheme.overVideo, 0.01));
+      });
+
+      testWidgets('two notes stand above the ▶, the newer lowest', (tester) async {
+        final rig = await pausedWide(tester);
+        rig.session.notes
+          ..add('已跳过片头', action: NoteAction('撤销', () {}), stay: true)
+          ..add('跳到精彩时刻？', action: NoteAction('跳过', () {}), stay: true);
+        await tester.pump();
+        final older = noteBox(tester, '已跳过片头');
+        final newer = noteBox(tester, '跳到精彩时刻？');
+        expect(play(tester).top - newer.bottom, closeTo(CentredNoteTheme.clearOfPausedPlay, 0.01));
+        expect(newer.top - older.bottom, closeTo(PlayerNotesTheme.gap, 0.01));
+        for (final box in [older, newer]) {
+          expect(box.overlaps(play(tester)), isFalse);
+          expect(box.overlaps(time(tester)), isFalse);
+        }
+      });
+
+      testWidgets('an upright video’s note, clear of the ▶ and the time, stays above the rows', (tester) async {
+        final rig = vertical.Rig();
+        rig.session
+          ..isVertical = true
+          ..videoShape = (width: 1080, height: 1920);
+        await rig.mount(tester);
+        rig.session.notes.add('已开启弹幕', stay: true);
+        await tester.pump();
+        final playing = noteBox(tester, '已开启弹幕');
+        rig.session.player.emit(const StatusChanged(PlayerStatus.paused));
+        await tester.pump();
+        expect(find.byKey(const ValueKey('vertical-paused-play')), findsOne);
+        expect(noteBox(tester, '已开启弹幕'), playing);
+        expect(playing.top, greaterThan(time(tester).bottom + CentredNoteTheme.clearOfPausedPlay));
+      });
+
+      testWidgets('in 清屏, with no ▶ over the video, the note stays over its bottom', (tester) async {
+        final rig = vertical.Rig()..clean = ValueNotifier(true);
+        rig.session.videoShape = (width: 1920, height: 1080);
+        await rig.mount(tester);
+        rig.session.player.emit(const StatusChanged(PlayerStatus.paused));
+        rig.session.notes.add('已开启弹幕', stay: true);
+        await tester.pump();
+        expect(find.byKey(const ValueKey('vertical-paused-play')), findsNothing);
+        expect(wideBottom - noteBox(tester, '已开启弹幕').bottom, closeTo(CentredNoteTheme.overVideo, 0.01));
+      });
     });
 
     testWidgets("a long note stops short of the action column's room either side", (tester) async {
@@ -230,12 +370,44 @@ void main() {
       await tester.pump();
       final box = noteBox(tester, '已成功切换至1080P 高清');
       expect(box.center.dx, closeTo(756.5 / 2, 0.01));
-      expect(425.5 - box.bottom, closeTo(PlayerNotesTheme.padInlineRows, 0.01));
+      expect(425.5 - box.bottom, closeTo(CentredNoteTheme.padInlineRows, 0.01));
       expect(box.height, closeTo(CentredNoteTheme.height, 0.01));
 
       rig.chrome.hide();
       await tester.pumpAndSettle();
       expect(noteBox(tester, '已成功切换至1080P 高清'), box);
+    });
+
+    /// Presses a note's pink word with the controls shown, then hidden: each press takes its note away and runs its
+    /// action, and the controls stay as they were.
+    Future<void> pressBoth(WidgetTester tester, PlayerNotes notes, ChromeState chrome) async {
+      var pressed = 0;
+      for (final shown in [true, false]) {
+        if (!shown) {
+          chrome.hide();
+          await tester.pumpAndSettle();
+        }
+        expect(chrome.visible, shown);
+        notes.add('已跳过片头', action: NoteAction('撤销', () => pressed += 1), stay: true);
+        await tester.pump();
+        await tester.tap(find.text('撤销'));
+        await tester.pumpAndSettle();
+        expect(pressed, shown ? 1 : 2);
+        expect(find.text('已跳过片头'), findsNothing);
+        expect(chrome.visible, shown);
+      }
+    }
+
+    testWidgets("full screen: a note's pink word presses with the controls shown or hidden", (tester) async {
+      final rig = pad_full.rig08();
+      await rig.mount(tester, PadFullScreenChrome(ui: rig.ui));
+      await pressBoth(tester, rig.session.notes, rig.chrome);
+    });
+
+    testWidgets("the page's player: a note's pink word presses with the controls shown or hidden", (tester) async {
+      final rig = pad_inline.PadRig();
+      await rig.mount(tester);
+      await pressBoth(tester, rig.session.notes, rig.chrome);
     });
   });
 }

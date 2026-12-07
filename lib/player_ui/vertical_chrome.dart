@@ -6,7 +6,6 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/rendering.dart' show BoxHitTestResult, RenderProxyBox;
 import 'package:flutter/widgets.dart';
 
-import '../danmaku/danmaku_layer.dart' show videoPicture;
 import '../player/bili_player.dart' show FitMode, PlayerStatus;
 import '../shared/action_glyphs.dart';
 import '../shared/remote_image.dart';
@@ -17,7 +16,7 @@ import '../video/page_details.dart';
 import '../video/player_session.dart';
 import '../video/story/story_drag.dart';
 import '../video/story/story_feed.dart';
-import '../video/video_player_area.dart' show VideoPlayerArea, verticalBand;
+import '../video/video_player_area.dart' show verticalPicture;
 import 'landscape_chrome.dart';
 import 'panels/panel_controller.dart';
 import 'player_gestures.dart';
@@ -34,7 +33,9 @@ import 'speed_lock.dart';
 /// action overlay. A dragged bar fades all but itself for the seek preview (19, 20), a held 2× gives all but the
 /// progress line to the lock's hint (182, 183), and a page moving under the finger takes all but the top row with it,
 /// faint (185). Whatever the page details haven't brought yet has its room kept, so nothing else moves when it comes;
-/// the rows under the top row leave the left edge's strip to the edge swipe.
+/// the rows under the top row leave the left edge's strip to the edge swipe. The player's notes stand centred over the
+/// video's bottom (307), above the rows from the uploader down, through a drag or a held 2×; while paused, above the ▶
+/// when they would reach it or its time.
 class VerticalChrome extends StatelessWidget {
   const VerticalChrome({super.key, required this.ui});
 
@@ -121,8 +122,11 @@ class VerticalChrome extends StatelessWidget {
                                   },
                                 )
                               : null,
-                          notes: PlayerNoteColumn(notes: ui.session.notes, look: NoteLook.centred),
-                          video: _videoOf(ui.session),
+                          notes: (
+                            column: PlayerNoteColumn(notes: ui.session.notes, look: NoteLook.centred),
+                            video: _videoOf(ui.session),
+                            paused: paused && !clean,
+                          ),
                         ),
                       ],
                     ),
@@ -573,37 +577,42 @@ List<InlineSpan> _collection(int episode) => [
 /// The video in 竖屏's band: its shape as the band takes it, the player's fit and the picture's size once known.
 typedef _Video = ({bool upright, FitMode fit, Size? shape});
 
+/// The notes' column and what places it: the [_Video] it stands over, and whether [_PausedPlay]'s ▶ shows.
+typedef _Notes = ({Widget column, _Video video, bool paused});
+
 enum _Part { block, column, notes }
 
 /// Where a page's controls sit: the [block] of rows on the bottom, the [column] down the right above it, and the
-/// [notes] centred over the [video]'s bottom (307), kept above the block when the video reaches under it.
+/// [notes] centred over their video's bottom (307), kept above the block when the video reaches under it, and above
+/// the paused ▶ when they would reach it or its time.
 class _PageLayout extends StatelessWidget {
-  const _PageLayout({required this.block, this.column, this.notes, this.video});
+  const _PageLayout({required this.block, this.column, this.notes});
 
   final Widget block;
   final Widget? column;
-  final Widget? notes;
-  final _Video? video;
+  final _Notes? notes;
 
   @override
   Widget build(BuildContext context) {
     final bottom = math.max(MediaQuery.paddingOf(context).bottom - BiliMetrics.verticalBottomDrop, 0.0);
+    final notes = this.notes;
     return CustomMultiChildLayout(
-      delegate: _PageDelegate(bottom: bottom, video: video),
+      delegate: _PageDelegate(bottom: bottom, video: notes?.video, paused: notes?.paused ?? false),
       children: [
         LayoutId(id: _Part.block, child: block),
         if (column case final column?) LayoutId(id: _Part.column, child: column),
-        if (notes case final notes?) LayoutId(id: _Part.notes, child: notes),
+        if (notes != null) LayoutId(id: _Part.notes, child: notes.column),
       ],
     );
   }
 }
 
 class _PageDelegate extends MultiChildLayoutDelegate {
-  _PageDelegate({required this.bottom, required this.video});
+  _PageDelegate({required this.bottom, required this.video, required this.paused});
 
   final double bottom;
   final _Video? video;
+  final bool paused;
 
   @override
   void performLayout(Size size) {
@@ -626,29 +635,26 @@ class _PageDelegate extends MultiChildLayoutDelegate {
         BoxConstraints.tightFor(width: math.max(size.width - CentredNoteTheme.sideRoom * 2, 0)),
       );
       final over = switch (video) {
-        final video? => _pictureBottom(size, video) - CentredNoteTheme.overVideo,
+        final video? =>
+          verticalPicture(size, upright: video.upright, fit: video.fit, video: video.shape).bottom -
+              CentredNoteTheme.overVideo,
         null => double.infinity,
       };
-      positionChild(
-        _Part.notes,
-        Offset(CentredNoteTheme.sideRoom, math.min(over, blockTop - PlayerNotesTheme.verticalRows) - notes.height),
-      );
+      var notesBottom = math.min(over, blockTop - CentredNoteTheme.verticalRows);
+      if (paused) {
+        const clear = CentredNoteTheme.clearOfPausedPlay;
+        final playTop = _PausedPlay.playTop(size.height);
+        final reaches =
+            notesBottom > playTop - clear && notesBottom - notes.height < _PausedPlay.timeBottom(size.height) + clear;
+        if (reaches) notesBottom = playTop - clear;
+      }
+      positionChild(_Part.notes, Offset(CentredNoteTheme.sideRoom, notesBottom - notes.height));
     }
   }
 
-  /// The picture's bottom in the band [VideoPlayerArea] gives the video, before its shape is known a wide one's 16:9.
-  static double _pictureBottom(Size size, _Video video) {
-    final band = Size(size.width, size.height * verticalBand(upright: video.upright));
-    return pictureBottom(
-      band,
-      fit: video.fit,
-      video: video.shape,
-      unknown: video.upright ? null : videoPicture(band, fit: FitMode.ratio16x9),
-    );
-  }
-
   @override
-  bool shouldRelayout(_PageDelegate oldDelegate) => oldDelegate.bottom != bottom || oldDelegate.video != video;
+  bool shouldRelayout(_PageDelegate oldDelegate) =>
+      oldDelegate.bottom != bottom || oldDelegate.video != video || oldDelegate.paused != paused;
 }
 
 /// The rows from the uploader down: the uploader, the title, the search row's room when the video has one
@@ -1723,6 +1729,13 @@ class _PausedPlay extends StatelessWidget {
   /// The bar is held: both give way to the seek preview (19).
   final bool held;
 
+  /// The ▶'s top on a screen [height] tall.
+  static double playTop(double height) => height * BiliMetrics.verticalVideoCentre;
+
+  /// The bottom of the time's line under the ▶.
+  static double timeBottom(double height) =>
+      playTop(height) + VerticalActionTheme.pausedTimeTop + VerticalActionTheme.pausedTimeText;
+
   static TextStyle get _timeStyle => fullScreenText.merge(
     const TextStyle(
       color: BiliColors.onVideo,
@@ -1740,7 +1753,7 @@ class _PausedPlay extends StatelessWidget {
     final session = ui.session;
     return LayoutBuilder(
       builder: (context, constraints) {
-        final top = constraints.maxHeight * BiliMetrics.verticalVideoCentre;
+        final top = playTop(constraints.maxHeight);
         return Stack(
           children: [
             Positioned(

@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:bilifast/player_ui/player_notes.dart';
+import 'package:bilifast/player_ui/player_notes_view.dart';
 import 'package:bilifast/player_ui/portrait_controls.dart';
 import 'package:bilifast/player_ui/seek_bar.dart';
 import 'package:bilifast/player_ui/vertical_chrome.dart';
@@ -20,8 +21,8 @@ import 'portrait_controls_test.dart' as small;
 import 'vertical_chrome_test.dart' as vertical;
 
 /// 307: 竖屏 with a wide video and 已成功切换至720P 准高清 centred over the video's bottom, as an iPhone 17 Pro Max draws
-/// it at 3×, the video a flat grey so the box shows; then a note with its pink word in 竖屏 and in the small player.
-/// With BILIFAST_SHOTS naming a folder outside the repo, the shots are saved there.
+/// it at 3×, the video a flat grey so the box shows; then a note with its pink word in 竖屏 and in the small player, and
+/// the pink word after a full-width mark in either look. With BILIFAST_SHOTS naming a folder outside the repo, the shots are saved there.
 void main() {
   const grey = Color(0xFF808080);
   const videoHeight = 440 / BiliMetrics.videoAspect;
@@ -141,7 +142,6 @@ void main() {
     expect(label.left - words.right - 1, closeTo(SponsorTheme.noteActionGap * 3, 6));
     expect(words.left - columns.$1, closeTo(CentredNoteTheme.inset * 3, 6));
     expect(columns.$2 - label.right, closeTo(CentredNoteTheme.inset * 3, 6));
-    // On the same line.
     expect(label.top, closeTo(words.top, 2));
     expect(label.bottom, closeTo(words.bottom, 2));
   });
@@ -150,10 +150,38 @@ void main() {
     final shot = await renderSmall(tester, 'small-action', '已跳过恰饭广告', action: NoteAction('撤销', () {}));
     const playerBottom = (smallTop + videoHeight) * 3;
     final (columns, rows) = boxIn(shot, 600, 790);
-    expect(playerBottom - (rows.$2 + 1), closeTo(PlayerNotesTheme.smallRows * 3, 1.5));
+    expect(playerBottom - (rows.$2 + 1), closeTo(CentredNoteTheme.smallRows * 3, 1.5));
     expect(rows.$2 - rows.$1 + 1, closeTo(CentredNoteTheme.height * 3, 1.5));
     expect((columns.$1 + columns.$2) / 2, closeTo(660, 1.5));
     expect(shot.runs(columns.$1, columns.$2, rows.$1, rows.$2 + 1, pink, merge: 40), hasLength(1));
+  });
+
+  testWidgets('after a full-width mark the pink word stands as far from the ink as after a character, in either look', (
+    tester,
+  ) async {
+    var shots = 0;
+
+    /// In px, from the words' ink to the pink word's.
+    Future<int> inkGap(NoteLook look, String text, String label) async {
+      final session = FakePlayerSession();
+      addTearDown(session.dispose);
+      session.notes.add(text, action: NoteAction(label, () {}), stay: true);
+      final column = Center(
+        child: PlayerNoteColumn(notes: session.notes, look: look),
+      );
+      final shot = await render(tester, 'mark-${look.name}-${shots++}', session, column);
+      final (columns, rows) = boxIn(shot, 190, 920);
+      final words = shot.runs(columns.$1, columns.$2, rows.$1, rows.$2 + 1, white, merge: 40).single;
+      final word = shot.runs(columns.$1, columns.$2, rows.$1, rows.$2 + 1, pink, merge: 40).single;
+      return word.left - words.right - 1;
+    }
+
+    for (final look in NoteLook.values) {
+      final character = await inkGap(look, '已跳过恰饭广告', '撤销');
+      for (final text in ['跳过恰饭广告？', '跳到精彩时刻？', '静音片头？', '跳过片头！', '跳过片头，', '跳过片头。']) {
+        expect(await inkGap(look, text, '跳过'), closeTo(character, 2), reason: '${look.name}: $text');
+      }
+    }
   });
 }
 

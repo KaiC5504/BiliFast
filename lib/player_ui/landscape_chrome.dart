@@ -76,7 +76,7 @@ class LandscapeChrome extends StatelessWidget {
             ),
             _chapterStrip(context, open: strip),
             _controls(context, insets, shown),
-            PlayerNotesView(notes: ui.session.notes),
+            CornerNotes(notes: ui.session.notes),
             SeekPreview(session: ui.session, shown: shown && ui.chrome.barHeld),
           ],
         );
