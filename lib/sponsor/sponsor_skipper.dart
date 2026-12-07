@@ -20,10 +20,10 @@ import 'sponsor_look.dart';
 /// seek bar, and skips, mutes, offers or jumps as each category's [SkipMode] says.
 ///
 /// Each pass through a segment is judged once, as the playhead enters it. Played into from before its start, an auto
-/// segment is skipped; a seek or a load landing inside it only offers to, except at the part's very beginning, which
-/// counts as before every segment. The playhead is the [PlaybackClock]'s, woken by the player's position events (they
-/// go on in the background, unlike frames) and by a timer aimed at the next start, so a skip lands within a few
-/// milliseconds of it at any rate.
+/// skip segment is skipped; a seek or a load landing inside it only offers to, except at the part's very beginning,
+/// which counts as before every segment. An auto mute segment mutes either way. The playhead is the [PlaybackClock]'s,
+/// read on the player's position events (they go on in the background, unlike frames) and on a timer aimed at the next
+/// boundary, so a skip lands within a few milliseconds of it at any rate.
 final class SponsorSkipper {
   SponsorSkipper({
     required Stream<PlayerEvent> events,
@@ -34,7 +34,6 @@ final class SponsorSkipper {
     required this._muted,
     required this._setMuted,
     required this._notes,
-    required this._marks,
     required this._prefs,
     required this._api,
     MonotonicClock? monotonic,
@@ -43,8 +42,10 @@ final class SponsorSkipper {
   }) : _monotonic = monotonic ?? MonotonicClock.system,
        _startTimer = startTimer ?? Timer.new,
        _logger = logger ?? Logger.shared {
+    _on = _prefs.sponsorOn;
     _events = events.listen(_heard);
     _scrubbing.addListener(_schedule);
+    _prefs.sponsorChanges.addListener(_prefsChanged);
   }
 
   /// Playback landing this early in a part started at its beginning: before every segment, and where 精彩时刻's auto
@@ -70,17 +71,19 @@ final class SponsorSkipper {
   final PlaybackClock _clock;
   final ValueListenable<double> _duration;
   final ValueListenable<double?> _scrubbing;
-  final Future<void> Function(double seconds) _seek;
+
+  /// Completes with whether the seek landed.
+  final Future<bool> Function(double seconds) _seek;
   final bool Function() _muted;
   final Future<void> Function(bool muted) _setMuted;
   final PlayerNotes _notes;
-  final ValueNotifier<List<BarMark>> _marks;
   final PlayerPrefs _prefs;
   final SponsorApi _api;
   final MonotonicClock _monotonic;
   final Timer Function(Duration delay, void Function() callback) _startTimer;
   final Logger _logger;
   late final StreamSubscription<PlayerEvent> _events;
+  final _marks = ValueNotifier<List<BarMark>>(const []);
 
   PlayItem? _item;
   bool _on = false;
@@ -88,15 +91,19 @@ final class SponsorSkipper {
   /// Bumped whenever the part's segments go, so a lookup or a seek's report for them is dropped.
   int _epoch = 0;
 
-  /// The part's segments once looked up; null before the answer, or with none asked for.
-  List<SkipSegment>? _segments;
+  /// The part's stretches once looked up, null before the answer or with none asked for; and its 精彩时刻, if it has
+  /// one.
+  List<SkipSegment>? _ranges;
+  SkipSegment? _point;
+
   final _passes = <SkipSegment, _Pass>{};
+
+  /// The passes holding the player muted: it is muted as the first comes and given its sound back as the last goes.
+  final _muting = <_Pass>{};
   final _noteIds = <int>{};
   final _reported = <String>{};
   bool _pointJudged = false;
-
-  /// The player is muted for a mute segment here, and unmuted once no pass holds it.
-  bool _mutedHere = false;
+  int? _pointOffer;
 
   /// The run 撤销 brought back, played through.
   ({Set<SkipSegment> segments, double from, double to})? _held;
@@ -105,14 +112,17 @@ final class SponsorSkipper {
   double? _lastSeen;
   double _lastSeenMs = 0;
 
-  /// Where playback has run on from since segments were last judged: [_fromStart] when the part began at its
-  /// beginning, null when a seek or a load landed where it is.
-  double? _from;
+  /// Where the playhead's uninterrupted run began, as the last seek or load landed it: [_fromStart] when that was the
+  /// part's very beginning.
+  double _from = _fromStart;
   static const _fromStart = -1.0;
 
   Timer? _timer;
   bool _scheduled = false;
   bool _disposed = false;
+
+  /// The part's segments as the seek bar draws them; empty while 空降助手 or its marks are off.
+  ValueListenable<List<BarMark>> get marks => _marks;
 
   /// The part the page plays, or null while none is. A new one drops the last one's segments and notes at once and,
   /// with 空降助手 on, is looked up.
@@ -120,25 +130,10 @@ final class SponsorSkipper {
     if (_disposed || item == _item) return;
     _drop();
     _item = item;
-    _on = _prefs.sponsorOn;
     _reported.clear();
     _pointJudged = false;
     _lastSeen = null;
-    _from = null;
     if (item != null && _on) unawaited(_lookUp(item));
-  }
-
-  /// The page shows again, and 设置 may have turned 空降助手 on or off or changed its marks and modes.
-  void refresh() {
-    if (_disposed) return;
-    final on = _prefs.sponsorOn;
-    if (on != _on) {
-      _on = on;
-      _drop();
-      _lastSeen = null;
-      if (_item case final item? when on) unawaited(_lookUp(item));
-    }
-    _mark();
   }
 
   void dispose() {
@@ -147,6 +142,27 @@ final class SponsorSkipper {
     _disposed = true;
     unawaited(_events.cancel());
     _scrubbing.removeListener(_schedule);
+    _prefs.sponsorChanges.removeListener(_prefsChanged);
+    _marks.dispose();
+  }
+
+  /// 设置 changed 空降助手, which the part playing follows at once, wherever its page is: turned on, it is looked up
+  /// again; off, everything of it goes; a category no longer acting ends its passes and its offer.
+  void _prefsChanged() {
+    final on = _prefs.sponsorOn;
+    if (on != _on) {
+      _on = on;
+      _drop();
+      _lastSeen = null;
+      if (_item case final item? when on) unawaited(_lookUp(item));
+      return;
+    }
+    for (final pass in [..._passes.values]) {
+      if (!_acts(pass.segment)) _endPass(pass);
+    }
+    if (_point case final point? when !_acts(point)) _removeNote(_pointOffer);
+    _mark();
+    _schedule();
   }
 
   Future<void> _lookUp(PlayItem item) async {
@@ -154,7 +170,11 @@ final class SponsorSkipper {
     try {
       final segments = await _api.segments(item.bvid, item.cid);
       if (_disposed || epoch != _epoch) return;
-      _segments = segments;
+      _ranges = [
+        for (final segment in segments)
+          if (segment.action != SponsorAction.poi) segment,
+      ];
+      _point = segments.where((segment) => segment.action == SponsorAction.poi).firstOrNull;
       _logger.info(LogCategory.player, 'sponsor segments', {
         'count': segments.length,
         if (segments.isNotEmpty) 'categories': {for (final segment in segments) segment.category.key}.join(','),
@@ -184,8 +204,8 @@ final class SponsorSkipper {
     _scheduled = false;
     _timer?.cancel();
     _timer = null;
-    final segments = _segments;
-    if (_disposed || !_on || _item == null || (segments != null && segments.isEmpty)) return;
+    final ranges = _ranges;
+    if (_disposed || !_on || _item == null || (ranges != null && ranges.isEmpty && _point == null)) return;
     if (_scrubbing.value != null) {
       _lastSeen = null;
       return;
@@ -194,35 +214,32 @@ final class SponsorSkipper {
     final now = _monotonic.nowMs();
     final last = _lastSeen;
     final reach = (now - _lastSeenMs) / 1000 * math.max(_clock.rate, 1) + aheadSlack;
-    if (last == null || at < last - backSlack || at - last > reach) _from = at <= beginning ? _fromStart : null;
+    if (last == null || at < last - backSlack || at - last > reach) _from = at <= beginning ? _fromStart : at;
     _lastSeen = at;
     _lastSeenMs = now;
     if (_held case final held? when at >= held.to || at < held.from - undoSlack) _held = null;
     for (final pass in [..._passes.values]) {
       if (!_inside(pass.segment, at)) _endPass(pass);
     }
-    if (segments == null || !_clock.running) return;
-    if (!_pointJudged && _judgePoint(segments, at)) return;
-    _enter(segments, at);
-    _from = at;
-    _arm(segments, at);
+    if (ranges == null || !_clock.running) return;
+    if (!_pointJudged && _judgePoint(at)) return;
+    _enter(ranges, at);
+    _arm(ranges, at);
   }
 
-  /// 精彩时刻, once per load as playback starts before it: auto jumps there from the part's beginning, otherwise it
-  /// is offered. True when it jumped.
-  bool _judgePoint(List<SkipSegment> segments, double at) {
+  /// 精彩时刻, judged once per part at the first check with playback running: before it, auto jumps there from the
+  /// part's beginning, otherwise it is offered. True when it jumped.
+  bool _judgePoint(double at) {
     _pointJudged = true;
-    final point = segments.where((segment) => segment.action == SponsorAction.poi && _acts(segment)).firstOrNull;
-    if (point == null || at >= point.start) return false;
+    final point = _point;
+    if (point == null || !_acts(point) || at >= point.start) return false;
     final mode = _mode(point);
     final label = point.category.label;
-    late final int note;
     if (mode == SkipMode.auto && _from == _fromStart) {
       _logged('sponsor jump', [point], mode);
-      note = _note(
+      _note(
         '已跳到$label',
         action: NoteAction('撤销', () {
-          _removeNote(note);
           _logged('sponsor undo', [point]);
           _seekTo(at);
         }),
@@ -231,10 +248,9 @@ final class SponsorSkipper {
       _seekTo(point.start, reports: [point]);
       return true;
     }
-    note = _note(
+    _pointOffer = _note(
       '跳到$label？',
       action: NoteAction('跳转', () {
-        _removeNote(note);
         _logged('sponsor jump', [point], SkipMode.manual);
         _seekTo(point.start, reports: [point]);
       }),
@@ -243,26 +259,22 @@ final class SponsorSkipper {
     return false;
   }
 
-  void _enter(List<SkipSegment> segments, double at) {
+  void _enter(List<SkipSegment> ranges, double at) {
     final skips = <SkipSegment>[];
-    for (final segment in segments) {
-      if (segment.action == SponsorAction.poi || _passes.containsKey(segment) || !_inside(segment, at)) continue;
+    for (final segment in ranges) {
+      if (_passes.containsKey(segment) || !_inside(segment, at)) continue;
       final pass = _passes[segment] = _Pass(segment);
       if (!_acts(segment) || (_held?.segments.contains(segment) ?? false)) continue;
-      final from = _from;
-      final crossed = from != null && from <= segment.start;
       final auto = _mode(segment) == SkipMode.auto;
       switch (segment.action) {
-        case SponsorAction.skip when auto && crossed:
-          skips.add(segment);
-        case SponsorAction.skip:
-          _offerSkip(pass);
         case SponsorAction.mute when auto:
           _mute(pass);
         case SponsorAction.mute:
           _offerMute(pass);
-        case SponsorAction.poi:
-          break;
+        case _ when auto && _from < segment.start:
+          skips.add(segment);
+        case _:
+          _offerSkip(pass);
       }
     }
     if (skips.isNotEmpty) _autoSkip(skips);
@@ -272,12 +284,9 @@ final class SponsorSkipper {
     final (chain, to) = _run(crossed);
     final from = chain.map((segment) => segment.start).reduce(math.min);
     _logged('sponsor skip', chain, SkipMode.auto);
-    late final int note;
-    note = _note(
+    _note(
       '已跳过${_label(chain)}',
       action: NoteAction('撤销', () {
-        _removeNote(note);
-        if (_disposed) return;
         _held = (segments: chain.toSet(), from: from, to: to);
         _logged('sponsor undo', chain);
         _seekTo(from);
@@ -292,9 +301,7 @@ final class SponsorSkipper {
     pass.note = _note(
       '跳过${segment.category.label}？',
       action: NoteAction('跳过', () {
-        _removeNote(pass.note);
         pass.note = null;
-        if (_disposed) return;
         final (chain, to) = _run([segment]);
         _logged('sponsor skip', chain, SkipMode.manual);
         _seekTo(to, reports: chain);
@@ -307,9 +314,8 @@ final class SponsorSkipper {
     pass.note = _note(
       '静音${pass.segment.category.label}？',
       action: NoteAction('静音', () {
-        _removeNote(pass.note);
         pass.note = null;
-        if (!_disposed && _passes[pass.segment] == pass) _mute(pass, mode: SkipMode.manual);
+        _mute(pass, mode: SkipMode.manual);
       }),
       stay: true,
     );
@@ -317,44 +323,34 @@ final class SponsorSkipper {
 
   /// Leaves a player muted already (the app's own setting, or the user's) as it is, never to be unmuted here.
   void _mute(_Pass pass, {SkipMode mode = SkipMode.auto}) {
-    if (!_mutedHere) {
+    if (_muting.isEmpty) {
       if (_muted()) return;
-      _mutedHere = true;
       _quietly(() => _setMuted(true), 'mute');
     }
-    pass.muting = true;
+    _muting.add(pass);
     _logged('sponsor mute', [pass.segment], mode);
     pass.note = _note('已静音${pass.segment.category.label}', action: NoteAction('取消', _unmute), stay: true);
   }
 
   /// 取消: the sound comes back for the rest of the passes that muted it.
   void _unmute() {
-    final muting = [
-      for (final pass in _passes.values)
-        if (pass.muting) pass,
-    ];
+    final muting = [..._muting];
+    _muting.clear();
     for (final pass in muting) {
-      pass.muting = false;
       _removeNote(pass.note);
       pass.note = null;
     }
-    if (muting.isNotEmpty) _logged('sponsor unmute', [for (final pass in muting) pass.segment]);
-    _restoreMute();
-  }
-
-  void _restoreMute() {
-    if (!_mutedHere) return;
-    _mutedHere = false;
-    _quietly(() => _setMuted(false), 'unmute');
+    _logged('sponsor unmute', [for (final pass in muting) pass.segment]);
+    _soundBack();
   }
 
   void _endPass(_Pass pass) {
     _passes.remove(pass.segment);
     _removeNote(pass.note);
-    pass.note = null;
-    if (pass.muting && !_passes.values.any((other) => other.muting)) _restoreMute();
-    pass.muting = false;
+    if (_muting.remove(pass) && _muting.isEmpty) _soundBack();
   }
+
+  void _soundBack() => _quietly(() => _setMuted(false), 'unmute');
 
   /// [first] with every auto skip segment overlapping or touching them on the way, and where the run ends. Segments
   /// the playhead is already in were judged on their own.
@@ -363,7 +359,7 @@ final class SponsorSkipper {
     var to = first.map(_end).reduce(math.max);
     for (var grew = true; grew;) {
       grew = false;
-      for (final segment in _segments ?? const <SkipSegment>[]) {
+      for (final segment in _ranges ?? const <SkipSegment>[]) {
         if (chain.contains(segment) || _passes.containsKey(segment) || !_skipsByItself(segment)) continue;
         if (segment.start <= to + touching && _end(segment) > to) {
           chain.add(segment);
@@ -380,19 +376,18 @@ final class SponsorSkipper {
       _mode(segment) == SkipMode.auto &&
       !(_held?.segments.contains(segment) ?? false);
 
-  /// Wakes at the next start or the end of a pass under way, when nearer than the next position event.
-  void _arm(List<SkipSegment> segments, double at) {
+  /// Aims a timer at the next start, or the end of a pass under way, once one is within [armWithin]: position events
+  /// alone come too far apart to land on it.
+  void _arm(List<SkipSegment> ranges, double at) {
     final rate = _clock.rate;
     if (rate <= 0) return;
     var next = double.infinity;
-    for (final segment in segments) {
-      if (segment.action != SponsorAction.poi && _acts(segment) && segment.start > at) {
-        next = math.min(next, segment.start);
-      }
+    for (final segment in ranges) {
+      if (_acts(segment) && segment.start > at) next = math.min(next, segment.start);
     }
     for (final pass in _passes.values) {
       final end = _end(pass.segment);
-      if ((pass.note != null || pass.muting) && end > at) next = math.min(next, end);
+      if ((pass.note != null || _muting.contains(pass)) && end > at) next = math.min(next, end);
     }
     final seconds = (next - at) / rate;
     if (seconds > armWithin) return;
@@ -401,7 +396,7 @@ final class SponsorSkipper {
     _timer = _startTimer(delay < timerFloor ? timerFloor : delay, _check);
   }
 
-  /// The old part's segments, notes and mute go; a lookup under way is dropped.
+  /// The part's segments, notes and mute go; a lookup under way is dropped.
   void _drop() {
     _epoch += 1;
     _timer?.cancel();
@@ -410,43 +405,42 @@ final class SponsorSkipper {
     for (final id in [..._noteIds]) {
       _removeNote(id);
     }
-    _restoreMute();
-    _segments = null;
+    if (_muting.isNotEmpty) {
+      _muting.clear();
+      _soundBack();
+    }
+    _ranges = null;
+    _point = null;
+    _pointOffer = null;
     _held = null;
     _mark();
   }
 
   void _mark() {
     if (_disposed) return;
-    final segments = _segments;
-    final marks = !_on || !_prefs.sponsorBar || segments == null
+    final ranges = _ranges;
+    final marks = !_on || !_prefs.sponsorBar || ranges == null
         ? const <BarMark>[]
         : [
-            for (final segment in segments)
-              if (_mode(segment) != SkipMode.off)
-                BarMark(
-                  segment.start,
-                  segment.action == SponsorAction.poi ? segment.start : segment.end,
-                  segment.category.color,
-                ),
+            for (final segment in [...ranges, ?_point])
+              if (_mode(segment) != SkipMode.off) BarMark(segment.start, segment.end, segment.category.color),
           ];
     if (listEquals(marks, _marks.value)) return;
     _marks.value = marks;
   }
 
-  /// Every seek here is precise. The segments it skipped are reported once it lands, unless the part changed.
+  /// Every seek here is precise. The segments it skipped are reported once it lands, unless the part changed first.
   void _seekTo(double seconds, {List<SkipSegment> reports = const []}) {
     final epoch = _epoch;
     _lastSeen = null;
     unawaited(
-      Future.sync(() => _seek(seconds)).then(
-        (_) {
-          if (!_disposed && epoch == _epoch) _report(reports);
-        },
-        onError: (Object error) {
-          _logger.warn(LogCategory.player, 'sponsor seek failed', failureLogFields(error));
-        },
-      ),
+      _seek(seconds).then((landed) {
+        if (!landed) {
+          _logger.warn(LogCategory.player, 'sponsor seek failed');
+        } else if (!_disposed && epoch == _epoch) {
+          _report(reports);
+        }
+      }),
     );
   }
 
@@ -514,7 +508,4 @@ final class _Pass {
 
   final SkipSegment segment;
   int? note;
-
-  /// Holds the player muted.
-  bool muting = false;
 }

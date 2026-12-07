@@ -28,6 +28,15 @@ SkipSegment sponsorSegment(String uuid, int cid, double start, double end) => Sk
   end: end,
 );
 
+SkipSegment jumpscareSegment(String uuid, int cid, double start, double end) => SkipSegment(
+  uuid: uuid,
+  cid: cid,
+  category: SponsorCategory.jumpscare,
+  action: SponsorAction.mute,
+  start: start,
+  end: end,
+);
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -37,6 +46,33 @@ void main() {
   late FakeSponsorApi sponsor;
   late PlaybackController controller;
   late PagePlayerSession session;
+  late BiliClient client;
+  late Logger logger;
+
+  PagePlayerSession makeSession() => PagePlayerSession(
+    controller: controller,
+    client: client,
+    open: (bvid, {cid, followed = false}) => unawaited(controller.openVideo(bvid, cid: cid)),
+    isVip: () => false,
+    isLoggedIn: () => true,
+    requestLogin: () {},
+    prefs: prefs,
+    sponsorApi: sponsor,
+    clock: time.clock,
+    startTimer: FakeTimers().start,
+    logger: logger,
+  );
+
+  /// The page's player plays from 0, then reports [seconds] that much later.
+  Future<void> playTo(double seconds) async {
+    player
+      ..emit(const StatusChanged(PlayerStatus.playing))
+      ..emit(const DurationChanged(712));
+    await settle();
+    time.advance(seconds * 1000);
+    player.emit(PositionChanged(seconds: seconds, hostMs: time.clock.nowMs(), rate: 1));
+    await settle();
+  }
 
   setUp(() {
     player = FakePlayer();
@@ -48,13 +84,8 @@ void main() {
       },
     );
     final now = DateTime.fromMillisecondsSinceEpoch((Canned.deadline - 1000) * 1000);
-    final logger = Logger(session: 'test');
-    final client = BiliClient(
-      transport: Canned.http(),
-      cookies: CookieJar(Canned.cookies),
-      now: () => now,
-      logger: logger,
-    );
+    logger = Logger(session: 'test');
+    client = BiliClient(transport: Canned.http(), cookies: CookieJar(Canned.cookies), now: () => now, logger: logger);
     controller = PlaybackController(
       client: client,
       engine: FakeEngine(),
@@ -64,19 +95,7 @@ void main() {
       startTimer: FakeTimers().start,
       logger: logger,
     );
-    session = PagePlayerSession(
-      controller: controller,
-      client: client,
-      open: (bvid, {cid, followed = false}) => unawaited(controller.openVideo(bvid, cid: cid)),
-      isVip: () => false,
-      isLoggedIn: () => true,
-      requestLogin: () {},
-      prefs: prefs,
-      sponsorApi: sponsor,
-      clock: time.clock,
-      startTimer: FakeTimers().start,
-      logger: logger,
-    );
+    session = makeSession();
   });
 
   tearDown(() {
@@ -105,31 +124,73 @@ void main() {
     expect(session.barMarks.value, isEmpty);
   });
 
-  test('turned on while the page was covered, the page shown again looks its part up', () async {
+  test('设置 reaches a page that never goes inactive, as one kept in the small window: off and on again', () async {
+    await controller.openVideo(bv, cid: p1);
+    await settle();
+    expect(session.barMarks.value, hasLength(1));
+    prefs.sponsorOn = false;
+    expect(session.barMarks.value, isEmpty);
+    prefs.sponsorOn = true;
+    await settle();
+    expect(sponsor.lookups, ['$bv/$p1', '$bv/$p1']);
+    expect(session.barMarks.value, hasLength(1));
+  });
+
+  test('turned on in 设置 over the page, its part is looked up at once', () async {
     prefs.sponsorOn = false;
     await controller.openVideo(bv, cid: p1);
     await settle();
     session.active = false;
     prefs.sponsorOn = true;
     await settle();
+    expect(sponsor.lookups, ['$bv/$p1']);
+    expect(session.barMarks.value, hasLength(1));
+    session.active = true;
+    await settle();
+    expect(sponsor.lookups, ['$bv/$p1'], reason: 'shown again, the part is the same');
+  });
+
+  test('推荐\'s inline card looks nothing up and acts on nothing until a page takes it over', () async {
+    session.dispose();
+    // As the card's playback begins: its open first, then its session, held for the card and set inactive at once.
+    final opening = controller.openVideo(bv, cid: p1);
+    session = makeSession()
+      ..holdForCard()
+      ..active = false;
+    await opening;
+    expect(controller.page?.cid, p1);
+    await playTo(1.05);
+    prefs
+      ..sponsorOn = false
+      ..sponsorOn = true;
+    await settle();
     expect(sponsor.lookups, isEmpty);
+    expect(session.barMarks.value, isEmpty);
+    expect(player.calls.where((call) => call.startsWith('seek')), isEmpty);
+
     session.active = true;
     await settle();
     expect(sponsor.lookups, ['$bv/$p1']);
-    expect(session.barMarks.value, hasLength(1));
+    expect(session.barMarks.value, [const BarMark(1, 5, SponsorTheme.sponsor)]);
   });
 
   test('playing into an auto segment seeks the page\'s player precisely to its end and says so', () async {
     await controller.openVideo(bv, cid: p1);
-    player
-      ..emit(const StatusChanged(PlayerStatus.playing))
-      ..emit(const DurationChanged(712));
-    await settle();
-    time.advance(1050);
-    player.emit(PositionChanged(seconds: 1.05, hostMs: time.clock.nowMs(), rate: 1));
-    await settle();
+    await playTo(1.05);
     expect(player.calls, contains('seek 5.0 precise'));
     expect([for (final note in session.notes.shown) note.text], ['已跳过恰饭广告']);
     expect(sponsor.reported, ['a']);
+  });
+
+  test('a page disposed inside a mute gives the sound back', () async {
+    sponsor.byPart['$bv/$p1'] = [jumpscareSegment('j', p1, 1, 5)];
+    await controller.openVideo(bv, cid: p1);
+    await playTo(1.05);
+    final mutes = player.calls.where((call) => call.startsWith('muted')).toList();
+    expect(mutes.last, 'muted true');
+    session.dispose();
+    await settle();
+    final after = player.calls.where((call) => call.startsWith('muted')).toList();
+    expect(after.sublist(mutes.length - 1), ['muted true', 'muted false']);
   });
 }
