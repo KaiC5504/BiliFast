@@ -302,6 +302,7 @@ class PagePlayback extends ChangeNotifier implements KeptPlayback {
     _restores = controller.restoreRequests.listen((_) => _restore());
     if (_covered) controller.holdAutoplay(true);
     if (_inline) {
+      controller.holdsScreen = false;
       _quietly(() => controller.player.setMuted(true), 'mute');
       _quietly(() => controller.player.setForwardBuffer(inlineBuffer), 'forward buffer');
       controller.setAutoPictureInPicture(false);
@@ -492,6 +493,7 @@ class PagePlayback extends ChangeNotifier implements KeptPlayback {
     _session?.active = true;
     final controller = _controller;
     if (controller == null) return;
+    controller.holdsScreen = true;
     // A card that was playing comes lifted and playing; one its rule paused comes still held and paused.
     if (controller.autoplayHeld) {
       controller.holdAutoplay(false, play: play);

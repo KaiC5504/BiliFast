@@ -19,16 +19,20 @@ final class KeepAwake {
   final Logger _logger;
   final Set<Object> _holders = {};
 
+  /// What iOS was last told; null after a send failed, so the next hold sends again. iOS starts with sleep on.
+  bool? _sent = false;
+
   bool get on => _holders.isNotEmpty;
 
-  /// Adds or drops [holder]'s hold; the flag is sent only when [on] changes.
+  /// Adds or drops [holder]'s hold; the flag is sent only when [on] differs from what iOS was last told.
   void hold(Object holder, bool wanted) {
-    final was = on;
     wanted ? _holders.add(holder) : _holders.remove(holder);
-    if (on == was) return;
     final now = on;
+    if (now == _sent) return;
+    _sent = now;
     unawaited(
       Future.sync(() => _send(now)).catchError((Object error) {
+        _sent = null;
         _logger.warn(LogCategory.player, 'keep awake failed', {'on': now, 'error': '$error'});
       }),
     );

@@ -754,6 +754,7 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
       return;
     }
     _willPlay?.call();
+    _controller.playAsked();
     _quietly(player.play, 'play');
   }
 
@@ -1553,6 +1554,7 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
       _resumeAfterInterruption = false;
       _updateNowPlaying();
     }
+    _controller.pauseAsked();
     _quietly(player.pause, 'pause');
   }
 

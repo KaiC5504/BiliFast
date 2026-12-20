@@ -113,6 +113,68 @@ void main() {
     expect(sent, isEmpty);
   });
 
+  test('a covered page\'s hold lets go mid-load, and lifting it holds again before the load lands', () async {
+    final rig = make();
+    http.gates[Canned.playUrlPath] = Completer<void>();
+    final opening = rig.controller.openVideo(bv, cid: p1, start: 0);
+    expect(awake.on, isTrue);
+    rig.controller.holdAutoplay(true);
+    expect(awake.on, isFalse);
+    rig.controller.holdAutoplay(false);
+    expect(awake.on, isTrue);
+    http.gates[Canned.playUrlPath]!.complete();
+    await opening;
+    await settle();
+    expect(sent, [true, false, true]);
+  });
+
+  test('a pause the page asks for before the first frame lets go; its ▶ holds again', () async {
+    final rig = make();
+    await rig.controller.openVideo(bv, cid: p1, start: 0);
+    rig.player.emit(const StatusChanged(PlayerStatus.buffering));
+    expect(awake.on, isTrue);
+    rig.controller.pauseAsked();
+    expect(awake.on, isFalse);
+    rig.player.emit(const StatusChanged(PlayerStatus.paused));
+    expect(awake.on, isFalse, reason: 'paused before it ever played, it stays let go');
+    expect(rig.controller.loadWillPlay, isFalse);
+    rig.controller.playAsked();
+    expect(awake.on, isTrue);
+    rig.player.emit(const StatusChanged(PlayerStatus.buffering));
+    rig.player.emit(const StatusChanged(PlayerStatus.playing));
+    expect(awake.on, isTrue);
+    await settle();
+    expect(sent, [true, false, true]);
+  });
+
+  test('a pause asked before the load is sent loads it paused, holding nothing', () async {
+    final rig = make();
+    http.gates[Canned.playUrlPath] = Completer<void>();
+    final opening = rig.controller.openVideo(bv, cid: p1, start: 0);
+    rig.controller.pauseAsked();
+    http.gates[Canned.playUrlPath]!.complete();
+    await opening;
+    expect(rig.player.loaded?.autoplay, isFalse);
+    rig.player.emit(const StatusChanged(PlayerStatus.paused));
+    expect(awake.on, isFalse);
+    await settle();
+    expect(sent, [true, false]);
+  });
+
+  test('a player kept off the screen\'s hold holds nothing while it plays, and holds once switched on', () async {
+    final rig = make();
+    rig.controller.holdsScreen = false;
+    await rig.controller.openVideo(bv, cid: p1, start: 0);
+    rig.player.emit(const StatusChanged(PlayerStatus.playing));
+    expect(awake.on, isFalse);
+    rig.controller.holdsScreen = true;
+    expect(awake.on, isTrue);
+    rig.controller.holdsScreen = false;
+    expect(awake.on, isFalse);
+    await settle();
+    expect(sent, [true, false]);
+  });
+
   test('a reload under the item playing keeps holding through its load', () async {
     final rig = await playing();
     await rig.controller.setQuality(80);
