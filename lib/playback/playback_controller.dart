@@ -1708,6 +1708,30 @@ class PlaybackController extends ChangeNotifier {
   /// Held by [holdAutoplay]: a covered page's, or a card its rule paused.
   bool get autoplayHeld => _autoplayHeld;
 
+  /// The page asked for a pause: a load under way stays paused when it lands. Before the first frame the player's
+  /// paused report can't tell the page's pause from AVPlayer's own during the start's seek, so the page says so.
+  void pauseAsked() {
+    _playWhenLoaded = false;
+    _holdScreen();
+  }
+
+  /// The page asked to play: a load under way plays when it lands, and a pause read meanwhile isn't kept.
+  void playAsked() {
+    _playWhenLoaded = true;
+    _playWhenLoadedBeforePause = true;
+    _holdScreen();
+  }
+
+  /// Whether this player keeps the screen on while it plays. Off for a feed card's: a muted card left looping on 首页
+  /// lets the phone sleep, and the page that takes it over turns it on.
+  bool get holdsScreen => _screenHeld;
+  bool _screenHeld = true;
+
+  set holdsScreen(bool on) {
+    _screenHeld = on;
+    _holdScreen();
+  }
+
   /// A load is under way that starts playing when it lands, or would were it not held.
   bool get loadWillPlay => _phase == PlaybackPhase.loading && _playWhenLoaded;
 
@@ -4013,10 +4037,11 @@ class PlaybackController extends ChangeNotifier {
   /// The screen stays on while the player plays or waits for data to play, or a load under way plays once it lands. A
   /// covered page's player pauses, so it lets go by itself; one playing in the small window or the background goes on
   /// holding, which iOS ignores there. Called wherever its inputs change: the phase ([_notify]), the player's status,
-  /// [holdAutoplay] and dispose.
+  /// [holdAutoplay], the page's asks, [holdsScreen] and dispose.
   void _holdScreen() {
     final wanted =
         !_disposed &&
+        _screenHeld &&
         switch (_phase) {
           PlaybackPhase.loading => _playsOn,
           PlaybackPhase.playing => switch (_status) {
