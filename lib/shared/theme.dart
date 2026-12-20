@@ -101,6 +101,10 @@ abstract final class BiliColors {
   static const chromeShade = Color(0x73000000);
   static const chromeShadeClear = Color(0x00000000);
 
+  /// Over 锁屏's blur behind each padlock: 308's square reads 85% of the frame under it, and black over the
+  /// pillarbox.
+  static const screenLockTab = Color(0x26000000);
+
   /// The seek bar's plain round handle, in the TV's place while its Lotties aren't there.
   static const thumbHandle = Color(0xFFFFFFFF);
 
@@ -449,6 +453,16 @@ abstract final class BiliMetrics {
   static const chromeLockWidth = 21.0;
   static const chromeLockHeight = 20.5;
   static const chromeLockKey = 1.7;
+
+  /// 锁屏's two closed padlocks (308): the glyph on its 17.8 × 19.3 box, centred 29.85 inside each safe edge and 10.5
+  /// above the screen's middle, each on a 43 pt square with 7 pt corners, blurring what is under it.
+  static const screenLockWidth = 17.8;
+  static const screenLockHeight = 19.3;
+  static const screenLockCentre = 29.85;
+  static const screenLockLift = 10.5;
+  static const screenLockTab = 43.0;
+  static const screenLockTabRadius = 7.0;
+  static const screenLockBlur = 20.0;
   static const chromeTimeBox = 16.0;
   static const chromeTimeInset = 1.0;
   static const chromeBarTop = 15.0;

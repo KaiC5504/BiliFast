@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
 
 import 'package:bili_core/api.dart' show VideoTagKind;
 import 'package:bili_core/logic.dart';
@@ -7,6 +8,7 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/rendering.dart' show OverflowBoxFit;
 import 'package:flutter/widgets.dart';
 
+import '../app/form_factor.dart';
 import '../shared/action_glyphs.dart';
 import '../shared/remote_image.dart';
 import '../shared/theme.dart';
@@ -29,10 +31,11 @@ const _fade = Duration(milliseconds: 220);
 
 /// The landscape full-screen controls, filling the screen (measured on 04 and 05): the drawn status bar, back and the
 /// title with N人正在看, the uploader's chip and the bgm under it, 点赞 评论 收藏 投币 充电 分享 and ⋮, 截图 and the
-/// rotation lock on the right edge, the time, the bar and the bottom row. The bars slide in from their edges as the
-/// controls show and stand aside while a panel is open; the status bar goes with the top one, as 25, 27 and the panels
-/// (05, 06, 20) show none. The page details' parts have their room kept until they arrive. While the bar is dragged
-/// everything but the bar fades for the seek preview (102).
+/// padlock on the right edge, the time, the bar and the bottom row. The bars slide in from their edges as the controls
+/// show and stand aside while a panel is open; the status bar goes with the top one, as 25, 27 and the panels (05, 06,
+/// 20) show none. The page details' parts have their room kept until they arrive. While the bar is dragged everything
+/// but the bar fades for the seek preview (102). Locked (锁屏, 308), all of it goes and only the two closed padlocks
+/// come and go in its place.
 class LandscapeChrome extends StatelessWidget {
   const LandscapeChrome({super.key, required this.ui, this.prefs});
 
@@ -57,27 +60,36 @@ class LandscapeChrome extends StatelessWidget {
         ui.panels,
         ui.session,
         ui.orientation,
+        ui.layout,
         ui.details,
         ui.overlay,
         ui.danmaku,
         ui.replyCount,
       ]),
       builder: (context, _) {
-        final shown = ui.chrome.visible && ui.panels.value == null;
+        final locked = ui.screenLocked(FormFactor.of(context));
+        final shown = ui.chrome.visible && ui.panels.value == null && !locked;
         final strip = _stripOpen;
         return Stack(
           fit: StackFit.expand,
           children: [
             LandscapeCornerOnline(
               ui: ui,
-              shown: (strip || !ui.chrome.visible && ui.panels.value == null) && ui.overlay?.value == null,
+              shown: !locked && (strip || !ui.chrome.visible && ui.panels.value == null) && ui.overlay?.value == null,
               lifted: strip,
               prefs: prefs,
             ),
             _chapterStrip(context, open: strip),
             _controls(context, insets, shown),
-            CornerNotes(notes: ui.session.notes),
+            IgnorePointer(
+              ignoring: locked,
+              child: ExcludeSemantics(
+                excluding: locked,
+                child: CornerNotes(notes: ui.session.notes),
+              ),
+            ),
             SeekPreview(session: ui.session, shown: shown && ui.chrome.barHeld),
+            ScreenLockPadlocks(ui: ui, shown: locked && ui.chrome.visible),
           ],
         );
       },
@@ -259,7 +271,7 @@ class LandscapeChrome extends StatelessWidget {
         ],
         ChromeTap(
           key: const ValueKey('landscape-lock'),
-          label: locked ? '解锁屏幕方向' : '锁定屏幕方向',
+          label: locked ? '解锁屏幕' : '锁定屏幕',
           onTap: _touch(ui.orientation.toggleLock),
           child: AnimatedSwitcher(
             duration: _fade,
@@ -632,6 +644,125 @@ class ChromeShade extends StatelessWidget {
             begin: fromTop ? Alignment.topCenter : Alignment.bottomCenter,
             end: fromTop ? Alignment.bottomCenter : Alignment.topCenter,
             colors: const [BiliColors.chromeShade, BiliColors.chromeShadeClear],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// 锁屏's two closed padlocks, one inside each safe edge (308): either one unlocks and brings the controls back. A tap
+/// on the video shows them as it shows the controls, and [shown] they hide after the chrome's hide delay whatever the
+/// controls would do, as nothing else over the video can be touched to keep them.
+class ScreenLockPadlocks extends StatefulWidget {
+  const ScreenLockPadlocks({super.key, required this.ui, required this.shown});
+
+  final PlayerUi ui;
+  final bool shown;
+
+  @override
+  State<ScreenLockPadlocks> createState() => _ScreenLockPadlocksState();
+}
+
+class _ScreenLockPadlocksState extends State<ScreenLockPadlocks> {
+  Timer? _hide;
+
+  @override
+  void initState() {
+    super.initState();
+    _schedule();
+  }
+
+  @override
+  void didUpdateWidget(ScreenLockPadlocks oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.shown != widget.shown || oldWidget.ui.chrome != widget.ui.chrome) _schedule();
+  }
+
+  @override
+  void dispose() {
+    _hide?.cancel();
+    super.dispose();
+  }
+
+  void _schedule() {
+    _hide?.cancel();
+    _hide = null;
+    if (!widget.shown) return;
+    final chrome = widget.ui.chrome;
+    _hide = Timer(chrome.hideDelay, chrome.hide);
+  }
+
+  void _unlock() {
+    final ui = widget.ui;
+    if (ui.orientation.locked) ui.orientation.toggleLock();
+    ui.chrome.show();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final insets = MediaQuery.paddingOf(context);
+    const inset = BiliMetrics.screenLockCentre - BiliMetrics.screenLockTab / 2;
+    Widget side(Key key, {double? left, double? right}) => Positioned(
+      left: left,
+      right: right,
+      top: 0,
+      bottom: 0,
+      child: Center(
+        child: Transform.translate(
+          offset: const Offset(0, -BiliMetrics.screenLockLift),
+          child: _Padlock(key: key, onTap: _unlock),
+        ),
+      ),
+    );
+    return IgnorePointer(
+      key: const ValueKey('screen-lock'),
+      ignoring: !widget.shown,
+      child: ExcludeSemantics(
+        excluding: !widget.shown,
+        child: AnimatedOpacity(
+          opacity: widget.shown ? 1 : 0,
+          duration: _motion(context),
+          curve: Curves.easeOut,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              side(const ValueKey('screen-lock-left'), left: insets.left + inset),
+              side(const ValueKey('screen-lock-right'), right: insets.right + inset),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Padlock extends StatelessWidget {
+  const _Padlock({super.key, required this.onTap});
+
+  final VoidCallback onTap;
+
+  static final _radius = BorderRadius.circular(BiliMetrics.screenLockTabRadius);
+
+  @override
+  Widget build(BuildContext context) => ChromeTap(
+    label: '解锁屏幕',
+    square: false,
+    onTap: onTap,
+    child: ClipRRect(
+      borderRadius: _radius,
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: BiliMetrics.screenLockBlur, sigmaY: BiliMetrics.screenLockBlur),
+        child: const ColoredBox(
+          color: BiliColors.screenLockTab,
+          child: SizedBox.square(
+            dimension: BiliMetrics.screenLockTab,
+            child: Center(
+              child: CustomPaint(
+                size: Size(BiliMetrics.screenLockWidth, BiliMetrics.screenLockHeight),
+                painter: ScreenLockPainter(),
+              ),
+            ),
           ),
         ),
       ),
@@ -1947,4 +2078,36 @@ class LockPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(LockPainter oldDelegate) => oldDelegate.locked != locked;
+}
+
+/// 308's closed padlock, traced on its 17.8 × 19.3 box: narrower than [LockPainter]'s, its shackle on a 4.1 radius
+/// and its key upright.
+class ScreenLockPainter extends CustomPainter {
+  const ScreenLockPainter();
+
+  static const _grid = Size(BiliMetrics.screenLockWidth, BiliMetrics.screenLockHeight);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final p = _traced(_grid, size);
+    const s = BiliMetrics.chromeLineStroke / 2;
+    const bodyTop = 7.7, bodyRight = BiliMetrics.screenLockWidth - s, bodyBottom = BiliMetrics.screenLockHeight - s;
+    final paint = _line(BiliColors.onVideo);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(Rect.fromPoints(p(s, bodyTop), p(bodyRight, bodyBottom)), _round(_grid, size, 3)),
+      paint,
+    );
+    const keyX = BiliMetrics.screenLockWidth / 2;
+    canvas.drawLine(p(keyX, 11.85), p(keyX, 13.85), _line(BiliColors.onVideo, BiliMetrics.chromeLockKey));
+    const legLeft = 4.75, legRight = 12.95, arcY = s + (legRight - legLeft) / 2;
+    final shackle = Path()
+      ..moveToPoint(p(legLeft, bodyTop))
+      ..lineToPoint(p(legLeft, arcY))
+      ..arcToPoint(p(legRight, arcY), radius: _round(_grid, size, (legRight - legLeft) / 2))
+      ..lineToPoint(p(legRight, bodyTop));
+    canvas.drawPath(shackle, paint);
+  }
+
+  @override
+  bool shouldRepaint(ScreenLockPainter oldDelegate) => false;
 }

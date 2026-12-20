@@ -67,8 +67,9 @@ class OrientationController extends ChangeNotifier {
   Presentation get presentation => _presentation;
   Presentation _presentation = Presentation.inline;
 
-  /// The rotation lock: turning the phone does nothing while it is on; it ends with the page, or when another page
-  /// begins. The iPad's turns never change the presentation, so there it changes nothing.
+  /// The lock: turning the phone does nothing while it is on; it ends with the page, or when another page begins. On
+  /// the iPhone's landscape full screen it is 锁屏 as well, where only the padlocks answer (`PlayerUi.screenLocked`).
+  /// The iPad's turns never change the presentation, so there it changes nothing.
   bool get locked => _locked;
   bool _locked = false;
 
@@ -231,6 +232,7 @@ class OrientationController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// The iPhone's padlocks (锁定屏幕 / 解锁屏幕), the iPad's rotation tile and the live room's lock.
   void toggleLock() {
     _locked = !_locked;
     notifyListeners();
