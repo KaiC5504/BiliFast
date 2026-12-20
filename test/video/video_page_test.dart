@@ -1096,6 +1096,7 @@ void main() {
       final session = sessions.single
         ..video = controller.video
         ..opening = true
+        ..shapeUnknown = true
         ..changed();
       await tester.pump();
       expect(orientation.log, ['begin page1']);
@@ -1113,6 +1114,7 @@ void main() {
       session
         ..isVertical = true
         ..videoShape = (width: 1080, height: 1920)
+        ..shapeUnknown = false
         ..changed();
       await tester.pump();
       expect(orientation.presentation, Presentation.vertical);
@@ -1134,6 +1136,7 @@ void main() {
       session
         ..isVertical = true
         ..videoShape = (width: 1080, height: 1920)
+        ..shapeUnknown = false
         ..changed();
       await tester.pump();
       expect(orientation.videoIsVertical, isTrue);

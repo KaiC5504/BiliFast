@@ -407,8 +407,7 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
   /// This page's video is known, so the page may take the orientation.
   bool _videoKnown = false;
 
-  /// Whether this page's video is vertical, as the orientation is told: null until the video first has a shape, then
-  /// [PlayerSession.layoutVertical], which keeps the last shape through a reopen within the page.
+  /// [PlayerSession.shapeVertical] as the orientation was last told it.
   bool? _vertical;
 
   /// Another page is on top of this one; a menu, sheet or dialog doesn't count.
@@ -1121,9 +1120,7 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
     _syncReplies();
     if (session.video == null) return;
     _videoKnown = true;
-    // An open that has ended without a shape has none to wait for.
-    final shaped = _vertical != null || session.videoShape != null || !session.opening;
-    final vertical = shaped ? session.layoutVertical : null;
+    final vertical = session.shapeVertical;
     final changed = vertical != _vertical;
     _vertical = vertical;
     if (!_owning) {
@@ -1136,7 +1133,7 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
 
   /// Waits for the shape, so an upright video takes its own full screen.
   void _enterFullScreenOnOpen() {
-    if (!_fullScreenOnOpen || !_owning || _left || _covered || _session?.videoShape == null) return;
+    if (!_fullScreenOnOpen || !_owning || _left || _covered || _session?.shapeVertical == null) return;
     // Turned while it still slides in, the page would turn half off the screen.
     if (_route?.animation case final arriving? when !arriving.isCompleted) {
       arriving

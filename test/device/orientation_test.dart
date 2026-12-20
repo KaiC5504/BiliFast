@@ -25,6 +25,10 @@ void main() {
 
   tearDown(() => orientation.dispose());
 
+  List<Object?> droppedWhy() => [
+    for (final event in logs.events.where((event) => event.msg == 'full screen dropped')) event.f['why']?.toJson(),
+  ];
+
   List<Map<String, Object>> presentationLogs() => [
     for (final event in logs.events.where((event) => event.msg == 'presentation'))
       event.f.map((key, value) => MapEntry(key, value.toJson())),
@@ -196,13 +200,15 @@ void main() {
 
   group('before the video has a shape', () {
     late OrientationController phone;
+    late bool verticalFullScreen;
 
     setUp(() {
+      verticalFullScreen = true;
       phone = OrientationController(
         controls: controls,
         host: host,
         logger: Logger(session: 'test')..add(logs),
-        verticalFullScreen: () => true,
+        verticalFullScreen: () => verticalFullScreen,
       );
       phone.begin(page, videoIsVertical: null);
     });
@@ -291,6 +297,41 @@ void main() {
         ..begin(next, videoIsVertical: null)
         ..setVideoIsVertical(false, owner: next);
       expect(phone.presentation, Presentation.inline);
+    });
+
+    test('a new page drops the waiting full screen, so its own shape coming in moves nothing', () {
+      phone.enterFullScreen();
+      final next = Object();
+      phone
+        ..begin(next, videoIsVertical: null)
+        ..setVideoIsVertical(false, owner: next);
+      expect(phone.presentation, Presentation.inline);
+      expect(droppedWhy(), ['covered']);
+    });
+
+    test('the page ending drops the waiting full screen with a line in the log', () {
+      phone
+        ..enterFullScreen()
+        ..end(page);
+      expect(droppedWhy(), ['ended']);
+      phone.end(page);
+      expect(droppedWhy(), ['ended'], reason: 'nothing was waiting any more');
+    });
+
+    test('竖屏 turned off by the time the page begins again ends the wait: the full screen asked for is taken', () {
+      phone.enterFullScreen();
+      verticalFullScreen = false;
+      phone.begin(page, videoIsVertical: null);
+      expect(phone.presentation, Presentation.landscape);
+      phone.setVideoIsVertical(false, owner: page);
+      expect(phone.presentation, Presentation.landscape);
+    });
+
+    test('竖屏 turned off by the time the page begins again takes a phone held sideways to landscape', () {
+      host.turn(PhoneOrientation.landscapeLeft);
+      verticalFullScreen = false;
+      phone.begin(page, videoIsVertical: null);
+      expect(phone.presentation, Presentation.landscape);
     });
 
     test('a page that landed in landscape anyway leaves it once upright, whatever its shape turns out', () {
