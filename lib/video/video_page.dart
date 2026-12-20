@@ -404,7 +404,11 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
   /// This page's begin is the orientation's latest, so the presentation is this page's.
   bool _owning = false;
 
-  /// Whether this page's video is vertical; null until the video is known.
+  /// This page's video is known, so the page may take the orientation.
+  bool _videoKnown = false;
+
+  /// Whether this page's video is vertical, as the orientation is told: null until the video first has a shape, then
+  /// [PlayerSession.layoutVertical], which keeps the last shape through a reopen within the page.
   bool? _vertical;
 
   /// Another page is on top of this one; a menu, sheet or dialog doesn't count.
@@ -1116,7 +1120,10 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
     _syncComments();
     _syncReplies();
     if (session.video == null) return;
-    final vertical = session.layoutVertical;
+    _videoKnown = true;
+    // An open that has ended without a shape has none to wait for.
+    final shaped = _vertical != null || session.videoShape != null || !session.opening;
+    final vertical = shaped ? session.layoutVertical : null;
     final changed = vertical != _vertical;
     _vertical = vertical;
     if (!_owning) {
@@ -1309,11 +1316,11 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
   void _claimOrientation() {
     final vertical = _vertical;
     final held = _holdVertical && !_pad;
-    if (_left || _covered || (vertical == null && !held)) return;
+    if (_left || _covered || (!_videoKnown && !held)) return;
     if (held) {
       // Held through both, whose notices would otherwise find the page out of 竖屏 and end its feed and its loop.
       _orientation
-        ..begin(this, videoIsVertical: vertical ?? false)
+        ..begin(this, videoIsVertical: vertical)
         ..enterVertical();
       _holdVertical = false;
       _heldUnder = false;
@@ -1324,7 +1331,7 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
     } else {
       _holdVertical = false;
       _owning = true;
-      _orientation.begin(this, videoIsVertical: vertical!);
+      _orientation.begin(this, videoIsVertical: vertical);
     }
     _enterFullScreenOnOpen();
   }
