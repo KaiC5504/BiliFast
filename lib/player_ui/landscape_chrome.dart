@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui' show ImageFilter;
 
 import 'package:bili_core/api.dart' show VideoTagKind;
 import 'package:bili_core/logic.dart';
@@ -17,17 +16,17 @@ import '../video/actions/video_actions.dart';
 import '../video/player_prefs.dart';
 import '../video/player_session.dart';
 import 'chapter_strip.dart';
+import 'chrome_drawing.dart';
 import 'panels/panel_controller.dart';
 import 'panels/panel_parts.dart' show toastFailure;
 import 'player_notes_view.dart';
 import 'player_ui.dart';
 import 'portrait_controls.dart';
+import 'screen_lock.dart';
 import 'seek_bar.dart';
 import 'seek_preview.dart';
 import 'status_bar_view.dart';
 import 'uploader_source.dart';
-
-const _fade = Duration(milliseconds: 220);
 
 /// The landscape full-screen controls, filling the screen (measured on 04 and 05): the drawn status bar, back and the
 /// title with N人正在看, the uploader's chip and the bgm under it, 点赞 评论 收藏 投币 充电 分享 and ⋮, 截图 and the
@@ -89,7 +88,7 @@ class LandscapeChrome extends StatelessWidget {
               ),
             ),
             SeekPreview(session: ui.session, shown: shown && ui.chrome.barHeld),
-            ScreenLockPadlocks(ui: ui, shown: locked && ui.chrome.visible),
+            ScreenLockPadlocks(ui: ui),
           ],
         );
       },
@@ -109,7 +108,7 @@ class LandscapeChrome extends StatelessWidget {
       bottom: 0,
       height: ChapterStripTheme.height,
       child: AnimatedSwitcher(
-        duration: _motion(context),
+        duration: chromeMotion(context),
         child: open
             ? ChapterStrip(key: ObjectKey(chapters), chapters: chapters, duration: session.duration)
             : const SizedBox.shrink(),
@@ -274,7 +273,7 @@ class LandscapeChrome extends StatelessWidget {
           label: locked ? '解锁屏幕' : '锁定屏幕',
           onTap: _touch(ui.orientation.toggleLock),
           child: AnimatedSwitcher(
-            duration: _fade,
+            duration: chromeFade,
             transitionBuilder: (child, animation) => ScaleTransition(scale: animation, child: child),
             child: CustomPaint(
               key: ValueKey(locked),
@@ -443,7 +442,7 @@ class _GiveWay extends StatelessWidget {
   @override
   Widget build(BuildContext context) => IgnorePointer(
     ignoring: !shown,
-    child: AnimatedOpacity(opacity: shown ? 1 : 0, duration: _fade, curve: Curves.easeOut, child: child),
+    child: AnimatedOpacity(opacity: shown ? 1 : 0, duration: chromeFade, curve: Curves.easeOut, child: child),
   );
 }
 
@@ -560,7 +559,7 @@ class _ChevronPainter extends CustomPainter {
         ..moveTo(s, s)
         ..lineTo(size.width - s, size.height / 2)
         ..lineTo(s, size.height - s),
-      _line(BiliColors.onVideo, ChapterLineTheme.chevronStroke),
+      chromeLine(BiliColors.onVideo, ChapterLineTheme.chevronStroke),
     );
   }
 
@@ -620,9 +619,14 @@ class ChromeSlide extends StatelessWidget {
   @override
   Widget build(BuildContext context) => AnimatedOpacity(
     opacity: shown ? 1 : 0,
-    duration: _fade,
+    duration: chromeFade,
     curve: Curves.easeOut,
-    child: AnimatedSlide(offset: shown ? Offset.zero : from, duration: _fade, curve: Curves.easeOutCubic, child: child),
+    child: AnimatedSlide(
+      offset: shown ? Offset.zero : from,
+      duration: chromeFade,
+      curve: Curves.easeOutCubic,
+      child: child,
+    ),
   );
 }
 
@@ -644,125 +648,6 @@ class ChromeShade extends StatelessWidget {
             begin: fromTop ? Alignment.topCenter : Alignment.bottomCenter,
             end: fromTop ? Alignment.bottomCenter : Alignment.topCenter,
             colors: const [BiliColors.chromeShade, BiliColors.chromeShadeClear],
-          ),
-        ),
-      ),
-    ),
-  );
-}
-
-/// 锁屏's two closed padlocks, one inside each safe edge (308): either one unlocks and brings the controls back. A tap
-/// on the video shows them as it shows the controls, and [shown] they hide after the chrome's hide delay whatever the
-/// controls would do, as nothing else over the video can be touched to keep them.
-class ScreenLockPadlocks extends StatefulWidget {
-  const ScreenLockPadlocks({super.key, required this.ui, required this.shown});
-
-  final PlayerUi ui;
-  final bool shown;
-
-  @override
-  State<ScreenLockPadlocks> createState() => _ScreenLockPadlocksState();
-}
-
-class _ScreenLockPadlocksState extends State<ScreenLockPadlocks> {
-  Timer? _hide;
-
-  @override
-  void initState() {
-    super.initState();
-    _schedule();
-  }
-
-  @override
-  void didUpdateWidget(ScreenLockPadlocks oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.shown != widget.shown || oldWidget.ui.chrome != widget.ui.chrome) _schedule();
-  }
-
-  @override
-  void dispose() {
-    _hide?.cancel();
-    super.dispose();
-  }
-
-  void _schedule() {
-    _hide?.cancel();
-    _hide = null;
-    if (!widget.shown) return;
-    final chrome = widget.ui.chrome;
-    _hide = Timer(chrome.hideDelay, chrome.hide);
-  }
-
-  void _unlock() {
-    final ui = widget.ui;
-    if (ui.orientation.locked) ui.orientation.toggleLock();
-    ui.chrome.show();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final insets = MediaQuery.paddingOf(context);
-    const inset = BiliMetrics.screenLockCentre - BiliMetrics.screenLockTab / 2;
-    Widget side(Key key, {double? left, double? right}) => Positioned(
-      left: left,
-      right: right,
-      top: 0,
-      bottom: 0,
-      child: Center(
-        child: Transform.translate(
-          offset: const Offset(0, -BiliMetrics.screenLockLift),
-          child: _Padlock(key: key, onTap: _unlock),
-        ),
-      ),
-    );
-    return IgnorePointer(
-      key: const ValueKey('screen-lock'),
-      ignoring: !widget.shown,
-      child: ExcludeSemantics(
-        excluding: !widget.shown,
-        child: AnimatedOpacity(
-          opacity: widget.shown ? 1 : 0,
-          duration: _motion(context),
-          curve: Curves.easeOut,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              side(const ValueKey('screen-lock-left'), left: insets.left + inset),
-              side(const ValueKey('screen-lock-right'), right: insets.right + inset),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _Padlock extends StatelessWidget {
-  const _Padlock({super.key, required this.onTap});
-
-  final VoidCallback onTap;
-
-  static final _radius = BorderRadius.circular(BiliMetrics.screenLockTabRadius);
-
-  @override
-  Widget build(BuildContext context) => ChromeTap(
-    label: '解锁屏幕',
-    square: false,
-    onTap: onTap,
-    child: ClipRRect(
-      borderRadius: _radius,
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: BiliMetrics.screenLockBlur, sigmaY: BiliMetrics.screenLockBlur),
-        child: const ColoredBox(
-          color: BiliColors.screenLockTab,
-          child: SizedBox.square(
-            dimension: BiliMetrics.screenLockTab,
-            child: Center(
-              child: CustomPaint(
-                size: Size(BiliMetrics.screenLockWidth, BiliMetrics.screenLockHeight),
-                painter: ScreenLockPainter(),
-              ),
-            ),
           ),
         ),
       ),
@@ -1024,8 +909,6 @@ class _DanmakuField extends StatelessWidget {
 
 typedef _Touch = VoidCallback Function(VoidCallback action);
 
-Duration _motion(BuildContext context) => MediaQuery.disableAnimationsOf(context) ? Duration.zero : _fade;
-
 /// 点赞 评论 收藏 投币 充电 分享 at the right of the room kept before ⋮; nothing until the video's actions arrive.
 class _TopActions extends StatelessWidget {
   const _TopActions({required this.ui, required this.touch});
@@ -1037,7 +920,7 @@ class _TopActions extends StatelessWidget {
   Widget build(BuildContext context) {
     final actions = ui.details?.actions;
     return AnimatedSwitcher(
-      duration: _motion(context),
+      duration: chromeMotion(context),
       layoutBuilder: (current, previous) => Stack(alignment: Alignment.centerRight, children: [...previous, ?current]),
       child: actions == null
           ? const SizedBox.shrink()
@@ -1417,7 +1300,7 @@ class _MusicPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final p = _traced(_grid, size);
+    final p = traced(_grid, size);
     final scale = size.width / _grid.width;
     final paint = Paint()..color = BiliColors.onVideo;
     final beamTopLeft = p(3.13, 1.1), beamTopRight = p(13.5, 0);
@@ -1464,7 +1347,7 @@ class LandscapeOnline extends StatelessWidget {
   Widget build(BuildContext context) => ValueListenableBuilder(
     valueListenable: online,
     builder: (context, count, _) => AnimatedSwitcher(
-      duration: _motion(context),
+      duration: chromeMotion(context),
       layoutBuilder: (current, previous) => Stack(alignment: Alignment.centerLeft, children: [...previous, ?current]),
       child: count == null
           ? const SizedBox.shrink()
@@ -1501,7 +1384,7 @@ class LandscapeCornerOnline extends StatelessWidget {
   Widget build(BuildContext context) {
     final details = ui.details;
     if (details == null || !(prefs ?? PlayerPrefs.shared).showViewers) return const SizedBox.shrink();
-    final motion = _motion(context);
+    final motion = chromeMotion(context);
     return IgnorePointer(
       // The same count is read under the title once the controls show.
       child: ExcludeSemantics(
@@ -1606,7 +1489,7 @@ class _Follow extends StatelessWidget {
                   right: LandscapeActionTheme.followTrailing,
                 ),
                 child: AnimatedSwitcher(
-                  duration: _motion(context),
+                  duration: chromeMotion(context),
                   layoutBuilder: (current, previous) =>
                       Stack(alignment: Alignment.centerLeft, children: [...previous, ?current]),
                   child: Row(
@@ -1673,7 +1556,7 @@ class OnlinePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final p = _traced(_grid, size);
+    final p = traced(_grid, size);
     final scale = size.width / _grid.width;
     final front = p(4.53, 4.65);
     final back = p(9.2, 5.57);
@@ -1683,7 +1566,7 @@ class OnlinePainter extends CustomPainter {
       ..lineToPoint(p(8.78, 10.84))
       ..arcTo(Rect.fromCircle(center: back, radius: 3.47 * scale), -73 * math.pi / 180, 134 * math.pi / 180, true)
       ..lineToPoint(p(12.67, 10.84));
-    canvas.drawPath(path, _line(color, stroke));
+    canvas.drawPath(path, chromeLine(color, stroke));
   }
 
   @override
@@ -1701,7 +1584,7 @@ class DanmakuGlyph extends StatelessWidget {
     width: BiliMetrics.chromeDanmakuWidth,
     height: BiliMetrics.chromeDanmakuHeight,
     child: AnimatedSwitcher(
-      duration: _motion(context),
+      duration: chromeMotion(context),
       layoutBuilder: (current, previous) => Stack(clipBehavior: Clip.none, children: [...previous, ?current]),
       child: on
           ? const _MarkedTv(key: ValueKey(true), mark: _TickPainter())
@@ -1778,7 +1661,8 @@ class _MarkedTv extends StatelessWidget {
   );
 }
 
-/// The [SeekBar] driven by the session: a drag scrubs, a resting finger hints, a lift seeks.
+/// The [SeekBar] driven by the session: a drag scrubs, a resting finger hints, a lift seeks. 锁屏 lets go of a drag
+/// under way without a seek (a second finger can press the padlock mid-drag).
 class FullScreenSeekBar extends StatelessWidget {
   const FullScreenSeekBar({
     super.key,
@@ -1807,9 +1691,15 @@ class FullScreenSeekBar extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([ui.orientation, ui.layout]),
+    builder: (context, _) => _bar(enabled: !ui.screenLocked(FormFactor.of(context))),
+  );
+
+  Widget _bar({required bool enabled}) {
     final session = ui.session;
     return SeekBar(
+      enabled: enabled,
       position: () => session.position,
       duration: () => session.duration.value,
       buffered: () => session.readout.bufferedEnd(session.position),
@@ -1834,27 +1724,6 @@ class FullScreenSeekBar extends StatelessWidget {
   }
 }
 
-Paint _line(Color color, [double width = BiliMetrics.chromeLineStroke]) => Paint()
-  ..style = PaintingStyle.stroke
-  ..strokeWidth = width
-  ..strokeCap = StrokeCap.round
-  ..strokeJoin = StrokeJoin.round
-  ..color = color;
-
-/// Maps a point traced on 04 inside a box of [grid] points (3 px per pt) into [size], so the glyphs scale with their
-/// box as the small player's do.
-Offset Function(double x, double y) _traced(Size grid, Size size) =>
-    (x, y) => Offset(x * size.width / grid.width, y * size.height / grid.height);
-
-extension on Path {
-  void moveToPoint(Offset point) => moveTo(point.dx, point.dy);
-
-  void lineToPoint(Offset point) => lineTo(point.dx, point.dy);
-}
-
-Radius _round(Size grid, Size size, double r) =>
-    Radius.elliptical(r * size.width / grid.width, r * size.height / grid.height);
-
 const _danmakuGrid = Size(BiliMetrics.chromeDanmakuWidth, BiliMetrics.chromeDanmakuHeight);
 
 /// The TV, traced on its 21 × 20 box; its right side stops at [rightEnd] and its bottom at [bottomEnd].
@@ -1868,8 +1737,8 @@ class _DanmakuTvPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final p = _traced(_danmakuGrid, size);
-    final corner = _round(_danmakuGrid, size, radius);
+    final p = traced(_danmakuGrid, size);
+    final corner = tracedRadius(_danmakuGrid, size, radius);
     // The box leaves its bottom-right corner open for the tick, the cross or the nut.
     final box = Path()
       ..moveToPoint(p(right, rightEnd))
@@ -1884,7 +1753,7 @@ class _DanmakuTvPainter extends CustomPainter {
       ..lineToPoint(p(7.4, top - 0.4))
       ..moveToPoint(p(13.9, 0.7))
       ..lineToPoint(p(12, top - 0.4));
-    canvas.drawPath(box, _line(BiliColors.onVideo));
+    canvas.drawPath(box, chromeLine(BiliColors.onVideo));
   }
 
   @override
@@ -1943,7 +1812,7 @@ class _Clearance extends CustomClipper<Path> {
 
   @override
   Path getClip(Size size) =>
-      Path.combine(PathOperation.difference, Path()..addRect(Offset.zero & size), shape(_traced(_danmakuGrid, size)));
+      Path.combine(PathOperation.difference, Path()..addRect(Offset.zero & size), shape(traced(_danmakuGrid, size)));
 
   @override
   bool shouldReclip(_Clearance oldClipper) => oldClipper.shape != shape;
@@ -1955,10 +1824,10 @@ class _NutPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final p = _traced(_danmakuGrid, size);
+    final p = traced(_danmakuGrid, size);
     final dot = p(_nutCentre.dx, _nutCentre.dy);
     canvas
-      ..drawPath(_hexagon(p, _nutRadius, round: 0.8), _line(BiliColors.onVideo))
+      ..drawPath(_hexagon(p, _nutRadius, round: 0.8), chromeLine(BiliColors.onVideo))
       ..drawCircle(dot, p(1.25, 0).dx, Paint()..color = BiliColors.onVideo);
   }
 
@@ -1971,13 +1840,13 @@ class _TickPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final p = _traced(_danmakuGrid, size);
+    final p = traced(_danmakuGrid, size);
     canvas.drawPath(
       Path()
         ..moveToPoint(p(13.8, 16.4))
         ..lineToPoint(p(17.1, 18.6))
         ..lineToPoint(p(21.8, 14.5)),
-      _line(BiliColors.videoPink),
+      chromeLine(BiliColors.videoPink),
     );
   }
 
@@ -1991,7 +1860,7 @@ class _NoEntryPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final p = _traced(_danmakuGrid, size);
+    final p = traced(_danmakuGrid, size);
     final centre = p(_noEntryCentre.dx, _noEntryCentre.dy);
     const reach = _noEntryRadius * math.sqrt1_2;
     canvas.drawPath(
@@ -1999,7 +1868,7 @@ class _NoEntryPainter extends CustomPainter {
         ..addOval(Rect.fromCircle(center: centre, radius: p(_noEntryRadius, 0).dx))
         ..moveToPoint(p(_noEntryCentre.dx - reach, _noEntryCentre.dy - reach))
         ..lineToPoint(p(_noEntryCentre.dx + reach, _noEntryCentre.dy + reach)),
-      _line(BiliColors.onVideo),
+      chromeLine(BiliColors.onVideo),
     );
   }
 
@@ -2015,11 +1884,11 @@ class CameraPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final p = _traced(_grid, size);
+    final p = traced(_grid, size);
     const s = BiliMetrics.chromeLineStroke / 2;
     const right = BiliMetrics.chromeCameraWidth - s, bottom = BiliMetrics.chromeCameraHeight - s;
     const top = 4.2, r = 3.6;
-    final corner = _round(_grid, size, r);
+    final corner = tracedRadius(_grid, size, r);
     final lens = p(BiliMetrics.chromeCameraWidth / 2 - 0.4, 10.2);
     final body = Path()
       ..moveToPoint(p(s + r, top))
@@ -2039,7 +1908,7 @@ class CameraPainter extends CustomPainter {
       ..addOval(Rect.fromCenter(center: lens, width: p(6.6, 0).dx, height: p(0, 6.6).dy))
       ..moveToPoint(p(15.8, 0.8))
       ..lineToPoint(p(18.2, 1.3));
-    canvas.drawPath(body, _line(BiliColors.onVideo));
+    canvas.drawPath(body, chromeLine(BiliColors.onVideo));
   }
 
   @override
@@ -2057,57 +1926,25 @@ class LockPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final p = _traced(_grid, size);
+    final p = traced(_grid, size);
     const s = BiliMetrics.chromeLineStroke / 2;
     const bodyTop = 8.3, bodyRight = 17.7, bodyBottom = BiliMetrics.chromeLockHeight - s;
-    final paint = _line(BiliColors.onVideo);
+    final paint = chromeLine(BiliColors.onVideo);
     canvas.drawRRect(
-      RRect.fromRectAndRadius(Rect.fromPoints(p(s, bodyTop), p(bodyRight, bodyBottom)), _round(_grid, size, 3.2)),
+      RRect.fromRectAndRadius(Rect.fromPoints(p(s, bodyTop), p(bodyRight, bodyBottom)), tracedRadius(_grid, size, 3.2)),
       paint,
     );
     const keyY = (bodyTop + bodyBottom) / 2;
-    canvas.drawLine(p(7.2, keyY), p(10.5, keyY), _line(BiliColors.onVideo, BiliMetrics.chromeLockKey));
+    canvas.drawLine(p(7.2, keyY), p(10.5, keyY), chromeLine(BiliColors.onVideo, BiliMetrics.chromeLockKey));
     final (legLeft, legRight, arcY, end) = locked ? (4.6, 13.6, 4.9, bodyTop) : (13.3, 20.2, 4.5, 6.2);
     final shackle = Path()
       ..moveToPoint(p(legLeft, bodyTop))
       ..lineToPoint(p(legLeft, arcY))
-      ..arcToPoint(p(legRight, arcY), radius: _round(_grid, size, (legRight - legLeft) / 2))
+      ..arcToPoint(p(legRight, arcY), radius: tracedRadius(_grid, size, (legRight - legLeft) / 2))
       ..lineToPoint(p(legRight, end));
     canvas.drawPath(shackle, paint);
   }
 
   @override
   bool shouldRepaint(LockPainter oldDelegate) => oldDelegate.locked != locked;
-}
-
-/// 308's closed padlock, traced on its 17.8 × 19.3 box: narrower than [LockPainter]'s, its shackle on a 4.1 radius
-/// and its key upright.
-class ScreenLockPainter extends CustomPainter {
-  const ScreenLockPainter();
-
-  static const _grid = Size(BiliMetrics.screenLockWidth, BiliMetrics.screenLockHeight);
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final p = _traced(_grid, size);
-    const s = BiliMetrics.chromeLineStroke / 2;
-    const bodyTop = 7.7, bodyRight = BiliMetrics.screenLockWidth - s, bodyBottom = BiliMetrics.screenLockHeight - s;
-    final paint = _line(BiliColors.onVideo);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(Rect.fromPoints(p(s, bodyTop), p(bodyRight, bodyBottom)), _round(_grid, size, 3)),
-      paint,
-    );
-    const keyX = BiliMetrics.screenLockWidth / 2;
-    canvas.drawLine(p(keyX, 11.85), p(keyX, 13.85), _line(BiliColors.onVideo, BiliMetrics.chromeLockKey));
-    const legLeft = 4.75, legRight = 12.95, arcY = s + (legRight - legLeft) / 2;
-    final shackle = Path()
-      ..moveToPoint(p(legLeft, bodyTop))
-      ..lineToPoint(p(legLeft, arcY))
-      ..arcToPoint(p(legRight, arcY), radius: _round(_grid, size, (legRight - legLeft) / 2))
-      ..lineToPoint(p(legRight, bodyTop));
-    canvas.drawPath(shackle, paint);
-  }
-
-  @override
-  bool shouldRepaint(ScreenLockPainter oldDelegate) => false;
 }

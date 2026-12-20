@@ -68,8 +68,8 @@ class OrientationController extends ChangeNotifier {
   Presentation _presentation = Presentation.inline;
 
   /// The lock: turning the phone does nothing while it is on; it ends with the page, or when another page begins. On
-  /// the iPhone's landscape full screen it is 锁屏 as well, where only the padlocks answer (`PlayerUi.screenLocked`).
-  /// The iPad's turns never change the presentation, so there it changes nothing.
+  /// the iPhone's landscape full screen it is 锁屏 as well, where only the padlocks answer (`PlayerUi.screenLocked`),
+  /// and leaving landscape ends it. The iPad's turns never change the presentation, so there it changes nothing.
   bool get locked => _locked;
   bool _locked = false;
 
@@ -232,7 +232,6 @@ class OrientationController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// The iPhone's padlocks (锁定屏幕 / 解锁屏幕), the iPad's rotation tile and the live room's lock.
   void toggleLock() {
     _locked = !_locked;
     notifyListeners();
@@ -330,6 +329,10 @@ class OrientationController extends ChangeNotifier {
   void _present(Presentation next) {
     final wasFullScreen = _presentation.fullScreen;
     _presentation = next;
+    // The iPhone's lock is 锁屏 in landscape, where only its padlocks show. Leaving landscape any other way (the
+    // failure screen's back, a page going inline) would carry it, unseen, into the small player and the next full
+    // screen.
+    if (next != Presentation.landscape && !_pad) _locked = false;
     if (next.fullScreen != wasFullScreen) {
       (next.fullScreen ? controls.enterFullScreen() : controls.leaveFullScreen()).catchError(_controlsFailed);
     }

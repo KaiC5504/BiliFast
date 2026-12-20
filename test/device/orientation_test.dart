@@ -471,6 +471,28 @@ void main() {
       expect(host.lastMask, OrientationMask.landscape);
     });
 
+    test('leaving landscape locked ends the lock, so the next landscape opens unlocked and listeners hear it', () {
+      orientation.enterLandscape();
+      orientation.toggleLock();
+      var heard = 0;
+      orientation.addListener(() => heard++);
+      orientation.exitToInline();
+      expect(orientation.locked, isFalse);
+      expect(heard, greaterThan(0));
+      orientation.enterLandscape();
+      expect(orientation.locked, isFalse);
+      host.turn(PhoneOrientation.landscapeLeft);
+      host.turn(PhoneOrientation.portrait);
+      expect(orientation.presentation, Presentation.inline, reason: 'turns answer again');
+    });
+
+    test('a landscape locked then taken to 竖屏 leaves the lock behind', () {
+      orientation.enterLandscape();
+      orientation.toggleLock();
+      orientation.enterVertical();
+      expect(orientation.locked, isFalse);
+    });
+
     test('locking inline asks for nothing', () async {
       orientation.toggleLock();
       await settle();

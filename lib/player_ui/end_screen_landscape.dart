@@ -17,6 +17,7 @@ import 'end_screen_portrait.dart'
 import 'landscape_chrome.dart';
 import 'player_ui.dart';
 import 'portrait_controls.dart';
+import 'screen_lock.dart';
 import 'uploader_source.dart';
 
 /// The full-screen end screen (measured on 27): back, the uploader with 充电 and 关注, 重播 | 点赞 投币 收藏 分享, and a
@@ -105,10 +106,11 @@ class _EndScreenLandscapeState extends State<EndScreenLandscape> with SingleTick
                 container: true,
                 button: true,
                 label: '视频画面',
+                excludeSemantics: true,
                 onTap: ui.chrome.toggle,
                 child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: ui.chrome.toggle),
               ),
-            ScreenLockPadlocks(ui: ui, shown: locked && ui.chrome.visible),
+            ScreenLockPadlocks(ui: ui),
           ],
         );
       },

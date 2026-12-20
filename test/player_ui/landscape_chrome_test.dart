@@ -1058,7 +1058,7 @@ void main() {
     rig.chrome.hide();
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('landscape-corner-online')), findsNothing);
-    expect(find.byKey(const ValueKey('landscape-corner-online')), findsNothing);
+    expect(find.textContaining('人正在看'), findsNothing);
   });
 
   testWidgets('the uploader under it in 05\'s chip: avatar, name, divider and a white + 关注 that follows; 已关注 is '

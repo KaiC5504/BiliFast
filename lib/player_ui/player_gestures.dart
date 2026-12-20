@@ -376,8 +376,9 @@ class _PlayerGestureLayerState extends State<PlayerGestureLayer> {
   }
 
   void _holdBegan() {
-    // A paused player would start playing at 2×; a locked one already plays at 2×.
-    if (!_ui.session.readout.wantsPlay || _ui.speedLock?.value == SpeedLockPhase.locked) return;
+    // The finger may have come down before 锁屏 and won only now. A paused player would start playing at 2×; a locked
+    // 2× already plays at 2×.
+    if (_screenLocked || !_ui.session.readout.wantsPlay || _ui.speedLock?.value == SpeedLockPhase.locked) return;
     _holding = true;
     _ui.session.speedUp(true);
     unawaited(HapticFeedback.mediumImpact());
@@ -418,6 +419,8 @@ class _PlayerGestureLayerState extends State<PlayerGestureLayer> {
   }
 
   void _dragStart(GestureAxis axis, Offset local) {
+    // Locked after the finger came down, before the drag took an axis: it moves nothing until the lift.
+    if (_screenLocked) return;
     final size = context.size ?? Size.zero;
     if (axis == GestureAxis.horizontal) {
       if (!(_ui.session.duration.value > 0)) return;

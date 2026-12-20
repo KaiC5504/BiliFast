@@ -17,10 +17,11 @@ import '../support/fake_player_session.dart';
 import '../support/look_alike.dart';
 import '../video/mixed_lines.dart' show appTheme;
 
-/// 锁屏 as an iPhone 17 Pro Max draws it over a black and a bright frame, against 308, measured in px at 3×. With
-/// BILIFAST_SHOTS naming a folder outside the repo, the shots are saved there.
+/// 锁屏 as an iPhone 17 Pro Max draws it over a black and a bright frame, and over a bright 16:9 picture with its
+/// pillarbox, against 308, measured in px at 3×. With BILIFAST_SHOTS naming a folder outside the repo, the shots are
+/// saved there.
 void main() {
-  Future<_Shot> render(WidgetTester tester, Color frame, String name) async {
+  Future<_Shot> render(WidgetTester tester, Color frame, String name, {Color? picture}) async {
     final session = FakePlayerSession()..duration.value = 600;
     final chrome = ChromeState();
     final panels = PanelController();
@@ -48,7 +49,19 @@ void main() {
         builder: (context, child) => RepaintBoundary(key: const ValueKey('screen'), child: child!),
         home: ColoredBox(
           color: frame,
-          child: LandscapeChrome(ui: playerUi, prefs: PlayerPrefs.memory()),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              if (picture != null)
+                Center(
+                  child: AspectRatio(
+                    aspectRatio: 16 / 9,
+                    child: ColoredBox(color: picture),
+                  ),
+                ),
+              LandscapeChrome(ui: playerUi, prefs: PlayerPrefs.memory()),
+            ],
+          ),
         ),
       ),
     );
@@ -96,6 +109,21 @@ void main() {
     expect(shot.red(330, 680), closeTo(197, 3));
     expect(shot.red(330, 699), closeTo(232, 3));
     expect(shot.red(2868 - 331, 585), closeTo(197, 3));
+  });
+
+  testWidgets('308: where the picture ends under a square, the square goes from darkened frame to black in one step', (
+    tester,
+  ) async {
+    final shot = await render(tester, BiliColors.videoBackground, 'pillarbox', picture: const Color(0xFFE8E8E8));
+    // A 16:9 picture 440 pt tall spans 86.9-869.1 pt, its edges at columns 260.7 and 2607.3, both under a square
+    // (columns 211-340 and 2528-2657); 308 reads 196 on the picture and 0 on the black either side of that edge.
+    for (final (black, lit, outside) in [(257, 264, 346), (2611, 2604, 2522)]) {
+      expect(shot.red(black, 585), lessThanOrEqualTo(3), reason: 'column $black');
+      expect(shot.red(lit, 585), closeTo(197, 3), reason: 'column $lit');
+      expect(shot.red(outside, 585), closeTo(232, 3), reason: 'column $outside');
+    }
+    expect(shot.red(220, 585), lessThanOrEqualTo(3));
+    expect(shot.red(330, 585), closeTo(197, 3));
   });
 }
 

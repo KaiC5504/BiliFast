@@ -9,7 +9,9 @@ import 'package:bilifast/player_ui/pad/pad_fullscreen_chrome.dart';
 import 'package:bilifast/player_ui/panels/panel_controller.dart';
 import 'package:bilifast/player_ui/player_gestures.dart';
 import 'package:bilifast/player_ui/player_hud.dart';
+import 'package:bilifast/player_ui/player_notes.dart';
 import 'package:bilifast/player_ui/player_ui.dart';
+import 'package:bilifast/player_ui/seek_preview.dart';
 import 'package:bilifast/video/player_prefs.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show SemanticsAction;
@@ -328,6 +330,167 @@ void main() {
     expect(rig.orientation.locked, isFalse);
     expect(find.byKey(const ValueKey('end-replay')).hitTestable(), findsOneWidget);
     expect(_padlocksShown(tester), isFalse);
+  });
+
+  testWidgets('locking while a finger drags the bar lets the drag go: no preview, no seek on the lift', (tester) async {
+    final rig = Rig();
+    await rig.mount(tester);
+    final bar = tester.getRect(find.byKey(const ValueKey('landscape-bar')));
+    final finger = await tester.startGesture(bar.centerLeft + const Offset(4, 0));
+    await tester.pump();
+    for (var i = 0; i < 4; i++) {
+      await finger.moveBy(const Offset(30, 0));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(rig.chrome.barHeld, isTrue);
+    expect(rig.calls.where((call) => call.startsWith('scrub')), isNotEmpty);
+
+    // A second finger presses the padlock, faded but still there while the bar is held.
+    await tester.tap(find.byKey(const ValueKey('landscape-lock')));
+    await tester.pumpAndSettle();
+    expect(rig.orientation.locked, isTrue);
+    expect(rig.chrome.barHeld, isFalse);
+    expect(rig.calls.last, 'cancelScrub');
+    expect(tester.widget<SeekPreview>(find.byType(SeekPreview)).shown, isFalse);
+
+    rig.calls.clear();
+    await finger.moveBy(const Offset(120, 0));
+    await tester.pump(const Duration(milliseconds: 16));
+    await finger.up();
+    await tester.pumpAndSettle();
+    expect(rig.calls, isEmpty, reason: 'the rest of the drag scrubs and seeks nothing');
+    expect(rig.chrome.barHeld, isFalse);
+  });
+
+  testWidgets('a finger down before the lock that becomes a hold after it plays no 2×', (tester) async {
+    final rig = Rig();
+    await rig.mount(tester);
+    final hold = await tester.startGesture(const Offset(478, 220));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.tap(find.byKey(const ValueKey('landscape-lock')));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(rig.orientation.locked, isTrue);
+    expect(rig.calls, isEmpty);
+    expect(rig.chrome.hud.value, isNull);
+    await hold.up();
+    await tester.pumpAndSettle();
+    expect(rig.calls, isEmpty);
+  });
+
+  for (final (name, from, by) in [
+    ('sideways drag seeks', const Offset(300, 220), const Offset(300, 0)),
+    ('left half\'s drag changes the brightness', const Offset(300, 300), const Offset(0, -150)),
+    ('right half\'s drag changes the volume', const Offset(700, 300), const Offset(0, -150)),
+  ]) {
+    testWidgets('a finger down before the lock that drags after it: no $name', (tester) async {
+      final rig = Rig();
+      await rig.mount(tester);
+      final finger = await tester.startGesture(from);
+      await tester.pump(const Duration(milliseconds: 50));
+      rig.orientation.toggleLock();
+      await tester.pump();
+      for (var i = 0; i < 10; i++) {
+        await finger.moveBy(by / 10);
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      expect(rig.chrome.hud.value, isNull);
+      await finger.up();
+      await tester.pumpAndSettle();
+      expect(rig.calls, isEmpty);
+      expect(rig.device.sets, isEmpty);
+    });
+  }
+
+  testWidgets('a tap waiting for its double when the lock comes is dropped: the padlocks stay as they are', (
+    tester,
+  ) async {
+    final rig = Rig();
+    await rig.mount(tester);
+    await tester.tapAt(const Offset(478, 220));
+    await tester.pump(const Duration(milliseconds: 50));
+    rig.orientation.toggleLock();
+    await tester.pump();
+    expect(rig.chrome.visible, isTrue);
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle(const Duration(milliseconds: 16));
+    expect(rig.chrome.visible, isTrue);
+    expect(_padlocksShown(tester), isTrue);
+    expect(rig.calls, isEmpty);
+  });
+
+  testWidgets('unlocked before the padlocks\' delay is up, the controls stay up with auto-hide off', (tester) async {
+    final rig = Rig();
+    await rig.mount(tester);
+    expect(rig.chrome.autoHide, isFalse);
+    await tester.tap(find.byKey(const ValueKey('landscape-lock')));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(_padlock('left'));
+    await tester.pump(rig.chrome.hideDelay + const Duration(milliseconds: 100));
+    await tester.pumpAndSettle();
+    expect(rig.orientation.locked, isFalse);
+    expect(rig.chrome.visible, isTrue);
+    expect(find.byKey(const ValueKey('landscape-back')).hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('leaving landscape locked (the failure screen\'s back) ends the lock: the next full screen answers', (
+    tester,
+  ) async {
+    final rig = Rig();
+    await rig.mount(tester);
+    await rig.lock(tester);
+    rig.orientation.exitToInline();
+    await tester.pump();
+    expect(rig.orientation.locked, isFalse);
+    rig.orientation.enterLandscape();
+    await tester.pumpAndSettle();
+    expect(rig.ui.screenLocked(FormFactor.phone), isFalse);
+    expect(_padlocksShown(tester), isFalse);
+    for (final key in _controls) {
+      expect(find.byKey(ValueKey(key)).hitTestable(), findsOneWidget, reason: key);
+    }
+  });
+
+  testWidgets('locked, the end screen\'s buttons are gone from VoiceOver: only the picture and the padlocks press', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    final rig = Rig();
+    rig.orientation.toggleLock();
+    rig.chrome.hide();
+    await rig.mount(tester, ended: true);
+    expect(_pressable(), ['视频画面']);
+    tester.semantics.tap(find.semantics.byLabel('视频画面'));
+    await tester.pumpAndSettle();
+    expect(_pressable(), ['视频画面', '解锁屏幕', '解锁屏幕']);
+    tester.semantics.tap(find.semantics.byLabel('解锁屏幕').first);
+    await tester.pumpAndSettle();
+    expect(_pressable(), ['返回', '重播']);
+    semantics.dispose();
+  });
+
+  testWidgets('locked, a note\'s 撤销 is gone from VoiceOver and touch; unlocked it presses again', (tester) async {
+    final semantics = tester.ensureSemantics();
+    final rig = Rig();
+    await rig.mount(tester);
+    var undone = 0;
+    rig.session.notes.add('已跳过片头', action: NoteAction('撤销', () => undone++), stay: true);
+    await tester.pumpAndSettle();
+    expect(_pressable(), contains('已跳过片头 撤销'));
+
+    await rig.lock(tester);
+    rig.chrome.hide();
+    await tester.pumpAndSettle();
+    expect(_pressable(), ['视频画面']);
+    // The touch goes on to the video under the note, which shows the padlocks.
+    await tester.tap(find.text('撤销'), warnIfMissed: false);
+    await tester.pumpAndSettle();
+    expect(undone, 0);
+    expect(_padlocksShown(tester), isTrue);
+
+    await tester.tap(_padlock('left'));
+    await tester.pumpAndSettle();
+    expect(_pressable(), contains('已跳过片头 撤销'));
+    semantics.dispose();
   });
 
   testWidgets('the iPad\'s padlock locks only the rotation: its controls and gestures all answer', (tester) async {
