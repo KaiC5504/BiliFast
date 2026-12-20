@@ -178,6 +178,129 @@ void main() {
       host.turn(PhoneOrientation.portrait);
       expect(orientation.presentation, Presentation.inline);
     });
+
+    test('an upright video found in landscape still leaves it when the phone turns upright', () async {
+      // As the next video in the page turning out upright while landscape plays the last one.
+      host.turn(PhoneOrientation.landscapeLeft);
+      expect(orientation.presentation, Presentation.landscape);
+      orientation.setVideoIsVertical(true, owner: page);
+      expect(orientation.presentation, Presentation.landscape);
+      host.turn(PhoneOrientation.landscapeRight);
+      expect(orientation.presentation, Presentation.landscape);
+      host.turn(PhoneOrientation.portrait);
+      expect(orientation.presentation, Presentation.inline);
+      host.turn(PhoneOrientation.landscapeLeft);
+      expect(orientation.presentation, Presentation.inline, reason: 'upright now, the turns leave it be');
+    });
+  });
+
+  group('before the video has a shape', () {
+    late OrientationController phone;
+
+    setUp(() {
+      phone = OrientationController(
+        controls: controls,
+        host: host,
+        logger: Logger(session: 'test')..add(logs),
+        verticalFullScreen: () => true,
+      );
+      phone.begin(page, videoIsVertical: null);
+    });
+
+    tearDown(() => phone.dispose());
+
+    test('a turn moves nothing, and an upright shape then keeps the small player', () async {
+      expect(phone.videoIsVertical, isNull);
+      host.turn(PhoneOrientation.landscapeLeft);
+      expect(phone.presentation, Presentation.inline);
+      expect(phone.takesVertical, isFalse);
+
+      phone.setVideoIsVertical(true, owner: page);
+      expect(phone.presentation, Presentation.inline);
+      host.turn(PhoneOrientation.portrait);
+      host.turn(PhoneOrientation.landscapeRight);
+      expect(phone.presentation, Presentation.inline);
+      await settle();
+      expect(host.requests, isEmpty);
+      expect(controls.calls, isEmpty);
+    });
+
+    test('a wide shape with the phone held sideways goes to landscape as the turn would have, and back', () async {
+      host.turn(PhoneOrientation.landscapeLeft);
+      phone.setVideoIsVertical(false, owner: page);
+      expect(phone.presentation, Presentation.landscape);
+      await settle();
+      expect(host.requests, [(1, OrientationMask.landscape)]);
+      host.turn(PhoneOrientation.portrait);
+      expect(phone.presentation, Presentation.inline);
+    });
+
+    test('the page beginning again with the shape counts as its arrival', () {
+      host.turn(PhoneOrientation.landscapeRight);
+      phone.begin(page, videoIsVertical: false);
+      expect(phone.presentation, Presentation.landscape);
+    });
+
+    test('a wide shape with the phone upright stays inline, and the turns after it work as ever', () {
+      host.turn(PhoneOrientation.faceUp);
+      phone.setVideoIsVertical(false, owner: page);
+      expect(phone.presentation, Presentation.inline);
+      host.turn(PhoneOrientation.landscapeLeft);
+      expect(phone.presentation, Presentation.landscape);
+      host.turn(PhoneOrientation.portrait);
+      expect(phone.presentation, Presentation.inline);
+    });
+
+    test('locked, the shape coming in moves nothing', () {
+      phone.toggleLock();
+      host.turn(PhoneOrientation.landscapeLeft);
+      phone.setVideoIsVertical(false, owner: page);
+      expect(phone.presentation, Presentation.inline);
+    });
+
+    test('full screen waits for the shape, then takes the video\'s own', () async {
+      host.turn(PhoneOrientation.landscapeLeft);
+      phone.enterFullScreen();
+      expect(phone.presentation, Presentation.inline);
+      await settle();
+      expect(host.requests, isEmpty);
+      expect(logs.events.where((event) => event.msg == 'full screen waits for the shape'), hasLength(1));
+
+      phone.setVideoIsVertical(true, owner: page);
+      expect(phone.presentation, Presentation.vertical, reason: 'an upright video, held sideways or not');
+
+      final wide = Object();
+      phone.begin(wide, videoIsVertical: null);
+      phone.enterFullScreen();
+      phone.setVideoIsVertical(false, owner: wide);
+      expect(phone.presentation, Presentation.landscape);
+    });
+
+    test('a move or a new page before the shape drops the waiting full screen', () {
+      phone.enterFullScreen();
+      phone.enterVertical();
+      phone.exitToInline();
+      phone.setVideoIsVertical(true, owner: page);
+      expect(phone.presentation, Presentation.inline);
+
+      final next = Object();
+      phone
+        ..begin(next, videoIsVertical: null)
+        ..enterFullScreen()
+        ..end(next)
+        ..begin(next, videoIsVertical: null)
+        ..setVideoIsVertical(false, owner: next);
+      expect(phone.presentation, Presentation.inline);
+    });
+
+    test('a page that landed in landscape anyway leaves it once upright, whatever its shape turns out', () {
+      host.turn(PhoneOrientation.landscapeLeft);
+      phone.enterLandscape();
+      phone.setVideoIsVertical(true, owner: page);
+      expect(phone.presentation, Presentation.landscape);
+      host.turn(PhoneOrientation.portrait);
+      expect(phone.presentation, Presentation.inline);
+    });
   });
 
   group('requests', () {
@@ -673,6 +796,19 @@ void main() {
       expect(phone.takesVertical, isTrue);
       phone.end(page);
       expect(phone.takesVertical, isFalse);
+    });
+
+    test('off, nothing waits for the shape: a turn and full screen go sideways at once', () async {
+      phone.begin(page, videoIsVertical: null);
+      host.turn(PhoneOrientation.landscapeLeft);
+      expect(phone.presentation, Presentation.landscape);
+      host.turn(PhoneOrientation.portrait);
+      expect(phone.presentation, Presentation.inline);
+      await settle();
+      phone.enterFullScreen();
+      expect(phone.presentation, Presentation.landscape);
+      phone.setVideoIsVertical(true, owner: page);
+      expect(phone.presentation, Presentation.landscape);
     });
 
     test("by default it is PlayerPrefs.shared's", () {
