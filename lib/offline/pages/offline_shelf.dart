@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import '../../video/queue/play_queue.dart' show QueueOrder;
 import '../offline_library.dart';
 import '../offline_models.dart';
 import '../offline_prefs.dart';
@@ -69,6 +70,9 @@ final class ShelfGroup {
 
   String get key => favourite != null ? 'f$favourite' : (collection != null ? 'c$collection' : 'v$bvid');
 
+  /// A 收藏夹's line: newest favourite first, labelled 最新在前/最早在前, and following 收藏夹默认排序.
+  bool get isFolder => favourite != null;
+
   bool holds(OfflineRequest request) {
     if (favourite != null) return request.favFolder?.id == favourite;
     if (request.favFolder != null) return false;
@@ -83,6 +87,9 @@ final class ShelfGroup {
   @override
   int get hashCode => Object.hash(favourite, collection, bvid);
 }
+
+/// The name a line goes by, from any of its parts: its 收藏夹's, else its 合集's, else its video's.
+String lineTitle(OfflineRequest request) => request.favFolder?.title ?? request.collection?.title ?? request.title;
 
 /// The line a finished part shows under: its 收藏夹, else its 合集, else its video when [finishedParts] of it are two or
 /// more; null when it stands alone.
@@ -148,7 +155,7 @@ final class OfflineShelf {
       done.add(
         GroupEntry(
           group: group,
-          title: request.favFolder?.title ?? request.collection?.title ?? request.title,
+          title: lineTitle(request),
           cids: [for (final part in groupParts(finished, group)) part.cid],
         ),
       );
@@ -167,7 +174,29 @@ final class OfflineShelf {
 /// The order [line]'s page lists and its offline page plays: the line's own, else a 收藏夹's 收藏夹默认排序; a 合集 or
 /// a multi-part video starts in episode order.
 LineOrder lineOrderOf(OfflinePrefs prefs, ShelfGroup line) =>
-    prefs.lineOrder(line.key) ?? (line.favourite != null ? prefs.folderOrder : LineOrder.forward);
+    prefs.lineOrder(line.key) ?? (line.isFolder ? prefs.folderOrder : LineOrder.forward);
+
+extension LineOrderTurns on LineOrder {
+  LineOrder get turned => this == LineOrder.forward ? LineOrder.reverse : LineOrder.forward;
+
+  /// The same order as the play page's 正序/倒序.
+  QueueOrder get queue => this == LineOrder.forward ? QueueOrder.forward : QueueOrder.reverse;
+
+  /// 最新在前/最早在前 for a 收藏夹 ([folder]), 正序/倒序 for a 合集 or a video in parts.
+  String label({required bool folder}) => switch ((this, folder)) {
+    (LineOrder.forward, true) => '最新在前',
+    (LineOrder.reverse, true) => '最早在前',
+    (LineOrder.forward, false) => '正序',
+    (LineOrder.reverse, false) => '倒序',
+  };
+}
+
+/// The line order a play page's [order] keeps as the line's own; null for 随机, which lasts the page.
+LineOrder? lineOrderFor(QueueOrder order) => switch (order) {
+  QueueOrder.forward => LineOrder.forward,
+  QueueOrder.reverse => LineOrder.reverse,
+  QueueOrder.shuffle => null,
+};
 
 /// A group's finished parts as its page lists them and an offline page plays them on: a 合集's by episode when every
 /// part kept its place, else as they were added (156); a video's by part; [LineOrder.reverse] turns either round. A
@@ -179,7 +208,7 @@ List<OfflineItem> groupParts(Iterable<OfflineItem> items, ShelfGroup group, {Lin
       if (item.isDone && group.holds(item.request)) item,
   ];
   int added(OfflineItem a, OfflineItem b) => a.addedAt.compareTo(b.addedAt);
-  if (group.favourite != null) {
+  if (group.isFolder) {
     // A video's parts share the earliest time any of them shows, so they stay together.
     final when = <String, int>{};
     for (final part in parts) {
