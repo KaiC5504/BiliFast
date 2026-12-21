@@ -41,6 +41,27 @@ class _UnsavedPrefs extends ChangeNotifier implements OfflinePrefs {
   }
 
   @override
+  LineOrder get folderOrder => LineOrder.forward;
+
+  @override
+  LineOrder? lineOrder(String key) => null;
+
+  @override
+  bool autoCachesFolder(int folder) => true;
+
+  @override
+  DateTime? autoCacheOnSince(int folder) => null;
+
+  @override
+  Future<void> setFolderOrder(LineOrder value) async {}
+
+  @override
+  Future<void> setLineOrder(String key, LineOrder value) async {}
+
+  @override
+  Future<void> setAutoCacheFolder(int folder, bool on) async {}
+
+  @override
   Future<void> settle() async {}
 }
 

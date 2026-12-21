@@ -425,13 +425,13 @@ void main() {
     test('a part of another line played on the page takes 选集 to its line; the next part keeps it', () async {
       final session = offlineSession(prefs: PlayerPrefs.memory()..autoplay = true);
       expect(session.episodes.map((episode) => episode.cid), [7002, 7001]);
-      await controller.openLocal(() => part(7005));
-      await settle();
-      expect(session.episodes.map((episode) => episode.cid), [7005, 7006], reason: '默认收藏夹, as it was queued');
-      expect(session.next?.cid, 7006);
       await controller.openLocal(() => part(7006));
       await settle();
-      expect(session.episodes.map((episode) => episode.cid), [7005, 7006]);
+      expect(session.episodes.map((episode) => episode.cid), [7006, 7005], reason: '默认收藏夹, newest first');
+      expect(session.next?.cid, 7005);
+      await controller.openLocal(() => part(7005));
+      await settle();
+      expect(session.episodes.map((episode) => episode.cid), [7006, 7005]);
       expect(session.next, isNull);
     });
 

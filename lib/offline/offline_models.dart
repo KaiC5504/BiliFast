@@ -38,25 +38,33 @@ final class OfflineCollection {
 /// caching.
 @immutable
 final class OfflineFavFolder {
-  const OfflineFavFolder({required this.id, required this.title});
+  const OfflineFavFolder({required this.id, required this.title, this.favouritedAt});
 
   final int id;
   final String title;
 
-  Map<String, Object?> toJson() => {'id': id, 'title': title};
+  /// When the video was favourited, in seconds since the epoch (the favourites list's `fav_time`), for the line's
+  /// 最新在前; null when it wasn't known at the caching, and then the line goes by when the part was added.
+  final int? favouritedAt;
+
+  Map<String, Object?> toJson() => {'id': id, 'title': title, 'favouritedAt': ?favouritedAt};
 
   static OfflineFavFolder? fromJson(Object? json) {
     if (json is! Map) return null;
     final id = json['id'];
     final title = json['title'];
-    return id is int && title is String ? OfflineFavFolder(id: id, title: title) : null;
+    final favouritedAt = json['favouritedAt'];
+    return id is int && title is String
+        ? OfflineFavFolder(id: id, title: title, favouritedAt: favouritedAt is int ? favouritedAt : null)
+        : null;
   }
 
   @override
-  bool operator ==(Object other) => other is OfflineFavFolder && other.id == id && other.title == title;
+  bool operator ==(Object other) =>
+      other is OfflineFavFolder && other.id == id && other.title == title && other.favouritedAt == favouritedAt;
 
   @override
-  int get hashCode => Object.hash(id, title);
+  int get hashCode => Object.hash(id, title, favouritedAt);
 }
 
 /// One part to cache, as the 缓存 sheet knows it: what 离线缓存 shows of it is kept with the files, so it lasts after

@@ -129,10 +129,16 @@ class FavAutoCache {
     return done;
   }
 
-  /// The favourites sheet's 完成 added the video [aid] to [folder], the first folder that didn't hold it before.
-  /// [confirmed] when the sheet could tell the add went through; otherwise the folders are asked first.
-  void favourited({required int mid, required int aid, required OfflineFavFolder folder, required bool confirmed}) {
-    if (!_started || _disposed || !prefs.autoCacheFavourites || !_loggedInAs(mid)) return;
+  /// The favourites sheet's 完成 added the video [aid] to [folders], every folder that didn't hold it before, in the
+  /// sheet's order. [confirmed] when the sheet could tell the add went through; otherwise the folders are asked first.
+  void favourited({
+    required int mid,
+    required int aid,
+    required List<OfflineFavFolder> folders,
+    required bool confirmed,
+  }) {
+    if (!_started || _disposed || !prefs.autoCacheFavourites || !_loggedInAs(mid) || folders.isEmpty) return;
+    final folder = folders.first;
     store.wait(mid, FavWaiting(aid: aid, folder: folder), seen: false);
     _logger.info(LogCategory.app, 'fav auto cache favourited', {'aid': aid, 'confirmed': confirmed});
     final generation = _generation;

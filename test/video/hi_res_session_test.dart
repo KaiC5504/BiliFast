@@ -10,6 +10,7 @@ import 'package:bilifast/player/playback_clock.dart';
 import 'package:bilifast/video/page_session.dart';
 import 'package:bilifast/video/player_prefs.dart';
 import 'package:bilifast/video/player_session.dart';
+import 'package:bilifast/video/queue/play_queue.dart' show QueueOrder;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -35,6 +36,15 @@ final class _Playlist extends ChangeNotifier implements SessionPlaylist {
 
   @override
   String? coverFileOf(int cid) => null;
+
+  @override
+  String? get title => null;
+
+  @override
+  QueueOrder get order => QueueOrder.forward;
+
+  @override
+  void setOrder(QueueOrder order) {}
 }
 
 /// The app's account as the session hears of it: checked late, so 大会员 arrives after the open.

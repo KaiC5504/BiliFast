@@ -14,6 +14,7 @@ import 'package:bilifast/shared/image_disk_cache.dart';
 import 'package:bilifast/video/page_session.dart';
 import 'package:bilifast/video/player_prefs.dart';
 import 'package:bilifast/video/player_session.dart';
+import 'package:bilifast/video/queue/play_queue.dart' show QueueOrder;
 import 'package:bilifast/video/watch_reporter.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -2439,6 +2440,15 @@ final class _NoPlaylist extends ChangeNotifier implements SessionPlaylist {
 
   @override
   String? coverFileOf(int cid) => null;
+
+  @override
+  String? get title => null;
+
+  @override
+  QueueOrder get order => QueueOrder.forward;
+
+  @override
+  void setOrder(QueueOrder order) {}
 }
 
 /// A controller whose switches fail outright.

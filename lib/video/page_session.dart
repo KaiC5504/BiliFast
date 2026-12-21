@@ -137,6 +137,16 @@ abstract interface class SessionPlaylist implements Listenable {
   /// The cover saved with part [cid], for the lock screen; null when none was saved.
   String? coverFileOf(int cid);
 
+  /// The line's name over 选集 (its 收藏夹's, 合集's or video's title); null for a part alone, whose page lists every
+  /// cached video instead.
+  String? get title;
+
+  /// The order [episodes] are in: 正序, 倒序 or 随机.
+  QueueOrder get order;
+
+  /// Turns the order. 正序 and 倒序 are kept as the line's own, which its 离线缓存 page shows too; 随机 lasts the page.
+  void setOrder(QueueOrder order);
+
   void dispose();
 }
 
@@ -455,6 +465,9 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
 
   @override
   bool get offline => _playlist != null;
+
+  /// An offline page's list: its line's cached parts, its title and its order.
+  SessionPlaylist? get playlist => _playlist;
 
   @override
   bool get episodesAreParts => !offline && _inParts;

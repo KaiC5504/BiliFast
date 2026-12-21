@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import '../offline_library.dart';
 import '../offline_models.dart';
+import '../offline_prefs.dart';
 
 /// One line of 已缓存视频: a part on its own, or a 收藏夹's, a 合集's or a multi-part video's finished parts under one row
 /// (155).
@@ -163,14 +164,42 @@ final class OfflineShelf {
   int get hashCode => Object.hash(Object.hashAll(queued), Object.hashAll(done));
 }
 
+/// The order [line]'s page lists and its offline page plays: the line's own, else a 收藏夹's 收藏夹默认排序; a 合集 or
+/// a multi-part video starts in episode order.
+LineOrder lineOrderOf(OfflinePrefs prefs, ShelfGroup line) =>
+    prefs.lineOrder(line.key) ?? (line.favourite != null ? prefs.folderOrder : LineOrder.forward);
+
 /// A group's finished parts as its page lists them and an offline page plays them on: a 合集's by episode when every
-/// part kept its place, else as they were added (156); a 收藏夹's as they were queued; a video's by part.
-List<OfflineItem> groupParts(Iterable<OfflineItem> items, ShelfGroup group) {
+/// part kept its place, else as they were added (156); a video's by part; [LineOrder.reverse] turns either round. A
+/// 收藏夹's newest favourite first ([LineOrder.reverse]: oldest), by when it was favourited or else when it was added,
+/// each video's parts together in part order either way.
+List<OfflineItem> groupParts(Iterable<OfflineItem> items, ShelfGroup group, {LineOrder order = LineOrder.forward}) {
   final parts = [
     for (final item in items)
       if (item.isDone && group.holds(item.request)) item,
   ];
   int added(OfflineItem a, OfflineItem b) => a.addedAt.compareTo(b.addedAt);
+  if (group.favourite != null) {
+    // A video's parts share the earliest time any of them shows, so they stay together.
+    final when = <String, int>{};
+    for (final part in parts) {
+      final time = part.request.favFolder?.favouritedAt;
+      final ms = time != null ? time * 1000 : part.addedAt.millisecondsSinceEpoch;
+      when.update(part.request.bvid, (kept) => ms < kept ? ms : kept, ifAbsent: () => ms);
+    }
+    final newest = order == LineOrder.forward;
+    parts.sort((a, b) {
+      final time = newest
+          ? when[b.request.bvid]!.compareTo(when[a.request.bvid]!)
+          : when[a.request.bvid]!.compareTo(when[b.request.bvid]!);
+      if (time != 0) return time;
+      final video = a.request.bvid.compareTo(b.request.bvid);
+      if (video != 0) return video;
+      final page = a.request.page.compareTo(b.request.page);
+      return page != 0 ? page : added(a, b);
+    });
+    return parts;
+  }
   if (group.bvid != null) {
     parts.sort((a, b) => a.request.page.compareTo(b.request.page));
   } else if (group.collection != null && parts.every((part) => part.request.collection?.index != null)) {
@@ -184,7 +213,7 @@ List<OfflineItem> groupParts(Iterable<OfflineItem> items, ShelfGroup group) {
   } else {
     parts.sort(added);
   }
-  return parts;
+  return order == LineOrder.reverse ? parts.reversed.toList() : parts;
 }
 
 /// What a line's page and an offline page's 选集 call a part of [line]: a multi-part video's part by its own name, else

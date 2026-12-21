@@ -11,6 +11,7 @@ import '../../player/bili_player.dart';
 import '../../video/page_playback.dart' show PageSessionFactory;
 import '../../video/page_session.dart' show SessionOpen, SessionPlaylist, createPageSession;
 import '../../video/player_session.dart' show Episode;
+import '../../video/queue/play_queue.dart' show QueueOrder;
 import '../offline_library.dart';
 import '../offline_models.dart';
 import '../pages/offline_rows.dart' show savedFile;
@@ -147,6 +148,15 @@ class OfflinePlaylist extends ChangeNotifier implements SessionPlaylist {
 
   @override
   String? coverFileOf(int cid) => savedFile(_library, _library.item(cid)?.coverFile);
+
+  @override
+  String? get title => null;
+
+  @override
+  QueueOrder get order => QueueOrder.forward;
+
+  @override
+  void setOrder(QueueOrder order) {}
 
   List<Episode> _of() {
     final line = _line;

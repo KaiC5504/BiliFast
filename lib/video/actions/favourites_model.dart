@@ -161,20 +161,18 @@ class FavouritesModel extends ChangeNotifier implements FavouriteFolders {
     final change = this.change;
     if (change.add.isEmpty && change.remove.isEmpty) return;
     final inAny = _folders.any((folder) => _ticked.contains(folder.id));
-    final added = _folders.where((folder) => change.add.contains(folder.id)).firstOrNull;
+    final added = [
+      for (final folder in _folders)
+        if (change.add.contains(folder.id)) OfflineFavFolder(id: folder.id, title: folder.title),
+    ];
     final heldBefore = _original.isNotEmpty || _actions.favorited;
     final mid = _mid();
     await _actions.applyFavourites(add: change.add, remove: change.remove, inAnyFolder: inAny);
-    if (added == null || mid == null) return;
+    if (added.isEmpty || mid == null) return;
     // A refused change is taken back rather than thrown, so favourited afterwards says whether the add went through;
     // for a video favourited already it says nothing, and 收藏后自动缓存 asks the folders itself.
     if (!heldBefore && !_actions.favorited) return;
-    (_autoCache ?? FavAutoCache.shared)?.favourited(
-      mid: mid,
-      aid: _aid,
-      folder: OfflineFavFolder(id: added.id, title: added.title),
-      confirmed: !heldBefore,
-    );
+    (_autoCache ?? FavAutoCache.shared)?.favourited(mid: mid, aid: _aid, folders: added, confirmed: !heldBefore);
   }
 
   void _login() {

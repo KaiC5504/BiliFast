@@ -441,7 +441,7 @@ void main() {
       await cache.settle();
       api.favourite(2001, folders: [32]);
       api.failures['video 2001'] = const BiliError.api(code: -400, message: '请求错误');
-      cache.favourited(mid: 1, aid: 2001, folder: const OfflineFavFolder(id: 32, title: '二乃'), confirmed: true);
+      cache.favourited(mid: 1, aid: 2001, folders: const [OfflineFavFolder(id: 32, title: '二乃')], confirmed: true);
       await cache.settle();
       for (var sync = 0; sync < 6; sync++) {
         await later(cache);
@@ -457,7 +457,7 @@ void main() {
       cellular = true;
       final cache = make();
       await cache.settle();
-      cache.favourited(mid: 1, aid: 2001, folder: const OfflineFavFolder(id: 32, title: '二乃'), confirmed: true);
+      cache.favourited(mid: 1, aid: 2001, folders: const [OfflineFavFolder(id: 32, title: '二乃')], confirmed: true);
       await cache.settle();
       expect(store.waiting(1).map((entry) => entry.aid), [1001, 2001]);
 
@@ -476,7 +476,7 @@ void main() {
       final cache = make();
       await cache.settle();
       api.calls.clear();
-      cache.favourited(mid: 2, aid: 2001, folder: const OfflineFavFolder(id: 32, title: '二乃'), confirmed: true);
+      cache.favourited(mid: 2, aid: 2001, folders: const [OfflineFavFolder(id: 32, title: '二乃')], confirmed: true);
       await cache.settle();
       expect(store.waiting(2), isEmpty);
       expect(store.known(2, 2001), isFalse);
@@ -598,7 +598,7 @@ void main() {
       cellular = true;
       final cache = make();
       await cache.settle();
-      cache.favourited(mid: 1, aid: 2001, folder: const OfflineFavFolder(id: 32, title: '二乃'), confirmed: true);
+      cache.favourited(mid: 1, aid: 2001, folders: const [OfflineFavFolder(id: 32, title: '二乃')], confirmed: true);
       await cache.settle();
       api
         ..favourite(2001)
@@ -702,7 +702,7 @@ void main() {
       library.heldForRiskControl = true;
       final cache = make();
       await cache.settle();
-      cache.favourited(mid: 1, aid: 2001, folder: const OfflineFavFolder(id: 32, title: '二乃'), confirmed: true);
+      cache.favourited(mid: 1, aid: 2001, folders: const [OfflineFavFolder(id: 32, title: '二乃')], confirmed: true);
       await cache.settle();
       expect(api.calls, isEmpty);
       expect(library.enqueued, isEmpty);
@@ -857,7 +857,7 @@ void main() {
         clock = clock.add(const Duration(hours: 5));
         backToApp();
         await cache.settle();
-        cache.favourited(mid: 1, aid: 1002, folder: const OfflineFavFolder(id: 32, title: '二乃'), confirmed: true);
+        cache.favourited(mid: 1, aid: 1002, folders: const [OfflineFavFolder(id: 32, title: '二乃')], confirmed: true);
         await cache.settle();
         expect(api.calls, hasLength(asked), reason: 'held');
 
@@ -971,7 +971,7 @@ void main() {
     test('nothing before start', () async {
       api.favourite(1001);
       final cache = make(start: false);
-      cache.favourited(mid: 1, aid: 1001, folder: const OfflineFavFolder(id: 32, title: '二乃'), confirmed: true);
+      cache.favourited(mid: 1, aid: 1001, folders: const [OfflineFavFolder(id: 32, title: '二乃')], confirmed: true);
       await cache.sync(force: true);
       await pumpEventQueue();
       expect(api.calls, isEmpty);
@@ -998,7 +998,7 @@ void main() {
       clock = clock.add(const Duration(minutes: 11));
       backToApp();
       await cache.settle();
-      cache.favourited(mid: 1, aid: 1001, folder: const OfflineFavFolder(id: 32, title: '二乃'), confirmed: true);
+      cache.favourited(mid: 1, aid: 1001, folders: const [OfflineFavFolder(id: 32, title: '二乃')], confirmed: true);
       await cache.settle();
 
       final lines = [

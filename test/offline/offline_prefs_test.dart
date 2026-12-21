@@ -37,7 +37,11 @@ void main() {
     await prefs.setAutoCacheWifiOnly(false);
     await prefs.setAutoCacheWifiOnly(false);
     expect(notified, 2, reason: 'the same value again changes nothing');
-    expect(jsonDecode(File(path).readAsStringSync()), {'autoCacheFavourites': true, 'autoCacheWifiOnly': false});
+    expect(jsonDecode(File(path).readAsStringSync()), {
+      'autoCacheFavourites': true,
+      'autoCacheWifiOnly': false,
+      'folderOrder': 'forward',
+    });
 
     final again = await OfflinePrefs.load(path, logger: logger);
     expect(again.autoCacheFavourites, isTrue);
@@ -73,7 +77,11 @@ void main() {
     final first = prefs.setAutoCacheFavourites(true);
     final second = prefs.setAutoCacheWifiOnly(false);
     await Future.wait([first, second]);
-    expect(jsonDecode(File(path).readAsStringSync()), {'autoCacheFavourites': true, 'autoCacheWifiOnly': false});
+    expect(jsonDecode(File(path).readAsStringSync()), {
+      'autoCacheFavourites': true,
+      'autoCacheWifiOnly': false,
+      'folderOrder': 'forward',
+    });
   });
 
   test('a value of the wrong type falls back alone; an unreadable file is set aside', () async {
@@ -85,6 +93,53 @@ void main() {
     File(path).writeAsStringSync('{');
     expect((await OfflinePrefs.load(path, logger: logger)).autoCacheFavourites, isFalse);
     expect(File('$path.bad').existsSync(), isTrue);
+  });
+
+  test('收藏夹默认排序, each line\'s order and each folder\'s 自动缓存 are kept for the next launch', () async {
+    var now = DateTime(2026, 12, 21, 9);
+    final prefs = await OfflinePrefs.load(path, logger: logger, now: () => now);
+    expect(prefs.folderOrder, LineOrder.forward);
+    expect(prefs.lineOrder('f7'), isNull);
+    expect(prefs.autoCachesFolder(7), isTrue);
+    expect(prefs.autoCacheOnSince(7), isNull);
+    var notified = 0;
+    prefs.addListener(() => notified++);
+
+    await prefs.setFolderOrder(LineOrder.reverse);
+    await prefs.setLineOrder('c3', LineOrder.reverse);
+    await prefs.setAutoCacheFolder(7, false);
+    await prefs.setAutoCacheFolder(8, false);
+    now = DateTime(2026, 12, 21, 10);
+    await prefs.setAutoCacheFolder(8, true);
+    await prefs.setAutoCacheFolder(8, true);
+    expect(notified, 5, reason: 'the same value again changes nothing');
+
+    final again = await OfflinePrefs.load(path, logger: logger);
+    expect(again.folderOrder, LineOrder.reverse);
+    expect(again.lineOrder('c3'), LineOrder.reverse);
+    expect(again.lineOrder('f7'), isNull);
+    expect(again.autoCachesFolder(7), isFalse);
+    expect(again.autoCacheOnSince(7), isNull);
+    expect(again.autoCachesFolder(8), isTrue);
+    expect(again.autoCacheOnSince(8), DateTime(2026, 12, 21, 10));
+  });
+
+  test('a refused save of a line\'s order or a folder\'s 自动缓存 puts the old one back', () async {
+    File('${folder.path}${Platform.pathSeparator}blocked').writeAsStringSync('a file where the folder should be');
+    final blocked = [folder.path, 'blocked', 'offline_prefs.json'].join(Platform.pathSeparator);
+    final prefs = await OfflinePrefs.load(blocked, logger: logger);
+    await expectLater(prefs.setLineOrder('f7', LineOrder.reverse), throwsA(isA<FileSystemException>()));
+    expect(prefs.lineOrder('f7'), isNull);
+    await expectLater(prefs.setAutoCacheFolder(7, false), throwsA(isA<FileSystemException>()));
+    expect(prefs.autoCachesFolder(7), isTrue);
+    await expectLater(prefs.setFolderOrder(LineOrder.reverse), throwsA(isA<FileSystemException>()));
+    expect(prefs.folderOrder, LineOrder.forward);
+  });
+
+  test('a favourite time is kept with its 收藏夹 through JSON', () {
+    const folder = OfflineFavFolder(id: 9, title: '默认收藏夹', favouritedAt: 1760000000);
+    expect(OfflineFavFolder.fromJson(jsonDecode(jsonEncode(folder.toJson()))), folder);
+    expect(OfflineFavFolder.fromJson({'id': 9, 'title': '默认收藏夹'})?.favouritedAt, isNull);
   });
 
   test('a request keeps its 合集 place and 收藏夹 through JSON; older entries read without them', () {

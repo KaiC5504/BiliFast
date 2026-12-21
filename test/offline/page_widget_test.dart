@@ -327,14 +327,14 @@ void main() {
     await frames(tester, 10);
     expect(controller.page?.cid, 7002);
 
-    await tap(tester, find.byKey(const ValueKey('offline-row-7005')));
-    expect(controller.page?.cid, 7005);
-    expect(ui(tester).session.episodes.map((episode) => episode.cid), [7005, 7006]);
+    await tap(tester, find.byKey(const ValueKey('offline-row-7006')));
+    expect(controller.page?.cid, 7006);
+    expect(ui(tester).session.episodes.map((episode) => episode.cid), [7006, 7005]);
     ui(tester).session.playEpisode(ui(tester).session.next!);
     await frames(tester, 10);
-    expect(controller.page?.cid, 7006);
-    expect(ui(tester).session.episodes.map((episode) => episode.cid), [7005, 7006], reason: 'the same line');
-    expect(ui(tester).session.next?.cid, 7005);
+    expect(controller.page?.cid, 7005);
+    expect(ui(tester).session.episodes.map((episode) => episode.cid), [7006, 7005], reason: 'the same line');
+    expect(ui(tester).session.next?.cid, 7006);
     expect(pageCalls(), isEmpty);
     await back(tester);
   });
