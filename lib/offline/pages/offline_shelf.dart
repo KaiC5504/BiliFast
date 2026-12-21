@@ -11,7 +11,7 @@ import '../offline_prefs.dart';
 sealed class ShelfEntry {
   const ShelfEntry();
 
-  /// Every part the line stands for, in the order its page lists them.
+  /// Every part the line stands for, in its [LineOrder.forward] order whichever way its page is turned.
   List<int> get cids;
 
   /// Steady across rebuilds, for the row's key and the selection.
@@ -201,7 +201,7 @@ LineOrder? lineOrderFor(QueueOrder order) => switch (order) {
 /// A group's finished parts as its page lists them and an offline page plays them on: a 合集's by episode when every
 /// part kept its place, else as they were added (156); a video's by part; [LineOrder.reverse] turns either round. A
 /// 收藏夹's newest favourite first ([LineOrder.reverse]: oldest), by when it was favourited or else when it was added,
-/// each video's parts together in part order either way.
+/// those of one second by when they were added; each video's parts together in part order either way.
 List<OfflineItem> groupParts(Iterable<OfflineItem> items, ShelfGroup group, {LineOrder order = LineOrder.forward}) {
   final parts = [
     for (final item in items)
@@ -209,21 +209,33 @@ List<OfflineItem> groupParts(Iterable<OfflineItem> items, ShelfGroup group, {Lin
   ];
   int added(OfflineItem a, OfflineItem b) => a.addedAt.compareTo(b.addedAt);
   if (group.isFolder) {
-    // A video's parts share the earliest time any of them shows, so they stay together.
+    // A video's parts share the earliest time any of them shows, and the earliest any was added, so they stay together.
     final when = <String, int>{};
+    final firstAdded = <String, DateTime>{};
     for (final part in parts) {
+      final bvid = part.request.bvid;
       final time = part.request.favFolder?.favouritedAt;
       final ms = time != null ? time * 1000 : part.addedAt.millisecondsSinceEpoch;
-      when.update(part.request.bvid, (kept) => ms < kept ? ms : kept, ifAbsent: () => ms);
+      when.update(bvid, (kept) => ms < kept ? ms : kept, ifAbsent: () => ms);
+      firstAdded.update(
+        bvid,
+        (kept) => part.addedAt.isBefore(kept) ? part.addedAt : kept,
+        ifAbsent: () => part.addedAt,
+      );
     }
+    // Favourites of one second (a sync's rows that came without a time, a batch add) were added going up 视频's list,
+    // so the one added later is the newer.
+    int video(String a, String b) {
+      final time = when[a]!.compareTo(when[b]!);
+      if (time != 0) return time;
+      final first = firstAdded[a]!.compareTo(firstAdded[b]!);
+      return first != 0 ? first : a.compareTo(b);
+    }
+
     final newest = order == LineOrder.forward;
     parts.sort((a, b) {
-      final time = newest
-          ? when[b.request.bvid]!.compareTo(when[a.request.bvid]!)
-          : when[a.request.bvid]!.compareTo(when[b.request.bvid]!);
-      if (time != 0) return time;
-      final video = a.request.bvid.compareTo(b.request.bvid);
-      if (video != 0) return video;
+      final byVideo = newest ? video(b.request.bvid, a.request.bvid) : video(a.request.bvid, b.request.bvid);
+      if (byVideo != 0) return byVideo;
       final page = a.request.page.compareTo(b.request.page);
       return page != 0 ? page : added(a, b);
     });
