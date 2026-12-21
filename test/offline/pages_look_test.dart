@@ -66,6 +66,7 @@ OfflineItem _item(
   String title, {
   OfflineState state = OfflineState.done,
   OfflineCollection? collection,
+  OfflineFavFolder? favFolder,
   String owner = '火播君',
   int duration = 383,
   double mb = 78.4,
@@ -84,6 +85,7 @@ OfflineItem _item(
     ownerMid: cid,
     ownerName: owner,
     collection: collection,
+    favFolder: favFolder,
   ),
   state: state,
   addedAt: _added.add(Duration(minutes: minute)),
@@ -109,11 +111,13 @@ List<OfflineItem> _season4({
   _item(14, '披着动物保护皮反殖民?恰斯卡传说任务杂谈', collection: _season, state: rest, mb: 0, totalMb: 61.3, minute: 10),
 ];
 
-List<OfflineItem> _xingtie3() => [
+/// 156's three 合集 episodes; with [favFolder], favourited into it.
+List<OfflineItem> _xingtie3({OfflineFavFolder? favFolder}) => [
   _item(
     21,
     '终末命途前置解读！各体系大补强时代，老东西终于要站起来了？',
     collection: _xingtie,
+    favFolder: favFolder,
     owner: '问寒不留白',
     duration: 411,
     mb: 75.0,
@@ -124,6 +128,7 @@ List<OfflineItem> _xingtie3() => [
     22,
     '真珠虚照怎么抽？直接读评论区问题，放心对号入座',
     collection: _xingtie,
+    favFolder: favFolder,
     owner: '问寒不留白',
     duration: 219,
     mb: 9.6,
@@ -135,6 +140,7 @@ List<OfflineItem> _xingtie3() => [
     23,
     '绯英队伍怎么抽？虚照、真珠、爻光怎么选？对号入座直接解决！',
     collection: _xingtie,
+    favFolder: favFolder,
     owner: '问寒不留白',
     duration: 179,
     mb: 8.1,
@@ -368,10 +374,38 @@ void main() {
     );
     await shoot(tester, '156-offline-collection-folder-ours');
 
-    expect(rect(tester, 'offline-row-21'), const Rect.fromLTRB(0, 106, 440, 208));
+    expect(rect(tester, 'offline-sort'), const Rect.fromLTRB(0, 106, 440, 145), reason: '164\'s 39 tall row');
+    expect(rect(tester, 'offline-row-21'), const Rect.fromLTRB(0, 145, 440, 247));
+    expect(find.text('3个视频'), findsOneWidget);
+    expect(find.text('正序'), findsOneWidget);
     expect(find.text('大会员专享 · 75.0MB'), findsOneWidget);
     expect(find.text('06:51'), findsOneWidget);
     expect(find.text('00:03 / 03:39'), findsOneWidget);
+  });
+
+  testWidgets('156 and 164: a 收藏夹\'s page, newest first', (tester) async {
+    await show(
+      tester,
+      _ShotLibrary(
+        items: _xingtie3(favFolder: const OfflineFavFolder(id: 5, title: '星铁')),
+        used: 174.6,
+        freeGb: 74.8,
+      ),
+      OfflineGroupPage(group: const ShelfGroup.favourite(5), title: '星铁', skin: _green),
+    );
+    await shoot(tester, '156-offline-favourite-folder-ours');
+
+    // As far under the bar as 164's 我的关注 and 最近访问 sit under its search field.
+    Offset middle(String key) => tester.getCenter(find.byKey(ValueKey(key)));
+    expect(middle('offline-count').dy, closeTo(106 + CountSortRowTheme.countCentre, 0.01));
+    expect(middle('offline-order-label').dy, closeTo(106 + CountSortRowTheme.sortCentre, 0.01));
+    expect(middle('offline-order-down').dy, closeTo(106 + CountSortRowTheme.sortCentre, 0.01));
+    expect(tester.getRect(find.byKey(const ValueKey('offline-order-label'))).right, closeTo(428, 0.01));
+    final glyph = rect(tester, 'offline-order-down');
+    expect(glyph.left, closeTo(354, 0.01), reason: '164\'s glyph, its ink 6 before the words\'');
+    expect(glyph.right, closeTo(366.67, 0.01));
+    expect(find.text('最新在前'), findsOneWidget);
+    expect(rect(tester, 'offline-row-23').top, 145, reason: 'favourited last, and so first');
   });
 
   testWidgets('157: one part done', (tester) async {

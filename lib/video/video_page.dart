@@ -25,8 +25,8 @@ import '../device/orientation_host.dart' show TurnStart;
 import '../device/status_bar.dart' show StatusNetwork;
 import '../offline/offline_models.dart';
 import '../offline/page/offline_page_body.dart';
+import '../offline/page/offline_page_line.dart';
 import '../offline/page/offline_row_sheet.dart';
-import '../offline/pages/offline_selector.dart';
 import '../playback/playback_controller.dart';
 import '../player/bili_player.dart' show FitMode, PlayerStatus;
 import '../player_ui/chrome_state.dart';
@@ -1695,10 +1695,11 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
   Widget _offlineHeader() {
     final session = _session;
     final danmaku = _danmaku;
-    return LibrarySelector<int>(
+    return OfflinePageLine.band(
       library: _services!.offline,
-      select: (library) => offlinePageItems(library).length,
-      builder: (context, count) => ListenableBuilder(
+      cid: widget.route.cid,
+      playlist: session?.playlist,
+      band: (count) => ListenableBuilder(
         listenable: Listenable.merge([session ?? _tabs, ?danmaku, ?danmaku?.sendOpen]),
         builder: (context, _) => OfflinePageHeader(
           count: count,
@@ -1712,9 +1713,11 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
     );
   }
 
-  /// The cached videos, in the tabs' place.
-  Widget _offlineList() => OfflinePageList(
+  /// The offline page's list, in the tabs' place.
+  Widget _offlineList() => OfflinePageLine.list(
     library: _services!.offline,
+    cid: widget.route.cid,
+    playlist: _session?.playlist,
     playing: _playback?.cid,
     status: _session?.readout.status,
     onPlay: _playOffline,

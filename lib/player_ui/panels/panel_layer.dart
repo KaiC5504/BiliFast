@@ -81,7 +81,7 @@ final class PanelFrame {
   /// switch stays in reach down a long list.
   final bool ownScroll;
 
-  /// [queue]: the phone's page plays through a queue, whose 选集 is 298's strip.
+  /// [queue]: the phone's 选集 is 298's strip ([EpisodesPanel.queueStrip]), on a queue or an offline page's line.
   static PanelFrame of(PlayerPanel panel, {bool pad = false, bool queue = false}) =>
       pad ? _pad(panel) : _phone(panel, queue: queue);
 
@@ -318,7 +318,7 @@ class _PanelLayerState extends State<PanelLayer> with TickerProviderStateMixin {
   /// Whether the last build was the iPad's full screen, for comparing frames outside a build.
   bool _padStrip = false;
 
-  /// Likewise whether it was the phone's page playing through a queue.
+  /// Likewise whether the phone's 选集 was 298's strip, which [EpisodesPanel] draws as framed.
   bool _queueStrip = false;
 
   @override
@@ -464,7 +464,7 @@ class _PanelLayerState extends State<PanelLayer> with TickerProviderStateMixin {
     final landscape = widget.ui.presentation == Presentation.landscape;
     final pad = FormFactor.of(context).isPad;
     _padStrip = pad && landscape;
-    _queueStrip = !pad && widget.ui.session.queue != null;
+    _queueStrip = !pad && EpisodesPanel.queueStrip(widget.ui.session);
     final frame = PanelFrame.of(shown, pad: _padStrip, queue: _queueStrip);
     final light = frame.light && !landscape;
     return IgnorePointer(
@@ -590,6 +590,7 @@ class _PanelLayerState extends State<PanelLayer> with TickerProviderStateMixin {
               details: widget.ui.details,
               close: _close,
               light: light,
+              strip: _queueStrip,
             ),
             PlayerPanel.danmakuSettings => DanmakuSettingsPanel(
               ui: widget.ui,

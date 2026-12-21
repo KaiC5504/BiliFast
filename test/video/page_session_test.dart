@@ -2439,6 +2439,9 @@ final class _NoPlaylist extends ChangeNotifier implements SessionPlaylist {
 
   @override
   String? coverFileOf(int cid) => null;
+
+  @override
+  SessionLine? get line => null;
 }
 
 /// A controller whose switches fail outright.

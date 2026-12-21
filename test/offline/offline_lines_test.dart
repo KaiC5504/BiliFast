@@ -1,5 +1,6 @@
 import 'package:bilifast/offline/fake_offline_library.dart';
 import 'package:bilifast/offline/offline_models.dart';
+import 'package:bilifast/offline/offline_prefs.dart';
 import 'package:bilifast/offline/page/offline_playback.dart';
 import 'package:bilifast/offline/pages/offline_shelf.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -42,7 +43,65 @@ List<int> _cids(List<OfflineItem> items) => [for (final item in items) item.cid]
 /// one.
 void main() {
   group('the shelf', () {
-    test("a 收藏夹's parts are one line in the order they were queued, those in a 合集 too; its key isn't the 合集's", () {
+    test("a 收藏夹 runs newest favourite first, by when it was favourited or else added, each video's parts together", () {
+      OfflineFavFolder at(int? seconds) => OfflineFavFolder(id: 7, title: '默认收藏夹', favouritedAt: seconds);
+      final five = DateTime(2026, 10, 30, 17).millisecondsSinceEpoch ~/ 1000;
+      final items = [
+        _part(1, favFolder: at(five), minute: 50),
+        _part(2, bvid: 'BV1multi', page: 2, favFolder: at(five + 3600), minute: 1),
+        _part(3, bvid: 'BV1multi', page: 1, favFolder: at(five + 3600), minute: 2),
+        _part(4, favFolder: at(null), minute: 30),
+      ];
+      const line = ShelfGroup.favourite(7);
+      expect(_cids(groupParts(items, line)), [
+        3,
+        2,
+        4,
+        1,
+      ], reason: 'added at 17:30, between favourites at 17:00 and 18:00');
+      expect(_cids(groupParts(items, line, order: LineOrder.reverse)), [1, 4, 3, 2], reason: 'parts stay P1, P2');
+    });
+
+    test('videos favourited in one second go by when each was first queued, then by BV, turned with the order', () {
+      final second = OfflineFavFolder(
+        id: 7,
+        title: '默认收藏夹',
+        favouritedAt: DateTime(2026, 10, 30, 17).millisecondsSinceEpoch ~/ 1000,
+      );
+      final items = [
+        _part(1, bvid: 'BV1z', favFolder: second, minute: 1),
+        _part(2, bvid: 'BV1a', page: 2, favFolder: second, minute: 2),
+        _part(3, bvid: 'BV1m', favFolder: second, minute: 3),
+        _part(4, bvid: 'BV1a', page: 1, favFolder: second, minute: 5),
+        _part(5, bvid: 'BV1c', favFolder: second, minute: 4),
+        _part(6, bvid: 'BV1b', favFolder: second, minute: 4),
+      ];
+      const line = ShelfGroup.favourite(7);
+      expect(_cids(groupParts(items, line)), [5, 6, 3, 4, 2, 1], reason: "BV1a goes by its P2's 17:02");
+      expect(_cids(groupParts(items, line, order: LineOrder.reverse)), [1, 4, 2, 3, 6, 5]);
+    });
+
+    test('倒序 turns a 合集 and a video round whole; a line without its own order takes its kind\'s', () {
+      final items = [
+        _part(1, collection: _episode(1)),
+        _part(2, collection: _episode(0), minute: 1),
+        _part(3, bvid: 'BV1v', page: 2),
+        _part(4, bvid: 'BV1v', page: 1),
+      ];
+      expect(_cids(groupParts(items, const ShelfGroup.collection(7), order: LineOrder.reverse)), [1, 2]);
+      expect(_cids(groupParts(items, const ShelfGroup.video('BV1v'), order: LineOrder.reverse)), [3, 4]);
+
+      final prefs = OfflinePrefs.memory(folderOrder: LineOrder.reverse);
+      expect(lineOrderOf(prefs, const ShelfGroup.favourite(7)), LineOrder.reverse);
+      expect(lineOrderOf(prefs, const ShelfGroup.collection(7)), LineOrder.forward, reason: '合集 ignore the default');
+      expect(lineOrderOf(prefs, const ShelfGroup.video('BV1v')), LineOrder.forward);
+      prefs.setLineOrder('f7', LineOrder.forward);
+      prefs.setLineOrder('c7', LineOrder.reverse);
+      expect(lineOrderOf(prefs, const ShelfGroup.favourite(7)), LineOrder.forward);
+      expect(lineOrderOf(prefs, const ShelfGroup.collection(7)), LineOrder.reverse);
+    });
+
+    test("a 收藏夹's parts are one line, newest first, those in a 合集 too; its key isn't the 合集's", () {
       final library = FakeOfflineLibrary(
         items: [
           _part(1, favFolder: _folder, collection: _episode(5), minute: 2),
@@ -57,7 +116,7 @@ void main() {
       final folder = shelf.done[2] as GroupEntry;
       expect(folder.group, const ShelfGroup.favourite(7));
       expect(folder.title, '默认收藏夹');
-      expect(folder.cids, [2, 1]);
+      expect(folder.cids, [1, 2]);
       final season = shelf.done[1] as GroupEntry;
       expect(season.cids, [3], reason: 'the folder holds its part that is also in the 合集');
       final lone = shelf.done[0] as GroupEntry;
@@ -122,7 +181,7 @@ void main() {
           _part(2, collection: _episode(0), minute: 1),
         ],
       );
-      final playlist = OfflinePlaylist(library, cid: 1);
+      final playlist = OfflinePlaylist(library, cid: 1, prefs: OfflinePrefs.memory());
       addTearDown(playlist.dispose);
       expect(playlist.episodes.map((episode) => episode.cid), [1]);
     });
@@ -136,7 +195,7 @@ void main() {
           _part(9, minute: 3),
         ],
       );
-      final playlist = OfflinePlaylist(library, cid: 3);
+      final playlist = OfflinePlaylist(library, cid: 3, prefs: OfflinePrefs.memory());
       addTearDown(playlist.dispose);
       var told = 0;
       playlist.addListener(() => told++);
@@ -162,23 +221,23 @@ void main() {
           _part(1, bvid: 'BV1multi', page: 1, state: OfflineState.downloading, minute: 1),
         ],
       );
-      final playlist = OfflinePlaylist(library, cid: 2);
+      final playlist = OfflinePlaylist(library, cid: 2, prefs: OfflinePrefs.memory());
       addTearDown(playlist.dispose);
       expect(playlist.episodes.map((episode) => episode.cid), [2]);
       library.put(library.item(1)!.copyWith(state: OfflineState.done));
       expect(playlist.episodes.map((episode) => episode.cid), [1, 2]);
     });
 
-    test("the demo's lines: its 合集 by episode, its 收藏夹 as queued, its single video alone", () {
+    test("the demo's lines: its 合集 by episode, its 收藏夹 newest first, its single video alone", () {
       final library = FakeOfflineLibrary.demo();
       List<int> line(int cid) {
-        final playlist = OfflinePlaylist(library, cid: cid);
+        final playlist = OfflinePlaylist(library, cid: cid, prefs: OfflinePrefs.memory());
         addTearDown(playlist.dispose);
         return [for (final episode in playlist.episodes) episode.cid];
       }
 
       expect(line(7001), [7002, 7001], reason: 'cached out of order');
-      expect(line(7005), [7005, 7006], reason: 'the folder wins over the 合集 7006 is in');
+      expect(line(7005), [7006, 7005], reason: 'the folder wins over the 合集 7006 is in');
       expect(line(7003), [7003]);
     });
 
@@ -193,12 +252,12 @@ void main() {
         ],
       );
       List<String> titles(int cid) {
-        final playlist = OfflinePlaylist(library, cid: cid);
+        final playlist = OfflinePlaylist(library, cid: cid, prefs: OfflinePrefs.memory());
         addTearDown(playlist.dispose);
         return [for (final episode in playlist.episodes) episode.title];
       }
 
-      expect(titles(3), ['开头', 'P2', '视频3'], reason: 'a part with an empty name goes by its number');
+      expect(titles(3), ['视频3', '开头', 'P2'], reason: 'a part with an empty name goes by its number');
       expect(titles(5), ['结尾', '视频5']);
       expect(
         partName(_part(6, bvid: 'BV1old', page: 3).request, const ShelfGroup.video('BV1old')),

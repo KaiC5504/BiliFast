@@ -407,23 +407,12 @@ class _QueueSheetState extends State<_QueueSheet> {
     position.correctPixels(math.max(0, position.pixels + rows * QueueTheme.rowExtent));
   }
 
-  /// The row playing in sight, just under the pinned rows, if it's below the list's first screen. [fromTop]: a row
-  /// that fits the first screen takes the list back to its top, 收藏夹's count and 创建者 with it.
+  /// The row playing in sight. [fromTop]: 收藏夹's count and 创建者 come back with a row on the first screen.
   void _revealPlaying({bool fromTop = false}) {
     if (!mounted || !_scroll.hasClients) return;
     final index = _indexOfPlaying();
     if (index < 0) return;
-    final position = _scroll.position;
-    final rowTop = _rowsStart + index * QueueTheme.rowExtent;
-    if (fromTop && rowTop + QueueTheme.rowExtent <= position.viewportDimension) {
-      if (position.pixels != 0) position.jumpTo(0);
-      return;
-    }
-    final inSight =
-        rowTop - _pinned >= position.pixels &&
-        rowTop + QueueTheme.rowExtent <= position.pixels + position.viewportDimension;
-    if (inSight) return;
-    position.jumpTo(math.min(rowTop - _pinned, position.maxScrollExtent));
+    revealQueueRow(_scroll.position, index, rowsStart: _rowsStart, pinned: _pinned, fromTop: fromTop);
   }
 
   /// Near the list's end, the next page. Past a page that added no row, and for 倒序's and 随机's next run, only a
@@ -512,7 +501,7 @@ class _QueueSheetState extends State<_QueueSheet> {
                                 child: _Info(queue: queue, onLike: _notYet),
                               ),
                               PinnedHeaderSliver(
-                                child: _Section(order: queue.order, onOrder: _turnOrder),
+                                child: QueueSection(order: queue.order, onOrder: _turnOrder),
                               ),
                             ],
                             SliverFixedExtentList(
@@ -586,6 +575,65 @@ Widget _centred({required double centre, required Widget child, double left = Bi
 
 const _lineBox = 30.0;
 
+/// Brings row [index] of a list in sight, just under the rows [pinned] over the list's top, if it's below the list's
+/// first screen; the rows start [rowsStart] into the list. [fromTop]: a row that fits the first screen takes the list
+/// back to its top.
+void revealQueueRow(
+  ScrollPosition position,
+  int index, {
+  double rowsStart = 0,
+  double pinned = 0,
+  bool fromTop = false,
+}) {
+  final rowTop = rowsStart + index * QueueTheme.rowExtent;
+  if (fromTop && rowTop + QueueTheme.rowExtent <= position.viewportDimension) {
+    if (position.pixels != 0) position.jumpTo(0);
+    return;
+  }
+  final inSight =
+      rowTop - pinned >= position.pixels &&
+      rowTop + QueueTheme.rowExtent <= position.pixels + position.viewportDimension;
+  if (inSight) return;
+  position.jumpTo(math.min(rowTop - pinned, position.maxScrollExtent));
+}
+
+/// A queue's name as the sheet's title row writes it, on one line: a 收藏夹's 17 pt, 稍后再看's 16 pt medium (304).
+class QueueTitleText extends StatelessWidget {
+  const QueueTitleText(this.title, {super.key, this.watchLater = false});
+
+  final String title;
+  final bool watchLater;
+
+  @override
+  Widget build(BuildContext context) => Text(
+    title,
+    key: const ValueKey('queue-sheet-title'),
+    maxLines: 1,
+    overflow: TextOverflow.ellipsis,
+    style: watchLater
+        ? TextStyle(
+            fontSize: QueueTheme.watchLaterTitleText,
+            fontWeight: QueueTheme.watchLaterTitleWeight,
+            color: QueueTheme.titleInk,
+          )
+        : TextStyle(fontSize: QueueTheme.titleText, color: QueueTheme.titleInk),
+  );
+}
+
+/// A 收藏夹's `N个视频` as the sheet writes it under its name (305).
+class QueueCountText extends StatelessWidget {
+  const QueueCountText(this.total, {super.key});
+
+  final int total;
+
+  @override
+  Widget build(BuildContext context) => Text(
+    '$total个视频',
+    key: const ValueKey('queue-sheet-count'),
+    style: TextStyle(fontSize: QueueTheme.infoText, color: QueueTheme.infoInk),
+  );
+}
+
 /// The grabber, the queue's name and ⌄; 稍后再看's count after the name and the order control before ⌄.
 class _TitleRow extends StatelessWidget {
   const _TitleRow({required this.queue, required this.onFold, required this.onOrder});
@@ -597,13 +645,6 @@ class _TitleRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final watchLater = queue.kind == QueueKind.watchLater;
-    final title = watchLater
-        ? TextStyle(
-            fontSize: QueueTheme.watchLaterTitleText,
-            fontWeight: QueueTheme.watchLaterTitleWeight,
-            color: QueueTheme.titleInk,
-          )
-        : TextStyle(fontSize: QueueTheme.titleText, color: QueueTheme.titleInk);
     const disc = QueueTheme.buttonRight + QueueTheme.button;
     return Stack(
       children: [
@@ -624,19 +665,13 @@ class _TitleRow extends StatelessWidget {
         ),
         _centred(
           centre: QueueTheme.titleCentre,
-          right: watchLater ? disc + QueueTheme.watchLaterOrderGap + _OrderControl.width : disc + BiliMetrics.gutter,
+          right: watchLater
+              ? disc + QueueTheme.watchLaterOrderGap + QueueOrderControl.width
+              : disc + BiliMetrics.gutter,
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Flexible(
-                child: Text(
-                  queue.title,
-                  key: const ValueKey('queue-sheet-title'),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: title,
-                ),
-              ),
+              Flexible(child: QueueTitleText(queue.title, watchLater: watchLater)),
               if (watchLater) ...[
                 const SizedBox(width: QueueTheme.watchLaterCountGap),
                 Text(
@@ -652,7 +687,7 @@ class _TitleRow extends StatelessWidget {
             right: disc + QueueTheme.watchLaterOrderGap,
             top: QueueTheme.buttonCentre - QueueTheme.buttonTouch / 2,
             height: QueueTheme.buttonTouch,
-            child: _OrderControl(order: queue.order, onTap: onOrder),
+            child: QueueOrderControl(order: queue.order, onTap: onOrder),
           ),
         Positioned(
           right: QueueTheme.buttonRight - (QueueTheme.buttonTouch - QueueTheme.button) / 2,
@@ -723,10 +758,7 @@ class _Info extends StatelessWidget {
       color: QueueTheme.fill,
       child: Stack(
         children: [
-          _centred(
-            centre: QueueTheme.countCentre,
-            child: Text('${queue.total}个视频', style: style),
-          ),
+          _centred(centre: QueueTheme.countCentre, child: QueueCountText(queue.total)),
           if (creator != null && creator.isNotEmpty)
             _centred(
               centre: QueueTheme.creatorCentre,
@@ -757,63 +789,76 @@ class _Info extends StatelessWidget {
   }
 }
 
-/// 选集 and the order control, pinned under the title row.
-class _Section extends StatelessWidget {
-  const _Section({required this.order, required this.onOrder});
+/// 选集 and the order control, pinned under the title row, on the page's [fill] (the sheet's without it).
+class QueueSection extends StatelessWidget {
+  const QueueSection({super.key, required this.order, required this.onOrder, this.fill});
 
   final QueueOrder order;
   final VoidCallback onOrder;
+  final Color? fill;
 
   @override
   Widget build(BuildContext context) => Container(
+    key: const ValueKey('queue-sheet-section'),
     height: QueueTheme.sectionHeight,
-    color: QueueTheme.fill,
+    color: fill ?? QueueTheme.fill,
     padding: const EdgeInsets.only(left: BiliMetrics.gutter, right: QueueTheme.orderRight),
     child: Row(
       children: [
         Text(
           '选集',
-          style: TextStyle(fontSize: QueueTheme.sectionText, color: BiliColors.text),
+          style: TextStyle(
+            fontSize: QueueTheme.sectionText,
+            fontWeight: QueueTheme.sectionWeight,
+            color: BiliColors.text,
+          ),
         ),
         const Spacer(),
-        _OrderControl(order: order, onTap: onOrder),
+        Padding(
+          padding: const EdgeInsets.only(top: 2 * QueueTheme.orderDrop),
+          child: QueueOrderControl(order: order, onTap: onOrder),
+        ),
       ],
     ),
   );
 }
 
-/// The order's glyph and name; a tap turns 正序 → 倒序 → 随机 → 正序.
-class _OrderControl extends StatelessWidget {
-  const _OrderControl({required this.order, required this.onTap});
+/// The order's glyph and name, in [ink] (the sheet's grey without it); a tap turns 正序 → 倒序 → 随机 → 正序.
+class QueueOrderControl extends StatelessWidget {
+  const QueueOrderControl({super.key, required this.order, required this.onTap, this.ink});
 
   final QueueOrder order;
   final VoidCallback onTap;
+  final Color? ink;
 
   /// Its width with two characters of 12 pt, for the title row to keep clear of.
   static const width = BiliMetrics.sheetOrderGlyphWidth + QueueTheme.orderGap + 2 * QueueTheme.orderText;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    button: true,
-    label: order.label,
-    hint: '切换顺序',
-    onTap: onTap,
-    excludeSemantics: true,
-    child: GestureDetector(
-      key: const ValueKey('queue-sheet-order'),
-      behavior: HitTestBehavior.opaque,
+  Widget build(BuildContext context) {
+    final ink = this.ink ?? QueueTheme.orderInk;
+    return Semantics(
+      button: true,
+      label: order.label,
+      hint: '切换顺序',
       onTap: onTap,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          QueueOrderGlyph(order: order, color: QueueTheme.orderInk),
-          const SizedBox(width: QueueTheme.orderGap),
-          Text(
-            order.label,
-            style: TextStyle(fontSize: QueueTheme.orderText, color: QueueTheme.orderInk),
-          ),
-        ],
+      excludeSemantics: true,
+      child: GestureDetector(
+        key: const ValueKey('queue-sheet-order'),
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            QueueOrderGlyph(order: order, color: ink),
+            const SizedBox(width: QueueTheme.orderGap),
+            Text(
+              order.label,
+              style: TextStyle(fontSize: QueueTheme.orderText, color: ink),
+            ),
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }

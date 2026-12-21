@@ -5490,6 +5490,11 @@ abstract final class FavouritesTheme {
   static const moreEditIcon = 46 / 3;
   static const moreDeleteIcon = 50 / 3;
   static const moreCacheIcon = 16.0;
+
+  /// 自动缓存 (ours, no reference): 缓存全部's icon, and the settings pages' switch (172) centred on the row, its right
+  /// end on 编辑信息's ›'s; the words stop 12 short of it.
+  static const moreSwitchRight = moreChevronRight;
+  static const moreSwitchTextRight = moreSwitchRight + SettingsListTheme.switchWidth + 12;
 }
 
 /// 稍后再看: the list and its empty page (85, 86).
@@ -7040,25 +7045,11 @@ abstract final class FriendsTheme {
   static const cancelLine = 22.0;
   static Color get cancelInk => BiliColors.pink;
 
-  /// 我的关注 14人 and the order (163, 164): a 39 tall row under the field. 我的关注 14 pt 12 in, its ink centred 26.17
-  /// down, then 14人 13 pt grey on its baseline; at the right 最近关注 or 最近访问 14 pt #61666D ending 12 in, centred
-  /// 25 down, after the APK's sort glyph (12.67 × 9.33) 6 before it.
-  static const countRow = 39.0;
-  static const countCentre = 157 / 6;
-  static const countText = 14.0;
-  static const countLine = 20.0;
-  static Color get countInk => BiliColors.text;
-  static const countNumberText = 13.0;
-  static Color get countNumberInk => BiliColors.secondaryText;
+  /// 我的关注 14人 and the order (163, 164), a [CountSortRowTheme] row under the field: 我的关注 14 pt, then 14人 4
+  /// after it on its baseline.
+  static const countLabelText = 14.0;
+  static Color get countLabelInk => BiliColors.text;
   static const countGap = 4.0;
-  static const sortCentre = 25.0;
-  static const sortText = 14.0;
-  static const sortLine = 20.0;
-  static Color get sortInk => tone(0xFF61666D, 0xFFA2A7AE);
-  static const sortGlyphWidth = 38 / 3;
-  static const sortGlyphHeight = 28 / 3;
-  static const sortGap = 6.0;
-  static const sortTarget = 120.0;
 
   /// A search's rows start 7 under the field (168).
   static const resultsTop = 7.0;
@@ -7191,6 +7182,33 @@ abstract final class FriendsTheme {
   static const saveLine = 17.0;
   static Color get saveInk => BiliColors.pink;
   static const saveTarget = 44.0;
+}
+
+/// A count at the left and the order at the right, as 我的关注 has them (163, 164) and a line's page (156) under its
+/// bar: 39 tall. The count 12 in, centred 26.17 down, its number 13 pt grey; the order's 14 pt #61666D words end 12 in,
+/// centred 25 down, after the APK's sort glyph (12.67 × 9.33), whose ink stops 6 before theirs: 5.33 before their
+/// box, which starts 0.67 ahead of the first stroke. The right 120 takes the tap. An order that can't be changed is
+/// greyed, as 稍后再看 greys its strip in edit mode ([WatchLaterTheme.greyOff]).
+abstract final class CountSortRowTheme {
+  static const height = 39.0;
+  static const inset = 12.0;
+  static const countCentre = 157 / 6;
+  static const countLine = 20.0;
+  static const countText = 13.0;
+  static Color get countInk => BiliColors.secondaryText;
+  static const sortCentre = 25.0;
+  static const sortText = 14.0;
+  static const sortLine = 20.0;
+  static Color get sortInk => tone(0xFF61666D, 0xFFA2A7AE);
+  static const glyphAsset = 'assets/images/friends/list_sort_line.png';
+  static const glyphWidth = 38 / 3;
+  static const glyphHeight = 28 / 3;
+
+  /// The glyph's arrow, under its top line and right of the others, to its right and bottom edges.
+  static const glyphArrowLeft = 8.0;
+  static const glyphArrowTop = 2.0;
+  static const glyphGap = 16 / 3;
+  static const target = 120.0;
 }
 
 /// 我的关注 (129, 130). Measured in px / 3; the shots' colours are Display P3, so the pink reads #ED7098 and the badges'
@@ -11040,14 +11058,19 @@ abstract final class QueueTheme {
   static const thumbAsset = 'assets/images/live/tab_thumb.png';
   static Color get thumbInk => BiliColors.text;
 
-  /// 选集 and the order control, pinned under the title row (296: 选集 14 pt centred 21 into the 42; 正序 12 pt #9499A0,
-  /// its box ending 12.67 from the right and 4 after the glyph's, which puts its ink 13.33 from the right and 4.33
-  /// after the glyph's).
+  /// 选集 and the order control, pinned under the title row (296: 选集 14 pt medium centred 21 into the 42; 正序 12 pt
+  /// #9499A0, its box ending 12.67 from the right and 4 after the glyph's, which puts its ink 13.33 from the right and
+  /// 4.33 after the glyph's).
   static const sectionHeight = 42.0;
   static const sectionText = BiliMetrics.sheetSectionText;
+  static const sectionWeight = FontWeight.w500;
   static const orderText = 12.0;
   static const orderGap = 4.0;
   static const orderRight = 12.67;
+
+  /// How far 正序 sits below 选集's centre: 296's glyph from 438.0 (its words centred at 442.5, 选集's at 441.67), a
+  /// whole point so the glyph's strokes land on whole pixels.
+  static const orderDrop = 1.0;
   static Color get orderInk => BiliColors.secondaryText;
 
   /// 随机's glyph: the icon font's `arrow-shuffleplay-line@500`, as wide as 正序's.
@@ -11144,14 +11167,18 @@ abstract final class QueueTheme {
   static const barChevron = Size(46 / 3, 23 / 3);
   static const barChevronStroke = 1.4;
 
-  /// Landscape's 选集 with a queue (298): an opaque #17181A strip 444 of 956 pt wide under a black 40 pt header
-  /// (选集 14 pt white 16.67 in, centred 19 down); the rows as the sheet's in the night palette, from 12 in, without
-  /// the danmaku count or ⋮, their text ending 16 before the screen's edge and the hairline at it.
+  /// Landscape's 选集 with a queue (298): an opaque #17181A strip 444 of 956 pt wide under a black header (选集 14 pt
+  /// white 16 in, centred 19 down), its black 40 tall but its rows starting a hairline sooner, so the first row, the
+  /// black over its blank hairline, has its cover 52 down and the rule under it at 140; the rows as the sheet's in
+  /// the night palette, from 12 in, without the danmaku count or ⋮, their text ending 16 before the screen's edge and
+  /// the hairline at it. The playing title is #D44E7D after #FB7299 bars, the uploader's name #757A81 after a #9499A0
+  /// `UP`.
   static const panelWidth = 444 / 956;
   static const panelFill = Color(0xFF17181A);
   static const panelHeader = Color(0xFF000000);
-  static const panelHeaderHeight = 40.0;
-  static const panelTitleLead = 50 / 3;
+  static const panelHeaderHeight = panelHeaderBlack - BiliMetrics.panelHairline;
+  static const panelHeaderBlack = 40.0;
+  static const panelTitleLead = 16.0;
   static const panelTitleCentre = 19.0;
   static const panelTitleText = 14.0;
   static const panelTitleInk = Color(0xFFFFFFFF);
@@ -11159,10 +11186,29 @@ abstract final class QueueTheme {
   static const panelText = Color(0xFFE7E9EB);
   static const panelMeta = Color(0xFF757A81);
   static const panelPlaying = Color(0xFFD44E7D);
+  static const panelBars = BiliColors.verticalPink;
+  static const panelUp = BiliColors.panelSecondary;
   static const panelRule = Color(0xFF2F3134);
   static const panelFooter = Color(0xFF46494D);
   static const panelProgress = Color(0xFFD44E7D);
 
   /// 点击重试 under a failed page, in the night palette's link blue.
   static const panelLink = Color(0xFF58B1D4);
+
+  /// An offline page's line under its 离线缓存 band (ours, after 296): the page's own fill; the sheet's title row
+  /// without the grabber or ⌄, 42 tall with the name as far above its bottom as 296's; `N个视频` alone where 296 has
+  /// it and 创建者, so 选集 and the rows land where 296's do.
+  static Color get lineFill => BiliColors.card;
+  static const lineTitleRowHeight = 42.0;
+  static const lineTitleCentre = titleCentre - (titleRowHeight - lineTitleRowHeight);
+  static const lineInfoHeight = creatorCentre;
+
+  /// The least room the line's list pins its name and 选集 in: those, `N个视频` and a row. In less (a sideways iPad
+  /// leaves it under 90) they scroll with the rows.
+  static const linePinnedRoom = lineTitleRowHeight + lineInfoHeight + sectionHeight + rowExtent;
+
+  /// The order control at the right of landscape's 选集 header for an offline line (ours; 298's 收藏夹 has none), in
+  /// the night palette's grey, ending where the rows' text does.
+  static const panelOrderInk = panelMeta;
+  static const panelOrderRight = panelTextRight;
 }

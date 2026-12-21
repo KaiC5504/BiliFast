@@ -35,6 +35,9 @@ final class _Playlist extends ChangeNotifier implements SessionPlaylist {
 
   @override
   String? coverFileOf(int cid) => null;
+
+  @override
+  SessionLine? get line => null;
 }
 
 /// The app's account as the session hears of it: checked late, so 大会员 arrives after the open.

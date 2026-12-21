@@ -7,6 +7,7 @@ import 'package:bilifast/app/app_environment.dart';
 import 'package:bilifast/offline/auto/fav_auto_cache.dart';
 import 'package:bilifast/offline/auto/fav_auto_cache_store.dart';
 import 'package:bilifast/offline/auto/favourite_parts.dart';
+import 'package:bilifast/offline/auto/folder_cache.dart';
 import 'package:bilifast/offline/disk/wifi_gate.dart';
 import 'package:bilifast/offline/fake_offline_library.dart';
 import 'package:bilifast/offline/offline_models.dart';
@@ -38,7 +39,7 @@ void main() {
   setUp(() {
     api = FakeAutoCacheApi();
     library = FakeOfflineLibrary();
-    prefs = OfflinePrefs.memory(autoCacheFavourites: true);
+    prefs = OfflinePrefs.memory(autoCacheFavourites: true, now: () => clock);
     environment = TestEnvironment();
     clock = DateTime(2026, 11, 30, 12);
     cellular = false;
@@ -118,6 +119,9 @@ void main() {
   ];
 
   LogEvent line(String msg) => sink.events.singleWhere((event) => event.msg == msg);
+
+  /// A favourite time as the store and the parts keep it.
+  int seconds(DateTime time) => time.millisecondsSinceEpoch ~/ 1000;
 
   group('the baseline', () {
     test('the first sync notes what 视频 lists and queues nothing', () async {
@@ -282,7 +286,9 @@ void main() {
       expect(batch.quality, isNull, reason: 'the best the account gets, as the 缓存 sheet opens on');
       expect(batch.parts.map((part) => part.cid), [10011, 10012, 10013]);
       expect(batch.parts.map((part) => part.partTitle), ['第1话', '第2话', '第3话']);
-      expect(batch.parts.map((part) => part.favFolder).toSet(), {const OfflineFavFolder(id: 31, title: '默认收藏夹')});
+      expect(batch.parts.map((part) => part.favFolder).toSet(), {
+        OfflineFavFolder(id: 31, title: '默认收藏夹', favouritedAt: seconds(clock)),
+      });
     });
 
     test('older favourites moving up into the first page are never queued', () async {
@@ -424,12 +430,13 @@ void main() {
       baselined([1000]);
       api.favourite(1001);
       api.failures['folders'] = const BiliError.network('SocketException');
+      final found = seconds(clock);
       final cache = make();
       await cache.settle();
       for (var sync = 0; sync < 4; sync++) {
         await later(cache);
       }
-      expect(store.waiting(1), const [FavWaiting(aid: 1001)]);
+      expect(store.waiting(1), [FavWaiting(aid: 1001, favouritedAt: found)]);
       api.failures.clear();
       await later(cache);
       expect(queuedAids(), [1001]);
@@ -441,7 +448,7 @@ void main() {
       await cache.settle();
       api.favourite(2001, folders: [32]);
       api.failures['video 2001'] = const BiliError.api(code: -400, message: '请求错误');
-      cache.favourited(mid: 1, aid: 2001, folder: const OfflineFavFolder(id: 32, title: '二乃'), confirmed: true);
+      cache.favourited(mid: 1, aid: 2001, folders: const [OfflineFavFolder(id: 32, title: '二乃')], confirmed: true);
       await cache.settle();
       for (var sync = 0; sync < 6; sync++) {
         await later(cache);
@@ -457,7 +464,7 @@ void main() {
       cellular = true;
       final cache = make();
       await cache.settle();
-      cache.favourited(mid: 1, aid: 2001, folder: const OfflineFavFolder(id: 32, title: '二乃'), confirmed: true);
+      cache.favourited(mid: 1, aid: 2001, folders: const [OfflineFavFolder(id: 32, title: '二乃')], confirmed: true);
       await cache.settle();
       expect(store.waiting(1).map((entry) => entry.aid), [1001, 2001]);
 
@@ -476,7 +483,7 @@ void main() {
       final cache = make();
       await cache.settle();
       api.calls.clear();
-      cache.favourited(mid: 2, aid: 2001, folder: const OfflineFavFolder(id: 32, title: '二乃'), confirmed: true);
+      cache.favourited(mid: 2, aid: 2001, folders: const [OfflineFavFolder(id: 32, title: '二乃')], confirmed: true);
       await cache.settle();
       expect(store.waiting(2), isEmpty);
       expect(store.known(2, 2001), isFalse);
@@ -498,6 +505,193 @@ void main() {
       await cache.settle();
       expect(library.enqueued, isEmpty);
       expect(api.calls.where((call) => call.startsWith('video ')), ['video 1001']);
+    });
+  });
+
+  group('a folder\'s 自动缓存', () {
+    const first = OfflineFavFolder(id: 31, title: '默认收藏夹');
+    const second = OfflineFavFolder(id: 32, title: '二乃');
+
+    test('the sheet\'s favourite goes under the first folder it was added to whose 自动缓存 is on', () async {
+      baselined([1000]);
+      final cache = make();
+      await cache.settle();
+      await prefs.setAutoCacheFolder(31, false);
+      api
+        ..favourite(2001, folders: [31, 32], parts: 2)
+        ..calls.clear();
+      clock = clock.add(const Duration(minutes: 1));
+      cache.favourited(mid: 1, aid: 2001, folders: const [first, second], confirmed: true);
+      await cache.settle();
+      expect(api.calls, ['video 2001']);
+      expect(library.enqueued.single.parts.map((part) => part.favFolder), [
+        for (var part = 0; part < 2; part++) OfflineFavFolder(id: 32, title: '二乃', favouritedAt: seconds(clock)),
+      ]);
+    });
+
+    test('with every folder it was added to off, nothing waits, nothing is asked, and a sync leaves it', () async {
+      baselined([1000]);
+      final cache = make();
+      await cache.settle();
+      await prefs.setAutoCacheFolder(31, false);
+      await prefs.setAutoCacheFolder(32, false);
+      api
+        ..favourite(2001, folders: [31, 32])
+        ..calls.clear();
+      cache.favourited(mid: 1, aid: 2001, folders: const [first, second], confirmed: true);
+      await cache.settle();
+      expect(api.calls, isEmpty);
+      expect(store.waiting(1), isEmpty);
+      expect(line('fav auto cache skipped').f, {'aid': const LogInt(2001), 'reason': const LogString('folder off')});
+
+      await later(cache);
+      expect(api.calls, ['latest']);
+      expect(library.enqueued, isEmpty);
+    });
+
+    test('a folder turned back on takes nothing favourited before it was, and what comes after', () async {
+      baselined([1000]);
+      cellular = true;
+      final cache = make();
+      await cache.settle();
+      api
+        ..favourite(2001)
+        ..favourite(2002)
+        ..favourite(2003);
+      cache.favourited(mid: 1, aid: 2001, folders: const [second], confirmed: true);
+      await prefs.setAutoCacheFolder(32, false);
+      cache.favourited(mid: 1, aid: 2002, folders: const [second], confirmed: true);
+      clock = clock.add(const Duration(minutes: 1));
+      await prefs.setAutoCacheFolder(32, true);
+      clock = clock.add(const Duration(minutes: 1));
+      cache.favourited(mid: 1, aid: 2003, folders: const [second], confirmed: true);
+      await cache.settle();
+      expect(store.waiting(1).map((entry) => entry.aid), [2001, 2003], reason: '2002 was favourited while off');
+
+      cellular = false;
+      network.onCellularForTest = false;
+      await cache.settle();
+      expect(queuedAids(), [2003]);
+      expect(videoCalls(), ['video 2003']);
+      expect(store.waiting(1), isEmpty);
+      expect(line('fav auto cache dropped').f, {'aid': const LogInt(2001), 'reason': const LogString('folder off')});
+    });
+
+    test('a favourite the sync finds only in folders that are off is done with, its view never asked', () async {
+      baselined([1000]);
+      await prefs.setAutoCacheFolder(32, false);
+      api.favourite(1001, folders: [32]);
+      final cache = make();
+      await cache.settle();
+      expect(api.calls, ['videosTab', 'latest', 'folders 1001']);
+      expect(library.enqueued, isEmpty);
+      expect(store.waiting(1), isEmpty);
+      expect(line('fav auto cache dropped').f, {'aid': const LogInt(1001), 'reason': const LogString('folder off')});
+
+      await later(cache);
+      expect(api.calls.where((call) => call.endsWith(' 1001')), ['folders 1001'], reason: 'asked once');
+    });
+
+    test('a favourite the sync finds in an off folder and an on one goes under the on one, a row of no time at when it '
+        'was found', () async {
+      baselined([1000]);
+      await prefs.setAutoCacheFolder(31, false);
+      api.favourite(1001, folders: [31, 32]);
+      final found = seconds(clock);
+      final cache = make();
+      await cache.settle();
+      expect(
+        library.enqueued.single.parts.single.favFolder,
+        OfflineFavFolder(id: 32, title: '二乃', favouritedAt: found),
+      );
+    });
+
+    test(
+      'a favourite the sync found while its folder was off isn\'t taken when the folder is turned back on',
+      () async {
+        baselined([1000]);
+        await prefs.setAutoCacheFolder(32, false);
+        api.favourite(1001, folders: [32]);
+        cellular = true;
+        final cache = make();
+        await cache.settle();
+        expect(store.waiting(1).map((entry) => entry.aid), [1001]);
+
+        clock = clock.add(const Duration(minutes: 1));
+        await prefs.setAutoCacheFolder(32, true);
+        cellular = false;
+        network.onCellularForTest = false;
+        await cache.settle();
+        expect(library.enqueued, isEmpty);
+        expect(videoCalls(), isEmpty);
+        expect(store.waiting(1), isEmpty);
+      },
+    );
+
+    test(
+      'a favourite the sync finds takes its row\'s favourite time, on its parts and against a folder turned back on',
+      () async {
+        baselined([1000]);
+        final start = seconds(clock);
+        await prefs.setAutoCacheFolder(32, false);
+        clock = clock.add(const Duration(minutes: 1));
+        await prefs.setAutoCacheFolder(32, true);
+        api
+          ..favourite(1001, folders: [32], favTime: start + 30)
+          ..favourite(1002, folders: [32], favTime: start + 90);
+        clock = clock.add(const Duration(minutes: 1));
+        final cache = make();
+        await cache.settle();
+        expect(queuedAids(), [1002], reason: '1001 was favourited while 二乃 was off');
+        expect(videoCalls(), ['video 1002']);
+        expect(line('fav auto cache dropped').f, {'aid': const LogInt(1001), 'reason': const LogString('folder off')});
+        expect(
+          library.enqueued.single.parts.single.favFolder,
+          OfflineFavFolder(id: 32, title: '二乃', favouritedAt: start + 90),
+        );
+      },
+    );
+
+    test('a favourite of no time, from an older store, counts only in a folder never turned back on', () async {
+      baselined([1000]);
+      api
+        ..favourite(1001, folders: [31])
+        ..favourite(1002, folders: [32]);
+      store
+        ..wait(1, const FavWaiting(aid: 1001), seen: true)
+        ..wait(1, const FavWaiting(aid: 1002), seen: true);
+      await prefs.setAutoCacheFolder(32, false);
+      await prefs.setAutoCacheFolder(32, true);
+      final cache = make();
+      await cache.settle();
+      expect(queuedAids(), [1001]);
+      expect(library.enqueued.single.parts.single.favFolder, first);
+      expect(store.waiting(1), isEmpty);
+    });
+
+    test('缓存全部 caches a folder whose 自动缓存 is off, each video with its favourite time', () async {
+      baselined([1000]);
+      await prefs.setAutoCacheFolder(32, false);
+      api.favourite(1001, folders: [32]);
+      final cache = make();
+      await cache.settle();
+      expect(library.enqueued, isEmpty);
+
+      final folders = FakeFolderApi()..add(1001, favTime: 1764475200);
+      final outcome = await FolderCache(
+        api: folders,
+        library: library,
+        environment: environment,
+        holds: store,
+        gap: Duration.zero,
+        now: () => clock,
+        logger: logger,
+      ).cacheAll(second);
+      expect(outcome.queued, 1);
+      expect(
+        library.enqueued.single.parts.single.favFolder,
+        const OfflineFavFolder(id: 32, title: '二乃', favouritedAt: 1764475200),
+      );
     });
   });
 
@@ -598,7 +792,7 @@ void main() {
       cellular = true;
       final cache = make();
       await cache.settle();
-      cache.favourited(mid: 1, aid: 2001, folder: const OfflineFavFolder(id: 32, title: '二乃'), confirmed: true);
+      cache.favourited(mid: 1, aid: 2001, folders: const [OfflineFavFolder(id: 32, title: '二乃')], confirmed: true);
       await cache.settle();
       api
         ..favourite(2001)
@@ -702,7 +896,7 @@ void main() {
       library.heldForRiskControl = true;
       final cache = make();
       await cache.settle();
-      cache.favourited(mid: 1, aid: 2001, folder: const OfflineFavFolder(id: 32, title: '二乃'), confirmed: true);
+      cache.favourited(mid: 1, aid: 2001, folders: const [OfflineFavFolder(id: 32, title: '二乃')], confirmed: true);
       await cache.settle();
       expect(api.calls, isEmpty);
       expect(library.enqueued, isEmpty);
@@ -857,7 +1051,7 @@ void main() {
         clock = clock.add(const Duration(hours: 5));
         backToApp();
         await cache.settle();
-        cache.favourited(mid: 1, aid: 1002, folder: const OfflineFavFolder(id: 32, title: '二乃'), confirmed: true);
+        cache.favourited(mid: 1, aid: 1002, folders: const [OfflineFavFolder(id: 32, title: '二乃')], confirmed: true);
         await cache.settle();
         expect(api.calls, hasLength(asked), reason: 'held');
 
@@ -971,7 +1165,7 @@ void main() {
     test('nothing before start', () async {
       api.favourite(1001);
       final cache = make(start: false);
-      cache.favourited(mid: 1, aid: 1001, folder: const OfflineFavFolder(id: 32, title: '二乃'), confirmed: true);
+      cache.favourited(mid: 1, aid: 1001, folders: const [OfflineFavFolder(id: 32, title: '二乃')], confirmed: true);
       await cache.sync(force: true);
       await pumpEventQueue();
       expect(api.calls, isEmpty);
@@ -998,16 +1192,21 @@ void main() {
       clock = clock.add(const Duration(minutes: 11));
       backToApp();
       await cache.settle();
-      cache.favourited(mid: 1, aid: 1001, folder: const OfflineFavFolder(id: 32, title: '二乃'), confirmed: true);
+      cache.favourited(mid: 1, aid: 1001, folders: const [OfflineFavFolder(id: 32, title: '二乃')], confirmed: true);
+      await prefs.setAutoCacheFolder(31, false);
+      cache.favourited(mid: 1, aid: 1005, folders: const [OfflineFavFolder(id: 31, title: '默认收藏夹')], confirmed: true);
       await cache.settle();
 
       final lines = [
         for (final event in sink.events)
           if (event.msg.startsWith('fav auto cache')) event,
       ];
-      expect(lines.map((event) => event.msg).toSet(), containsAll(['fav auto cache sync', 'fav auto cache queued']));
+      expect(
+        lines.map((event) => event.msg).toSet(),
+        containsAll(['fav auto cache sync', 'fav auto cache queued', 'fav auto cache skipped']),
+      );
       final allowed = RegExp(
-        r'^(BV\w+|api -?\d+|http \d+|network \w+|list|tab|folders|view|gone|refused|not held|'
+        r'^(BV\w+|api -?\d+|http \d+|network \w+|list|tab|folders|view|gone|refused|not held|folder off|'
         r'no parts|cached|login|risk|cellular|unknown)$',
       );
       for (final event in lines) {

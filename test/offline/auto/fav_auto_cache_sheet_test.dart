@@ -40,7 +40,7 @@ void main() {
       ..details[_aid] = videoDetail(_aid, parts: 2);
     page = FakePageApi(folders: [_folder(3001, '默认收藏夹', isDefault: true), _folder(3002, '二乃'), _folder(3003, '三玖')]);
     library = FakeOfflineLibrary();
-    prefs = OfflinePrefs.memory(autoCacheFavourites: true);
+    prefs = OfflinePrefs.memory(autoCacheFavourites: true, now: () => clock);
     environment = TestEnvironment();
     clock = DateTime(2026, 11, 30, 12);
     cellular = false;
@@ -105,6 +105,8 @@ void main() {
     return (actions: actions, sheet: sheet);
   }
 
+  int seconds(DateTime time) => time.millisecondsSinceEpoch ~/ 1000;
+
   void backToApp() {
     for (final state in [AppLifecycleState.inactive, AppLifecycleState.paused, AppLifecycleState.resumed]) {
       binding.handleAppLifecycleStateChanged(state);
@@ -124,7 +126,9 @@ void main() {
     expect(api.calls, ['video $_aid']);
     final batch = library.enqueued.single;
     expect(batch.parts.map((part) => part.cid), [_aid * 10 + 1, _aid * 10 + 2]);
-    expect(batch.parts.map((part) => part.favFolder).toSet(), {const OfflineFavFolder(id: 3002, title: '二乃')});
+    expect(batch.parts.map((part) => part.favFolder).toSet(), {
+      OfflineFavFolder(id: 3002, title: '二乃', favouritedAt: seconds(clock)),
+    });
     expect(batch.quality, isNull);
     expect(store.seen(1, _aid), isTrue);
 
@@ -201,7 +205,10 @@ void main() {
       await sheet.commit();
       await cache.settle();
       expect(api.calls, ['folders $_aid', 'video $_aid']);
-      expect(library.enqueued.single.parts.first.favFolder, const OfflineFavFolder(id: 3002, title: '二乃'));
+      expect(
+        library.enqueued.single.parts.first.favFolder,
+        OfflineFavFolder(id: 3002, title: '二乃', favouritedAt: seconds(clock)),
+      );
     });
 
     test('a folder that turns out not to hold it queues nothing, even with another holding it from before', () async {
@@ -230,7 +237,8 @@ void main() {
     await cache.settle();
     expect(api.calls, isEmpty);
     expect(library.enqueued, isEmpty);
-    expect(store.waiting(1).single.folder, const OfflineFavFolder(id: 3002, title: '二乃'));
+    expect(store.waiting(1).single.folders, const [OfflineFavFolder(id: 3002, title: '二乃')]);
+    final favourited = seconds(clock);
 
     api.favourite(_aid, folders: [3001, 3002], parts: 2);
     cellular = false;
@@ -239,6 +247,39 @@ void main() {
     await cache.settle();
     expect(api.calls, ['latest', 'folders $_aid', 'video $_aid']);
     expect(library.enqueued.single.parts.map((part) => part.favFolder?.id).toSet(), {3002});
+    expect(library.enqueued.single.parts.map((part) => part.favFolder?.favouritedAt).toSet(), {
+      favourited,
+    }, reason: 'the 完成\'s time, not the sync\'s');
+    expect(store.waiting(1), isEmpty);
+  });
+
+  test('a 完成 adding it to two folders, the first one\'s 自动缓存 off, queues it under the second', () async {
+    final cache = await cacheReady();
+    await prefs.setAutoCacheFolder(3002, false);
+    final (actions: _, :sheet) = open(cache: cache);
+    await pumpEventQueue();
+    sheet
+      ..toggle(3003)
+      ..toggle(3002);
+    await sheet.commit();
+    await cache.settle();
+    expect(api.calls, ['video $_aid']);
+    expect(library.enqueued.single.parts.map((part) => part.favFolder).toSet(), {
+      OfflineFavFolder(id: 3003, title: '三玖', favouritedAt: seconds(clock)),
+    });
+  });
+
+  test('a 完成 adding it only to folders whose 自动缓存 is off queues nothing and asks nothing', () async {
+    final cache = await cacheReady();
+    await prefs.setAutoCacheFolder(3002, false);
+    final (:actions, :sheet) = open(cache: cache);
+    await pumpEventQueue();
+    sheet.toggle(3002);
+    await sheet.commit();
+    await cache.settle();
+    expect(actions.favorited, isTrue);
+    expect(api.calls, isEmpty);
+    expect(library.enqueued, isEmpty);
     expect(store.waiting(1), isEmpty);
   });
 }

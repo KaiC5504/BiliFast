@@ -237,7 +237,7 @@ void main() {
       expect(find.descendant(of: page, matching: find.text('默认收藏夹')), findsOneWidget);
       final first = tester.getTopLeft(find.descendant(of: page, matching: find.text('先收藏的'))).dy;
       final second = tester.getTopLeft(find.descendant(of: page, matching: find.text('合集里的'))).dy;
-      expect(first, lessThan(second), reason: 'as they were queued');
+      expect(second, lessThan(first), reason: 'newest first');
       await tester.tap(key('offline-row-1'));
       expect(opened, [1]);
     });

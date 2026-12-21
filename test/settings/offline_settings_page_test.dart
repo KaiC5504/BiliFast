@@ -26,25 +26,65 @@ class _UnsavedPrefs extends ChangeNotifier implements OfflinePrefs {
   bool autoCacheWifiOnly = true;
 
   @override
-  Future<void> setAutoCacheFavourites(bool value) => _refused((on) => autoCacheFavourites = on, value);
+  LineOrder folderOrder = LineOrder.forward;
+
+  final _lineOrders = <String, LineOrder>{};
+  final _autoCacheOff = <int>{};
 
   @override
-  Future<void> setAutoCacheWifiOnly(bool value) => _refused((on) => autoCacheWifiOnly = on, value);
+  Future<void> setAutoCacheFavourites(bool value) =>
+      _refused(autoCacheFavourites, value, (on) => autoCacheFavourites = on);
 
-  Future<void> _refused(void Function(bool on) set, bool value) async {
+  @override
+  Future<void> setAutoCacheWifiOnly(bool value) => _refused(autoCacheWifiOnly, value, (on) => autoCacheWifiOnly = on);
+
+  @override
+  Future<void> setFolderOrder(LineOrder value) => _refused(folderOrder, value, (order) => folderOrder = order);
+
+  @override
+  Future<void> setLineOrder(String key, LineOrder value) => _refused(lineOrder(key), value, (order) {
+    if (order == null) {
+      _lineOrders.remove(key);
+    } else {
+      _lineOrders[key] = order;
+    }
+  });
+
+  @override
+  Future<void> setAutoCacheFolder(int folder, bool on) => _refused(autoCachesFolder(folder), on, (on) {
+    if (on) {
+      _autoCacheOff.remove(folder);
+    } else {
+      _autoCacheOff.add(folder);
+    }
+  });
+
+  /// As [OfflinePrefs]: nothing happens when [value] is already [old].
+  Future<void> _refused<T>(T old, T value, void Function(T value) set) async {
+    if (value == old) return;
     set(value);
     notifyListeners();
     await Future<void>.delayed(const Duration(milliseconds: 50));
-    set(!value);
+    set(old);
     notifyListeners();
     throw const FileSystemException('No space left on device');
   }
 
   @override
+  LineOrder? lineOrder(String key) => _lineOrders[key];
+
+  @override
+  bool autoCachesFolder(int folder) => !_autoCacheOff.contains(folder);
+
+  @override
+  DateTime? autoCacheOnSince(int folder) => null;
+
+  @override
   Future<void> settle() async {}
 }
 
-/// 设置 → 离线缓存设置: the row under 播放设置, and the page's two switches on [OfflinePrefs], drawn as 174.
+/// 设置 → 离线缓存设置: the row under 播放设置, and the page's two switches and 收藏夹默认排序 on [OfflinePrefs], drawn as
+/// 174.
 void main() {
   Finder row(String key) => find.byKey(ValueKey(key));
   final page = find.byType(OfflineSettingsPage);
@@ -178,6 +218,82 @@ void main() {
     }
     await tester.pumpAndSettle();
     expect(toast, findsNothing);
+  });
+
+  bool ticked(String key) =>
+      find.descendant(of: row(key), matching: find.byKey(const ValueKey('settings-check'))).evaluate().isNotEmpty;
+
+  const newest = 'offline-folder-order-forward';
+  const oldest = 'offline-folder-order-reverse';
+
+  testWidgets('收藏夹默认排序 under 收藏自动缓存: 最新在前, then 最早在前, the first ticked by default', (tester) async {
+    await showPage(tester, OfflinePrefs.memory());
+    final wifi = tester.getRect(row('offline-wifi-only'));
+    final label = tester.getRect(find.text('收藏夹默认排序'));
+    final first = tester.getRect(row(newest));
+    final second = tester.getRect(row(oldest));
+    expect(label.top, greaterThan(wifi.bottom));
+    expect(label.bottom, lessThan(first.top));
+    expect(second.top, greaterThan(first.top));
+    expect(find.descendant(of: row(newest), matching: find.text('最新在前')), findsOneWidget);
+    expect(find.descendant(of: row(oldest), matching: find.text('最早在前')), findsOneWidget);
+    expect(ticked(newest), isTrue);
+    expect(ticked(oldest), isFalse);
+  });
+
+  testWidgets('收藏夹默认排序 ticks what the prefs hold, and a tap saves the other', (tester) async {
+    final prefs = OfflinePrefs.memory(folderOrder: LineOrder.reverse);
+    await showPage(tester, prefs);
+    expect(ticked(newest), isFalse);
+    expect(ticked(oldest), isTrue);
+
+    await tap(tester, newest);
+    expect(prefs.folderOrder, LineOrder.forward);
+    expect(ticked(newest), isTrue);
+    expect(ticked(oldest), isFalse);
+    expect(prefs.autoCacheFavourites, isFalse, reason: 'the switches stay as they were');
+    expect(prefs.autoCacheWifiOnly, isTrue);
+
+    await tap(tester, newest);
+    expect(prefs.folderOrder, LineOrder.forward, reason: 'the ticked row stays ticked');
+
+    await tap(tester, oldest);
+    expect(prefs.folderOrder, LineOrder.reverse);
+    expect(ticked(oldest), isTrue);
+    expect(toast, findsNothing);
+  });
+
+  testWidgets('a refused 收藏夹默认排序 ticks the old order again and says so', (tester) async {
+    final prefs = _UnsavedPrefs();
+    await showPage(tester, prefs);
+    await tester.tap(row(oldest));
+    await tester.pump();
+    expect(prefs.folderOrder, LineOrder.reverse, reason: 'shown at once, before the save answers');
+    expect(ticked(oldest), isTrue);
+    expect(toast, findsNothing);
+
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(prefs.folderOrder, LineOrder.forward);
+    expect(ticked(newest), isTrue);
+    expect(ticked(oldest), isFalse);
+    expect(toast, findsOneWidget);
+    for (var second = 0; second < 4; second++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('收藏夹默认排序\'s rows tell VoiceOver which is chosen and take its press', (tester) async {
+    final semantics = tester.ensureSemantics();
+    final prefs = OfflinePrefs.memory();
+    await showPage(tester, prefs);
+    expect(tester.getSemantics(row(newest)), isSemantics(label: '最新在前', isSelected: true, hasTapAction: true));
+    expect(tester.getSemantics(row(oldest)), isSemantics(label: '最早在前', isSelected: false, hasTapAction: true));
+    tester.semantics.tap(find.semantics.byLabel('最早在前'));
+    await tester.pumpAndSettle();
+    expect(prefs.folderOrder, LineOrder.reverse);
+    expect(tester.getSemantics(row(oldest)), isSemantics(isSelected: true));
+    semantics.dispose();
   });
 
   testWidgets('each switch tells VoiceOver its state and takes its press', (tester) async {

@@ -16,7 +16,7 @@ import '../offline_library.dart';
 import '../offline_models.dart';
 import '../pages/offline_selector.dart';
 
-/// Every finished part, newest first: the page's 离线缓存 (N个视频) list.
+/// Every finished part, newest first: the 离线缓存 (N个视频) list of a page playing a part alone.
 List<OfflineItem> offlinePageItems(OfflineLibrary library) => [
   for (final item in library.items)
     if (item.isDone) item,
@@ -43,7 +43,8 @@ class OfflinePageHeader extends StatelessWidget {
     this.danmakuClosed = false,
   });
 
-  final int count;
+  /// Null, and not drawn, before the page knows what its list holds.
+  final int? count;
   final bool danmakuOn;
 
   /// Null before the page has its session.
@@ -85,8 +86,10 @@ class OfflinePageHeader extends StatelessWidget {
                 textBaseline: TextBaseline.alphabetic,
                 children: [
                   Text('离线缓存', key: const ValueKey('offline-title'), style: title),
-                  const SizedBox(width: OfflinePageTheme.countGap),
-                  Text('（$count个视频）', key: const ValueKey('offline-count'), style: countStyle),
+                  if (count case final count?) ...[
+                    const SizedBox(width: OfflinePageTheme.countGap),
+                    Text('（$count个视频）', key: const ValueKey('offline-count'), style: countStyle),
+                  ],
                 ],
               ),
             ),
@@ -111,9 +114,10 @@ class OfflinePageHeader extends StatelessWidget {
   }
 }
 
-/// Every finished part under the band (158, 160): cover with its length, the title (the one playing pink behind its
-/// bars), UP and the uploader, and the size, 大会员专享 in pink for a 大会员 quality; ⋮ opens the row's sheet. A tap
-/// plays the part on this page. The footer says the list holds only what this app can show.
+/// Every finished part under the band of a page playing a part alone (158, 160): cover with its length, the title
+/// (the one playing pink behind its bars), UP and the uploader, and the size, 大会员专享 in pink for a 大会员 quality;
+/// ⋮ opens the row's sheet. A tap plays the part on this page. The footer says the list holds only what this app can
+/// show.
 class OfflinePageList extends StatelessWidget {
   const OfflinePageList({
     super.key,

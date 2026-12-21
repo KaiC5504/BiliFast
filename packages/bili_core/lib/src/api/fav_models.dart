@@ -192,6 +192,7 @@ final class FavTabVideo {
     this.progressText = '',
     this.plays = '',
     this.danmaku = '',
+    this.favTime = 0,
     this.invalid = false,
   });
 
@@ -213,6 +214,7 @@ final class FavTabVideo {
       progressText: object.text('playback_desc') ?? '',
       plays: object.text('left_text') ?? '',
       danmaku: object.text('right_text') ?? '',
+      favTime: object.count('fav_time'),
       invalid: object.flag('is_invalid'),
     );
   }
@@ -232,6 +234,9 @@ final class FavTabVideo {
   final String progressText;
   final String plays;
   final String danmaku;
+
+  /// When it was favourited, in seconds since the epoch; 0 when the answer didn't say.
+  final int favTime;
   final bool invalid;
 }
 

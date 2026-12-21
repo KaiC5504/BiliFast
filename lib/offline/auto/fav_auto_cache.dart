@@ -14,11 +14,12 @@ import 'fav_auto_cache_store.dart';
 import 'favourite_parts.dart';
 
 /// 收藏后自动缓存 (离线缓存设置): a video favourited while the switch is on goes into 离线缓存, every part at the 缓存
-/// sheet's default quality. One favourited on the video page is queued at once, under the folder it was added to; one
-/// favourited elsewhere (the official app, the website) is found by a sync of 视频's first page and goes under the
-/// first folder holding it. The first sync after the switch goes on only notes what 视频 lists, so favourites from
-/// before it are never queued. With 仅Wi-Fi下自动缓存 nothing is queued off Wi-Fi (an unknown network may be mobile
-/// data): it waits in the store until Wi-Fi comes back.
+/// sheet's default quality. One favourited on the video page is queued at once, under the first folder it was added to
+/// whose 自动缓存 is on; one favourited elsewhere (the official app, the website) is found by a sync of 视频's first
+/// page and goes under the first folder holding it whose 自动缓存 is on. A folder's 自动缓存 takes only favourites made
+/// since it was last turned on, and one in no such folder is never queued. The first sync after the switch goes on
+/// only notes what 视频 lists, so favourites from before it are never queued. With 仅Wi-Fi下自动缓存 nothing is queued
+/// off Wi-Fi (an unknown network may be mobile data): it waits in the store until Wi-Fi comes back.
 ///
 /// One run at a time and nothing asked again in a loop: -101 stops the account's runs until a login, risk control holds
 /// every run for [riskHold] (across launches), and so does the library's own hold for it until the library lifts it;
@@ -129,14 +130,30 @@ class FavAutoCache {
     return done;
   }
 
-  /// The favourites sheet's 完成 added the video [aid] to [folder], the first folder that didn't hold it before.
-  /// [confirmed] when the sheet could tell the add went through; otherwise the folders are asked first.
-  void favourited({required int mid, required int aid, required OfflineFavFolder folder, required bool confirmed}) {
-    if (!_started || _disposed || !prefs.autoCacheFavourites || !_loggedInAs(mid)) return;
-    store.wait(mid, FavWaiting(aid: aid, folder: folder), seen: false);
+  /// The favourites sheet's 完成 added the video [aid] to [folders], every folder that didn't hold it before, in the
+  /// sheet's order. [confirmed] when the sheet could tell the add went through; otherwise the folders are asked first.
+  void favourited({
+    required int mid,
+    required int aid,
+    required List<OfflineFavFolder> folders,
+    required bool confirmed,
+  }) {
+    if (!_started || _disposed || !prefs.autoCacheFavourites || !_loggedInAs(mid) || folders.isEmpty) return;
+    final at = _seconds(_now());
+    final on = [
+      for (final folder in folders)
+        if (_autoCaches(prefs, folder.id, at)) folder,
+    ];
+    if (on.isEmpty) {
+      // Seen, so a sync finding it on 视频 doesn't ask its folders again.
+      store.see(mid, [aid]);
+      _logger.info(LogCategory.app, 'fav auto cache skipped', {'aid': aid, 'reason': 'folder off'});
+      return;
+    }
+    store.wait(mid, FavWaiting(aid: aid, folders: on, favouritedAt: at), seen: false);
     _logger.info(LogCategory.app, 'fav auto cache favourited', {'aid': aid, 'confirmed': confirmed});
     final generation = _generation;
-    unawaited(_serial(() => _drain(mid, generation, only: aid, confirmed: confirmed ? folder : null)));
+    unawaited(_serial(() => _drain(mid, generation, only: aid, confirmed: confirmed)));
   }
 
   Future<void> _sync(int mid, int generation) async {
@@ -176,6 +193,9 @@ class FavAutoCache {
     final anchor = store.hasOlder(mid)
         ? page.items.lastIndexWhere((item) => store.known(mid, item.aid))
         : page.items.length - 1;
+    // A row without its favourite time takes when it was found: never earlier than the favourite, so a folder whose
+    // 自动缓存 is turned on after this sync still doesn't take it.
+    final found = _seconds(_now());
     var fresh = 0, older = 0, invalid = 0;
     for (final (index, item) in page.items.indexed.toList().reversed) {
       if (store.known(mid, item.aid)) continue;
@@ -187,7 +207,7 @@ class FavAutoCache {
         store.see(mid, [item.aid]);
       } else {
         fresh++;
-        store.wait(mid, FavWaiting(aid: item.aid), seen: true);
+        store.wait(mid, FavWaiting(aid: item.aid, favouritedAt: item.favTime > 0 ? item.favTime : found), seen: true);
       }
     }
     _logger.info(LogCategory.app, 'fav auto cache sync', {
@@ -212,9 +232,9 @@ class FavAutoCache {
     }
   }
 
-  /// Queues the oldest [maxPerSync] waiting favourites, or only [only]; [confirmed] is [only]'s folder when the sheet
-  /// knows the add went through.
-  Future<void> _drain(int mid, int generation, {int? only, OfflineFavFolder? confirmed}) async {
+  /// Queues the oldest [maxPerSync] waiting favourites, or only [only]; [confirmed] when the sheet knows [only]'s add
+  /// went through.
+  Future<void> _drain(int mid, int generation, {int? only, bool confirmed = false}) async {
     if (!_runnable(mid, generation)) return;
     final waiting = store.waiting(mid);
     final batch = only == null
@@ -244,10 +264,12 @@ class FavAutoCache {
     return true;
   }
 
-  /// Answers whether the run goes on to the next favourite.
-  Future<bool> _queue(int mid, int generation, FavWaiting entry, OfflineFavFolder? confirmed) async {
-    var folder = confirmed;
-    if (folder == null) {
+  /// Answers whether the run goes on to the next favourite. [confirmed]: the sheet knows its folders hold it.
+  Future<bool> _queue(int mid, int generation, FavWaiting entry, bool confirmed) async {
+    final List<OfflineFavFolder> holding;
+    if (confirmed && entry.folders.isNotEmpty) {
+      holding = entry.folders;
+    } else {
       final List<FavFolder> folders;
       try {
         folders = await api.folders(mid: mid, aid: entry.aid);
@@ -255,17 +277,26 @@ class FavAutoCache {
         return _failed('folders', mid, entry, error);
       }
       if (!_current(mid, generation)) return false;
-      final holding = folders.where((folder) => folder.contains);
-      // One the sheet added counts only while that folder holds it: another folder may hold it from before.
-      final hint = entry.folder;
-      final pick = hint == null ? holding.firstOrNull : holding.where((folder) => folder.id == hint.id).firstOrNull;
-      if (pick == null) {
+      final held = [
+        for (final folder in folders)
+          if (folder.contains) OfflineFavFolder(id: folder.id, title: folder.title),
+      ];
+      // One the sheet added counts only under those of its folders still holding it: another may hold it from before.
+      holding = entry.folders.isEmpty
+          ? held
+          : [for (final hint in entry.folders) ?held.where((folder) => folder.id == hint.id).firstOrNull];
+      if (holding.isEmpty) {
         // Taken out again, or a 完成 that didn't go through.
         store.done(mid, entry.aid);
         _dropped(entry.aid, 'not held');
         return true;
       }
-      folder = OfflineFavFolder(id: pick.id, title: pick.title);
+    }
+    final folder = folderFor(holding, favouritedAt: entry.favouritedAt, prefs: prefs);
+    if (folder == null) {
+      _finish(mid, entry.aid);
+      _dropped(entry.aid, 'folder off');
+      return true;
     }
     final VideoDetail detail;
     try {
@@ -276,7 +307,10 @@ class FavAutoCache {
     if (!_current(mid, generation)) return false;
     // A part already cached (from the 缓存 sheet, say) keeps the video on its line: the rest go there too.
     final cached = library.items.where((item) => item.request.bvid == detail.bvid).firstOrNull;
-    final every = favouriteParts(detail, cached == null ? folder : cached.request.favFolder);
+    final every = favouriteParts(
+      detail,
+      cached == null ? folder.withTime(entry.favouritedAt) : cached.request.favFolder,
+    );
     if (every.isEmpty) {
       _finish(mid, entry.aid);
       _dropped(entry.aid, 'no parts');
@@ -475,6 +509,26 @@ class FavAutoCache {
     WidgetsBinding.instance.removeObserver(_foreground);
   }
 }
+
+/// The folder 收藏后自动缓存 caches a favourite made at [favouritedAt] (seconds since the epoch) under: the first of
+/// [folders], in the favourites sheet's order, whose 自动缓存 takes it. Null when none does, and it is skipped.
+OfflineFavFolder? folderFor(
+  Iterable<OfflineFavFolder> folders, {
+  required int? favouritedAt,
+  required OfflinePrefs prefs,
+}) => folders.where((folder) => _autoCaches(prefs, folder.id, favouritedAt)).firstOrNull;
+
+/// [folder]'s 自动缓存 is on and was on when the favourite was made, so a folder turned back on doesn't catch up. A
+/// favourite of unknown time counts only in a folder never turned back on.
+bool _autoCaches(OfflinePrefs prefs, int folder, int? favouritedAt) {
+  if (!prefs.autoCachesFolder(folder)) return false;
+  final since = prefs.autoCacheOnSince(folder);
+  if (since == null) return true;
+  // In whole seconds, as favourite times are: one made in the second it was turned on counts.
+  return favouritedAt != null && _seconds(since) <= favouritedAt;
+}
+
+int _seconds(DateTime time) => time.millisecondsSinceEpoch ~/ 1000;
 
 class _Foreground with WidgetsBindingObserver {
   _Foreground(this._resumed);

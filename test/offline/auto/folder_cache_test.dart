@@ -16,49 +16,6 @@ import 'auto_cache_support.dart';
 
 const folder = OfflineFavFolder(id: 32, title: '二乃');
 
-/// A folder's videos and their views, from memory, 20 to a page. [calls] lists what was asked (`list 1`, `video 1001`);
-/// [failures] makes a call throw, by `list <page>` or `video <aid>`; [holds] keeps one waiting.
-class FakeFolderApi implements FolderCacheApi {
-  FakeFolderApi({this.elapsed});
-
-  /// Stamps each call with the test's clock when given.
-  final Duration Function()? elapsed;
-
-  final videos = <FavVideo>[];
-  final details = <int, VideoDetail>{};
-  final calls = <String>[];
-  final stamps = <Duration>[];
-  final failures = <String, Object>{};
-  final holds = <String, Completer<void>>{};
-
-  /// Adds a video of [parts] parts; [listed] is the part count the list gives (0: none given).
-  void add(int aid, {int parts = 1, int? listed, bool invalid = false, VideoDetail? detail}) {
-    videos.add(FavVideo(aid: aid, bvid: bvidOf(aid), title: '收藏标题$aid', parts: listed ?? parts, invalid: invalid));
-    details[aid] = detail ?? videoDetail(aid, parts: parts);
-  }
-
-  Future<T> _answer<T>(String call, T Function() value) async {
-    calls.add(call);
-    if (elapsed case final elapsed?) stamps.add(elapsed());
-    if (holds[call] case final hold?) await hold.future;
-    if (failures[call] case final failure?) throw failure;
-    return value();
-  }
-
-  @override
-  Future<FavFolderPage> folderVideos({required int folderId, required int page}) => _answer('list $page', () {
-    final items = videos.skip((page - 1) * 20).take(20).toList();
-    return FavFolderPage(videos: items, hasMore: videos.length > page * 20);
-  });
-
-  @override
-  Future<VideoDetail> video({required int aid}) => _answer('video $aid', () {
-    final detail = details[aid];
-    if (detail == null) throw const BiliError.api(code: -404, message: '啥都木有');
-    return detail;
-  });
-}
-
 void main() {
   late FakeFolderApi api;
   late FakeOfflineLibrary library;
@@ -115,6 +72,18 @@ void main() {
     expect(parts.take(2).map((part) => part.cid), [10011, 10012]);
     expect(parts.every((part) => part.favFolder == folder && part.isAutoCached), isTrue);
     expect(library.enqueued.every((batch) => !batch.resume && batch.quality == null), isTrue);
+  });
+
+  test('each video\'s parts carry the favourite time the folder\'s list gives', () async {
+    api
+      ..add(1001, parts: 2, favTime: 1764475200)
+      ..add(1002);
+    await make().cacheAll(folder);
+    expect(queued().map((part) => (part.aid, part.favFolder)), [
+      (1001, const OfflineFavFolder(id: 32, title: '二乃', favouritedAt: 1764475200)),
+      (1001, const OfflineFavFolder(id: 32, title: '二乃', favouritedAt: 1764475200)),
+      (1002, folder),
+    ]);
   });
 
   test('an empty folder finishes after one list call', () async {
