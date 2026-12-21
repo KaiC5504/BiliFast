@@ -464,7 +464,7 @@ class _PanelLayerState extends State<PanelLayer> with TickerProviderStateMixin {
     final landscape = widget.ui.presentation == Presentation.landscape;
     final pad = FormFactor.of(context).isPad;
     _padStrip = pad && landscape;
-    _queueStrip = !pad && widget.ui.session.queue != null;
+    _queueStrip = !pad && EpisodesPanel.queueStrip(widget.ui.session);
     final frame = PanelFrame.of(shown, pad: _padStrip, queue: _queueStrip);
     final light = frame.light && !landscape;
     return IgnorePointer(
