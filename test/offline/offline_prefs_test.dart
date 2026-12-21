@@ -6,6 +6,11 @@ import 'package:bilifast/offline/offline_models.dart';
 import 'package:bilifast/offline/offline_prefs.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+List<String> _ignored(MemorySink sink) => [
+  for (final event in sink.events)
+    if (event.msg == 'offline prefs value ignored') (event.f['key']! as LogString).value,
+];
+
 void main() {
   late Directory folder;
   late String path;
@@ -134,6 +139,89 @@ void main() {
     expect(prefs.autoCachesFolder(7), isTrue);
     await expectLater(prefs.setFolderOrder(LineOrder.reverse), throwsA(isA<FileSystemException>()));
     expect(prefs.folderOrder, LineOrder.forward);
+  });
+
+  test('a refused turn back on leaves the folder off, as the file holds it', () async {
+    var now = DateTime(2026, 12, 21, 9);
+    final prefs = await OfflinePrefs.load(path, logger: logger, now: () => now);
+    await prefs.setAutoCacheFolder(7, false);
+    await prefs.setAutoCacheFolder(7, true);
+    await prefs.setAutoCacheFolder(7, false);
+    Directory('$path.tmp').createSync();
+    now = DateTime(2026, 12, 21, 11);
+    await expectLater(prefs.setAutoCacheFolder(7, true), throwsA(isA<FileSystemException>()));
+    expect(prefs.autoCachesFolder(7), isFalse);
+    expect(prefs.autoCacheOnSince(7), isNull);
+    expect((await OfflinePrefs.load(path, logger: logger)).autoCachesFolder(7), isFalse);
+  });
+
+  test('two refused saves of one value at once leave what the file holds, not the first change', () async {
+    final prefs = await OfflinePrefs.load(path, logger: logger, now: () => DateTime(2026, 12, 21, 9));
+    await prefs.setLineOrder('c3', LineOrder.reverse);
+    Directory('$path.tmp').createSync();
+
+    final saves = [
+      prefs.setLineOrder('c8', LineOrder.reverse),
+      prefs.setLineOrder('c8', LineOrder.forward),
+      prefs.setLineOrder('c3', LineOrder.forward),
+      prefs.setLineOrder('c3', LineOrder.reverse),
+      prefs.setAutoCacheFolder(7, false),
+      prefs.setAutoCacheFolder(7, true),
+    ];
+    for (final save in saves) {
+      await expectLater(save, throwsA(isA<FileSystemException>()));
+    }
+
+    for (final shown in [prefs, await OfflinePrefs.load(path, logger: logger)]) {
+      expect(shown.lineOrder('c8'), isNull);
+      expect(shown.lineOrder('c3'), LineOrder.reverse);
+      expect(shown.autoCachesFolder(7), isTrue);
+      expect(shown.autoCacheOnSince(7), isNull, reason: 'never turned off, as far as the file knows');
+    }
+  });
+
+  test('收藏夹默认排序, line orders and folders of the wrong type fall back alone, each logged by its key', () async {
+    File(path).writeAsStringSync(
+      jsonEncode({
+        'autoCacheFavourites': true,
+        'folderOrder': 3,
+        'lineOrders': ['f7'],
+        'autoCacheFolders': [7],
+      }),
+    );
+    final prefs = await OfflinePrefs.load(path, logger: logger);
+    expect(prefs.autoCacheFavourites, isTrue);
+    expect(prefs.folderOrder, LineOrder.forward);
+    expect(prefs.lineOrder('f7'), isNull);
+    expect(prefs.autoCachesFolder(7), isTrue);
+    expect(_ignored(sink), ['folderOrder', 'lineOrders', 'autoCacheFolders']);
+    expect(File('$path.bad').existsSync(), isFalse);
+  });
+
+  test('a wrong entry in a map is left out, logged once by the map; a time past DateTime\'s range is one', () async {
+    File(path).writeAsStringSync(
+      jsonEncode({
+        'autoCacheFavourites': true,
+        'folderOrder': 'reverse',
+        'lineOrders': {'f7': 'reverse', 'c3': 'sideways', 'v1': 2},
+        'autoCacheFolders': {'7': null, '8': 1000, 'x': 5, '9': 'soon', '10': 9999999999999999},
+      }),
+    );
+    final prefs = await OfflinePrefs.load(path, logger: logger);
+    expect(prefs.autoCacheFavourites, isTrue);
+    expect(prefs.folderOrder, LineOrder.reverse);
+    expect(prefs.lineOrder('f7'), LineOrder.reverse);
+    expect(prefs.lineOrder('c3'), isNull);
+    expect(prefs.lineOrder('v1'), isNull);
+    expect(prefs.autoCachesFolder(7), isFalse);
+    expect(prefs.autoCacheOnSince(8), DateTime.fromMillisecondsSinceEpoch(1000));
+    for (final folder in [9, 10]) {
+      expect(prefs.autoCachesFolder(folder), isTrue);
+      expect(prefs.autoCacheOnSince(folder), isNull);
+    }
+    expect(_ignored(sink), ['lineOrders', 'autoCacheFolders']);
+    expect(sink.events.where((event) => event.msg == 'offline prefs unreadable, using defaults'), isEmpty);
+    expect(File('$path.bad').existsSync(), isFalse);
   });
 
   test('a favourite time is kept with its 收藏夹 through JSON', () {
