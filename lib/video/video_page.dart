@@ -24,6 +24,7 @@ import '../device/orientation.dart';
 import '../device/orientation_host.dart' show TurnStart;
 import '../device/status_bar.dart' show StatusNetwork;
 import '../offline/offline_models.dart';
+import '../offline/page/offline_folder_list.dart';
 import '../offline/page/offline_page_body.dart';
 import '../offline/page/offline_row_sheet.dart';
 import '../offline/pages/offline_selector.dart';
@@ -1691,35 +1692,65 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
     unawaited(openVideoPage(context, VideoRoute(bvid: item.request.bvid, cid: item.cid, title: item.request.title)));
   }
 
-  /// The offline page's band under the player, in the tab row's place.
+  /// The offline page's parts in turn, from its session.
+  SessionPlaylist? get _offlinePlaylist => switch (_session) {
+    final PagePlayerSession session => session.playlist,
+    _ => null,
+  };
+
+  /// The offline page's band under the player, in the tab row's place: the count of the line it plays through, or of
+  /// every cached video for a part alone. Before the session it has no count, as the list has no rows.
   Widget _offlineHeader() {
     final session = _session;
     final danmaku = _danmaku;
-    return LibrarySelector<int>(
-      library: _services!.offline,
-      select: (library) => offlinePageItems(library).length,
-      builder: (context, count) => ListenableBuilder(
-        listenable: Listenable.merge([session ?? _tabs, ?danmaku, ?danmaku?.sendOpen]),
-        builder: (context, _) => OfflinePageHeader(
-          count: count,
-          danmakuOn: session?.danmakuOn ?? PagePlayerSession.danmakuAtStart(PlayerPrefs.shared),
-          onToggleDanmaku: session == null ? null : () => session.setDanmakuOn(!session.danmakuOn),
-          onSendDanmaku: () => danmaku?.openSend(),
-          danmakuInputOpen: danmaku?.sendOpen.value ?? false,
-          danmakuClosed: danmaku?.closed ?? false,
-        ),
+    final playlist = _offlinePlaylist;
+    Widget band(int? count) => ListenableBuilder(
+      listenable: Listenable.merge([session ?? _tabs, ?danmaku, ?danmaku?.sendOpen]),
+      builder: (context, _) => OfflinePageHeader(
+        count: count,
+        danmakuOn: session?.danmakuOn ?? PagePlayerSession.danmakuAtStart(PlayerPrefs.shared),
+        onToggleDanmaku: session == null ? null : () => session.setDanmakuOn(!session.danmakuOn),
+        onSendDanmaku: () => danmaku?.openSend(),
+        danmakuInputOpen: danmaku?.sendOpen.value ?? false,
+        danmakuClosed: danmaku?.closed ?? false,
       ),
+    );
+    if (playlist == null) return band(null);
+    return ListenableBuilder(
+      listenable: playlist,
+      builder: (context, _) => playlist.title != null
+          ? band(playlist.episodes.length)
+          : LibrarySelector<int>(
+              library: _services!.offline,
+              select: (library) => offlinePageItems(library).length,
+              builder: (context, count) => band(count),
+            ),
     );
   }
 
-  /// The cached videos, in the tabs' place.
-  Widget _offlineList() => OfflinePageList(
-    library: _services!.offline,
-    playing: _playback?.cid,
-    status: _session?.readout.status,
-    onPlay: _playOffline,
-    onMore: (item) => _offlineSheet.value = item,
-  );
+  /// In the tabs' place: the line the page plays through as the queue's sheet lists it, or every cached video for a
+  /// part alone.
+  Widget _offlineList() {
+    final library = _services!.offline;
+    final playlist = _offlinePlaylist;
+    if (playlist == null) return ColoredBox(color: BiliColors.card);
+    final playing = _playback?.cid;
+    final status = _session?.readout.status;
+    void more(OfflineItem item) => _offlineSheet.value = item;
+    return ListenableBuilder(
+      listenable: playlist,
+      builder: (context, _) => playlist.title != null
+          ? OfflineFolderList(
+              library: library,
+              playlist: playlist,
+              playing: playing,
+              status: status,
+              onPlay: _playOffline,
+              onMore: more,
+            )
+          : OfflinePageList(library: library, playing: playing, status: status, onPlay: _playOffline, onMore: more),
+    );
+  }
 
   /// On back, the send bar closes before anything under it.
   bool _closeDanmakuSend() {

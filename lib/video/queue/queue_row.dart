@@ -1,8 +1,10 @@
 import 'dart:async';
 
 import 'package:bili_core/logic.dart' show CountFormat, TimeFormat;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
+import '../../player/bili_player.dart' show PlayerStatus;
 import '../../player_ui/panels/panel_glyphs.dart';
 import '../../shared/remote_image.dart';
 import '../../shared/theme.dart';
@@ -57,8 +59,8 @@ final class QueueRowInks {
 }
 
 /// A video of the queue as 296 and 298 draw it, [QueueTheme.rowExtent] tall: the cover with its duration and watched
-/// line, the title in two lines (pink after the moving bars while it plays), the uploader, the counts and, in the
-/// sheet, ⋮. Every row but the first has the hairline over it.
+/// line, the title in two lines (pink after the moving bars while it plays), the uploader, the counts or a [note] in
+/// their place and, in the sheet, ⋮. Every row but the first has the hairline over it.
 class QueueRow extends StatelessWidget {
   const QueueRow({
     super.key,
@@ -70,6 +72,10 @@ class QueueRow extends StatelessWidget {
     this.onMore,
     this.danmaku = true,
     this.textRight = BiliMetrics.gutter,
+    this.cover,
+    this.note,
+    this.noteInk,
+    this.status,
   });
 
   final QueueItem item;
@@ -87,9 +93,20 @@ class QueueRow extends StatelessWidget {
   /// Where the text ends before the row's right edge.
   final double textRight;
 
+  /// The cover's picture in place of [QueueItem.cover]'s download: an offline part's, from the phone.
+  final Widget? cover;
+
+  /// A line in place of the counts (an offline part's size), in [noteInk] or else the meta grey.
+  final String? note;
+  final Color? noteInk;
+
+  /// The player's: the bars move only while it plays. Without it they always move.
+  final ValueListenable<PlayerStatus>? status;
+
   @override
   Widget build(BuildContext context) {
     final meta = TextStyle(fontSize: BiliMetrics.sheetMetaText, height: BiliMetrics.sheetLineHeight, color: inks.meta);
+    final note = this.note;
     final titleStyle = TextStyle(
       fontSize: BiliMetrics.sheetEpisodeTitleText,
       height: BiliMetrics.sheetEpisodeTitleLine / BiliMetrics.sheetEpisodeTitleText,
@@ -117,7 +134,7 @@ class QueueRow extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 spacing: BiliMetrics.sheetCoverGap,
                 children: [
-                  _QueueCover(item: item, progressInk: inks.progress),
+                  _QueueCover(item: item, progressInk: inks.progress, picture: cover),
                   Expanded(
                     child: Padding(
                       padding: EdgeInsets.only(right: textRight),
@@ -145,12 +162,7 @@ class QueueRow extends StatelessWidget {
                                           // The bars draw 30 frames a second; the rest of the list draws none.
                                           child: RepaintBoundary(
                                             key: const ValueKey('queue-row-bars'),
-                                            child: PlayingBars.standing(
-                                              color: inks.bars,
-                                              height: QueueTheme.barsHeight,
-                                              pitch: QueueTheme.barPitch,
-                                              barWidth: QueueTheme.barWidth,
-                                            ),
+                                            child: _Bars(color: inks.bars, status: status),
                                           ),
                                         ),
                                       ),
@@ -192,20 +204,29 @@ class QueueRow extends StatelessWidget {
                               ),
                             _line(
                               BiliMetrics.sheetCountsCentre,
-                              Row(
-                                children: [
-                                  const SizedBox(width: BiliMetrics.sheetCountLead),
-                                  PanelGlyph(PanelGlyphKind.views, color: inks.meta),
-                                  const SizedBox(width: BiliMetrics.sheetCountGap),
-                                  Text(CountFormat.short(item.views ?? 0), style: meta),
-                                  if (danmaku) ...[
-                                    const SizedBox(width: BiliMetrics.sheetCountSpacing),
-                                    PanelGlyph(PanelGlyphKind.danmaku, color: inks.meta),
-                                    const SizedBox(width: BiliMetrics.sheetCountGap),
-                                    Text(CountFormat.short(item.danmaku ?? 0), style: meta),
-                                  ],
-                                ],
-                              ),
+                              note != null
+                                  ? Text(
+                                      note,
+                                      key: const ValueKey('queue-row-note'),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: meta.copyWith(color: noteInk),
+                                      strutStyle: BiliFonts.strutOf(context, meta),
+                                    )
+                                  : Row(
+                                      children: [
+                                        const SizedBox(width: BiliMetrics.sheetCountLead),
+                                        PanelGlyph(PanelGlyphKind.views, color: inks.meta),
+                                        const SizedBox(width: BiliMetrics.sheetCountGap),
+                                        Text(CountFormat.short(item.views ?? 0), style: meta),
+                                        if (danmaku) ...[
+                                          const SizedBox(width: BiliMetrics.sheetCountSpacing),
+                                          PanelGlyph(PanelGlyphKind.danmaku, color: inks.meta),
+                                          const SizedBox(width: BiliMetrics.sheetCountGap),
+                                          Text(CountFormat.short(item.danmaku ?? 0), style: meta),
+                                        ],
+                                      ],
+                                    ),
                             ),
                           ],
                         ),
@@ -251,10 +272,11 @@ class QueueRow extends StatelessWidget {
 }
 
 class _QueueCover extends StatelessWidget {
-  const _QueueCover({required this.item, required this.progressInk});
+  const _QueueCover({required this.item, required this.progressInk, this.picture});
 
   final QueueItem item;
   final Color progressInk;
+  final Widget? picture;
 
   /// The share of the video watched: all of it at -1, nothing without a duration.
   static double? watched(QueueItem item) {
@@ -278,11 +300,12 @@ class _QueueCover extends StatelessWidget {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            RemoteImage(
-              item.cover,
-              size: const Size(BiliMetrics.sheetCoverWidth, BiliMetrics.sheetCoverHeight),
-              cover: true,
-            ),
+            picture ??
+                RemoteImage(
+                  item.cover,
+                  size: const Size(BiliMetrics.sheetCoverWidth, BiliMetrics.sheetCoverHeight),
+                  cover: true,
+                ),
             if (duration != null && duration > 0)
               Positioned(
                 right: BiliMetrics.sheetBadgeInsetX,
@@ -324,6 +347,34 @@ class _QueueCover extends StatelessWidget {
   }
 }
 
+/// The playing row's bars, held still while [status] says the player isn't playing.
+class _Bars extends StatelessWidget {
+  const _Bars({required this.color, required this.status});
+
+  final Color color;
+  final ValueListenable<PlayerStatus>? status;
+
+  @override
+  Widget build(BuildContext context) {
+    final bars = PlayingBars.standing(
+      color: color,
+      height: QueueTheme.barsHeight,
+      pitch: QueueTheme.barPitch,
+      barWidth: QueueTheme.barWidth,
+    );
+    final status = this.status;
+    if (status == null) return bars;
+    return ValueListenableBuilder<PlayerStatus>(
+      valueListenable: status,
+      // The bars hold still where animations are off.
+      builder: (context, value, child) => value == PlayerStatus.playing
+          ? child!
+          : MediaQuery(data: MediaQuery.of(context).copyWith(disableAnimations: true), child: child!),
+      child: bars,
+    );
+  }
+}
+
 /// ⋮, centred in its touch box.
 class _MorePainter extends CustomPainter {
   const _MorePainter(this.color);
@@ -358,9 +409,10 @@ class QueueFooter extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final style = TextStyle(fontSize: BiliMetrics.sheetFooterText, height: BiliMetrics.sheetLineHeight, color: ink);
+    if (!queue.loading && !queue.failed && !queue.hasMore) return QueueEnd(ink: ink);
+    final style = QueueEnd.style(ink);
     return SizedBox(
-      height: 2 * (QueueTheme.footerCentre - BiliMetrics.sheetRowPad),
+      height: QueueEnd.height,
       child: queue.failed && !queue.loading
           ? Semantics(
               button: true,
@@ -389,10 +441,6 @@ class QueueFooter extends StatelessWidget {
             )
           : queue.loading
           ? Center(child: spinner)
-          : !queue.hasMore
-          ? Center(
-              child: Text('内容到底啦', key: const ValueKey('queue-end'), style: style),
-            )
           : queue.stalled || queue.order != QueueOrder.forward
           ? Semantics(
               button: true,
@@ -415,6 +463,26 @@ class QueueFooter extends StatelessWidget {
   void _retry() => unawaited(queue.retry());
 
   void _loadMore() => unawaited(queue.loadMore());
+}
+
+/// 内容到底啦 in [QueueFooter]'s box, under a list with nothing more to come.
+class QueueEnd extends StatelessWidget {
+  const QueueEnd({super.key, required this.ink});
+
+  final Color ink;
+
+  static const height = 2 * (QueueTheme.footerCentre - BiliMetrics.sheetRowPad);
+
+  static TextStyle style(Color ink) =>
+      TextStyle(fontSize: BiliMetrics.sheetFooterText, height: BiliMetrics.sheetLineHeight, color: ink);
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: height,
+    child: Center(
+      child: Text('内容到底啦', key: const ValueKey('queue-end'), style: style(ink)),
+    ),
+  );
 }
 
 /// The order control's glyph: 正序 and 倒序 share the sort lines, their arrow pointing down (296) or up (304); 随机
