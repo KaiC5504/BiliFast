@@ -6,34 +6,58 @@ import 'package:flutter/foundation.dart';
 
 import '../offline_models.dart';
 
-/// A favourite 收藏后自动缓存 found or was told of and hasn't queued yet. [folder] is the one the favourites sheet added
-/// it to: it is queued under that folder, and only while that folder holds it.
+/// A favourite 收藏后自动缓存 found or was told of and hasn't queued yet. [folders] are those the favourites sheet added
+/// it to whose 自动缓存 was on, in the sheet's order: it is queued under the first of them that holds it and is still
+/// on, and under no other folder. One a sync found has none.
 @immutable
 final class FavWaiting {
-  const FavWaiting({required this.aid, this.folder, this.tries = 0});
+  const FavWaiting({required this.aid, this.folders = const [], this.favouritedAt, this.tries = 0});
 
   final int aid;
-  final OfflineFavFolder? folder;
+  final List<OfflineFavFolder> folders;
+
+  /// When it was favourited, in seconds since the epoch; null in a store from before it was kept.
+  final int? favouritedAt;
 
   /// Answers that refused it so far.
   final int tries;
 
-  Map<String, Object?> toJson() => {'aid': aid, 'folder': ?folder?.toJson(), if (tries > 0) 'tries': tries};
+  Map<String, Object?> toJson() => {
+    'aid': aid,
+    if (folders.isNotEmpty) 'folders': [for (final folder in folders) folder.toJson()],
+    'favouritedAt': ?favouritedAt,
+    if (tries > 0) 'tries': tries,
+  };
 
+  /// An older store kept the sheet's one folder under `folder`.
   static FavWaiting? fromJson(Object? json) {
     if (json is! Map) return null;
     final aid = json['aid'];
     final tries = json['tries'];
+    final favouritedAt = json['favouritedAt'];
     if (aid is! int || aid <= 0) return null;
-    return FavWaiting(aid: aid, folder: OfflineFavFolder.fromJson(json['folder']), tries: tries is int ? tries : 0);
+    final folders = switch (json['folders']) {
+      final List<Object?> list => [for (final folder in list) ?OfflineFavFolder.fromJson(folder)],
+      _ => [?OfflineFavFolder.fromJson(json['folder'])],
+    };
+    return FavWaiting(
+      aid: aid,
+      folders: folders,
+      favouritedAt: favouritedAt is int ? favouritedAt : null,
+      tries: tries is int ? tries : 0,
+    );
   }
 
   @override
   bool operator ==(Object other) =>
-      other is FavWaiting && other.aid == aid && other.folder == folder && other.tries == tries;
+      other is FavWaiting &&
+      other.aid == aid &&
+      listEquals(other.folders, folders) &&
+      other.favouritedAt == favouritedAt &&
+      other.tries == tries;
 
   @override
-  int get hashCode => Object.hash(aid, folder, tries);
+  int get hashCode => Object.hash(aid, Object.hashAll(folders), favouritedAt, tries);
 }
 
 class _Account {
@@ -175,13 +199,18 @@ class FavAutoCacheStore {
     _changed();
   }
 
-  /// Adds [entry] at the end, or gives one already waiting [entry]'s folder; [seen] also marks it seen.
+  /// Adds [entry] at the end, or gives one already waiting [entry]'s folders and time; [seen] also marks it seen.
   void wait(int mid, FavWaiting entry, {required bool seen}) {
     final account = _account(mid);
     final at = account.waiting.indexWhere((kept) => kept.aid == entry.aid);
     if (at >= 0) {
       final kept = account.waiting[at];
-      account.waiting[at] = FavWaiting(aid: kept.aid, folder: entry.folder ?? kept.folder, tries: kept.tries);
+      account.waiting[at] = FavWaiting(
+        aid: kept.aid,
+        folders: entry.folders.isEmpty ? kept.folders : entry.folders,
+        favouritedAt: entry.favouritedAt ?? kept.favouritedAt,
+        tries: kept.tries,
+      );
     } else {
       account.waiting.add(entry);
       final over = account.waiting.length - waitingLimit;
@@ -209,7 +238,12 @@ class FavAutoCacheStore {
     final at = account?.waiting.indexWhere((entry) => entry.aid == aid) ?? -1;
     if (account == null || at < 0) return 0;
     final kept = account.waiting[at];
-    final next = FavWaiting(aid: kept.aid, folder: kept.folder, tries: kept.tries + 1);
+    final next = FavWaiting(
+      aid: kept.aid,
+      folders: kept.folders,
+      favouritedAt: kept.favouritedAt,
+      tries: kept.tries + 1,
+    );
     account.waiting[at] = next;
     _changed();
     return next.tries;

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:bili_core/api.dart';
 import 'package:bilifast/app/app_environment.dart';
 import 'package:bilifast/offline/auto/fav_auto_cache_api.dart';
+import 'package:bilifast/offline/auto/folder_cache.dart';
 import 'package:flutter/foundation.dart';
 
 const loggedIn = LoggedIn(name: '测试账号', vip: false);
@@ -117,6 +118,59 @@ class FakeAutoCacheApi implements FavAutoCacheApi {
     if (detail == null) throw const BiliError.api(code: -404, message: '啥都木有');
     return detail;
   }, aid: aid);
+}
+
+/// A folder's videos and their views, from memory, 20 to a page. [calls] lists what was asked (`list 1`, `video 1001`);
+/// [failures] makes a call throw, by `list <page>` or `video <aid>`; [holds] keeps one waiting.
+class FakeFolderApi implements FolderCacheApi {
+  FakeFolderApi({this.elapsed});
+
+  /// Stamps each call with the test's clock when given.
+  final Duration Function()? elapsed;
+
+  final videos = <FavVideo>[];
+  final details = <int, VideoDetail>{};
+  final calls = <String>[];
+  final stamps = <Duration>[];
+  final failures = <String, Object>{};
+  final holds = <String, Completer<void>>{};
+
+  /// Adds a video of [parts] parts; [listed] is the part count the list gives (0: none given), [favTime] its
+  /// favourite time (0: none given).
+  void add(int aid, {int parts = 1, int? listed, int favTime = 0, bool invalid = false, VideoDetail? detail}) {
+    videos.add(
+      FavVideo(
+        aid: aid,
+        bvid: bvidOf(aid),
+        title: '收藏标题$aid',
+        favTime: favTime,
+        parts: listed ?? parts,
+        invalid: invalid,
+      ),
+    );
+    details[aid] = detail ?? videoDetail(aid, parts: parts);
+  }
+
+  Future<T> _answer<T>(String call, T Function() value) async {
+    calls.add(call);
+    if (elapsed case final elapsed?) stamps.add(elapsed());
+    if (holds[call] case final hold?) await hold.future;
+    if (failures[call] case final failure?) throw failure;
+    return value();
+  }
+
+  @override
+  Future<FavFolderPage> folderVideos({required int folderId, required int page}) => _answer('list $page', () {
+    final items = videos.skip((page - 1) * 20).take(20).toList();
+    return FavFolderPage(videos: items, hasMore: videos.length > page * 20);
+  });
+
+  @override
+  Future<VideoDetail> video({required int aid}) => _answer('video $aid', () {
+    final detail = details[aid];
+    if (detail == null) throw const BiliError.api(code: -404, message: '啥都木有');
+    return detail;
+  });
 }
 
 /// A video of [parts] parts, cid `aid * 10 + part`.
