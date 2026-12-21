@@ -366,6 +366,9 @@ class FakePlayerSession extends ChangeNotifier implements PlayerSession {
   PlayQueue? queue;
 
   @override
+  SessionPlaylist? playlist;
+
+  @override
   void playQueued(QueueItem item) => calls.add('playQueued ${item.bvid}');
 
   @override

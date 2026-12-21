@@ -11060,11 +11060,12 @@ abstract final class QueueTheme {
   static const thumbAsset = 'assets/images/live/tab_thumb.png';
   static Color get thumbInk => BiliColors.text;
 
-  /// 选集 and the order control, pinned under the title row (296: 选集 14 pt centred 21 into the 42; 正序 12 pt #9499A0,
-  /// its box ending 12.67 from the right and 4 after the glyph's, which puts its ink 13.33 from the right and 4.33
-  /// after the glyph's).
+  /// 选集 and the order control, pinned under the title row (296: 选集 14 pt medium centred 21 into the 42; 正序 12 pt
+  /// #9499A0, its box ending 12.67 from the right and 4 after the glyph's, which puts its ink 13.33 from the right and
+  /// 4.33 after the glyph's).
   static const sectionHeight = 42.0;
   static const sectionText = BiliMetrics.sheetSectionText;
+  static const sectionWeight = FontWeight.w500;
   static const orderText = 12.0;
   static const orderGap = 4.0;
   static const orderRight = 12.67;
@@ -11193,6 +11194,10 @@ abstract final class QueueTheme {
   static const lineTitleRowHeight = 42.0;
   static const lineTitleCentre = titleCentre - (titleRowHeight - lineTitleRowHeight);
   static const lineInfoHeight = creatorCentre;
+
+  /// The least room the line's list pins its name and 选集 in: those, `N个视频` and a row. In less (a sideways iPad
+  /// leaves it under 90) they scroll with the rows.
+  static const linePinnedRoom = lineTitleRowHeight + lineInfoHeight + sectionHeight + rowExtent;
 
   /// The order control at the right of landscape's 选集 header for an offline line (ours; 298's 收藏夹 has none), in
   /// the night palette's grey, ending where the rows' text does.

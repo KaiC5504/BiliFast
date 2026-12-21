@@ -128,28 +128,6 @@ PlayerSession createPageSession({
   );
 }
 
-/// What an offline page plays in turn (离线缓存): its cached videos in place of the parts and the 合集, for 选集, ⏭ and
-/// 自动连播. It notifies when the list changes; the session it is handed to disposes it.
-abstract interface class SessionPlaylist implements Listenable {
-  /// In order; [Episode.current] is left false, the session sets it.
-  List<Episode> get episodes;
-
-  /// The cover saved with part [cid], for the lock screen; null when none was saved.
-  String? coverFileOf(int cid);
-
-  /// The line's name over 选集 (its 收藏夹's, 合集's or video's title); null for a part alone, whose page lists every
-  /// cached video instead.
-  String? get title;
-
-  /// The order [episodes] are in: 正序, 倒序 or 随机.
-  QueueOrder get order;
-
-  /// Turns the order. 正序 and 倒序 are kept as the line's own, which its 离线缓存 page shows too; 随机 lasts the page.
-  void setOrder(QueueOrder order);
-
-  void dispose();
-}
-
 /// The video page's player over its [PlaybackController]: seeks, speed, the end rules (单集循环, 自动连播, 列表循环),
 /// 定时关闭, 看点 and related videos, and the panels' switches. [willPlay] runs before every play it starts (play, 重播,
 /// a timestamp), so another page's small window closes first. With a [playlist] it is an offline page's: the cached
@@ -466,7 +444,7 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
   @override
   bool get offline => _playlist != null;
 
-  /// An offline page's list: its line's cached parts, its title and its order.
+  @override
   SessionPlaylist? get playlist => _playlist;
 
   @override

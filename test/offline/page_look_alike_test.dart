@@ -91,7 +91,7 @@ void main() {
   ];
 
   /// The page over [item] alone (158), or over [folder] playing its second (296's) with the line named as 296's.
-  Future<void> render(WidgetTester tester, {required bool sheet, bool line = false}) async {
+  Future<void> render(WidgetTester tester, {required bool sheet, bool line = false, bool pad = false}) async {
     final saved = BiliFonts.family;
     addTearDown(() => BiliFonts.family = saved);
     final savedPrefs = PlayerPrefs.shared;
@@ -100,7 +100,11 @@ void main() {
     await tester.runAsync(loadSystemFontStandIns);
     await tester.runAsync(loadIconFonts);
     await tester.runAsync(SeekBar.precache);
-    showAsPhone(tester);
+    if (pad) {
+      showAsPad(tester, landscape: true);
+    } else {
+      showAsPhone(tester);
+    }
     BiliFonts.family = BiliFonts.system;
 
     final http = Canned.http();
@@ -187,8 +191,8 @@ void main() {
         }
       });
       await tester.pump();
-      final name = line ? '296' : (sheet ? '159' : '158');
-      await saveShot(tester, find.byKey(const ValueKey('screen')), '$shots/offline-$name.png');
+      final name = line ? (pad ? '296-pad' : '296') : (sheet ? '159' : '158');
+      await saveShot(tester, find.byKey(const ValueKey('screen')), '$shots/offline-$name.png', pixelRatio: pad ? 2 : 3);
     }
   }
 
@@ -240,5 +244,15 @@ void main() {
     expect(rectOf(tester, 'offline-line-row-7102').top - first.top, closeTo(301 / 3, 0.01));
     expect(find.text('214.5M'), findsOneWidget);
     expect(find.text('19:00'), findsOneWidget);
+  });
+
+  testWidgets('296 on a sideways iPad: too short to pin the name and 选集, the list opens on the part playing', (
+    tester,
+  ) async {
+    await render(tester, sheet: false, line: true, pad: true);
+    final list = rectOf(tester, 'offline-line-list');
+    expect(list.height, lessThan(QueueTheme.linePinnedRoom));
+    expect(rectOf(tester, 'offline-line-row-7102').top, closeTo(list.top, 0.01));
+    expect(find.text('Test').hitTestable(), findsNothing, reason: 'scrolled away with 选集 over the row');
   });
 }

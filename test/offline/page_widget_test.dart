@@ -14,10 +14,13 @@ import 'package:bilifast/device/status_bar.dart';
 import 'package:bilifast/home/recent_store.dart';
 import 'package:bilifast/offline/fake_offline_library.dart';
 import 'package:bilifast/offline/offline_models.dart';
+import 'package:bilifast/offline/offline_prefs.dart';
 import 'package:bilifast/offline/offline_route.dart';
-import 'package:bilifast/offline/page/offline_folder_list.dart' show OfflineLineRow;
+import 'package:bilifast/offline/page/offline_folder_list.dart';
+import 'package:bilifast/offline/page/offline_line_list.dart' show OfflineLineRow;
 import 'package:bilifast/playback/playback_controller.dart';
 import 'package:bilifast/player/bili_player.dart';
+import 'package:bilifast/player_ui/panels/panel_controller.dart' show PlayerPanel;
 import 'package:bilifast/player_ui/panels/panel_layer.dart';
 import 'package:bilifast/player_ui/player_ui.dart';
 import 'package:bilifast/settings/autoplay_policy.dart';
@@ -41,8 +44,9 @@ class _NoLogin implements LoginGate {
   Future<bool> request(BuildContext context) async => false;
 }
 
-/// The offline page (158-161): a cached part playing from the phone with the other cached videos under the player,
-/// on the video page's own machinery (the small window, the panels, full screen), asking Bilibili for nothing.
+/// The offline page (158-161): a cached part playing from the phone with its line of 离线缓存, or for a part alone the
+/// other cached videos, under the player, on the video page's own machinery (the small window, the panels, full
+/// screen), asking Bilibili for nothing.
 void main() {
   late CannedHttp http;
   late AppPlayback playback;
@@ -59,7 +63,11 @@ void main() {
   /// The paths asked before the page opened: the account check.
   late int asked;
 
+  /// Holds the player's making while set, as a slow first open does.
+  Completer<void>? making;
+
   setUp(() {
+    making = null;
     http = Canned.http();
     lines = [];
     controllers = [];
@@ -88,6 +96,7 @@ void main() {
     await environment.refreshAccount();
     final time = ManualClock(10000);
     playback = AppPlayback(() async {
+      await making?.future;
       final player = FakePlayer();
       players.add(player);
       final engine = FakeEngine();
@@ -408,15 +417,100 @@ void main() {
     // A line's page lists that line alone; a part alone's lists every cached video.
     await open(tester, 7003);
     final controller = controllers.last;
+    expect(find.byType(OfflineFolderList), findsNothing);
+    expect(find.text('（5个视频）'), findsOneWidget);
     await tap(tester, find.byKey(const ValueKey('offline-row-7006')));
     expect(controller.page?.cid, 7006);
     expect(ui(tester).session.episodes.map((episode) => episode.cid), [7006, 7005]);
+    expect(find.byType(OfflineFolderList), findsOneWidget, reason: 'the list follows the line');
+    expect(
+      [for (final row in tester.widgetList<OfflineLineRow>(find.byType(OfflineLineRow))) row.part.cid],
+      [7006, 7005],
+    );
+    expect(find.text('（2个视频）'), findsOneWidget, reason: 'and so does the band');
+    expect(find.text('默认收藏夹'), findsOneWidget);
     ui(tester).session.playEpisode(ui(tester).session.next!);
     await frames(tester, 10);
     expect(controller.page?.cid, 7005);
     expect(ui(tester).session.episodes.map((episode) => episode.cid), [7006, 7005], reason: 'the same line');
     expect(ui(tester).session.next?.cid, 7006);
     expect(pageCalls(), isEmpty);
+    await back(tester);
+  });
+
+  testWidgets('before its player is made, a part alone\'s page lists every cached video with their count; a line\'s '
+      'waits for its playlist', (tester) async {
+    making = Completer();
+    await host(tester);
+    unawaited(openOfflinePage(services.navigator.currentContext!, library.item(7003)!));
+    await frames(tester, 2);
+    expect(players, isEmpty);
+    expect(find.text('（5个视频）'), findsOneWidget);
+    expect(find.byKey(const ValueKey('offline-row-7003')), findsOneWidget);
+    expect(find.byKey(const ValueKey('offline-row-7006')), findsOneWidget);
+    making!.complete();
+    await frames(tester, 20);
+    expect(players, hasLength(1));
+    expect(find.text('（5个视频）'), findsOneWidget);
+    await back(tester);
+
+    making = Completer();
+    unawaited(openOfflinePage(services.navigator.currentContext!, library.item(7001)!));
+    await frames(tester, 2);
+    expect(find.byKey(const ValueKey('offline-count')), findsNothing);
+    expect(find.byKey(const ValueKey('offline-list')), findsNothing);
+    expect(find.byType(OfflineLineRow), findsNothing);
+    making!.complete();
+    await frames(tester, 20);
+    expect(find.text('（2个视频）'), findsOneWidget);
+    expect(find.byType(OfflineLineRow), findsNWidgets(2));
+    await back(tester);
+  });
+
+  testWidgets('landscape 选集 on a line is 298\'s strip: its turn is the line\'s, a row plays, upright keeps the order', (
+    tester,
+  ) async {
+    await host(tester);
+    await open(tester, 7001);
+    final controller = controllers.single;
+    const sideways = FakeViewPadding(left: 62, right: 62, bottom: 21);
+    tester.view
+      ..physicalSize = const Size(956, 440)
+      ..padding = sideways
+      ..viewPadding = sideways;
+    orientation.enterLandscape();
+    await frames(tester, 30);
+    expect(orientation.presentation, Presentation.landscape);
+    ui(tester).panels.open(PlayerPanel.episodes);
+    await frames(tester, 20);
+    List<int> rows() => [
+      for (final row in tester.widgetList<OfflineLineRow>(find.byType(OfflineLineRow))) row.part.cid,
+    ];
+    expect(find.byKey(const ValueKey('queue-panel-list')), findsOneWidget, reason: '298\'s strip, not the cards');
+    expect(rows(), [7002, 7001]);
+
+    await tester.tap(
+      find.descendant(of: find.byType(PanelLayer).last, matching: find.byKey(const ValueKey('queue-sheet-order'))),
+    );
+    await frames(tester);
+    expect(services.offlinePrefs.lineOrder('c4001'), LineOrder.reverse, reason: 'the line\'s page shows it too');
+    expect(rows(), [7001, 7002]);
+    expect(ui(tester).session.episodes.map((episode) => episode.cid), [7001, 7002]);
+
+    await tester.tap(find.byKey(const ValueKey('queue-panel-row-7002')));
+    await frames(tester, 10);
+    expect(controller.page?.cid, 7002);
+    expect(ui(tester).panels.value, isNull);
+
+    const upright = FakeViewPadding(top: 62, bottom: 34);
+    tester.view
+      ..physicalSize = const Size(440, 956)
+      ..padding = upright
+      ..viewPadding = upright;
+    orientation.exitToInline();
+    await frames(tester, 20);
+    expect(find.byType(OfflineFolderList), findsOneWidget);
+    expect(rows(), [7001, 7002], reason: 'the order turned in landscape');
     await back(tester);
   });
 

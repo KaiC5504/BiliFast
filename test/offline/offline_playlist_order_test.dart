@@ -69,63 +69,54 @@ void main() {
 
   List<int> cids(OfflinePlaylist playlist) => [for (final episode in playlist.episodes) episode.cid];
 
-  String state(OfflinePlaylist playlist) => '${playlist.order.name} ${cids(playlist).join(',')}';
+  String state(OfflinePlaylist playlist) => '${playlist.line!.order.name} ${cids(playlist).join(',')}';
 
-  test('takes the title 已缓存视频 gives its line; a part alone has none', () {
+  test('takes the title 已缓存视频 gives its line; a part alone has no line', () {
     final library = _lines();
-    expect(playlist(library, 1).title, '默认收藏夹');
-    expect(playlist(library, 3).title, '测试合集');
-    expect(playlist(library, 5).title, '多P视频');
-    expect(playlist(library, 9).title, isNull);
+    expect(playlist(library, 1).line?.title, '默认收藏夹');
+    expect(playlist(library, 3).line?.title, '测试合集');
+    expect(playlist(library, 5).line?.title, '多P视频');
+    expect(playlist(library, 9).line, isNull);
     for (final entry in OfflineShelf.of(library).done.whereType<GroupEntry>()) {
-      expect(playlist(library, entry.cids.last).title, entry.title, reason: entry.key);
+      expect(playlist(library, entry.cids.last).line?.title, entry.title, reason: entry.key);
     }
   });
 
-  test("takes its line's saved order, a 收藏夹 without one 收藏夹默认排序; a part alone stays 正序", () async {
+  test("takes its line's saved order, a 收藏夹 without one 收藏夹默认排序; a part alone is itself", () async {
     final library = _lines();
     prefs = OfflinePrefs.memory(folderOrder: LineOrder.reverse);
     await prefs.setLineOrder('c8', LineOrder.reverse);
 
     final folder = playlist(library, 1);
-    expect(folder.order, QueueOrder.reverse);
+    expect(folder.line!.order, QueueOrder.reverse);
     expect(cids(folder), [1, 2], reason: 'oldest favourite first');
     final season = playlist(library, 3);
-    expect(season.order, QueueOrder.reverse);
+    expect(season.line!.order, QueueOrder.reverse);
     expect(cids(season), [4, 3]);
     final video = playlist(library, 6);
-    expect(video.order, QueueOrder.forward, reason: 'a video ignores 收藏夹默认排序');
+    expect(video.line!.order, QueueOrder.forward, reason: 'a video ignores 收藏夹默认排序');
     expect(cids(video), [5, 6]);
 
     final alone = playlist(library, 9);
-    var told = 0;
-    alone.addListener(() => told++);
-    var saved = 0;
-    prefs.addListener(() => saved++);
-    alone
-      ..setOrder(QueueOrder.reverse)
-      ..setOrder(QueueOrder.shuffle);
-    expect(alone.order, QueueOrder.forward);
+    expect(alone.line, isNull);
     expect(cids(alone), [9]);
-    expect(told, 0);
-    expect(saved, 0);
   });
 
-  test("正序 and 倒序 are kept as the line's own: it turns round and tells once", () {
+  test("正序 and 倒序 are kept as the line's own: it turns round and tells once", () async {
     final season = playlist(_lines(), 3);
     var told = 0;
     season.addListener(() => told++);
     expect(state(season), 'forward 3,4');
 
-    season.setOrder(QueueOrder.reverse);
+    await season.line!.setOrder(QueueOrder.reverse);
     expect(state(season), 'reverse 4,3');
     expect(prefs.lineOrder('c8'), LineOrder.reverse);
     expect(told, 1);
 
-    season.setOrder(QueueOrder.reverse);
+    await season.line!.setOrder(QueueOrder.reverse);
     expect(told, 1, reason: 'the same order again changes nothing');
 
-    season.setOrder(QueueOrder.forward);
+    await season.line!.setOrder(QueueOrder.forward);
     expect(state(season), 'forward 3,4');
     expect(prefs.lineOrder('c8'), LineOrder.forward);
     expect(told, 2);
@@ -166,9 +157,9 @@ void main() {
     var told = 0;
     season.addListener(() => told++);
 
-    season.setOrder(QueueOrder.shuffle);
+    await season.line!.setOrder(QueueOrder.shuffle);
     final shuffled = cids(season);
-    expect(season.order, QueueOrder.shuffle);
+    expect(season.line!.order, QueueOrder.shuffle);
     expect(told, 1);
     expect(shuffled.first, 13);
     expect(shuffled.toSet(), {for (var i = 11; i < 19; i++) i});
@@ -176,12 +167,12 @@ void main() {
     expect(shuffled, isNot([13, 11, 12, 14, 15, 16, 17, 18]));
     expect(prefs.lineOrder('c8'), isNull);
 
-    season.setOrder(QueueOrder.shuffle);
+    await season.line!.setOrder(QueueOrder.shuffle);
     await prefs.setLineOrder('c8', LineOrder.reverse);
     expect(state(season), 'shuffle ${shuffled.join(',')}');
     expect(told, 1, reason: '随机 keeps until it is turned on the page');
 
-    season.setOrder(QueueOrder.forward);
+    await season.line!.setOrder(QueueOrder.forward);
     expect(state(season), 'forward 11,12,13,14,15,16,17,18');
     expect(prefs.lineOrder('c8'), LineOrder.forward);
     expect(told, 2);
@@ -198,7 +189,7 @@ void main() {
         ],
       );
       final season = playlist(library, 12, random: Random(7));
-      season.setOrder(QueueOrder.shuffle);
+      await season.line!.setOrder(QueueOrder.shuffle);
       var told = 0;
       season.addListener(() => told++);
 
@@ -220,16 +211,16 @@ void main() {
         );
       }
       expect(told, 4);
-      expect(season.order, QueueOrder.shuffle);
+      expect(season.line!.order, QueueOrder.shuffle);
 
       final before = cids(season);
       await library.delete([before[2]]);
       expect(cids(season), [...before.take(2), ...before.skip(3)]);
-      expect(season.order, QueueOrder.shuffle);
+      expect(season.line!.order, QueueOrder.shuffle);
     },
   );
 
-  test('a refused save puts the old order back and logs it once, nothing thrown', () async {
+  test('a refused save puts the old order back and logs it once, then throws for the list to say so', () async {
     final folder = Directory.systemTemp.createTempSync('offline_playlist_order');
     addTearDown(() => folder.deleteSync(recursive: true));
     File('${folder.path}${Platform.pathSeparator}blocked').writeAsStringSync('a file where the folder should be');
@@ -242,9 +233,10 @@ void main() {
     final heard = <String>[];
     season.addListener(() => heard.add(state(season)));
 
-    season.setOrder(QueueOrder.reverse);
-    await prefs.settle();
-    expect(heard, ['reverse 4,3', 'forward 3,4']);
+    final save = season.line!.setOrder(QueueOrder.reverse);
+    expect(heard, ['reverse 4,3']);
+    await expectLater(save, throwsA(isA<FileSystemException>()));
+    expect(heard, ['reverse 4,3', 'forward 3,4'], reason: 'turned back before it throws');
     expect(prefs.lineOrder('c8'), isNull);
     expect([for (final event in sink.events) event.msg], ['offline prefs not saved']);
   });
