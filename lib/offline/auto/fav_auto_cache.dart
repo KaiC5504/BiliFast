@@ -142,7 +142,7 @@ class FavAutoCache {
     final at = _seconds(_now());
     final on = [
       for (final folder in folders)
-        if (_autoCaches(folder.id, at)) folder,
+        if (_autoCaches(prefs, folder.id, at)) folder,
     ];
     if (on.isEmpty) {
       // Seen, so a sync finding it on 视频 doesn't ask its folders again.
@@ -266,9 +266,10 @@ class FavAutoCache {
 
   /// Answers whether the run goes on to the next favourite. [confirmed]: the sheet knows its folders hold it.
   Future<bool> _queue(int mid, int generation, FavWaiting entry, bool confirmed) async {
-    final at = entry.favouritedAt;
-    var holding = entry.folders;
-    if (!confirmed || holding.isEmpty) {
+    final List<OfflineFavFolder> holding;
+    if (confirmed && entry.folders.isNotEmpty) {
+      holding = entry.folders;
+    } else {
       final List<FavFolder> folders;
       try {
         folders = await api.folders(mid: mid, aid: entry.aid);
@@ -280,7 +281,7 @@ class FavAutoCache {
         for (final folder in folders)
           if (folder.contains) OfflineFavFolder(id: folder.id, title: folder.title),
       ];
-      // One the sheet added counts only while that folder holds it: another folder may hold it from before.
+      // One the sheet added counts only under those of its folders still holding it: another may hold it from before.
       holding = entry.folders.isEmpty
           ? held
           : [for (final hint in entry.folders) ?held.where((folder) => folder.id == hint.id).firstOrNull];
@@ -291,13 +292,12 @@ class FavAutoCache {
         return true;
       }
     }
-    final pick = holding.where((folder) => _autoCaches(folder.id, at)).firstOrNull;
-    if (pick == null) {
+    final folder = folderFor(holding, favouritedAt: entry.favouritedAt, prefs: prefs);
+    if (folder == null) {
       _finish(mid, entry.aid);
       _dropped(entry.aid, 'folder off');
       return true;
     }
-    final folder = OfflineFavFolder(id: pick.id, title: pick.title, favouritedAt: at);
     final VideoDetail detail;
     try {
       detail = await api.video(aid: entry.aid);
@@ -307,7 +307,10 @@ class FavAutoCache {
     if (!_current(mid, generation)) return false;
     // A part already cached (from the 缓存 sheet, say) keeps the video on its line: the rest go there too.
     final cached = library.items.where((item) => item.request.bvid == detail.bvid).firstOrNull;
-    final every = favouriteParts(detail, cached == null ? folder : cached.request.favFolder);
+    final every = favouriteParts(
+      detail,
+      cached == null ? folder.withTime(entry.favouritedAt) : cached.request.favFolder,
+    );
     if (every.isEmpty) {
       _finish(mid, entry.aid);
       _dropped(entry.aid, 'no parts');
@@ -394,18 +397,6 @@ class FavAutoCache {
   };
 
   bool _loggedInAs(int mid) => environment.account is LoggedIn && environment.mid == mid;
-
-  /// [folder]'s 自动缓存 is on and was on when the favourite was made ([favouritedAt], seconds), so a folder turned
-  /// back on doesn't catch up. A favourite of unknown time counts only in a folder never turned back on.
-  bool _autoCaches(int folder, int? favouritedAt) {
-    if (!prefs.autoCachesFolder(folder)) return false;
-    final since = prefs.autoCacheOnSince(folder);
-    if (since == null) return true;
-    // In whole seconds, as favourite times are: one made in the second it was turned on counts.
-    return favouritedAt != null && _seconds(since) <= favouritedAt;
-  }
-
-  static int _seconds(DateTime time) => time.millisecondsSinceEpoch ~/ 1000;
 
   /// The library's hold for risk control holds the account's calls here too.
   bool _current(int mid, int generation) => _runnable(mid, generation) && !library.heldForRiskControl;
@@ -518,6 +509,26 @@ class FavAutoCache {
     WidgetsBinding.instance.removeObserver(_foreground);
   }
 }
+
+/// The folder 收藏后自动缓存 caches a favourite made at [favouritedAt] (seconds since the epoch) under: the first of
+/// [folders], in the favourites sheet's order, whose 自动缓存 takes it. Null when none does, and it is skipped.
+OfflineFavFolder? folderFor(
+  Iterable<OfflineFavFolder> folders, {
+  required int? favouritedAt,
+  required OfflinePrefs prefs,
+}) => folders.where((folder) => _autoCaches(prefs, folder.id, favouritedAt)).firstOrNull;
+
+/// [folder]'s 自动缓存 is on and was on when the favourite was made, so a folder turned back on doesn't catch up. A
+/// favourite of unknown time counts only in a folder never turned back on.
+bool _autoCaches(OfflinePrefs prefs, int folder, int? favouritedAt) {
+  if (!prefs.autoCachesFolder(folder)) return false;
+  final since = prefs.autoCacheOnSince(folder);
+  if (since == null) return true;
+  // In whole seconds, as favourite times are: one made in the second it was turned on counts.
+  return favouritedAt != null && _seconds(since) <= favouritedAt;
+}
+
+int _seconds(DateTime time) => time.millisecondsSinceEpoch ~/ 1000;
 
 class _Foreground with WidgetsBindingObserver {
   _Foreground(this._resumed);
