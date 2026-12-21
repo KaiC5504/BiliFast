@@ -62,6 +62,25 @@ void main() {
       expect(_cids(groupParts(items, line, order: LineOrder.reverse)), [1, 4, 3, 2], reason: 'parts stay P1, P2');
     });
 
+    test('videos favourited in one second go by when each was first queued, then by BV, turned with the order', () {
+      final second = OfflineFavFolder(
+        id: 7,
+        title: '默认收藏夹',
+        favouritedAt: DateTime(2026, 10, 30, 17).millisecondsSinceEpoch ~/ 1000,
+      );
+      final items = [
+        _part(1, bvid: 'BV1z', favFolder: second, minute: 1),
+        _part(2, bvid: 'BV1a', page: 2, favFolder: second, minute: 2),
+        _part(3, bvid: 'BV1m', favFolder: second, minute: 3),
+        _part(4, bvid: 'BV1a', page: 1, favFolder: second, minute: 5),
+        _part(5, bvid: 'BV1c', favFolder: second, minute: 4),
+        _part(6, bvid: 'BV1b', favFolder: second, minute: 4),
+      ];
+      const line = ShelfGroup.favourite(7);
+      expect(_cids(groupParts(items, line)), [5, 6, 3, 4, 2, 1], reason: "BV1a goes by its P2's 17:02");
+      expect(_cids(groupParts(items, line, order: LineOrder.reverse)), [1, 4, 2, 3, 6, 5]);
+    });
+
     test('倒序 turns a 合集 and a video round whole; a line without its own order takes its kind\'s', () {
       final items = [
         _part(1, collection: _episode(1)),
