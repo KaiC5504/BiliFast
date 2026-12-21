@@ -397,10 +397,13 @@ void main() {
 
     // As far under the bar as 164's 我的关注 and 最近访问 sit under its search field.
     Offset middle(String key) => tester.getCenter(find.byKey(ValueKey(key)));
-    expect(middle('offline-count').dy, closeTo(106 + FriendsTheme.countCentre, 0.01));
-    expect(middle('offline-order-label').dy, closeTo(106 + FriendsTheme.sortCentre, 0.01));
-    expect(middle('offline-order-forward').dy, closeTo(106 + FriendsTheme.sortCentre, 0.01));
-    expect(tester.getRect(find.byKey(const ValueKey('offline-order-label'))).right, 428);
+    expect(middle('offline-count').dy, closeTo(106 + CountSortRowTheme.countCentre, 0.01));
+    expect(middle('offline-order-label').dy, closeTo(106 + CountSortRowTheme.sortCentre, 0.01));
+    expect(middle('offline-order-down').dy, closeTo(106 + CountSortRowTheme.sortCentre, 0.01));
+    expect(tester.getRect(find.byKey(const ValueKey('offline-order-label'))).right, closeTo(428, 0.01));
+    final glyph = rect(tester, 'offline-order-down');
+    expect(glyph.left, closeTo(354, 0.01), reason: '164\'s glyph, its ink 6 before the words\'');
+    expect(glyph.right, closeTo(366.67, 0.01));
     expect(find.text('最新在前'), findsOneWidget);
     expect(rect(tester, 'offline-row-23').top, 145, reason: 'favourited last, and so first');
   });

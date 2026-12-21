@@ -119,6 +119,22 @@ void main() {
     expect(api.calls, ['followings recent page=1', 'followings mostVisited page=1', 'followings recent page=1']);
   });
 
+  testWidgets('VoiceOver reads the order as a button and presses it', (tester) async {
+    final semantics = tester.ensureSemantics();
+    final api = FakeFriendsApi(following: friends(3));
+    await openFriendsPage(tester, api);
+    expect(
+      tester.getSemantics(byKey('friends-sort')),
+      isSemantics(label: '排序方式，最近关注', isButton: true, hasEnabledState: true, isEnabled: true, hasTapAction: true),
+    );
+
+    tester.semantics.tap(find.semantics.byLabel('排序方式，最近关注'));
+    await settle(tester);
+    expect(tester.getSemantics(byKey('friends-sort')), isSemantics(label: '排序方式，最近访问'));
+    expect(api.calls.last, 'followings mostVisited page=1');
+    semantics.dispose();
+  });
+
   testWidgets('pages on near the end of the list', (tester) async {
     final api = FakeFriendsApi(following: friends(45));
     await openFriendsPage(tester, api);

@@ -6,6 +6,7 @@ import 'package:bilifast/offline/offline_models.dart';
 import 'package:bilifast/offline/offline_prefs.dart';
 import 'package:bilifast/offline/pages/offline_group_page.dart';
 import 'package:bilifast/offline/pages/offline_shelf.dart';
+import 'package:bilifast/shared/theme.dart';
 import 'package:bilifast/skin/skin.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -211,7 +212,7 @@ void main() {
       expect(tester.widget<Text>(key('offline-count')).data, '3个视频');
       expect(tester.getRect(key('offline-count')).left, 12);
       expect(tester.getRect(key('offline-order-label')).right, 428);
-      expect(key('offline-order-forward'), findsOneWidget);
+      expect(key('offline-order-down'), findsOneWidget);
 
       await library.delete([2]);
       await tester.pump();
@@ -227,12 +228,14 @@ void main() {
         final prefs = OfflinePrefs.memory();
         await show(tester, FakeOfflineLibrary(items: items()), prefs, line);
         expect(label(tester), labels.$1);
-        expect(key('offline-order-forward'), findsOneWidget);
+        expect(key('offline-order-down'), findsOneWidget);
+        final glyph = tester.getRect(key('offline-order-down'));
         await prefs.setLineOrder(line.key, LineOrder.reverse);
         await tester.pump();
         expect(label(tester), labels.$2);
-        expect(key('offline-order-reverse'), findsOneWidget);
-        expect(key('offline-order-forward'), findsNothing);
+        expect(key('offline-order-up'), findsOneWidget);
+        expect(key('offline-order-down'), findsNothing);
+        expect(tester.getRect(key('offline-order-up')), glyph, reason: 'the arrow turns where it is');
       });
     }
 
@@ -292,6 +295,28 @@ void main() {
       expect(prefs.lineOrder('c7'), LineOrder.reverse);
     });
 
+    testWidgets('in edit mode the order is greyed as 稍后再看\'s strip is, and the count is not', (tester) async {
+      await show(tester, FakeOfflineLibrary(items: _season()), OfflinePrefs.memory(), _seasonLine);
+      List<Color?> inks() => [
+        tester.widget<Text>(key('offline-order-label')).style?.color,
+        for (final glyph in tester.widgetList<Image>(
+          find.descendant(of: key('offline-order-down'), matching: find.byType(Image)),
+        ))
+          glyph.color,
+      ];
+      Color? count() => tester.widget<Text>(key('offline-count')).style?.color;
+      expect(inks(), [CountSortRowTheme.sortInk, CountSortRowTheme.sortInk, CountSortRowTheme.sortInk]);
+
+      await tester.tap(key('offline-edit'));
+      await settle(tester);
+      expect(inks(), [WatchLaterTheme.greyOff, WatchLaterTheme.greyOff, WatchLaterTheme.greyOff]);
+      expect(count(), CountSortRowTheme.countInk);
+
+      await tester.tap(key('offline-done'));
+      await settle(tester);
+      expect(inks(), [CountSortRowTheme.sortInk, CountSortRowTheme.sortInk, CountSortRowTheme.sortInk]);
+    });
+
     testWidgets('the order is a button VoiceOver can press, but not in edit mode', (tester) async {
       final semantics = tester.ensureSemantics();
       final prefs = OfflinePrefs.memory();
@@ -311,6 +336,13 @@ void main() {
       expect(
         tester.getSemantics(key('offline-order')),
         isSemantics(label: '排序方式，倒序', isButton: true, hasEnabledState: true, isEnabled: false, hasTapAction: false),
+      );
+
+      await tester.tap(key('offline-done'));
+      await settle(tester);
+      expect(
+        tester.getSemantics(key('offline-order')),
+        isSemantics(label: '排序方式，倒序', isButton: true, hasEnabledState: true, isEnabled: true, hasTapAction: true),
       );
       semantics.dispose();
     });

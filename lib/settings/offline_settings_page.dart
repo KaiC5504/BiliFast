@@ -4,6 +4,7 @@ import 'package:bili_core/devlog.dart';
 import 'package:flutter/widgets.dart';
 
 import '../offline/offline_prefs.dart';
+import '../offline/pages/offline_shelf.dart';
 import '../shared/toast.dart';
 import 'settings_page.dart';
 
@@ -59,10 +60,10 @@ class OfflineSettingsPage extends StatelessWidget {
           look: SettingsSectionLook.labelled,
           label: '收藏夹默认排序',
           children: [
-            for (final (order, title) in const [(LineOrder.forward, '最新在前'), (LineOrder.reverse, '最早在前')])
+            for (final order in LineOrder.values)
               SettingsPickRow(
                 key: ValueKey('offline-folder-order-${order.name}'),
-                title: title,
+                title: order.label(folder: true),
                 chosen: prefs.folderOrder == order,
                 onTap: () => unawaited(_save(context, 'folderOrder', order.name, () => prefs.setFolderOrder(order))),
               ),
