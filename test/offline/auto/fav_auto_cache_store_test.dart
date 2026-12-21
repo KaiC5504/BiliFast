@@ -32,8 +32,19 @@ void main() {
       final store = await FavAutoCacheStore.load(path, logger: logger);
       store
         ..baseline(1, [11, 12], more: true)
-        ..wait(1, const FavWaiting(aid: 13, folder: OfflineFavFolder(id: 5, title: '二乃')), seen: false)
-        ..wait(1, const FavWaiting(aid: 14), seen: true)
+        ..wait(
+          1,
+          const FavWaiting(
+            aid: 13,
+            folders: [
+              OfflineFavFolder(id: 5, title: '二乃'),
+              OfflineFavFolder(id: 6, title: '三玖'),
+            ],
+            favouritedAt: 1764475200,
+          ),
+          seen: false,
+        )
+        ..wait(1, const FavWaiting(aid: 14, favouritedAt: 1764475300), seen: true)
         ..see(2, [21]);
       expect(store.refused(1, 14), 1);
       await store.settle();
@@ -47,19 +58,63 @@ void main() {
       expect(again.seen(1, 13), isFalse);
       expect(again.known(1, 13), isTrue);
       expect(again.waiting(1), const [
-        FavWaiting(aid: 13, folder: OfflineFavFolder(id: 5, title: '二乃')),
-        FavWaiting(aid: 14, tries: 1),
+        FavWaiting(
+          aid: 13,
+          folders: [
+            OfflineFavFolder(id: 5, title: '二乃'),
+            OfflineFavFolder(id: 6, title: '三玖'),
+          ],
+          favouritedAt: 1764475200,
+        ),
+        FavWaiting(aid: 14, favouritedAt: 1764475300, tries: 1),
       ]);
       expect(again.seen(2, 21), isTrue);
     });
 
-    test('a waiting favourite told again keeps its place and takes the newer folder', () {
+    test('a waiting favourite told again keeps its place and tries, and takes the newer folders and time', () {
       final store = FavAutoCacheStore.memory(logger: logger)
-        ..wait(1, const FavWaiting(aid: 13), seen: true)
-        ..wait(1, const FavWaiting(aid: 14), seen: true)
-        ..wait(1, const FavWaiting(aid: 13, folder: OfflineFavFolder(id: 5, title: '二乃')), seen: false);
-      expect(store.waiting(1).map((entry) => entry.aid), [13, 14]);
-      expect(store.waiting(1).first.folder?.id, 5);
+        ..wait(1, const FavWaiting(aid: 13, favouritedAt: 100), seen: true)
+        ..wait(1, const FavWaiting(aid: 14), seen: true);
+      store
+        ..refused(1, 13)
+        ..wait(
+          1,
+          const FavWaiting(aid: 13, folders: [OfflineFavFolder(id: 5, title: '二乃')], favouritedAt: 200),
+          seen: false,
+        );
+      expect(store.waiting(1), const [
+        FavWaiting(aid: 13, folders: [OfflineFavFolder(id: 5, title: '二乃')], favouritedAt: 200, tries: 1),
+        FavWaiting(aid: 14),
+      ]);
+
+      store.wait(1, const FavWaiting(aid: 13), seen: true);
+      expect(store.waiting(1).first.folders.single.id, 5, reason: 'told again without folders, it keeps them');
+      expect(store.waiting(1).first.favouritedAt, 200);
+    });
+
+    test('an entry from a store that kept one folder and no time still reads', () async {
+      await File(path).writeAsString(
+        jsonEncode({
+          '1': {
+            'baselined': true,
+            'seen': [11],
+            'waiting': [
+              {
+                'aid': 13,
+                'folder': {'id': 5, 'title': '二乃'},
+                'tries': 2,
+              },
+              {'aid': 14},
+            ],
+          },
+        }),
+      );
+      final store = await FavAutoCacheStore.load(path, logger: logger);
+      expect(store.waiting(1), const [
+        FavWaiting(aid: 13, folders: [OfflineFavFolder(id: 5, title: '二乃')], tries: 2),
+        FavWaiting(aid: 14),
+      ]);
+      expect(store.waiting(1).every((entry) => entry.favouritedAt == null), isTrue);
     });
 
     test('seen favourites are capped, the oldest dropped first', () {
@@ -157,6 +212,13 @@ void main() {
       expect(part.ownerFace, isNotEmpty);
       expect(part.collection, isNull);
       expect(part.favFolder, folder);
+    });
+
+    test('every part takes the folder with its favourite time', () {
+      const timed = OfflineFavFolder(id: 5, title: '二乃', favouritedAt: 1764475200);
+      final parts = favouriteParts(videoDetail(3001, parts: 3), timed);
+      expect(parts.map((part) => part.favFolder?.favouritedAt), [1764475200, 1764475200, 1764475200]);
+      expect(OfflineRequest.fromJson(parts.first.toJson())?.favFolder, timed, reason: 'kept with the files');
     });
 
     test('a video in a 合集 keeps the 合集 and its place across the sections', () {

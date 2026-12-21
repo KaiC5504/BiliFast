@@ -69,10 +69,11 @@ final class FolderCacheOutcome {
 }
 
 /// 缓存全部 on a 收藏夹's ⋮ (275): every video of the folder into 离线缓存, every part at the 缓存 sheet's default
-/// quality, on the folder's line (`OfflineRequest.favFolder`) and marked auto-cached, so 仅Wi-Fi下自动缓存 holds them
-/// off Wi-Fi. A video with a part cached already gets its other parts on that part's line. Paced: one call per [gap],
-/// at most [maxVideos] videos a run, one run per folder at a time; risk control stops the run and nothing is retried.
-/// The run outlives the page that started it.
+/// quality, on the folder's line (`OfflineRequest.favFolder`) with each video's favourite time, and marked auto-cached,
+/// so 仅Wi-Fi下自动缓存 holds them off Wi-Fi; the folder's own 自动缓存 being off doesn't stop it. A video with a part
+/// cached already gets its other parts on that part's line. Paced: one call per [gap], at most [maxVideos] videos a
+/// run, one run per folder at a time; risk control stops the run and nothing is retried. The run outlives the page
+/// that started it.
 class FolderCache {
   FolderCache({
     required this.api,
@@ -181,7 +182,12 @@ class FolderCache {
         }
         // A part already cached keeps the video on its line: the rest go there too.
         final cached = library.items.where((item) => item.request.bvid == detail.bvid).firstOrNull;
-        final every = favouriteParts(detail, cached == null ? run.folder : cached.request.favFolder);
+        final folder = OfflineFavFolder(
+          id: run.folder.id,
+          title: run.folder.title,
+          favouritedAt: video.favTime > 0 ? video.favTime : null,
+        );
+        final every = favouriteParts(detail, cached == null ? folder : cached.request.favFolder);
         if (every.isEmpty) {
           run.invalid++;
           continue;

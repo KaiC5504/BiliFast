@@ -191,6 +191,7 @@ class FakeFavouritesApi implements FavouritesApi {
     progressText: _clock(video.duration),
     plays: CountFormat.short(video.play),
     danmaku: CountFormat.short(video.danmaku),
+    favTime: video.favTime,
   );
 
   static String _clock(int seconds) {
