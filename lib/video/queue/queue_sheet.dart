@@ -814,7 +814,10 @@ class QueueSection extends StatelessWidget {
           ),
         ),
         const Spacer(),
-        QueueOrderControl(order: order, onTap: onOrder),
+        Padding(
+          padding: const EdgeInsets.only(top: 2 * QueueTheme.orderDrop),
+          child: QueueOrderControl(order: order, onTap: onOrder),
+        ),
       ],
     ),
   );

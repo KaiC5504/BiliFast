@@ -181,7 +181,7 @@ void main() {
           _part(2, collection: _episode(0), minute: 1),
         ],
       );
-      final playlist = OfflinePlaylist(library, cid: 1);
+      final playlist = OfflinePlaylist(library, cid: 1, prefs: OfflinePrefs.memory());
       addTearDown(playlist.dispose);
       expect(playlist.episodes.map((episode) => episode.cid), [1]);
     });
@@ -195,7 +195,7 @@ void main() {
           _part(9, minute: 3),
         ],
       );
-      final playlist = OfflinePlaylist(library, cid: 3);
+      final playlist = OfflinePlaylist(library, cid: 3, prefs: OfflinePrefs.memory());
       addTearDown(playlist.dispose);
       var told = 0;
       playlist.addListener(() => told++);
@@ -221,7 +221,7 @@ void main() {
           _part(1, bvid: 'BV1multi', page: 1, state: OfflineState.downloading, minute: 1),
         ],
       );
-      final playlist = OfflinePlaylist(library, cid: 2);
+      final playlist = OfflinePlaylist(library, cid: 2, prefs: OfflinePrefs.memory());
       addTearDown(playlist.dispose);
       expect(playlist.episodes.map((episode) => episode.cid), [2]);
       library.put(library.item(1)!.copyWith(state: OfflineState.done));
@@ -231,7 +231,7 @@ void main() {
     test("the demo's lines: its 合集 by episode, its 收藏夹 newest first, its single video alone", () {
       final library = FakeOfflineLibrary.demo();
       List<int> line(int cid) {
-        final playlist = OfflinePlaylist(library, cid: cid);
+        final playlist = OfflinePlaylist(library, cid: cid, prefs: OfflinePrefs.memory());
         addTearDown(playlist.dispose);
         return [for (final episode in playlist.episodes) episode.cid];
       }
@@ -252,7 +252,7 @@ void main() {
         ],
       );
       List<String> titles(int cid) {
-        final playlist = OfflinePlaylist(library, cid: cid);
+        final playlist = OfflinePlaylist(library, cid: cid, prefs: OfflinePrefs.memory());
         addTearDown(playlist.dispose);
         return [for (final episode in playlist.episodes) episode.title];
       }

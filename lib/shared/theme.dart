@@ -11067,6 +11067,10 @@ abstract final class QueueTheme {
   static const orderText = 12.0;
   static const orderGap = 4.0;
   static const orderRight = 12.67;
+
+  /// How far 正序 sits below 选集's centre: 296's glyph from 438.0 (its words centred at 442.5, 选集's at 441.67), a
+  /// whole point so the glyph's strokes land on whole pixels.
+  static const orderDrop = 1.0;
   static Color get orderInk => BiliColors.secondaryText;
 
   /// 随机's glyph: the icon font's `arrow-shuffleplay-line@500`, as wide as 正序's.
@@ -11164,14 +11168,15 @@ abstract final class QueueTheme {
   static const barChevronStroke = 1.4;
 
   /// Landscape's 选集 with a queue (298): an opaque #17181A strip 444 of 956 pt wide under a black header (选集 14 pt
-  /// white 16 in, centred 19 down), a hairline short of 298's 40 so the first row, over its blank hairline, has its
-  /// cover 52 down and the rule under it at 140; the rows as the sheet's in the night palette, from 12 in, without the
+  /// white 16 in, centred 19 down), its black 40 tall but its rows starting a hairline sooner, so the first row, the
+  /// black over its blank hairline, has its cover 52 down and the rule under it at 140; the rows as the sheet's in the night palette, from 12 in, without the
   /// danmaku count or ⋮, their text ending 16 before the screen's edge and the hairline at it. The playing title is
   /// #D44E7D after #FB7299 bars, the uploader's name #757A81 after a #9499A0 `UP`.
   static const panelWidth = 444 / 956;
   static const panelFill = Color(0xFF17181A);
   static const panelHeader = Color(0xFF000000);
-  static const panelHeaderHeight = 40 - BiliMetrics.panelHairline;
+  static const panelHeaderHeight = panelHeaderBlack - BiliMetrics.panelHairline;
+  static const panelHeaderBlack = 40.0;
   static const panelTitleLead = 16.0;
   static const panelTitleCentre = 19.0;
   static const panelTitleText = 14.0;

@@ -133,6 +133,12 @@ void main() {
     expect(first.top, closeTo(top + 153, 0.5), reason: '296: the first cover 165 under the sheet\'s top');
     final second = tester.getRect(find.byKey(const ValueKey('queue-row-BV2')));
     expect(second.top - first.top, closeTo(301 / 3, 0.01));
+    final section = tester.getCenter(find.text('选集'));
+    expect(
+      tester.getCenter(find.text('正序')).dy - section.dy,
+      closeTo(QueueTheme.orderDrop, 1e-9),
+      reason: "296: 正序's glyph from 438.0, a point under 选集's centre",
+    );
   });
 
   /// The 3× shot, read pixel by pixel.
@@ -232,6 +238,10 @@ void main() {
     expect(tester.getRect(find.text('选集')).left, strip + 16, reason: '298: its ink from 528.67');
     final first = tester.getRect(find.byKey(const ValueKey('queue-panel-row-BV1')));
     expect(first.top, closeTo(119 / 3, 1e-9), reason: '298: the first cover 52 down, the hairline under it at 140');
+    final shot = await pixels(tester);
+    const x = (strip + 200) * 3;
+    expect(at(shot, x.round(), 119), QueueTheme.panelHeader, reason: "298's black runs to 40, over the first row");
+    expect(at(shot, x.round(), 120), QueueTheme.panelFill);
 
     final playing = find.byKey(const ValueKey('queue-panel-row-BV2'));
     final bars = find.descendant(of: playing, matching: find.byType(PlayingBars));

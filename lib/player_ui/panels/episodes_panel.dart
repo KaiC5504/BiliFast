@@ -526,9 +526,22 @@ class _QueueHeader extends StatelessWidget {
   final Widget? trailing;
 
   @override
-  Widget build(BuildContext context) => Container(
+  Widget build(BuildContext context) => Stack(
+    clipBehavior: Clip.none,
+    children: [
+      const Positioned(
+        left: 0,
+        top: 0,
+        right: 0,
+        height: QueueTheme.panelHeaderBlack,
+        child: ColoredBox(color: QueueTheme.panelHeader),
+      ),
+      _title(),
+    ],
+  );
+
+  Widget _title() => Container(
     height: QueueTheme.panelHeaderHeight,
-    color: QueueTheme.panelHeader,
     padding: const EdgeInsets.only(left: QueueTheme.panelTitleLead, right: QueueTheme.panelOrderRight),
     alignment: Alignment.centerLeft,
     child: Transform.translate(
