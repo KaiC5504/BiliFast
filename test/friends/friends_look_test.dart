@@ -82,6 +82,8 @@ void main() {
     expect(tester.getRect(byKey('friends-bar')), const Rect.fromLTRB(0, 0, 440, 116));
     _near(tester.getRect(byKey('friends-underline')), const Rect.fromLTRB(128, 154, 156, 156));
     _near(tester.getRect(byKey('friends-search')), const Rect.fromLTRB(12, 163, 428, 193));
+    // 164's sort glyph: its ink 6 before 最近关注's.
+    _near(tester.getRect(byKey('friends-sort-up')), const Rect.fromLTRB(354, 213.33, 366.67, 222.67));
     _near(tester.getRect(byKey('friends-row-1')), const Rect.fromLTRB(0, 232, 440, 310));
     expect(tester.getRect(byKey('friends-row-2')).top, closeTo(310, 0.01));
     _near(tester.getRect(byKey('friends-pill-1')), const Rect.fromLTRB(356, 253.67, 428, 277.67));

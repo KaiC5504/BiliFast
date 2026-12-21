@@ -13,6 +13,7 @@ import '../app/app_scope.dart';
 import '../dynamic/following/following_glyphs.dart' show FollowingBackPainter;
 import '../dynamic/following/following_page.dart' show FollowingBarLook, followingStyle;
 import '../search/search_glyphs.dart';
+import '../shared/count_sort_row.dart';
 import '../shared/sideways_pager.dart';
 import '../shared/theme.dart';
 import '../shared/toast.dart';
@@ -449,7 +450,7 @@ class _FriendsPageState extends State<FriendsPage> {
                       tab: FriendsTab.following,
                       model: _model,
                       scroll: _followingScroll,
-                      emptyTop: FriendsTheme.emptyTop - fieldBottom - FriendsTheme.countRow,
+                      emptyTop: FriendsTheme.emptyTop - fieldBottom - CountSortRowTheme.height,
                       onRetry: () => _model.retry(FriendsTab.following),
                       onOpen: _open,
                       onPill: _pill,
@@ -795,81 +796,33 @@ class _CountRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final label = followingStyle(FriendsTheme.countText, FriendsTheme.countInk, line: FriendsTheme.countLine);
-    final number = followingStyle(
-      FriendsTheme.countNumberText,
-      FriendsTheme.countNumberInk,
-      line: FriendsTheme.countLine,
+    final label = followingStyle(
+      FriendsTheme.countLabelText,
+      FriendsTheme.countLabelInk,
+      line: CountSortRowTheme.countLine,
     );
-    final sort = followingStyle(FriendsTheme.sortText, FriendsTheme.sortInk, line: FriendsTheme.sortLine);
+    final number = followingStyle(
+      CountSortRowTheme.countText,
+      CountSortRowTheme.countInk,
+      line: CountSortRowTheme.countLine,
+    );
     final total = this.total;
-    return SizedBox(
-      height: FriendsTheme.countRow,
-      child: Stack(
+    return CountSortRow(
+      keyPrefix: 'friends-sort',
+      count: Row(
+        crossAxisAlignment: CrossAxisAlignment.baseline,
+        textBaseline: TextBaseline.alphabetic,
         children: [
-          Positioned(
-            left: FriendsTheme.fieldInset,
-            right: FriendsTheme.sortTarget,
-            top: FriendsTheme.countCentre - FriendsTheme.countLine / 2,
-            height: FriendsTheme.countLine,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.baseline,
-              textBaseline: TextBaseline.alphabetic,
-              children: [
-                Text('我的关注', style: label, strutStyle: BiliFonts.strut(label)),
-                if (total != null) ...[
-                  const SizedBox(width: FriendsTheme.countGap),
-                  Text(
-                    '$total人',
-                    key: const ValueKey('friends-count'),
-                    style: number,
-                    strutStyle: BiliFonts.strut(number),
-                  ),
-                ],
-              ],
-            ),
-          ),
-          Positioned(
-            right: 0,
-            top: 0,
-            bottom: 0,
-            width: FriendsTheme.sortTarget,
-            child: Semantics(
-              button: true,
-              label: '排序方式，${orderLabel(order)}',
-              onTap: onToggle,
-              excludeSemantics: true,
-              child: GestureDetector(
-                key: const ValueKey('friends-sort'),
-                behavior: HitTestBehavior.opaque,
-                onTap: onToggle,
-                child: Stack(
-                  children: [
-                    Positioned(
-                      right: FriendsTheme.fieldInset,
-                      top: FriendsTheme.sortCentre - FriendsTheme.sortLine / 2,
-                      height: FriendsTheme.sortLine,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Image.asset(
-                            'assets/images/friends/list_sort_line.png',
-                            width: FriendsTheme.sortGlyphWidth,
-                            height: FriendsTheme.sortGlyphHeight,
-                            color: FriendsTheme.sortInk,
-                          ),
-                          const SizedBox(width: FriendsTheme.sortGap),
-                          friendsLine(orderLabel(order), sort, key: const ValueKey('friends-sort-label')),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
+          Text('我的关注', style: label, strutStyle: BiliFonts.strut(label)),
+          if (total != null) ...[
+            const SizedBox(width: FriendsTheme.countGap),
+            Text('$total人', key: const ValueKey('friends-count'), style: number, strutStyle: BiliFonts.strut(number)),
+          ],
         ],
       ),
+      arrow: SortArrow.up,
+      label: orderLabel(order),
+      onTap: onToggle,
     );
   }
 }

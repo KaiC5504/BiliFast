@@ -6,7 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
 import '../../app/app_scope.dart';
-import '../../player_ui/panels/panel_glyphs.dart';
+import '../../shared/count_sort_row.dart';
 import '../../shared/theme.dart';
 import '../../shared/toast.dart';
 import '../../skin/skin.dart';
@@ -86,9 +86,9 @@ class _OfflineGroupPageState extends State<OfflineGroupPage> with OfflineEditing
 
   /// A failed save puts the old order back (the prefs log it), and the user is told.
   Future<void> _turn(LineOrder order) async {
-    final next = order == LineOrder.forward ? LineOrder.reverse : LineOrder.forward;
+    final next = order.turned;
     final group = widget.group;
-    final kind = group.favourite != null ? 'favourite' : (group.collection != null ? 'collection' : 'video');
+    final kind = group.isFolder ? 'favourite' : (group.collection != null ? 'collection' : 'video');
     Logger.shared.info(LogCategory.ui, 'offline line order', {'line': kind, 'order': next.name});
     try {
       await prefs.setLineOrder(group.key, next);
@@ -127,11 +127,22 @@ class _OfflineGroupPageState extends State<OfflineGroupPage> with OfflineEditing
                   Expanded(
                     child: offlineScroll(context, key: const ValueKey('offline-group'), [
                       SliverToBoxAdapter(
-                        child: _SortRow(
-                          count: parts.length,
-                          order: order,
-                          folder: widget.group.favourite != null,
-                          onTap: editing ? null : () => unawaited(_turn(order)),
+                        child: CountSortRow(
+                          key: const ValueKey('offline-sort'),
+                          keyPrefix: 'offline-order',
+                          count: offlineLine(
+                            '${parts.length}个视频',
+                            offlineStyle(
+                              CountSortRowTheme.countText,
+                              CountSortRowTheme.countInk,
+                              line: CountSortRowTheme.countLine,
+                            ),
+                            key: const ValueKey('offline-count'),
+                          ),
+                          arrow: order == LineOrder.forward ? SortArrow.down : SortArrow.up,
+                          label: order.label(folder: widget.group.isFolder),
+                          enabled: !editing,
+                          onTap: () => unawaited(_turn(order)),
                         ),
                       ),
                       SliverFixedExtentList.builder(
@@ -168,77 +179,4 @@ class _OfflineGroupPageState extends State<OfflineGroupPage> with OfflineEditing
       ),
     ),
   );
-}
-
-/// N个视频 and, at the right, the order, as 我的关注's row (164): a 收藏夹 reads 最新在前 or 最早在前, a 合集 or a
-/// video 正序 or 倒序. A tap on the order turns it; a null [onTap] (edit mode) leaves it as it is.
-class _SortRow extends StatelessWidget {
-  const _SortRow({required this.count, required this.order, required this.folder, required this.onTap});
-
-  final int count;
-  final LineOrder order;
-  final bool folder;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final countStyle = offlineStyle(_T.sortCountText, _T.sortCountInk, line: _T.sortLine);
-    final sortStyle = offlineStyle(_T.sortText, _T.sortInk, line: _T.sortLine);
-    final forward = order == LineOrder.forward;
-    final label = folder ? (forward ? '最新在前' : '最早在前') : (forward ? '正序' : '倒序');
-    return SizedBox(
-      key: const ValueKey('offline-sort'),
-      height: _T.sortRow,
-      child: Stack(
-        children: [
-          Positioned(
-            left: _T.sortInset,
-            right: _T.sortTarget,
-            top: _T.sortCountCentre - _T.sortLine / 2,
-            height: _T.sortLine,
-            child: offlineLine('$count个视频', countStyle, key: const ValueKey('offline-count')),
-          ),
-          Positioned(
-            right: 0,
-            top: 0,
-            bottom: 0,
-            width: _T.sortTarget,
-            child: Semantics(
-              button: true,
-              enabled: onTap != null,
-              label: '排序方式，$label',
-              onTap: onTap,
-              excludeSemantics: true,
-              child: GestureDetector(
-                key: const ValueKey('offline-order'),
-                behavior: HitTestBehavior.opaque,
-                onTap: onTap,
-                child: Stack(
-                  children: [
-                    Positioned(
-                      right: _T.sortInset,
-                      top: _T.sortCentre - _T.sortLine / 2,
-                      height: _T.sortLine,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          PanelGlyph(
-                            forward ? PanelGlyphKind.order : PanelGlyphKind.reverseOrder,
-                            key: ValueKey('offline-order-${order.name}'),
-                            color: _T.sortInk,
-                          ),
-                          const SizedBox(width: _T.sortGap),
-                          offlineLine(label, sortStyle, key: const ValueKey('offline-order-label')),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 }

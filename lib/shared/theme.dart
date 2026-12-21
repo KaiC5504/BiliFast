@@ -7045,25 +7045,11 @@ abstract final class FriendsTheme {
   static const cancelLine = 22.0;
   static Color get cancelInk => BiliColors.pink;
 
-  /// 我的关注 14人 and the order (163, 164): a 39 tall row under the field. 我的关注 14 pt 12 in, its ink centred 26.17
-  /// down, then 14人 13 pt grey on its baseline; at the right 最近关注 or 最近访问 14 pt #61666D ending 12 in, centred
-  /// 25 down, after the APK's sort glyph (12.67 × 9.33) 6 before it.
-  static const countRow = 39.0;
-  static const countCentre = 157 / 6;
-  static const countText = 14.0;
-  static const countLine = 20.0;
-  static Color get countInk => BiliColors.text;
-  static const countNumberText = 13.0;
-  static Color get countNumberInk => BiliColors.secondaryText;
+  /// 我的关注 14人 and the order (163, 164), a [CountSortRowTheme] row under the field: 我的关注 14 pt, then 14人 4
+  /// after it on its baseline.
+  static const countLabelText = 14.0;
+  static Color get countLabelInk => BiliColors.text;
   static const countGap = 4.0;
-  static const sortCentre = 25.0;
-  static const sortText = 14.0;
-  static const sortLine = 20.0;
-  static Color get sortInk => tone(0xFF61666D, 0xFFA2A7AE);
-  static const sortGlyphWidth = 38 / 3;
-  static const sortGlyphHeight = 28 / 3;
-  static const sortGap = 6.0;
-  static const sortTarget = 120.0;
 
   /// A search's rows start 7 under the field (168).
   static const resultsTop = 7.0;
@@ -7196,6 +7182,33 @@ abstract final class FriendsTheme {
   static const saveLine = 17.0;
   static Color get saveInk => BiliColors.pink;
   static const saveTarget = 44.0;
+}
+
+/// A count at the left and the order at the right, as 我的关注 has them (163, 164) and a line's page (156) under its
+/// bar: 39 tall. The count 12 in, centred 26.17 down, its number 13 pt grey; the order's 14 pt #61666D words end 12 in,
+/// centred 25 down, after the APK's sort glyph (12.67 × 9.33), whose ink stops 6 before theirs: 5.33 before their
+/// box, which starts 0.67 ahead of the first stroke. The right 120 takes the tap. An order that can't be changed is
+/// greyed, as 稍后再看 greys its strip in edit mode ([WatchLaterTheme.greyOff]).
+abstract final class CountSortRowTheme {
+  static const height = 39.0;
+  static const inset = 12.0;
+  static const countCentre = 157 / 6;
+  static const countLine = 20.0;
+  static const countText = 13.0;
+  static Color get countInk => BiliColors.secondaryText;
+  static const sortCentre = 25.0;
+  static const sortText = 14.0;
+  static const sortLine = 20.0;
+  static Color get sortInk => tone(0xFF61666D, 0xFFA2A7AE);
+  static const glyphAsset = 'assets/images/friends/list_sort_line.png';
+  static const glyphWidth = 38 / 3;
+  static const glyphHeight = 28 / 3;
+
+  /// The glyph's arrow, under its top line and right of the others, to its right and bottom edges.
+  static const glyphArrowLeft = 8.0;
+  static const glyphArrowTop = 2.0;
+  static const glyphGap = 16 / 3;
+  static const target = 120.0;
 }
 
 /// 我的关注 (129, 130). Measured in px / 3; the shots' colours are Display P3, so the pink reads #ED7098 and the badges'
@@ -8557,21 +8570,6 @@ abstract final class OfflineListTheme {
   /// No screenshot: an empty page or search says so in 14 pt #9499A0, 120 under the bar.
   static const emptyText = 14.0;
   static const emptyTop = 120.0;
-
-  /// A line's page (156) opens its list on N个视频 and the order, drawn as 我的关注's row (164): 39 tall, N个视频 as
-  /// its count 14人 (13 pt grey, 12 in, centred 26.17 down); at the right 296's sort glyph, then 6 after it the order's
-  /// 14 pt #61666D words ending 12 in, centred 25 down; the right 120 takes the tap.
-  static const sortRow = FriendsTheme.countRow;
-  static const sortInset = FriendsTheme.fieldInset;
-  static const sortLine = FriendsTheme.countLine;
-  static const sortCountCentre = FriendsTheme.countCentre;
-  static const sortCountText = FriendsTheme.countNumberText;
-  static Color get sortCountInk => FriendsTheme.countNumberInk;
-  static const sortCentre = FriendsTheme.sortCentre;
-  static const sortText = FriendsTheme.sortText;
-  static Color get sortInk => FriendsTheme.sortInk;
-  static const sortGap = FriendsTheme.sortGap;
-  static const sortTarget = FriendsTheme.sortTarget;
 }
 
 /// A cached video's page under the player (158-161), measured at 3 px per pt.
