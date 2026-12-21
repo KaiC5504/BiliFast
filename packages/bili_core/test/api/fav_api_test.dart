@@ -306,8 +306,10 @@ void main() {
     expect(first.plays, '8040');
     expect(first.danmaku, '0');
     expect(first.ownerName, 'UP甲');
+    expect(first.favTime, 1700000000);
     expect(page.items[1].progress, 100, reason: 'a position past 100 is clamped');
     expect(page.items[1].invalid, isTrue);
+    expect(page.items[1].favTime, 0, reason: 'the answer gave none');
 
     http.requests.clear();
     await client.favAllVideos(tabId: 12, after: page.next);

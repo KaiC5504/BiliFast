@@ -193,8 +193,8 @@ class FavAutoCache {
     final anchor = store.hasOlder(mid)
         ? page.items.lastIndexWhere((item) => store.known(mid, item.aid))
         : page.items.length - 1;
-    // When a favourite was found stands for when it was made: never earlier, so a folder whose 自动缓存 is turned on
-    // after this sync doesn't take it.
+    // A row without its favourite time takes when it was found: never earlier than the favourite, so a folder whose
+    // 自动缓存 is turned on after this sync still doesn't take it.
     final found = _seconds(_now());
     var fresh = 0, older = 0, invalid = 0;
     for (final (index, item) in page.items.indexed.toList().reversed) {
@@ -207,7 +207,7 @@ class FavAutoCache {
         store.see(mid, [item.aid]);
       } else {
         fresh++;
-        store.wait(mid, FavWaiting(aid: item.aid, favouritedAt: found), seen: true);
+        store.wait(mid, FavWaiting(aid: item.aid, favouritedAt: item.favTime > 0 ? item.favTime : found), seen: true);
       }
     }
     _logger.info(LogCategory.app, 'fav auto cache sync', {

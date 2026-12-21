@@ -39,7 +39,7 @@ const defaultFolder = FavFolder(id: 31, title: '默认收藏夹', count: 0, isPr
 const otherFolder = FavFolder(id: 32, title: '二乃', count: 4, isPrivate: true, contains: false, isDefault: false);
 
 /// 视频 and the folders and views behind it, from memory. [favourite] puts a video at 视频's top, held by its folders,
-/// with a view of [parts] parts. [calls] lists what was asked; [failures] makes a call throw, by its name (`videosTab`,
+/// with a view of [parts] parts and the row's favourite time (0: none given). [calls] lists what was asked; [failures] makes a call throw, by its name (`videosTab`,
 /// `latest`, `folders`, `video`) or by name and aid (`video 1001`); [holds] keeps a call waiting.
 class FakeAutoCacheApi implements FavAutoCacheApi {
   int? tabId = 12;
@@ -55,9 +55,16 @@ class FakeAutoCacheApi implements FavAutoCacheApi {
   /// The account's folders, the default first.
   List<FavFolder> accountFolders = const [defaultFolder, otherFolder];
 
-  void favourite(int aid, {List<int> folders = const [32], int parts = 1, bool invalid = false, UgcSeason? season}) {
+  void favourite(
+    int aid, {
+    List<int> folders = const [32],
+    int parts = 1,
+    int favTime = 0,
+    bool invalid = false,
+    UgcSeason? season,
+  }) {
     listed.removeWhere((item) => item.aid == aid);
-    listed.insert(0, FavTabVideo(aid: aid, bvid: bvidOf(aid), title: '收藏标题$aid', invalid: invalid));
+    listed.insert(0, FavTabVideo(aid: aid, bvid: bvidOf(aid), title: '收藏标题$aid', favTime: favTime, invalid: invalid));
     holding[aid] = folders;
     details[aid] = videoDetail(aid, parts: parts, season: season);
   }

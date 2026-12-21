@@ -592,7 +592,8 @@ void main() {
       expect(api.calls.where((call) => call.endsWith(' 1001')), ['folders 1001'], reason: 'asked once');
     });
 
-    test('a favourite the sync finds in a folder that is off and one that is on goes under the one on', () async {
+    test('a favourite the sync finds in an off folder and an on one goes under the on one, a row of no time at when it '
+        'was found', () async {
       baselined([1000]);
       await prefs.setAutoCacheFolder(31, false);
       api.favourite(1001, folders: [31, 32]);
@@ -624,6 +625,30 @@ void main() {
         expect(library.enqueued, isEmpty);
         expect(videoCalls(), isEmpty);
         expect(store.waiting(1), isEmpty);
+      },
+    );
+
+    test(
+      'a favourite the sync finds takes its row\'s favourite time, on its parts and against a folder turned back on',
+      () async {
+        baselined([1000]);
+        final start = seconds(clock);
+        await prefs.setAutoCacheFolder(32, false);
+        clock = clock.add(const Duration(minutes: 1));
+        await prefs.setAutoCacheFolder(32, true);
+        api
+          ..favourite(1001, folders: [32], favTime: start + 30)
+          ..favourite(1002, folders: [32], favTime: start + 90);
+        clock = clock.add(const Duration(minutes: 1));
+        final cache = make();
+        await cache.settle();
+        expect(queuedAids(), [1002], reason: '1001 was favourited while 二乃 was off');
+        expect(videoCalls(), ['video 1002']);
+        expect(line('fav auto cache dropped').f, {'aid': const LogInt(1001), 'reason': const LogString('folder off')});
+        expect(
+          library.enqueued.single.parts.single.favFolder,
+          OfflineFavFolder(id: 32, title: '二乃', favouritedAt: start + 90),
+        );
       },
     );
 
