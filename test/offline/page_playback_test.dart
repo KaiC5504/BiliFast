@@ -1,22 +1,32 @@
+import 'dart:async';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:bili_core/api.dart';
 import 'package:bili_core/devlog.dart';
 import 'package:bili_core/engine.dart';
 import 'package:bili_core/shared.dart' show ManualClock;
+import 'package:bilifast/account/keychain_store.dart';
+import 'package:bilifast/app/app_environment.dart';
+import 'package:bilifast/app/app_scope.dart';
+import 'package:bilifast/home/recent_store.dart';
 import 'package:bilifast/offline/fake_offline_library.dart';
 import 'package:bilifast/offline/offline_models.dart';
+import 'package:bilifast/offline/offline_prefs.dart';
 import 'package:bilifast/offline/page/offline_page_body.dart' show offlinePageSize;
 import 'package:bilifast/offline/page/offline_playback.dart';
 import 'package:bilifast/playback/danmaku_feed.dart';
 import 'package:bilifast/playback/playback_controller.dart';
 import 'package:bilifast/player/bili_player.dart';
+import 'package:bilifast/video/fake_page_api.dart';
 import 'package:bilifast/video/page_session.dart';
 import 'package:bilifast/video/player_prefs.dart';
 import 'package:bilifast/video/player_session.dart' show LoopMode;
+import 'package:bilifast/video/queue/play_queue.dart' show QueueOrder;
 import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter_test/flutter_test.dart';
 
+import '../app/fake_keychain.dart';
 import '../playback/fakes.dart';
 import '../support/fake_player.dart';
 
@@ -253,7 +263,7 @@ void main() {
     late List<String> opened;
 
     /// An offline page's session opened on [cid]; the demo's 合集 line by default.
-    PagePlayerSession offlineSession({PlayerPrefs? prefs, int cid = 7002}) {
+    PagePlayerSession offlineSession({PlayerPrefs? prefs, int cid = 7002, OfflinePlaylist? playlist}) {
       opened = [];
       final session = PagePlayerSession(
         controller: controller,
@@ -267,7 +277,7 @@ void main() {
         isLoggedIn: () => false,
         requestLogin: () {},
         prefs: prefs ?? PlayerPrefs.memory(),
-        playlist: OfflinePlaylist(library, cid: cid, playing: controller),
+        playlist: playlist ?? OfflinePlaylist(library, cid: cid, playing: controller),
         coverFile: (url) async => fail('an offline page asks for no picture'),
         startTimer: timers.start,
       );
@@ -495,6 +505,144 @@ void main() {
         expect(player.nowPlaying?.hasNext, isTrue);
       },
     );
+
+    test(
+      'issue 27: a part opened from a 收藏夹 lists only its parts in their saved order, and ⏭ and 自动连播 stay in it',
+      () async {
+        final start = DateTime(2026, 10, 30, 17).millisecondsSinceEpoch ~/ 1000;
+        OfflineItem favourite(int cid, {int folder = 7, required int hour, required int minute}) => OfflineItem(
+          request: OfflineRequest(
+            bvid: 'BV1fav$cid',
+            aid: cid,
+            cid: cid,
+            title: '视频$cid',
+            duration: 100,
+            cover: '',
+            ownerMid: 1,
+            ownerName: '测试UP',
+            favFolder: OfflineFavFolder(id: folder, title: '默认收藏夹', favouritedAt: start + hour * 3600),
+          ),
+          state: OfflineState.done,
+          addedAt: DateTime(2026, 10, 30, 18, minute),
+        );
+        library = FakeOfflineLibrary(
+          items: [
+            favourite(21, hour: 3, minute: 0),
+            _part(1, episode: 0, minute: 1),
+            favourite(22, hour: 1, minute: 5),
+            favourite(31, folder: 8, hour: 2, minute: 6),
+            _part(9, inSeason: false, minute: 7),
+            favourite(23, hour: 2, minute: 2),
+            _part(3, episode: 2, minute: 3),
+          ],
+        );
+        final prefs = OfflinePrefs.memory();
+        await prefs.setLineOrder('f7', LineOrder.reverse);
+        final logger = Logger(session: 'test');
+        final environment = await AppEnvironment.load(
+          keychain: FakeKeychain(const StoredCookies(Canned.cookies)),
+          http: http,
+          logger: logger,
+        );
+        final services = AppServices(
+          environment: environment,
+          playback: AppPlayback(() => Completer<PlaybackController>().future),
+          recents: await RecentStore.load(null, logger: logger),
+          pageApi: FakePageApi(),
+          offline: library,
+          offlinePrefs: prefs,
+        );
+        addTearDown(services.playback.dispose);
+        final saved = PlayerPrefs.shared;
+        PlayerPrefs.shared = PlayerPrefs.memory()..autoplay = true;
+        addTearDown(() => PlayerPrefs.shared = saved);
+        opened = [];
+        final session = offlinePageSession(22)(
+          controller: controller,
+          services: services,
+          open: (bvid, {cid, followed = false}) => opened.add('$bvid $cid'),
+          onSeeked: (_) {},
+          requestLogin: () {},
+          willPlay: () {},
+        ) as PagePlayerSession;
+        addTearDown(session.dispose);
+
+        expect(session.episodes.map((episode) => episode.cid), [22, 23, 21], reason: 'oldest favourite first');
+        await playToEnd(22);
+        expect(opened, ['BV1fav23 23']);
+
+        opened.clear();
+        await controller.openLocal(() => part(23));
+        await settle();
+        expect(session.next?.cid, 21);
+        session.playEpisode(session.next!);
+        expect(opened, ['BV1fav21 21']);
+
+        opened.clear();
+        await playToEnd(21);
+        expect(opened, isEmpty, reason: 'the line ends there, no other line follows');
+        expect(session.next, isNull);
+        expect(session.episodes.map((episode) => episode.cid), [22, 23, 21]);
+      },
+    );
+
+    test('under 随机 ⏭ and 自动连播 follow it, and a part finished later comes after the one playing', () async {
+      library = FakeOfflineLibrary(
+        items: [
+          for (var i = 0; i < 6; i++) _part(i + 1, episode: i, minute: i),
+          for (var i = 6; i < 9; i++) _part(i + 1, episode: i, minute: i).copyWith(state: OfflineState.downloading),
+        ],
+      );
+      final session = offlineSession(
+        cid: 1,
+        prefs: PlayerPrefs.memory()..autoplay = true,
+        playlist: OfflinePlaylist(library, cid: 1, playing: controller, random: Random(3)),
+      );
+      await controller.openLocal(() => part(1));
+      await settle();
+      session.playlist!.setOrder(QueueOrder.shuffle);
+      final shuffled = [for (final episode in session.episodes) episode.cid];
+      expect(shuffled.first, 1);
+      expect(shuffled.toSet(), {1, 2, 3, 4, 5, 6});
+      expect(session.next?.cid, shuffled[1]);
+      await playToEnd(1);
+      expect(opened, ['BV1line${shuffled[1]} ${shuffled[1]}']);
+
+      await controller.openLocal(() => part(shuffled[2]));
+      await settle();
+      for (final cid in [7, 8, 9]) {
+        library.put(library.item(cid)!.copyWith(state: OfflineState.done));
+        final now = [for (final episode in session.episodes) episode.cid];
+        expect(now.take(3), shuffled.take(3), reason: 'nothing comes before the part playing');
+        expect(now.indexOf(cid), greaterThan(2));
+      }
+      expect(session.episodes, hasLength(9));
+      expect(session.playlist!.order, QueueOrder.shuffle);
+      expect(session.next?.cid, session.episodes[3].cid);
+    });
+
+    test('随机 ends when the page plays a part of another line, whose saved order applies', () async {
+      final prefs = OfflinePrefs.memory();
+      await prefs.setLineOrder('f5001', LineOrder.reverse);
+      final playlist = OfflinePlaylist(library, cid: 7002, playing: controller, prefs: prefs, random: Random(1));
+      addTearDown(playlist.dispose);
+      playlist.setOrder(QueueOrder.shuffle);
+      expect(playlist.order, QueueOrder.shuffle);
+      var told = 0;
+      playlist.addListener(() => told++);
+
+      await controller.openLocal(() => part(7006));
+      await settle();
+      expect(playlist.order, QueueOrder.reverse);
+      expect(playlist.title, '默认收藏夹');
+      expect(playlist.episodes.map((episode) => episode.cid), [7005, 7006]);
+      expect(told, 1);
+
+      await controller.openLocal(() => part(7001));
+      await settle();
+      expect(playlist.order, QueueOrder.forward, reason: "the 合集's 随机 went with the move");
+      expect(playlist.episodes.map((episode) => episode.cid), [7002, 7001]);
+    });
   });
 
   test('DanmakuFeed.loadLocal with no folder asks nothing even when told it has segments', () async {
