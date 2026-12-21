@@ -11185,4 +11185,17 @@ abstract final class QueueTheme {
 
   /// 点击重试 under a failed page, in the night palette's link blue.
   static const panelLink = Color(0xFF58B1D4);
+
+  /// An offline page's line under its 离线缓存 band (ours, after 296): the page's own fill; the sheet's title row
+  /// without the grabber or ⌄, 42 tall with the name as far above its bottom as 296's; `N个视频` alone where 296 has
+  /// it and 创建者, so 选集 and the rows land where 296's do.
+  static Color get lineFill => BiliColors.card;
+  static const lineTitleRowHeight = 42.0;
+  static const lineTitleCentre = titleCentre - (titleRowHeight - lineTitleRowHeight);
+  static const lineInfoHeight = creatorCentre;
+
+  /// The order control at the right of landscape's 选集 header for an offline line (ours; 298's 收藏夹 has none), in
+  /// the night palette's grey, ending where the rows' text does.
+  static const panelOrderInk = panelMeta;
+  static const panelOrderRight = panelTextRight;
 }

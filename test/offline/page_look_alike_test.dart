@@ -31,6 +31,7 @@ import '../support/fake_player.dart';
 import '../support/look_alike.dart';
 import '../support/stand_in_fonts.dart';
 import '../video/mixed_lines.dart' show appTheme;
+import 'page_line_support.dart';
 
 class _NoLogin implements LoginGate {
   @override
@@ -61,7 +62,36 @@ void main() {
     position: 20,
   );
 
-  Future<void> render(WidgetTester tester, {required bool sheet}) async {
+  /// 296's folder, cached: its videos as long and in the same scripts as theirs, newest favourite first.
+  final folder = [
+    for (final (n, title, owner, duration, mib) in const [
+      (1, '【明日方舟】本刀客塔垂直入坑！', '泰拉大陆情报员', 42, 6.2),
+      (2, '为什么是最后一期？影视飓风1800万粉丝Q&A！', '影视飓风', 1140, 214.5),
+      (3, 'Smoggy看球球近90°甩枪爆头当场吓哭：有我24年的风范了！', '火播君', 77, 11.8),
+    ])
+      OfflineItem(
+        request: OfflineRequest(
+          bvid: 'BV1fold0000$n',
+          aid: 9100 + n,
+          cid: 7100 + n,
+          title: title,
+          duration: duration,
+          cover: '',
+          ownerMid: 100 + n,
+          ownerName: owner,
+          favFolder: OfflineFavFolder(id: 5001, title: 'Test', favouritedAt: 1798000000 - n),
+        ),
+        state: OfflineState.done,
+        addedAt: DateTime(2026, 10, 30, 17, n),
+        quality: 80,
+        qualityName: '1080P 高清',
+        bytes: (mib * 1048576).round(),
+        totalBytes: (mib * 1048576).round(),
+      ),
+  ];
+
+  /// The page over [item] alone (158), or over [folder] playing its second (296's) with the line named as 296's.
+  Future<void> render(WidgetTester tester, {required bool sheet, bool line = false}) async {
     final saved = BiliFonts.family;
     addTearDown(() => BiliFonts.family = saved);
     final savedPrefs = PlayerPrefs.shared;
@@ -95,7 +125,8 @@ void main() {
       );
     });
     addTearDown(playback.dispose);
-    final library = FakeOfflineLibrary(items: [item]);
+    final library = FakeOfflineLibrary(items: line ? folder : [item]);
+    final playing = line ? folder[1] : item;
     final services = AppServices(
       environment: environment,
       playback: playback,
@@ -123,19 +154,24 @@ void main() {
         home: const SizedBox(),
       ),
     );
-    unawaited(openOfflinePage(services.navigator.currentContext!, item));
+    if (line) {
+      unawaited(openTitledLine(services.navigator.currentState!, offlineRoute(playing), 'Test'));
+    } else {
+      unawaited(openOfflinePage(services.navigator.currentContext!, item));
+    }
     for (var i = 0; i < 30; i++) {
       await tester.pump(const Duration(milliseconds: 50));
     }
     players.single
-      ..emit(const DurationChanged(383))
+      ..emit(DurationChanged(playing.request.duration.toDouble()))
       ..emit(const StatusChanged(PlayerStatus.playing))
       ..emit(const PositionChanged(seconds: 20, hostMs: 0, rate: 1))
       ..emit(const StatusChanged(PlayerStatus.paused));
     for (var i = 0; i < 10; i++) {
       await tester.pump(const Duration(milliseconds: 50));
     }
-    tester.widget<PanelLayer>(find.byType(PanelLayer)).ui.chrome.show();
+    // 296 has the player's controls hidden.
+    if (!line) tester.widget<PanelLayer>(find.byType(PanelLayer)).ui.chrome.show();
     await tester.pump(const Duration(milliseconds: 400));
     if (sheet) {
       await tester.tap(find.byKey(const ValueKey('offline-row-more')));
@@ -143,7 +179,16 @@ void main() {
     }
     final shots = Platform.environment['BILIFAST_SHOTS'];
     if (shots != null) {
-      await saveShot(tester, find.byKey(const ValueKey('screen')), '$shots/offline-${sheet ? '159' : '158'}.png');
+      // Asset pictures decode off the test's clock: without this the shot misses the UP badge and the order glyph.
+      final context = tester.element(find.byKey(const ValueKey('screen')));
+      await tester.runAsync(() async {
+        for (final image in tester.widgetList<Image>(find.byType(Image))) {
+          await precacheImage(image.image, context);
+        }
+      });
+      await tester.pump();
+      final name = line ? '296' : (sheet ? '159' : '158');
+      await saveShot(tester, find.byKey(const ValueKey('screen')), '$shots/offline-$name.png');
     }
   }
 
@@ -179,5 +224,21 @@ void main() {
     expect(rectOf(tester, 'offline-sheet-details').height, closeTo(50, 0.01));
     expect(rectOf(tester, 'offline-sheet-cancel').top, closeTo(867, 0.5));
     expect(rectOf(tester, 'offline-sheet-cancel').bottom, closeTo(922, 0.5));
+  });
+
+  testWidgets('296: a 收藏夹\'s part lists its line under the band where the queue\'s sheet has its rows', (tester) async {
+    await render(tester, sheet: false, line: true);
+    expect(find.text('（3个视频）'), findsOneWidget);
+    expect(find.text('3个视频'), findsOneWidget);
+    // The band stands where 296's sheet has its grabber and the top of its title row, so Test and 3个视频 sit 21 lower
+    // than 296's (350, 378.67) and 选集 (441.67) and the first cover (474.67) where 296 has them, the next 301 px under.
+    expect(tester.getCenter(find.text('Test')).dy, closeTo(371, 1));
+    expect(tester.getCenter(find.text('3个视频')).dy, closeTo(399.67, 1));
+    expect(tester.getCenter(find.text('选集')).dy, closeTo(441.67, 1));
+    final first = rectOf(tester, 'offline-line-row-7101');
+    expect(first.top + BiliMetrics.sheetRowPad, closeTo(474.67, 0.5));
+    expect(rectOf(tester, 'offline-line-row-7102').top - first.top, closeTo(301 / 3, 0.01));
+    expect(find.text('214.5M'), findsOneWidget);
+    expect(find.text('19:00'), findsOneWidget);
   });
 }

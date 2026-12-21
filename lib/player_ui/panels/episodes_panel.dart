@@ -5,22 +5,29 @@ import 'package:bili_core/api.dart' show UgcSeason;
 import 'package:bili_core/logic.dart' show CountFormat, TimeFormat;
 import 'package:flutter/cupertino.dart' show CupertinoActivityIndicator;
 import 'package:flutter/material.dart' show Icons;
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
 
+import '../../app/app_scope.dart';
 import '../../app/form_factor.dart';
+import '../../offline/offline_library.dart';
+import '../../offline/page/offline_folder_list.dart';
+import '../../offline/pages/offline_selector.dart';
 import '../../shared/action_glyphs.dart';
 import '../../shared/remote_image.dart';
 import '../../shared/theme.dart';
 import '../../video/actions/video_actions.dart';
 import '../../video/page_details.dart';
+import '../../video/page_session.dart' show PagePlayerSession, SessionPlaylist;
 import '../../video/player_session.dart';
 import '../../video/queue/play_queue.dart';
 import '../../video/queue/queue_row.dart';
+import '../../video/queue/queue_sheet.dart' show QueueOrderControl;
 import 'panel_glyphs.dart';
 import 'panel_parts.dart';
 
 /// 选集: the parts of a video in parts, or else the 合集 section holding it. Dark cards at the right in landscape, or
-/// the page's queue there when it plays through one (298); in portrait the official app's light sheet (19), which this
+/// the page's queue there when it plays through one (298), as an offline page's line of 离线缓存 too; in portrait the official app's light sheet (19), which this
 /// fills below its grabber, with the 合集's share circle and 收藏 once the page's actions exist.
 class EpisodesPanel extends StatefulWidget {
   const EpisodesPanel({super.key, required this.session, required this.close, this.details, this.light = false});
@@ -31,6 +38,16 @@ class EpisodesPanel extends StatefulWidget {
 
   /// The page's actions for the 合集's share and 收藏; null outside a video page.
   final PageDetails? details;
+
+  /// Whether the phone's landscape 选集 is 298's strip: the page plays through a queue, or an offline page through a
+  /// line of 离线缓存.
+  static bool queueStrip(PlayerSession session) => session.queue != null || _lineOf(session) != null;
+
+  /// An offline page's line of 离线缓存; null for a part alone, and online.
+  static SessionPlaylist? _lineOf(PlayerSession session) => switch (session) {
+    PagePlayerSession(:final playlist?) when playlist.title != null => playlist,
+    _ => null,
+  };
 
   /// The cover rows' date: month and day this year, with the year before that.
   static String date(int unix, {DateTime? now}) {
@@ -81,13 +98,25 @@ class _EpisodesPanelState extends State<EpisodesPanel> {
   Widget build(BuildContext context) {
     if (widget.light) return _light();
     // The iPad keeps its parts and 合集 here: 298 is the phone's.
-    return switch (widget.session.queue) {
-      final queue? when !FormFactor.of(context).isPad => _QueueList(
-        queue: queue,
-        onChoose: (item) => _chooseQueued(queue, item),
-      ),
-      _ => _dark(),
-    };
+    if (!FormFactor.of(context).isPad) {
+      if (widget.session.queue case final queue?) {
+        return _QueueList(queue: queue, onChoose: (item) => _chooseQueued(queue, item));
+      }
+      if (EpisodesPanel._lineOf(widget.session) case final line?) {
+        // Only 298's strip gives the list a height of its own; a frame that scrolls the panel keeps the cards.
+        return LayoutBuilder(
+          builder: (context, constraints) => constraints.hasBoundedHeight
+              ? _LineList(
+                  session: widget.session,
+                  playlist: line,
+                  library: AppScope.of(context).offline,
+                  onChoose: _choose,
+                )
+              : _dark(),
+        );
+      }
+    }
+    return _dark();
   }
 
   Widget _dark() => Padding(
@@ -383,15 +412,10 @@ class _QueueListState extends State<_QueueList> {
     position.correctPixels(math.max(0, position.pixels + rows * QueueTheme.rowExtent));
   }
 
-  /// The one playing about a third of the way down, as [Scrollable.ensureVisible] at 0.3 would put it.
   void _revealPlaying() {
     if (!mounted || !_scroll.hasClients) return;
     final queue = widget.queue;
-    final index = queue.items.indexWhere((item) => item.bvid == queue.playing);
-    if (index < 0) return;
-    final position = _scroll.position;
-    final target = index * QueueTheme.rowExtent - 0.3 * (position.viewportDimension - QueueTheme.rowExtent);
-    position.jumpTo(target.clamp(0.0, position.maxScrollExtent));
+    _revealRow(_scroll.position, queue.items.indexWhere((item) => item.bvid == queue.playing));
   }
 
   /// Near the end, the next page. Past a page that added no row, and for 倒序's and 随机's next run, only a finger's
@@ -429,24 +453,11 @@ class _QueueListState extends State<_QueueList> {
 
   @override
   Widget build(BuildContext context) {
-    final header = Container(
-      height: QueueTheme.panelHeaderHeight,
-      color: QueueTheme.panelHeader,
-      padding: const EdgeInsets.only(left: QueueTheme.panelTitleLead),
-      alignment: Alignment.centerLeft,
-      child: Transform.translate(
-        offset: const Offset(0, QueueTheme.panelTitleCentre - QueueTheme.panelHeaderHeight / 2),
-        child: const Text(
-          '选集',
-          style: TextStyle(fontSize: QueueTheme.panelTitleText, color: QueueTheme.panelTitleInk),
-        ),
-      ),
-    );
     final bottom = MediaQuery.paddingOf(context).bottom;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        header,
+        const _QueueHeader(),
         Expanded(
           child: NotificationListener<ScrollNotification>(
             onNotification: _scrolled,
@@ -501,6 +512,166 @@ class _QueueListState extends State<_QueueList> {
 
 /// 19's grey share circle and pink 收藏 (★ 已收藏 once subscribed), once the actions exist. Until the relation says
 /// subscribed, 收藏 reads as not, and a tap is always the actions' to judge: logged out they ask for a login.
+/// The one playing, row [index] of a landscape list, about a third of the way down, as [Scrollable.ensureVisible] at
+/// 0.3 would put it.
+void _revealRow(ScrollPosition position, int index) {
+  if (index < 0) return;
+  final target = index * QueueTheme.rowExtent - 0.3 * (position.viewportDimension - QueueTheme.rowExtent);
+  position.jumpTo(target.clamp(0.0, position.maxScrollExtent));
+}
+
+/// The black header over landscape's queue (298): 选集, and an offline line's order control at the right.
+class _QueueHeader extends StatelessWidget {
+  const _QueueHeader({this.trailing});
+
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    height: QueueTheme.panelHeaderHeight,
+    color: QueueTheme.panelHeader,
+    padding: const EdgeInsets.only(left: QueueTheme.panelTitleLead, right: QueueTheme.panelOrderRight),
+    alignment: Alignment.centerLeft,
+    child: Transform.translate(
+      offset: const Offset(0, QueueTheme.panelTitleCentre - QueueTheme.panelHeaderHeight / 2),
+      child: Row(
+        children: [
+          const Text(
+            '选集',
+            style: TextStyle(fontSize: QueueTheme.panelTitleText, color: QueueTheme.panelTitleInk),
+          ),
+          if (trailing case final trailing?) ...[
+            const Spacer(),
+            SizedBox(height: QueueTheme.panelHeaderHeight, child: trailing),
+          ],
+        ],
+      ),
+    ),
+  );
+}
+
+/// Landscape's 选集 on an offline page playing through a line of 离线缓存 (a 收藏夹, a 合集 or a video in parts), as
+/// [_QueueList] draws a 收藏夹 (298): the black header with the line's order control, the parts in its order with the
+/// covers saved on the phone and their sizes in place of the counts, the one playing pink after the bars, and
+/// 内容到底啦. It opens on the one playing, and again after the order turns.
+class _LineList extends StatefulWidget {
+  const _LineList({required this.session, required this.playlist, required this.library, required this.onChoose});
+
+  final PlayerSession session;
+  final SessionPlaylist playlist;
+  final OfflineLibrary library;
+
+  /// The session's episode for the row tapped, playing or not.
+  final ValueChanged<Episode> onChoose;
+
+  @override
+  State<_LineList> createState() => _LineListState();
+}
+
+class _LineListState extends State<_LineList> {
+  final _scroll = ScrollController();
+  late QueueOrder _order = widget.playlist.order;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.playlist.addListener(_playlistChanged);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _revealPlaying());
+  }
+
+  @override
+  void didUpdateWidget(_LineList oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (identical(oldWidget.playlist, widget.playlist)) return;
+    oldWidget.playlist.removeListener(_playlistChanged);
+    widget.playlist.addListener(_playlistChanged);
+    _order = widget.playlist.order;
+  }
+
+  @override
+  void dispose() {
+    widget.playlist.removeListener(_playlistChanged);
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _playlistChanged() {
+    final order = widget.playlist.order;
+    if (order == _order) return;
+    _order = order;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _revealPlaying());
+  }
+
+  void _revealPlaying() {
+    if (!mounted || !_scroll.hasClients) return;
+    final episodes = widget.session.episodes;
+    final playing = episodes.where((episode) => episode.current).firstOrNull?.cid;
+    final parts = offlineLineParts(widget.library, widget.playlist);
+    _revealRow(_scroll.position, parts.indexWhere((part) => part.cid == playing));
+  }
+
+  void _turnOrder() => widget.playlist.setOrder(nextQueueOrder(widget.playlist.order));
+
+  @override
+  Widget build(BuildContext context) {
+    final bottom = MediaQuery.paddingOf(context).bottom;
+    final session = widget.session;
+    return ListenableBuilder(
+      listenable: Listenable.merge([session, widget.playlist]),
+      builder: (context, _) {
+        final episodes = {for (final episode in session.episodes) episode.cid: episode};
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _QueueHeader(
+              trailing: QueueOrderControl(
+                order: widget.playlist.order,
+                onTap: _turnOrder,
+                ink: QueueTheme.panelOrderInk,
+              ),
+            ),
+            Expanded(
+              child: LibrarySelector<List<OfflineLinePart>>(
+                library: widget.library,
+                select: (library) => offlineLineParts(library, widget.playlist),
+                equals: listEquals,
+                builder: (context, parts) => CustomScrollView(
+                  key: const ValueKey('queue-panel-list'),
+                  controller: _scroll,
+                  slivers: [
+                    SliverFixedExtentList(
+                      itemExtent: QueueTheme.rowExtent,
+                      delegate: SliverChildBuilderDelegate((context, index) {
+                        final part = parts[index];
+                        final episode = episodes[part.cid] ?? part.episode;
+                        return PanelReveal(
+                          order: index,
+                          child: OfflineLineRow(
+                            key: ValueKey('queue-panel-row-${part.cid}'),
+                            part: part,
+                            playing: episode.current,
+                            divider: index > 0,
+                            inks: QueueRowInks.panel,
+                            textRight: QueueTheme.panelTextRight,
+                            status: session.readout.status,
+                            onTap: () => widget.onChoose(episode),
+                          ),
+                        );
+                      }, childCount: parts.length),
+                    ),
+                    SliverToBoxAdapter(child: QueueEnd(ink: QueueRowInks.panel.footer)),
+                    SliverPadding(padding: EdgeInsets.only(bottom: bottom)),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
 class _SeasonActions extends StatelessWidget {
   const _SeasonActions({required this.details});
 
