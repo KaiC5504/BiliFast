@@ -277,7 +277,7 @@ void main() {
         isLoggedIn: () => false,
         requestLogin: () {},
         prefs: prefs ?? PlayerPrefs.memory(),
-        playlist: playlist ?? OfflinePlaylist(library, cid: cid, playing: controller),
+        playlist: playlist ?? OfflinePlaylist(library, cid: cid, prefs: OfflinePrefs.memory(), playing: controller),
         coverFile: (url) async => fail('an offline page asks for no picture'),
         startTimer: timers.start,
       );
@@ -596,11 +596,17 @@ void main() {
       final session = offlineSession(
         cid: 1,
         prefs: PlayerPrefs.memory()..autoplay = true,
-        playlist: OfflinePlaylist(library, cid: 1, playing: controller, random: Random(3)),
+        playlist: OfflinePlaylist(
+          library,
+          cid: 1,
+          prefs: OfflinePrefs.memory(),
+          playing: controller,
+          random: Random(3),
+        ),
       );
       await controller.openLocal(() => part(1));
       await settle();
-      session.playlist!.setOrder(QueueOrder.shuffle);
+      await session.playlist!.line!.setOrder(QueueOrder.shuffle);
       final shuffled = [for (final episode in session.episodes) episode.cid];
       expect(shuffled.first, 1);
       expect(shuffled.toSet(), {1, 2, 3, 4, 5, 6});
@@ -617,8 +623,39 @@ void main() {
         expect(now.indexOf(cid), greaterThan(2));
       }
       expect(session.episodes, hasLength(9));
-      expect(session.playlist!.order, QueueOrder.shuffle);
+      expect(session.playlist!.line!.order, QueueOrder.shuffle);
       expect(session.next?.cid, session.episodes[3].cid);
+    });
+
+    test('under 随机 and 列表循环 the line\'s last goes round to the shuffled first, and 随机 holds', () async {
+      library = FakeOfflineLibrary(
+        items: [for (var i = 0; i < 6; i++) _part(i + 1, episode: i, minute: i)],
+      );
+      final session = offlineSession(
+        cid: 1,
+        prefs: PlayerPrefs.memory()..loop = LoopMode.list,
+        playlist: OfflinePlaylist(
+          library,
+          cid: 1,
+          prefs: OfflinePrefs.memory(),
+          playing: controller,
+          random: Random(5),
+        ),
+      );
+      await controller.openLocal(() => part(1));
+      await settle();
+      await session.playlist!.line!.setOrder(QueueOrder.shuffle);
+      final shuffled = [for (final episode in session.episodes) episode.cid];
+      expect(shuffled.first, 1);
+      expect(shuffled, isNot([1, 2, 3, 4, 5, 6]));
+
+      await controller.openLocal(() => part(shuffled.last));
+      await settle();
+      expect(session.next?.cid, shuffled.first);
+      await playToEnd(shuffled.last);
+      expect(opened, ['BV1line${shuffled.first} ${shuffled.first}']);
+      expect(session.playlist!.line!.order, QueueOrder.shuffle);
+      expect([for (final episode in session.episodes) episode.cid], shuffled, reason: 'the same round again');
     });
 
     test('随机 ends when the page plays a part of another line, whose saved order applies', () async {
@@ -626,21 +663,21 @@ void main() {
       await prefs.setLineOrder('f5001', LineOrder.reverse);
       final playlist = OfflinePlaylist(library, cid: 7002, playing: controller, prefs: prefs, random: Random(1));
       addTearDown(playlist.dispose);
-      playlist.setOrder(QueueOrder.shuffle);
-      expect(playlist.order, QueueOrder.shuffle);
+      await playlist.line!.setOrder(QueueOrder.shuffle);
+      expect(playlist.line!.order, QueueOrder.shuffle);
       var told = 0;
       playlist.addListener(() => told++);
 
       await controller.openLocal(() => part(7006));
       await settle();
-      expect(playlist.order, QueueOrder.reverse);
-      expect(playlist.title, '默认收藏夹');
+      expect(playlist.line!.order, QueueOrder.reverse);
+      expect(playlist.line!.title, '默认收藏夹');
       expect(playlist.episodes.map((episode) => episode.cid), [7005, 7006]);
       expect(told, 1);
 
       await controller.openLocal(() => part(7001));
       await settle();
-      expect(playlist.order, QueueOrder.forward, reason: "the 合集's 随机 went with the move");
+      expect(playlist.line!.order, QueueOrder.forward, reason: "the 合集's 随机 went with the move");
       expect(playlist.episodes.map((episode) => episode.cid), [7002, 7001]);
     });
   });

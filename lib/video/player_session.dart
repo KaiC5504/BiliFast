@@ -79,6 +79,36 @@ final class Episode {
   int get hashCode => Object.hash(bvid, cid, title, current, cover, duration, pubdate, views, danmaku);
 }
 
+/// What an offline page plays in turn (离线缓存): its cached videos in place of the parts and the 合集, for 选集, ⏭ and
+/// 自动连播. It notifies when the list, its line or the line's order or title changes; the session it is handed to
+/// disposes it.
+abstract interface class SessionPlaylist implements Listenable {
+  /// In order; [Episode.current] is left false, the session sets it.
+  List<Episode> get episodes;
+
+  /// The cover saved with part [cid], for the lock screen; null when none was saved.
+  String? coverFileOf(int cid);
+
+  /// The line of 离线缓存 [episodes] are, a 收藏夹's, a 合集's or a video's parts; null for a part alone, whose page
+  /// lists every cached video instead.
+  SessionLine? get line;
+
+  void dispose();
+}
+
+/// An offline page's line of 离线缓存: its name over 选集 and the order its parts are in.
+abstract interface class SessionLine {
+  /// Its 收藏夹's, 合集's or video's title.
+  String get title;
+
+  /// 正序, 倒序 or 随机.
+  QueueOrder get order;
+
+  /// Turns the order. 正序 and 倒序 are kept as the line's own, which its 离线缓存 page shows too: a refused save puts
+  /// the old order back, then throws. 随机 lasts the page.
+  Future<void> setOrder(QueueOrder order);
+}
+
 /// What an action left for the toast, and whether it worked (a panel stays open after a failure).
 @immutable
 final class ActionResult {
@@ -140,7 +170,7 @@ abstract interface class PlayerSession implements Listenable {
   List<VideoCard> get related;
 
   /// A 离线缓存 part playing from the phone on its own page (158): a wide video's row has no 竖屏, ⋮ has no 缓存, and
-  /// [episodes] are the other cached videos.
+  /// [episodes] are its [playlist]'s.
   bool get offline;
 
   /// The parts when there are several, otherwise the 合集 section holding this video; empty without either.
@@ -319,6 +349,9 @@ abstract interface class PlayerSession implements Listenable {
   /// frame with no end screen. Away from the screen without picture in picture the next plays only with 后台听视频 and
   /// 后台连播 on. [episodes] stay the video's own parts or 合集.
   PlayQueue? get queue;
+
+  /// An offline page's parts in turn, of its line or its part alone; null online.
+  SessionPlaylist? get playlist;
 
   /// Plays a video of the page's queue (a row of its sheet or of landscape's 选集, 296, 298); the row playing does
   /// nothing.

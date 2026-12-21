@@ -498,7 +498,7 @@ class _QueueSheetState extends State<_QueueSheet> {
                             if (_folder) ...[
                               SliverFloatingHeader(
                                 snapMode: FloatingHeaderSnapMode.scroll,
-                                child: QueueSheetInfo(total: queue.total, creator: queue.creator, onLike: _notYet),
+                                child: _Info(queue: queue, onLike: _notYet),
                               ),
                               PinnedHeaderSliver(
                                 child: QueueSection(order: queue.order, onOrder: _turnOrder),
@@ -551,13 +551,7 @@ class _QueueSheetState extends State<_QueueSheet> {
                     onVerticalDragUpdate: (details) => drag.update(details.delta.dy),
                     onVerticalDragEnd: (details) => drag.end(details.primaryVelocity ?? 0),
                     onVerticalDragCancel: () => drag.end(0),
-                    child: QueueTitleRow(
-                      title: queue.title,
-                      onFold: widget.onFold,
-                      watchLater: queue.kind == QueueKind.watchLater
-                          ? (total: queue.total, order: queue.order, onOrder: _turnOrder)
-                          : null,
-                    ),
+                    child: _TitleRow(queue: queue, onFold: widget.onFold, onOrder: _turnOrder),
                   ),
                 ),
               ],
@@ -603,105 +597,115 @@ void revealQueueRow(
   position.jumpTo(math.min(rowTop - pinned, position.maxScrollExtent));
 }
 
-/// The sheet's title row: the grabber, the queue's name and ⌄, with 稍后再看's count after the name and the order
-/// control before ⌄ ([watchLater]). Without [onFold] (an offline page's line under its band, which nothing folds) it
-/// has neither the grabber nor ⌄, and the name sits [centre] down.
-class QueueTitleRow extends StatelessWidget {
-  const QueueTitleRow({
-    super.key,
-    required this.title,
-    this.onFold,
-    this.watchLater,
-    this.centre = QueueTheme.titleCentre,
-  });
+/// A queue's name as the sheet's title row writes it, on one line: a 收藏夹's 17 pt, 稍后再看's 16 pt medium (304).
+class QueueTitleText extends StatelessWidget {
+  const QueueTitleText(this.title, {super.key, this.watchLater = false});
 
   final String title;
-  final VoidCallback? onFold;
-  final ({int total, QueueOrder order, VoidCallback onOrder})? watchLater;
-  final double centre;
+  final bool watchLater;
 
   @override
-  Widget build(BuildContext context) {
-    final watchLater = this.watchLater;
-    final onFold = this.onFold;
-    final style = watchLater != null
+  Widget build(BuildContext context) => Text(
+    title,
+    key: const ValueKey('queue-sheet-title'),
+    maxLines: 1,
+    overflow: TextOverflow.ellipsis,
+    style: watchLater
         ? TextStyle(
             fontSize: QueueTheme.watchLaterTitleText,
             fontWeight: QueueTheme.watchLaterTitleWeight,
             color: QueueTheme.titleInk,
           )
-        : TextStyle(fontSize: QueueTheme.titleText, color: QueueTheme.titleInk);
-    final disc = onFold == null ? 0.0 : QueueTheme.buttonRight + QueueTheme.button;
+        : TextStyle(fontSize: QueueTheme.titleText, color: QueueTheme.titleInk),
+  );
+}
+
+/// A 收藏夹's `N个视频` as the sheet writes it under its name (305).
+class QueueCountText extends StatelessWidget {
+  const QueueCountText(this.total, {super.key});
+
+  final int total;
+
+  @override
+  Widget build(BuildContext context) => Text(
+    '$total个视频',
+    key: const ValueKey('queue-sheet-count'),
+    style: TextStyle(fontSize: QueueTheme.infoText, color: QueueTheme.infoInk),
+  );
+}
+
+/// The grabber, the queue's name and ⌄; 稍后再看's count after the name and the order control before ⌄.
+class _TitleRow extends StatelessWidget {
+  const _TitleRow({required this.queue, required this.onFold, required this.onOrder});
+
+  final PlayQueue queue;
+  final VoidCallback onFold;
+  final VoidCallback onOrder;
+
+  @override
+  Widget build(BuildContext context) {
+    final watchLater = queue.kind == QueueKind.watchLater;
+    const disc = QueueTheme.buttonRight + QueueTheme.button;
     return Stack(
       children: [
-        if (onFold != null)
-          Positioned(
-            left: 0,
-            right: 0,
-            top: BiliMetrics.sheetGrabberTop,
-            height: BiliMetrics.sheetGrabberHeight,
-            child: Center(
-              child: Container(
-                width: BiliMetrics.sheetGrabberWidth,
-                decoration: BoxDecoration(
-                  color: BiliColors.sheetGrabber,
-                  borderRadius: BorderRadius.circular(BiliMetrics.sheetGrabberHeight / 2),
-                ),
+        Positioned(
+          left: 0,
+          right: 0,
+          top: BiliMetrics.sheetGrabberTop,
+          height: BiliMetrics.sheetGrabberHeight,
+          child: Center(
+            child: Container(
+              width: BiliMetrics.sheetGrabberWidth,
+              decoration: BoxDecoration(
+                color: BiliColors.sheetGrabber,
+                borderRadius: BorderRadius.circular(BiliMetrics.sheetGrabberHeight / 2),
               ),
             ),
           ),
+        ),
         _centred(
-          centre: centre,
-          right: watchLater != null
+          centre: QueueTheme.titleCentre,
+          right: watchLater
               ? disc + QueueTheme.watchLaterOrderGap + QueueOrderControl.width
               : disc + BiliMetrics.gutter,
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Flexible(
-                child: Text(
-                  title,
-                  key: const ValueKey('queue-sheet-title'),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: style,
-                ),
-              ),
-              if (watchLater != null) ...[
+              Flexible(child: QueueTitleText(queue.title, watchLater: watchLater)),
+              if (watchLater) ...[
                 const SizedBox(width: QueueTheme.watchLaterCountGap),
                 Text(
-                  '(${watchLater.total}个视频)',
+                  '(${queue.total}个视频)',
                   style: TextStyle(fontSize: QueueTheme.infoText, color: QueueTheme.infoInk),
                 ),
               ],
             ],
           ),
         ),
-        if (watchLater != null)
+        if (watchLater)
           Positioned(
             right: disc + QueueTheme.watchLaterOrderGap,
             top: QueueTheme.buttonCentre - QueueTheme.buttonTouch / 2,
             height: QueueTheme.buttonTouch,
-            child: QueueOrderControl(order: watchLater.order, onTap: watchLater.onOrder),
+            child: QueueOrderControl(order: queue.order, onTap: onOrder),
           ),
-        if (onFold != null)
-          Positioned(
-            right: QueueTheme.buttonRight - (QueueTheme.buttonTouch - QueueTheme.button) / 2,
-            top: QueueTheme.buttonCentre - QueueTheme.buttonTouch / 2,
-            width: QueueTheme.buttonTouch,
-            height: QueueTheme.buttonTouch,
-            child: _Disc(
-              key: const ValueKey('queue-sheet-fold'),
-              label: '收起',
-              onTap: onFold,
-              child: QueueChevron(
-                up: false,
-                size: QueueTheme.foldGlyph,
-                stroke: QueueTheme.foldStroke,
-                color: QueueTheme.infoInk,
-              ),
+        Positioned(
+          right: QueueTheme.buttonRight - (QueueTheme.buttonTouch - QueueTheme.button) / 2,
+          top: QueueTheme.buttonCentre - QueueTheme.buttonTouch / 2,
+          width: QueueTheme.buttonTouch,
+          height: QueueTheme.buttonTouch,
+          child: _Disc(
+            key: const ValueKey('queue-sheet-fold'),
+            label: '收起',
+            onTap: onFold,
+            child: QueueChevron(
+              up: false,
+              size: QueueTheme.foldGlyph,
+              stroke: QueueTheme.foldStroke,
+              color: QueueTheme.infoInk,
             ),
           ),
+        ),
       ],
     );
   }
@@ -737,66 +741,48 @@ class _Disc extends StatelessWidget {
   );
 }
 
-/// A 收藏夹's count, 创建者 and 👍, which scroll away and float back (305); without [onLike] (an offline line's) the
-/// count alone, in a box [height] tall.
-class QueueSheetInfo extends StatelessWidget {
-  const QueueSheetInfo({
-    super.key,
-    required this.total,
-    this.creator,
-    this.onLike,
-    this.height = QueueTheme.infoHeight,
-    this.fill,
-  });
+/// A 收藏夹's count, 创建者 and 👍, which scroll away and float back (305).
+class _Info extends StatelessWidget {
+  const _Info({required this.queue, required this.onLike});
 
-  final int total;
-  final String? creator;
-  final VoidCallback? onLike;
-  final double height;
-
-  /// The page's under it; the sheet's without it.
-  final Color? fill;
+  final PlayQueue queue;
+  final VoidCallback onLike;
 
   @override
   Widget build(BuildContext context) {
     final style = TextStyle(fontSize: QueueTheme.infoText, color: QueueTheme.infoInk);
-    final creator = this.creator;
-    final onLike = this.onLike;
+    final creator = queue.creator;
     return Container(
       key: const ValueKey('queue-sheet-info'),
-      height: height,
-      color: fill ?? QueueTheme.fill,
+      height: QueueTheme.infoHeight,
+      color: QueueTheme.fill,
       child: Stack(
         children: [
-          _centred(
-            centre: QueueTheme.countCentre,
-            child: Text('$total个视频', key: const ValueKey('queue-sheet-count'), style: style),
-          ),
+          _centred(centre: QueueTheme.countCentre, child: QueueCountText(queue.total)),
           if (creator != null && creator.isNotEmpty)
             _centred(
               centre: QueueTheme.creatorCentre,
               right: QueueTheme.buttonRight + QueueTheme.buttonTouch,
               child: Text('创建者：$creator', maxLines: 1, overflow: TextOverflow.ellipsis, style: style),
             ),
-          if (onLike != null)
-            Positioned(
-              right: QueueTheme.buttonRight - (QueueTheme.buttonTouch - QueueTheme.button) / 2,
-              top: QueueTheme.thumbCentre - QueueTheme.buttonTouch / 2,
-              width: QueueTheme.buttonTouch,
-              height: QueueTheme.buttonTouch,
-              child: _Disc(
-                key: const ValueKey('queue-sheet-like'),
-                label: '点赞',
-                onTap: onLike,
-                child: Image.asset(
-                  QueueTheme.thumbAsset,
-                  width: QueueTheme.thumbWidth,
-                  color: QueueTheme.thumbInk,
-                  colorBlendMode: BlendMode.srcIn,
-                  excludeFromSemantics: true,
-                ),
+          Positioned(
+            right: QueueTheme.buttonRight - (QueueTheme.buttonTouch - QueueTheme.button) / 2,
+            top: QueueTheme.thumbCentre - QueueTheme.buttonTouch / 2,
+            width: QueueTheme.buttonTouch,
+            height: QueueTheme.buttonTouch,
+            child: _Disc(
+              key: const ValueKey('queue-sheet-like'),
+              label: '点赞',
+              onTap: onLike,
+              child: Image.asset(
+                QueueTheme.thumbAsset,
+                width: QueueTheme.thumbWidth,
+                color: QueueTheme.thumbInk,
+                colorBlendMode: BlendMode.srcIn,
+                excludeFromSemantics: true,
               ),
             ),
+          ),
         ],
       ),
     );
@@ -821,7 +807,11 @@ class QueueSection extends StatelessWidget {
       children: [
         Text(
           '选集',
-          style: TextStyle(fontSize: QueueTheme.sectionText, color: BiliColors.text),
+          style: TextStyle(
+            fontSize: QueueTheme.sectionText,
+            fontWeight: QueueTheme.sectionWeight,
+            color: BiliColors.text,
+          ),
         ),
         const Spacer(),
         QueueOrderControl(order: order, onTap: onOrder),

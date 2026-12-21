@@ -617,9 +617,12 @@ class _NoVideoSession implements PlayerSession {
   @override
   void removeListener(VoidCallback listener) {}
 
-  // The layer asks this for every panel, to frame 选集.
+  // The layer asks these for every panel, to frame 选集.
   @override
   PlayQueue? get queue => null;
+
+  @override
+  SessionPlaylist? get playlist => null;
 
   @override
   dynamic noSuchMethod(Invocation invocation) =>

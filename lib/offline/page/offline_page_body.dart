@@ -114,9 +114,10 @@ class OfflinePageHeader extends StatelessWidget {
   }
 }
 
-/// Every finished part under the band of a page playing a part alone (158, 160): cover with its length, the title (the one playing pink behind its
-/// bars), UP and the uploader, and the size, 大会员专享 in pink for a 大会员 quality; ⋮ opens the row's sheet. A tap
-/// plays the part on this page. The footer says the list holds only what this app can show.
+/// Every finished part under the band of a page playing a part alone (158, 160): cover with its length, the title
+/// (the one playing pink behind its bars), UP and the uploader, and the size, 大会员专享 in pink for a 大会员 quality;
+/// ⋮ opens the row's sheet. A tap plays the part on this page. The footer says the list holds only what this app can
+/// show.
 class OfflinePageList extends StatelessWidget {
   const OfflinePageList({
     super.key,
