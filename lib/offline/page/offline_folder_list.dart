@@ -49,6 +49,8 @@ class OfflineFolderList extends StatelessWidget {
       final pinned = constraints.maxHeight - MediaQuery.paddingOf(context).bottom >= QueueTheme.linePinnedRoom;
       final fill = QueueTheme.lineFill;
       return OfflineLineList(
+        // The list moves in or out of the pinned frame when an iPad turns: a new one opens on the part playing.
+        key: ValueKey(pinned),
         library: library,
         playlist: playlist,
         playing: playing,

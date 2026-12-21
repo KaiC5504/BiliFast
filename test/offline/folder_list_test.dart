@@ -345,6 +345,59 @@ void main() {
     expect(calls, ['play 8002']);
   });
 
+  testWidgets('an iPad turned, the box crossing what pinning needs either way, keeps the part playing in sight', (
+    tester,
+  ) async {
+    final parts = _folder(12);
+    final playlist = OfflinePlaylist(parts, cid: 8001, prefs: OfflinePrefs.memory());
+    addTearDown(playlist.dispose);
+    final height = ValueNotifier<double>(500);
+    tester.view
+      ..physicalSize = const Size(440, 500)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Align(
+          alignment: Alignment.topCenter,
+          child: ValueListenableBuilder<double>(
+            valueListenable: height,
+            builder: (context, value, _) => SizedBox(
+              height: value,
+              child: OfflineFolderList(
+                library: parts,
+                playlist: playlist,
+                playing: 8008,
+                status: null,
+                onPlay: (_) {},
+                onMore: (_) {},
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(inSight(tester, 8008), isTrue, reason: 'upright');
+
+    bool shown() {
+      if (row(8008).evaluate().isEmpty) return false;
+      final list = tester.getRect(find.byKey(const ValueKey('offline-line-list')));
+      final rect = tester.getRect(row(8008));
+      return rect.top >= list.top - 0.01 && rect.top < list.bottom;
+    }
+
+    height.value = 88;
+    await tester.pump();
+    await tester.pump();
+    expect(shown(), isTrue, reason: 'sideways, the name no longer pinned');
+
+    height.value = 500;
+    await tester.pump();
+    await tester.pump();
+    expect(inSight(tester, 8008), isTrue, reason: 'upright again');
+  });
+
   group('before the page has its session', () {
     Future<void> under(WidgetTester tester, int cid) async {
       library = FakeOfflineLibrary.demo();

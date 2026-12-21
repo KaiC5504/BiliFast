@@ -113,7 +113,14 @@ class QueueRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final meta = TextStyle(fontSize: BiliMetrics.sheetMetaText, height: BiliMetrics.sheetLineHeight, color: inks.meta);
+    // Even leading wherever the row is drawn: the panel layer's text style leaves it proportional, which lifts the
+    // UP line a point above 298's.
+    final meta = TextStyle(
+      fontSize: BiliMetrics.sheetMetaText,
+      height: BiliMetrics.sheetLineHeight,
+      leadingDistribution: TextLeadingDistribution.even,
+      color: inks.meta,
+    );
     final note = this.note;
     final titleStyle = TextStyle(
       fontSize: BiliMetrics.sheetEpisodeTitleText,

@@ -11,7 +11,7 @@ import '../../video/queue/queue_sheet.dart' show QueueOrderControl;
 import 'offline_line_list.dart';
 
 /// Landscape's 选集 on an offline page playing through a line of 离线缓存 (a 收藏夹, a 合集 or a video in parts), as
-/// landscape's queue draws a 收藏夹 (298): [header] with the line's order control, the parts in its order with the
+/// landscape's queue draws a 收藏夹 (298): [headed] with the line's order control, the parts in its order with the
 /// covers saved on the phone and their sizes in place of the counts, the one playing pink after the bars, and
 /// 内容到底啦, without ⋮. It opens on the one playing, and again after the order turns.
 class OfflineLinePanel extends StatelessWidget {
@@ -20,7 +20,7 @@ class OfflineLinePanel extends StatelessWidget {
     required this.playlist,
     required this.playing,
     required this.status,
-    required this.header,
+    required this.headed,
     required this.reveal,
     required this.onPlay,
   });
@@ -31,8 +31,8 @@ class OfflineLinePanel extends StatelessWidget {
   final int? playing;
   final ValueListenable<PlayerStatus>? status;
 
-  /// 298's black header, [order] at its right.
-  final Widget Function(Widget order) header;
+  /// [list] under 298's black header, [order] at its right.
+  final Widget Function(Widget order, Widget list) headed;
   final OfflineLineReveal reveal;
 
   /// The playlist's episode for the row tapped, playing or not.
@@ -50,12 +50,9 @@ class OfflineLinePanel extends StatelessWidget {
     wrapRow: (index, row) => PanelReveal(order: index, child: row),
     reveal: reveal,
     onPlay: (part) => onPlay(part.episode),
-    frame: (context, view) => Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        header(QueueOrderControl(order: view.line.order, onTap: view.turnOrder, ink: QueueTheme.panelOrderInk)),
-        Expanded(child: view.list(key: const ValueKey('queue-panel-list'))),
-      ],
+    frame: (context, view) => headed(
+      QueueOrderControl(order: view.line.order, onTap: view.turnOrder, ink: QueueTheme.panelOrderInk),
+      view.list(key: const ValueKey('queue-panel-list')),
     ),
   );
 }

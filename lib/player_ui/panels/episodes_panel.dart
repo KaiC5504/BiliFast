@@ -108,7 +108,7 @@ class _EpisodesPanelState extends State<EpisodesPanel> {
           playlist: playlist,
           playing: playing,
           status: session.readout.status,
-          header: (order) => _QueueHeader(trailing: order),
+          headed: (order, list) => _QueueHeader.over(list, trailing: order),
           reveal: (position, index, {required turned}) => _revealRow(position, index),
           onPlay: (episode) {
             if (episode.cid != playing) session.playEpisode(episode);
@@ -455,58 +455,52 @@ class _QueueListState extends State<_QueueList> {
   @override
   Widget build(BuildContext context) {
     final bottom = MediaQuery.paddingOf(context).bottom;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const _QueueHeader(),
-        Expanded(
-          child: NotificationListener<ScrollNotification>(
-            onNotification: _scrolled,
-            child: ListenableBuilder(
-              listenable: widget.queue,
-              builder: (context, _) {
-                final queue = widget.queue;
-                final items = queue.items;
-                return CustomScrollView(
-                  key: const ValueKey('queue-panel-list'),
-                  controller: _scroll,
-                  slivers: [
-                    SliverFixedExtentList(
-                      itemExtent: QueueTheme.rowExtent,
-                      delegate: SliverChildBuilderDelegate((context, index) {
-                        final item = items[index];
-                        final playing = item.bvid == queue.playing;
-                        return PanelReveal(
-                          order: index,
-                          child: QueueRow(
-                            key: ValueKey('queue-panel-row-${item.bvid}'),
-                            item: item,
-                            playing: playing,
-                            divider: index > 0,
-                            inks: QueueRowInks.panel,
-                            danmaku: false,
-                            textRight: QueueTheme.panelTextRight,
-                            onTap: () => widget.onChoose(item),
-                          ),
-                        );
-                      }, childCount: items.length),
-                    ),
-                    SliverToBoxAdapter(
-                      child: QueueFooter(
-                        queue: queue,
-                        ink: QueueRowInks.panel.footer,
-                        link: QueueRowInks.panel.link,
-                        spinner: const CupertinoActivityIndicator(color: QueueTheme.panelTitleInk),
+    return _QueueHeader.over(
+      NotificationListener<ScrollNotification>(
+        onNotification: _scrolled,
+        child: ListenableBuilder(
+          listenable: widget.queue,
+          builder: (context, _) {
+            final queue = widget.queue;
+            final items = queue.items;
+            return CustomScrollView(
+              key: const ValueKey('queue-panel-list'),
+              controller: _scroll,
+              slivers: [
+                SliverFixedExtentList(
+                  itemExtent: QueueTheme.rowExtent,
+                  delegate: SliverChildBuilderDelegate((context, index) {
+                    final item = items[index];
+                    final playing = item.bvid == queue.playing;
+                    return PanelReveal(
+                      order: index,
+                      child: QueueRow(
+                        key: ValueKey('queue-panel-row-${item.bvid}'),
+                        item: item,
+                        playing: playing,
+                        divider: index > 0,
+                        inks: QueueRowInks.panel,
+                        danmaku: false,
+                        textRight: QueueTheme.panelTextRight,
+                        onTap: () => widget.onChoose(item),
                       ),
-                    ),
-                    SliverPadding(padding: EdgeInsets.only(bottom: bottom)),
-                  ],
-                );
-              },
-            ),
-          ),
+                    );
+                  }, childCount: items.length),
+                ),
+                SliverToBoxAdapter(
+                  child: QueueFooter(
+                    queue: queue,
+                    ink: QueueRowInks.panel.footer,
+                    link: QueueRowInks.panel.link,
+                    spinner: const CupertinoActivityIndicator(color: QueueTheme.panelTitleInk),
+                  ),
+                ),
+                SliverPadding(padding: EdgeInsets.only(bottom: bottom)),
+              ],
+            );
+          },
         ),
-      ],
+      ),
     );
   }
 }
@@ -522,6 +516,21 @@ void _revealRow(ScrollPosition position, int index) {
 /// The black header over landscape's queue (298): 选集, and an offline line's order control at the right.
 class _QueueHeader extends StatelessWidget {
   const _QueueHeader({this.trailing});
+
+  /// [list] from where its rows start, under the header: the header's black runs on over it, so a row scrolled up
+  /// passes under the black as 298's do.
+  static Widget over(Widget list, {Widget? trailing}) => Stack(
+    children: [
+      Positioned.fill(top: QueueTheme.panelHeaderHeight, child: list),
+      Positioned(
+        left: 0,
+        top: 0,
+        right: 0,
+        height: QueueTheme.panelHeaderHeight,
+        child: _QueueHeader(trailing: trailing),
+      ),
+    ],
+  );
 
   final Widget? trailing;
 

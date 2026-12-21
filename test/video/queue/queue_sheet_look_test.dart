@@ -207,6 +207,101 @@ void main() {
     expect(first.top, top + QueueTheme.watchLaterListTop);
   });
 
+  /// Landscape's strip over [queue], under [style] when given as the panel layer gives its own.
+  Future<void> strip(WidgetTester tester, PlayQueue queue, {TextStyle? style}) async {
+    final session = FakePlayerSession()..queue = queue;
+    final panel = EpisodesPanel(session: session, close: () {});
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: appTheme(),
+        home: RepaintBoundary(
+          key: const ValueKey('shot'),
+          child: Material(
+            color: Colors.black,
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: SizedBox(
+                width: QueueTheme.panelWidth * 956,
+                child: ColoredBox(
+                  color: QueueTheme.panelFill,
+                  child: style == null ? panel : DefaultTextStyle(style: style, child: panel),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets("298: under the panel layer's text style the UP line sits where it does alone", (tester) async {
+    await fonts(tester);
+    showAsPhone(tester, landscape: true);
+    final name = find.descendant(of: find.text('影视飓风'), matching: find.byType(RichText));
+    double baseline() =>
+        tester.getTopLeft(name).dy +
+        tester
+            .renderObject<RenderParagraph>(name)
+            .getBoxesForSelection(const TextSelection(baseOffset: 0, extentOffset: 1))
+            .first
+            .bottom;
+    await strip(tester, _folder());
+    final alone = baseline();
+    await strip(
+      tester,
+      _folder(),
+      style: TextStyle(
+        fontFamily: BiliFonts.family,
+        fontFamilyFallback: BiliFonts.fallback,
+        fontSize: BiliMetrics.panelTitleText,
+        color: BiliColors.panelText,
+        decoration: TextDecoration.none,
+      ),
+    );
+    expect(baseline(), closeTo(alone, 1e-9));
+  });
+
+  testWidgets("298: a row scrolled up passes under the header's black", (tester) async {
+    await fonts(tester);
+    showAsPhone(tester, landscape: true);
+    final folder = _folder();
+    await strip(
+      tester,
+      PlayQueue(
+        kind: QueueKind.folder,
+        title: 'Test',
+        creator: 'KaiC5504',
+        total: 9,
+        items: [
+          for (var i = 0; i < 3; i++)
+            for (final item in folder.items)
+              QueueItem(
+                bvid: '${item.bvid}-$i',
+                title: item.title,
+                ownerName: item.ownerName,
+                duration: item.duration,
+                views: item.views,
+                danmaku: item.danmaku,
+              ),
+        ],
+        playing: 'BV1-0',
+      ),
+    );
+    final list = tester.state<ScrollableState>(
+      find.descendant(of: find.byKey(const ValueKey('queue-panel-list')), matching: find.byType(Scrollable)),
+    );
+    const left = 956 - 444.0;
+    for (final offset in [67 / 3, QueueTheme.rowExtent]) {
+      list.position.jumpTo(offset);
+      await tester.pump();
+      final shot = await pixels(tester);
+      for (final x in [left + 20, left + 200, left + 400]) {
+        expect(at(shot, (x * 3).round(), 119), QueueTheme.panelHeader, reason: 'scrolled $offset, at $x');
+      }
+    }
+  });
+
   testWidgets('298: landscape\'s 选集 in its strip', (tester) async {
     await fonts(tester);
     showAsPhone(tester, landscape: true);
