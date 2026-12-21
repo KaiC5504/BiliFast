@@ -8559,14 +8559,14 @@ abstract final class OfflineListTheme {
   static const emptyTop = 120.0;
 
   /// A line's page (156) opens its list on N个视频 and the order, drawn as 我的关注's row (164): 39 tall, N个视频 as
-  /// 我的关注 (14 pt, 12 in, its ink centred 26.17 down); at the right 296's sort glyph, then 6 after it the order's
+  /// its count 14人 (13 pt grey, 12 in, centred 26.17 down); at the right 296's sort glyph, then 6 after it the order's
   /// 14 pt #61666D words ending 12 in, centred 25 down; the right 120 takes the tap.
   static const sortRow = FriendsTheme.countRow;
   static const sortInset = FriendsTheme.fieldInset;
   static const sortLine = FriendsTheme.countLine;
   static const sortCountCentre = FriendsTheme.countCentre;
-  static const sortCountText = FriendsTheme.countText;
-  static Color get sortCountInk => FriendsTheme.countInk;
+  static const sortCountText = FriendsTheme.countNumberText;
+  static Color get sortCountInk => FriendsTheme.countNumberInk;
   static const sortCentre = FriendsTheme.sortCentre;
   static const sortText = FriendsTheme.sortText;
   static Color get sortInk => FriendsTheme.sortInk;
