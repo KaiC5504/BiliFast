@@ -862,7 +862,7 @@ class SettingsSwitchRow extends StatelessWidget {
                   top:
                       (subtitle == null ? SettingsListTheme.switchCentre : SettingsListTheme.switchTallCentre) -
                       SettingsListTheme.switchHeight / 2,
-                  child: _Switch(on: value),
+                  child: SettingsSwitch(on: value),
                 ),
               ],
             ),
@@ -874,8 +874,8 @@ class SettingsSwitchRow extends StatelessWidget {
 }
 
 /// The settings pages' switch (172): a pill, pink on and grey off, its knob a white pill inside the border.
-class _Switch extends StatelessWidget {
-  const _Switch({required this.on});
+class SettingsSwitch extends StatelessWidget {
+  const SettingsSwitch({super.key, required this.on});
 
   final bool on;
 
