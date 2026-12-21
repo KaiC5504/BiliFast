@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:bili_core/api.dart' show PlayerInfo, VideoPage, VideoView;
 import 'package:bili_core/devlog.dart';
@@ -14,6 +15,7 @@ import '../../video/player_session.dart' show Episode;
 import '../../video/queue/play_queue.dart' show QueueOrder;
 import '../offline_library.dart';
 import '../offline_models.dart';
+import '../offline_prefs.dart';
 import '../pages/offline_rows.dart' show savedFile;
 import '../pages/offline_shelf.dart';
 
@@ -34,7 +36,7 @@ PageSessionFactory offlinePageSession(int cid) =>
       onSeeked: onSeeked,
       requestLogin: requestLogin,
       willPlay: willPlay,
-      playlist: OfflinePlaylist(services.offline, cid: cid, playing: controller),
+      playlist: OfflinePlaylist(services.offline, cid: cid, playing: controller, prefs: services.offlinePrefs),
     );
 
 /// What the controller plays of a finished part: the page shows the title, uploader and part it was cached with.
@@ -125,23 +127,38 @@ Future<double> offlineResume(
 }
 
 /// An offline page's 选集, ⏭ and 自动连播: the finished parts of the line its part shows under in 离线缓存 (its 收藏夹,
-/// 合集 or video, [shelfGroupOf]) in that line's order, or that part alone, so a lone video ends there. The line
-/// is part [cid]'s, the page's first; it moves only when [playing] plays a cached part outside it (a row of the page's
-/// list), and keeps through a delete of the part it was taken from. It notifies only when the list itself changes,
-/// not for every download's progress.
+/// 合集 or video, [shelfGroupOf]) in that line's order ([lineOrderOf] in [prefs], followed wherever it is turned), or
+/// that part alone, so a lone video ends there. The line is part [cid]'s, the page's first; it moves only when
+/// [playing] plays a cached part outside it (a row of the page's list), and keeps through a delete of the part it was
+/// taken from. 随机 lasts until the order is turned again or the line moves. It notifies only when the list, its
+/// order or its title changes, not for every download's progress.
 class OfflinePlaylist extends ChangeNotifier implements SessionPlaylist {
-  OfflinePlaylist(this._library, {required int cid, this._playing}) : _cid = cid, _line = shelfGroupOf(_library, cid) {
+  OfflinePlaylist(this._library, {required int cid, this._playing, OfflinePrefs? prefs, Random? random})
+    : _cid = cid,
+      _line = shelfGroupOf(_library, cid),
+      _prefs = prefs ?? OfflinePrefs.memory(),
+      _random = random ?? Random() {
     _episodes = _of();
+    _order = _orderNow();
+    _title = _titleOf();
     _library.addListener(_changed);
+    _prefs.addListener(_refresh);
     _playing?.addListener(_followPlaying);
   }
 
   final OfflineLibrary _library;
   final PlaybackController? _playing;
+  final OfflinePrefs _prefs;
+  final Random _random;
 
   int _cid;
   ShelfGroup? _line;
+
+  /// The cids in 随机's order, the playing part first when it was chosen; null in the line's own order.
+  List<int>? _shuffled;
   late List<Episode> _episodes;
+  late QueueOrder _order;
+  String? _title;
 
   @override
   List<Episode> get episodes => _episodes;
@@ -150,20 +167,55 @@ class OfflinePlaylist extends ChangeNotifier implements SessionPlaylist {
   String? coverFileOf(int cid) => savedFile(_library, _library.item(cid)?.coverFile);
 
   @override
-  String? get title => null;
+  String? get title => _title;
 
   @override
-  QueueOrder get order => QueueOrder.forward;
+  QueueOrder get order => _order;
 
   @override
-  void setOrder(QueueOrder order) {}
+  void setOrder(QueueOrder order) {
+    final line = _line;
+    if (line == null) return;
+    if (order == QueueOrder.shuffle) {
+      if (_shuffled != null) return;
+      final rest = [
+        for (final episode in _episodes)
+          if (episode.cid != _cid) episode.cid,
+      ]..shuffle(_random);
+      _shuffled = [if (_episodes.any((episode) => episode.cid == _cid)) _cid, ...rest];
+    } else {
+      _shuffled = null;
+      final saved = order == QueueOrder.reverse ? LineOrder.reverse : LineOrder.forward;
+      // A refused save is logged by the prefs, which put the old order back and say so: the list follows that.
+      unawaited(_prefs.setLineOrder(line.key, saved).catchError((Object _) {}));
+    }
+    _refresh();
+  }
+
+  List<OfflineItem> _parts() {
+    final line = _line;
+    if (line == null) {
+      final alone = _library.item(_cid);
+      return [if (alone != null && alone.isDone) alone];
+    }
+    final shuffled = _shuffled;
+    if (shuffled == null) return groupParts(_library.items, line, order: lineOrderOf(_prefs, line));
+    final parts = {for (final item in groupParts(_library.items, line)) item.cid: item};
+    shuffled.removeWhere((cid) => !parts.containsKey(cid));
+    // A part finished since goes among those still to play, never before the one playing, as PlayQueue's 随机 does.
+    final known = shuffled.toSet();
+    final after = shuffled.indexOf(_cid) + 1;
+    for (final cid in parts.keys) {
+      if (known.contains(cid)) continue;
+      shuffled.insert(after + _random.nextInt(shuffled.length - after + 1), cid);
+    }
+    return [for (final cid in shuffled) parts[cid]!];
+  }
 
   List<Episode> _of() {
     final line = _line;
-    final alone = _library.item(_cid);
-    final parts = line != null ? groupParts(_library.items, line) : [if (alone != null && alone.isDone) alone];
     return [
-      for (final item in parts)
+      for (final item in _parts())
         Episode(
           bvid: item.request.bvid,
           cid: item.cid,
@@ -174,12 +226,42 @@ class OfflinePlaylist extends ChangeNotifier implements SessionPlaylist {
     ];
   }
 
-  void _changed() {
-    if (_library.item(_cid)?.isDone ?? false) _line = shelfGroupOf(_library, _cid);
-    final next = _of();
-    if (listEquals(next, _episodes)) return;
-    _episodes = next;
+  QueueOrder _orderNow() {
+    final line = _line;
+    if (line == null) return QueueOrder.forward;
+    if (_shuffled != null) return QueueOrder.shuffle;
+    return lineOrderOf(_prefs, line) == LineOrder.reverse ? QueueOrder.reverse : QueueOrder.forward;
+  }
+
+  /// The title 已缓存视频 gives the line ([OfflineShelf.of]); kept while every part of it is gone.
+  String? _titleOf() {
+    final line = _line;
+    if (line == null) return null;
+    final request = _library.items.where((item) => item.isDone && line.holds(item.request)).firstOrNull?.request;
+    if (request == null) return _title;
+    return request.favFolder?.title ?? request.collection?.title ?? request.title;
+  }
+
+  void _refresh() {
+    final episodes = _of();
+    final order = _orderNow();
+    final title = _titleOf();
+    if (listEquals(episodes, _episodes) && order == _order && title == _title) return;
+    _episodes = episodes;
+    _order = order;
+    _title = title;
     notifyListeners();
+  }
+
+  void _changed() {
+    if (_library.item(_cid)?.isDone ?? false) {
+      final line = shelfGroupOf(_library, _cid);
+      if (line != _line) {
+        _line = line;
+        _shuffled = null;
+      }
+    }
+    _refresh();
   }
 
   void _followPlaying() {
@@ -193,6 +275,7 @@ class OfflinePlaylist extends ChangeNotifier implements SessionPlaylist {
   @override
   void dispose() {
     _library.removeListener(_changed);
+    _prefs.removeListener(_refresh);
     _playing?.removeListener(_followPlaying);
     super.dispose();
   }
