@@ -103,17 +103,19 @@ class _GlyphPainter extends CustomPainter {
           canvas.drawLine(Offset(dot, y), Offset(dot, y), paint);
           canvas.drawLine(Offset(from, y), Offset(to, y), paint);
         }
+      // In 19, 164 and 296 the lines' ink starts about 0.8 into the box and the arrow's stem is centred 10.55 in, so
+      // its head reaches past the box.
       case PanelGlyphKind.order || PanelGlyphKind.reverseOrder:
         final paint = _line(0.9);
-        canvas.drawLine(const Offset(0.5, 1.6), const Offset(11.6, 1.6), paint);
-        canvas.drawLine(const Offset(0.5, 5.6), const Offset(7.6, 5.6), paint);
-        canvas.drawLine(const Offset(0.5, 9.6), const Offset(7.6, 9.6), paint);
+        canvas.drawLine(const Offset(1.2, 1.6), const Offset(12.3, 1.6), paint);
+        canvas.drawLine(const Offset(1.2, 5.6), const Offset(7.8, 5.6), paint);
+        canvas.drawLine(const Offset(1.2, 9.6), const Offset(7.8, 9.6), paint);
         final up = kind == PanelGlyphKind.reverseOrder;
         canvas.drawPath(
           Path()
-            ..moveTo(9.7, up ? 9.9 : 3.9)
-            ..lineTo(9.7, up ? 3.9 : 9.9)
-            ..lineTo(12.1, up ? 5.9 : 7.9),
+            ..moveTo(10.55, up ? 9.9 : 3.9)
+            ..lineTo(10.55, up ? 3.9 : 9.9)
+            ..lineTo(12.95, up ? 5.9 : 7.9),
           paint,
         );
       case PanelGlyphKind.playing:

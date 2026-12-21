@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:ui' as ui;
 
 import 'package:bili_core/logic.dart' show CountFormat, TimeFormat;
 import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../player/bili_player.dart' show PlayerStatus;
@@ -22,6 +24,7 @@ final class QueueRowInks {
     required this.progress,
     required this.footer,
     required this.bars,
+    required this.up,
     required this.link,
   });
 
@@ -33,6 +36,7 @@ final class QueueRowInks {
       progress = QueueTheme.progress,
       footer = QueueTheme.footerInk,
       bars = QueueTheme.barsInk,
+      up = BiliColors.secondaryText,
       link = BiliColors.link;
 
   static const panel = QueueRowInks(
@@ -42,7 +46,8 @@ final class QueueRowInks {
     rule: QueueTheme.panelRule,
     progress: QueueTheme.panelProgress,
     footer: QueueTheme.panelFooter,
-    bars: QueueTheme.panelPlaying,
+    bars: QueueTheme.panelBars,
+    up: QueueTheme.panelUp,
     link: QueueTheme.panelLink,
   );
 
@@ -53,6 +58,9 @@ final class QueueRowInks {
   final Color progress;
   final Color footer;
   final Color bars;
+
+  /// The `UP` badge before the uploader's name.
+  final Color up;
 
   /// 点击重试's.
   final Color link;
@@ -119,15 +127,8 @@ class QueueRow extends StatelessWidget {
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
-        child: Container(
-          height: QueueTheme.rowExtent,
-          margin: const EdgeInsets.only(left: BiliMetrics.gutter),
-          padding: const EdgeInsets.only(top: BiliMetrics.sheetRowPad),
-          decoration: BoxDecoration(
-            border: Border(
-              top: BorderSide(color: divider ? inks.rule : BiliColors.clear, width: BiliMetrics.panelHairline),
-            ),
-          ),
+        child: _RowBox(
+          rule: divider ? inks.rule : null,
           child: Stack(
             children: [
               Row(
@@ -185,7 +186,7 @@ class QueueRow extends StatelessWidget {
                                       QueueTheme.upAsset,
                                       width: QueueTheme.upWidth,
                                       height: QueueTheme.upHeight,
-                                      color: inks.meta,
+                                      color: inks.up,
                                       colorBlendMode: BlendMode.srcIn,
                                       excludeFromSemantics: true,
                                     ),
@@ -269,6 +270,119 @@ class QueueRow extends StatelessWidget {
     height: BiliMetrics.sheetMetaLine,
     child: Align(alignment: Alignment.centerLeft, child: child),
   );
+}
+
+/// A row's box, [QueueTheme.rowExtent] tall from the gutter: the hairline in [rule] along its top, then the row's pad
+/// before [child].
+class _RowBox extends StatelessWidget {
+  const _RowBox({required this.rule, required this.child});
+
+  final Color? rule;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    height: QueueTheme.rowExtent,
+    margin: const EdgeInsets.only(left: BiliMetrics.gutter),
+    child: _RuleOver(
+      rule: rule,
+      child: Padding(
+        padding: const EdgeInsets.only(top: BiliMetrics.panelHairline + BiliMetrics.sheetRowPad),
+        child: child,
+      ),
+    ),
+  );
+}
+
+/// A row's hairline over [child], on a whole device pixel. A row starts wherever the player's height and the scroll
+/// leave it (296's half a pixel down at 3×), where a third of a point blurs over two pixels.
+class _RuleOver extends SingleChildRenderObjectWidget {
+  const _RuleOver({required this.rule, super.child});
+
+  /// Without it, no line.
+  final Color? rule;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderRuleOver(rule);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderRuleOver renderObject) => renderObject.rule = rule;
+}
+
+class _RenderRuleOver extends RenderProxyBox {
+  _RenderRuleOver(this._rule);
+
+  Color? _rule;
+  set rule(Color? value) {
+    if (value == _rule) return;
+    if ((value == null) != (_rule == null)) markNeedsCompositingBitsUpdate();
+    _rule = value;
+    markNeedsPaint();
+  }
+
+  @override
+  bool get alwaysNeedsCompositing => _rule != null;
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    final rule = _rule;
+    if (rule == null) {
+      layer = null;
+    } else {
+      final snap = layer as _PixelSnapLayer? ?? _PixelSnapLayer();
+      snap.offset = offset;
+      context.pushLayer(
+        snap,
+        (context, offset) =>
+            context.canvas.drawRect(offset & Size(size.width, BiliMetrics.panelHairline), Paint()..color = rule),
+        Offset.zero,
+      );
+      layer = snap;
+    }
+    super.paint(context, offset);
+  }
+}
+
+/// Moves what it holds up or down by at most half a device pixel, so its top lands on a whole one. It works this out
+/// each frame it's composited, not when the row paints: the list keeps a row's picture while the sheet rises or the
+/// list scrolls, so a row painted on the way would keep a stale shift.
+class _PixelSnapLayer extends ContainerLayer {
+  /// Set while painting; the layer is added to every frame, so a change needs no mark.
+  Offset offset = Offset.zero;
+
+  @override
+  bool get alwaysNeedsAddToScene => true;
+
+  @override
+  void applyTransform(Layer? child, Matrix4 transform) => transform.translateByDouble(offset.dx, offset.dy, 0, 1);
+
+  @override
+  void addToScene(ui.SceneBuilder builder) {
+    engineLayer = builder.pushOffset(offset.dx, offset.dy + _shift(), oldLayer: engineLayer as ui.OffsetEngineLayer?);
+    addChildrenToScene(builder);
+    builder.pop();
+  }
+
+  /// How far down (in points; up is negative) the top goes to land on a pixel boundary, through every layer above.
+  double _shift() {
+    final chain = <ContainerLayer>[this];
+    for (var parent = this.parent; parent != null; parent = parent.parent) {
+      chain.add(parent);
+    }
+    final transform = Matrix4.identity();
+    for (var i = chain.length - 1; i > 0; i--) {
+      chain[i].applyTransform(chain[i - 1], transform);
+    }
+    transform.translateByDouble(offset.dx, offset.dy, 0, 1);
+    final scale = transform.entry(1, 1);
+    // Turned or skewed, there is no row of pixels to land on.
+    if (scale <= 0 || transform.entry(1, 0) != 0 || transform.entry(0, 1) != 0) return 0;
+    final y = transform.entry(1, 3);
+    // An exact half, as in 296, goes up: the official line sits on the upper of the two pixels.
+    return ((y - _halfBias).roundToDouble() - y) / scale;
+  }
+
+  static const _halfBias = 1e-3;
 }
 
 class _QueueCover extends StatelessWidget {

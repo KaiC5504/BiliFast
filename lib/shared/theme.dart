@@ -11164,14 +11164,16 @@ abstract final class QueueTheme {
   static const barChevron = Size(46 / 3, 23 / 3);
   static const barChevronStroke = 1.4;
 
-  /// Landscape's 选集 with a queue (298): an opaque #17181A strip 444 of 956 pt wide under a black 40 pt header
-  /// (选集 14 pt white 16.67 in, centred 19 down); the rows as the sheet's in the night palette, from 12 in, without
-  /// the danmaku count or ⋮, their text ending 16 before the screen's edge and the hairline at it.
+  /// Landscape's 选集 with a queue (298): an opaque #17181A strip 444 of 956 pt wide under a black header (选集 14 pt
+  /// white 16 in, centred 19 down), a hairline short of 298's 40 so the first row, over its blank hairline, has its
+  /// cover 52 down and the rule under it at 140; the rows as the sheet's in the night palette, from 12 in, without the
+  /// danmaku count or ⋮, their text ending 16 before the screen's edge and the hairline at it. The playing title is
+  /// #D44E7D after #FB7299 bars, the uploader's name #757A81 after a #9499A0 `UP`.
   static const panelWidth = 444 / 956;
   static const panelFill = Color(0xFF17181A);
   static const panelHeader = Color(0xFF000000);
-  static const panelHeaderHeight = 40.0;
-  static const panelTitleLead = 50 / 3;
+  static const panelHeaderHeight = 40 - BiliMetrics.panelHairline;
+  static const panelTitleLead = 16.0;
   static const panelTitleCentre = 19.0;
   static const panelTitleText = 14.0;
   static const panelTitleInk = Color(0xFFFFFFFF);
@@ -11179,6 +11181,8 @@ abstract final class QueueTheme {
   static const panelText = Color(0xFFE7E9EB);
   static const panelMeta = Color(0xFF757A81);
   static const panelPlaying = Color(0xFFD44E7D);
+  static const panelBars = BiliColors.verticalPink;
+  static const panelUp = BiliColors.panelSecondary;
   static const panelRule = Color(0xFF2F3134);
   static const panelFooter = Color(0xFF46494D);
   static const panelProgress = Color(0xFFD44E7D);
