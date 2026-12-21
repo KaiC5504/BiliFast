@@ -167,6 +167,18 @@ class _FolderPageState extends State<FolderPage> {
     if (message != null) showToast(where, message);
   }
 
+  /// Ours (GitHub issue 29): whether a video favourited into this folder is cached. Turning it off leaves what is
+  /// cached or under way alone. A failed save puts the old value back (the prefs log it), and the user is told.
+  Future<void> _setAutoCache(bool on) async {
+    final folderId = widget.folder.id;
+    Logger.shared.info(LogCategory.ui, 'favourites auto cache', {'folder': folderId, 'value': '$on'});
+    try {
+      await AppScope.of(context).offlinePrefs.setAutoCacheFolder(folderId, on);
+    } catch (_) {
+      if (mounted) showToast(context, '设置失败，请稍后重试');
+    }
+  }
+
   /// A context inside one of the app navigator's overlay entries: Overlay.of finds the overlay only from there, a few
   /// levels under the overlay itself.
   static BuildContext? _inAppOverlay(AppServices services) {
@@ -297,6 +309,7 @@ class _FolderPageState extends State<FolderPage> {
   Widget build(BuildContext context) {
     final model = _model!;
     final top = MediaQuery.paddingOf(context).top;
+    final prefs = AppScope.of(context).offlinePrefs;
     return ListenableBuilder(
       listenable: _sheets,
       builder: (context, page) => PopScope<Object?>(
@@ -358,11 +371,16 @@ class _FolderPageState extends State<FolderPage> {
                   child: UnfavouriteSheet(row: _sheet, onRemove: (row) => unawaited(_remove(row))),
                 ),
                 Positioned.fill(
-                  child: FolderMoreSheet(
-                    open: _more,
-                    onPlayAll: () => unawaited(_playAll()),
-                    onCacheAll: () => unawaited(_cacheAll()),
-                    onSoon: _soon,
+                  child: ListenableBuilder(
+                    listenable: prefs,
+                    builder: (context, _) => FolderMoreSheet(
+                      open: _more,
+                      onPlayAll: () => unawaited(_playAll()),
+                      onCacheAll: () => unawaited(_cacheAll()),
+                      autoCache: prefs.autoCacheFavourites ? prefs.autoCachesFolder(widget.folder.id) : null,
+                      onAutoCache: (on) => unawaited(_setAutoCache(on)),
+                      onSoon: _soon,
+                    ),
                   ),
                 ),
               ],

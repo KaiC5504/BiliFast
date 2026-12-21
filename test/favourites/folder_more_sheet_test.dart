@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:bili_core/api.dart';
 import 'package:bilifast/app/app_scope.dart';
@@ -6,6 +7,8 @@ import 'package:bilifast/favourites/fake_favourites_api.dart';
 import 'package:bilifast/favourites/folder_page.dart';
 import 'package:bilifast/offline/auto/folder_cache.dart';
 import 'package:bilifast/offline/offline_models.dart';
+import 'package:bilifast/offline/offline_prefs.dart';
+import 'package:bilifast/shared/theme.dart';
 import 'package:bilifast/video/queue/play_queue.dart';
 import 'package:bilifast/video/video_route.dart';
 import 'package:flutter/material.dart';
@@ -28,6 +31,34 @@ final class _FakeFolderCache implements FolderCache {
   Future<FolderCacheOutcome> cacheAll(OfflineFavFolder folder) {
     runs.add(folder);
     return (next = Completer()).future;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// Prefs on a disk that refuses every write, with 收藏后自动缓存 on: a folder's 自动缓存 changes, then comes back as
+/// its save throws, as [OfflinePrefs]'s.
+final class _RefusingPrefs extends ChangeNotifier implements OfflinePrefs {
+  final _off = <int>{};
+
+  @override
+  bool get autoCacheFavourites => true;
+
+  @override
+  bool autoCachesFolder(int folder) => !_off.contains(folder);
+
+  @override
+  Future<void> setAutoCacheFolder(int folder, bool on) async {
+    void set(bool value) {
+      value ? _off.remove(folder) : _off.add(folder);
+      notifyListeners();
+    }
+
+    set(on);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    set(!on);
+    throw const FileSystemException('No space left on device');
   }
 
   @override
@@ -66,6 +97,7 @@ void main() {
     FavFolder? folder,
     bool pushed = false,
     FakeFavouritesApi? api,
+    OfflinePrefs? prefs,
   }) async {
     tester.view
       ..physicalSize = const Size(440, 956)
@@ -73,7 +105,13 @@ void main() {
       ..padding = const FakeViewPadding(top: 62, bottom: 34);
     addTearDown(tester.view.reset);
     api ??= demo();
-    final services = await favouritesServices(loggedIn: loggedIn, api: api, gate: gate, folderCache: cache);
+    final services = await favouritesServices(
+      loggedIn: loggedIn,
+      api: api,
+      gate: gate,
+      folderCache: cache,
+      offlinePrefs: prefs,
+    );
     final page = folderPage(api, folder ?? favFolder(3, '公开的', count: 2));
     await tester.pumpWidget(
       MaterialApp(
@@ -440,5 +478,115 @@ void main() {
     await settle(tester);
     expect(gate.requests, 1);
     await toastGone(tester);
+  });
+
+  group('自动缓存', () {
+    final row = find.byKey(const ValueKey('fav-more-auto-cache'));
+    final sheet = find.byKey(const ValueKey('fav-more-sheet'));
+    final failed = find.text('设置失败，请稍后重试');
+
+    bool shownOn(WidgetTester tester) {
+      final drawn = tester.widget<AnimatedContainer>(
+        find.descendant(of: row, matching: find.byKey(const ValueKey('settings-switch'))),
+      );
+      return (drawn.decoration! as BoxDecoration).color == SettingsListTheme.switchOn;
+    }
+
+    testWidgets('shows right after 缓存全部, with its note, only while 收藏后自动缓存 is on', (tester) async {
+      final prefs = OfflinePrefs.memory();
+      await show(tester, prefs: prefs);
+      await openMore(tester);
+      expect(row, findsNothing);
+      expect(find.text('自动缓存'), findsNothing);
+
+      await prefs.setAutoCacheFavourites(true);
+      await tester.pump();
+      expect(find.descendant(of: row, matching: find.text('自动缓存')), findsOneWidget);
+      expect(find.descendant(of: row, matching: find.text('收藏到这里的视频会自动缓存')), findsOneWidget);
+      final drawn = tester.getRect(row);
+      expect(drawn.top, tester.getRect(find.byKey(const ValueKey('fav-more-cache'))).bottom);
+      expect(tester.getRect(find.byKey(const ValueKey('fav-more-edit'))).top, drawn.bottom);
+
+      await prefs.setAutoCacheFavourites(false);
+      await tester.pump();
+      expect(row, findsNothing);
+      expect(sheet, findsOneWidget);
+    });
+
+    testWidgets('a tap on the row or on its switch flips this folder’s, the sheet staying up', (tester) async {
+      final prefs = OfflinePrefs.memory(autoCacheFavourites: true);
+      await show(tester, prefs: prefs);
+      await openMore(tester);
+      expect(shownOn(tester), isTrue, reason: 'on until turned off');
+
+      await tester.tap(find.text('自动缓存'));
+      await settle(tester);
+      expect(prefs.autoCachesFolder(3), isFalse);
+      expect(prefs.autoCachesFolder(5), isTrue, reason: 'this folder alone');
+      expect(sheet, findsOneWidget);
+      expect(shownOn(tester), isFalse);
+
+      await tester.tap(find.descendant(of: row, matching: find.byKey(const ValueKey('settings-switch'))));
+      await settle(tester);
+      expect(prefs.autoCachesFolder(3), isTrue);
+      expect(sheet, findsOneWidget);
+      expect(shownOn(tester), isTrue);
+      expect(find.text('暂未开放'), findsNothing);
+      expect(cache.runs, isEmpty);
+      expect(gate.requests, 0);
+    });
+
+    testWidgets('the switch shows the folder’s value in the prefs, and follows them while the sheet is up', (
+      tester,
+    ) async {
+      final prefs = OfflinePrefs.memory(autoCacheFavourites: true);
+      await prefs.setAutoCacheFolder(3, false);
+      await show(tester, prefs: prefs);
+      await openMore(tester);
+      expect(shownOn(tester), isFalse);
+
+      await prefs.setAutoCacheFolder(3, true);
+      await tester.pump();
+      expect(shownOn(tester), isTrue);
+      await prefs.setAutoCacheFolder(5, false);
+      await tester.pump();
+      expect(shownOn(tester), isTrue, reason: 'another folder’s');
+    });
+
+    testWidgets('a save that fails puts the switch back and says so, the sheet staying up', (tester) async {
+      await show(tester, prefs: _RefusingPrefs());
+      await openMore(tester);
+      await tester.tap(row);
+      await tester.pump();
+      expect(shownOn(tester), isFalse, reason: 'it moves at once');
+      expect(failed, findsNothing);
+
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(shownOn(tester), isTrue);
+      expect(failed, findsOneWidget);
+      expect(sheet, findsOneWidget);
+      await toastGone(tester);
+    });
+
+    testWidgets('VoiceOver reads it as a switch, and a press flips it', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final prefs = OfflinePrefs.memory(autoCacheFavourites: true);
+      await show(tester, prefs: prefs);
+      await openMore(tester);
+      expect(
+        tester.getSemantics(row),
+        isSemantics(label: '自动缓存', hasToggledState: true, isToggled: true, hasTapAction: true),
+      );
+
+      tester.semantics.tap(find.semantics.byLabel('自动缓存'));
+      await settle(tester);
+      expect(prefs.autoCachesFolder(3), isFalse);
+      expect(
+        tester.getSemantics(row),
+        isSemantics(label: '自动缓存', hasToggledState: true, isToggled: false, hasTapAction: true),
+      );
+      expect(sheet, findsOneWidget);
+      semantics.dispose();
+    });
   });
 }

@@ -5490,6 +5490,11 @@ abstract final class FavouritesTheme {
   static const moreEditIcon = 46 / 3;
   static const moreDeleteIcon = 50 / 3;
   static const moreCacheIcon = 16.0;
+
+  /// 自动缓存 (ours, no reference): 缓存全部's icon, and the settings pages' switch (172) centred on the row, its right
+  /// end on 编辑信息's ›'s; the words stop 12 short of it.
+  static const moreSwitchRight = moreChevronRight;
+  static const moreSwitchTextRight = moreSwitchRight + SettingsListTheme.switchWidth + 12;
 }
 
 /// 稍后再看: the list and its empty page (85, 86).

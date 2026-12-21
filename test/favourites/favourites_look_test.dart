@@ -7,6 +7,7 @@ import 'package:bilifast/favourites/favourites_page.dart';
 import 'package:bilifast/favourites/folder_more_sheet.dart';
 import 'package:bilifast/favourites/folder_page.dart';
 import 'package:bilifast/favourites/new_folder_page.dart';
+import 'package:bilifast/offline/offline_prefs.dart';
 import 'package:bilifast/shared/theme.dart';
 import 'package:flutter/cupertino.dart' show CupertinoSwitch;
 import 'package:flutter/material.dart';
@@ -41,10 +42,10 @@ FakeFavouritesApi _api() => FakeFavouritesApi(
 /// 我的收藏 as an iPhone 17 Pro Max draws it, under the system font, against 80-84 (px / 3). With BILIFAST_SHOTS naming a
 /// folder outside the repo, the 3× shots are saved there for tools/screen_diff.py.
 void main() {
-  Future<void> show(WidgetTester tester, Widget page, FakeFavouritesApi api) async {
+  Future<void> show(WidgetTester tester, Widget page, FakeFavouritesApi api, {OfflinePrefs? prefs}) async {
     final saved = BiliFonts.family;
     addTearDown(() => BiliFonts.family = saved);
-    final AppServices services = await favouritesServices(loggedIn: true, api: api);
+    final AppServices services = await favouritesServices(loggedIn: true, api: api, offlinePrefs: prefs);
     BiliFonts.family = BiliFonts.system;
     await tester.runAsync(loadSystemFontStandIns);
     showAsPhone(tester);
@@ -152,11 +153,7 @@ void main() {
     expect(tester.getRect(find.byKey(const ValueKey('fav-sheet'))).top, closeTo(759, 0.34));
   });
 
-  testWidgets('275: the folder’s ⋮ sheet, with 播放全部 and 缓存全部 two rows more than 275', (tester) async {
-    final api = _api();
-    await show(tester, FolderPage(folder: favFolder(2, '二次', count: 8, private: true), api: api), api);
-    await tester.tap(find.byKey(const ValueKey('fav-folder-more')));
-    await settle(tester);
+  Future<void> precacheMoreArt(WidgetTester tester) async {
     await tester.runAsync(() async {
       final context = tester.element(find.byType(FolderPage));
       for (final asset in [
@@ -164,6 +161,7 @@ void main() {
         FolderMoreArt.clear,
         FolderMoreArt.play,
         FolderMoreArt.cache,
+        FolderMoreArt.autoCache,
         FolderMoreArt.edit,
         FolderMoreArt.delete,
       ]) {
@@ -171,6 +169,14 @@ void main() {
       }
     });
     await tester.pump();
+  }
+
+  testWidgets('275: the folder’s ⋮ sheet, with 播放全部 and 缓存全部 two rows more than 275', (tester) async {
+    final api = _api();
+    await show(tester, FolderPage(folder: favFolder(2, '二次', count: 8, private: true), api: api), api);
+    await tester.tap(find.byKey(const ValueKey('fav-folder-more')));
+    await settle(tester);
+    await precacheMoreArt(tester);
     await shoot(tester, '275-favourites-folder-more-sheet-ours');
 
     // 275's sheet starts 679 down with four rows; ours has six, 106 more.
@@ -185,6 +191,43 @@ void main() {
     expect(tester.getRect(find.byKey(const ValueKey('fav-more-play'))).top, 751 - ours + 53);
     expect(tester.getTopLeft(find.text('编辑信息')).dx, 60);
     expect(tester.getTopLeft(find.text('播放全部')).dx, 60);
+  });
+
+  testWidgets('275 with 收藏后自动缓存 on: 自动缓存 under 缓存全部, as 置顶收藏夹 with the settings’ switch', (tester) async {
+    final api = _api();
+    await show(
+      tester,
+      FolderPage(folder: favFolder(2, '二次', count: 8, private: true), api: api),
+      api,
+      prefs: OfflinePrefs.memory(autoCacheFavourites: true),
+    );
+    await tester.tap(find.byKey(const ValueKey('fav-folder-more')));
+    await settle(tester);
+    await precacheMoreArt(tester);
+    await shoot(tester, '275-favourites-folder-more-sheet-auto-cache-ours');
+
+    // Three rows more than 275’s four; 自动缓存 is the fifth.
+    const ours = 3 * 53.0;
+    expect(tester.getRect(find.byKey(const ValueKey('fav-more-sheet'))), const Rect.fromLTRB(0, 679 - ours, 440, 956));
+    const top = 698 - ours + 4 * 53;
+    expect(
+      tester.getRect(find.byKey(const ValueKey('fav-more-auto-cache'))),
+      const Rect.fromLTRB(16, top, 424, top + 53),
+    );
+    expect(tester.getCenter(find.text('自动缓存')).dy, closeTo(top + 109 / 6, 0.01));
+    expect(tester.getCenter(find.text('收藏到这里的视频会自动缓存')).dy, closeTo(top + 36, 0.01));
+    expect(tester.getTopLeft(find.text('自动缓存')).dx, 60);
+    final toggle = tester.getRect(
+      find.descendant(
+        of: find.byKey(const ValueKey('fav-more-auto-cache')),
+        matching: find.byKey(const ValueKey('settings-switch')),
+      ),
+    );
+    expect(toggle.right, closeTo(424 - 58 / 3, 0.01), reason: '编辑信息’s › ends there');
+    expect(toggle.center.dy, closeTo(top + 53 / 2, 0.01));
+    expect(toggle.width, closeTo(124 / 3, 0.01));
+    expect(toggle.height, closeTo(55 / 3, 0.01));
+    expect(tester.getRect(find.byKey(const ValueKey('fav-more-delete'))).bottom, 910);
   });
 
   testWidgets('83 and 84: 视频, then its end', (tester) async {

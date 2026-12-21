@@ -1,12 +1,13 @@
 import 'package:flutter/widgets.dart';
 
 import '../offline/sheet/sheet_art.dart';
+import '../settings/settings_page.dart' show SettingsSwitch;
 import '../shared/theme.dart';
 import 'favourite_rows.dart';
 import 'favourites_glyphs.dart';
 
 /// The official icon font's glyphs 275 draws, and 播放全部's from the same font (assets/README.md), white at 3× for
-/// tinting; 缓存全部 takes the 缓存 sheet's.
+/// tinting; 缓存全部 and 自动缓存 take the 缓存 sheet's.
 abstract final class FolderMoreArt {
   static const top = 'assets/images/favourites/folder_more_top.png';
   static const clear = 'assets/images/favourites/folder_more_clear.png';
@@ -14,17 +15,20 @@ abstract final class FolderMoreArt {
   static const edit = 'assets/images/favourites/folder_more_edit.png';
   static const delete = 'assets/images/favourites/folder_more_delete.png';
   static const cache = SheetArt.download;
+  static const autoCache = SheetArt.download;
 }
 
-/// A folder's ⋮ (275): the page dims and a sheet rises with 置顶收藏夹, 清除所有失效视频, 播放全部 and 缓存全部 (ours),
-/// 编辑信息 and 删除收藏夹. An in-page layer, not a route: [open] true shows it; a tap on the dim, a row or back sets it
-/// false.
+/// A folder's ⋮ (275): the page dims and a sheet rises with 置顶收藏夹, 清除所有失效视频, 播放全部, 缓存全部 and 自动缓存
+/// (ours), 编辑信息 and 删除收藏夹. An in-page layer, not a route: [open] true shows it; a tap on the dim, on a row other
+/// than 自动缓存 or back sets it false.
 class FolderMoreSheet extends StatefulWidget {
   const FolderMoreSheet({
     super.key,
     required this.open,
     required this.onPlayAll,
     required this.onCacheAll,
+    required this.autoCache,
+    required this.onAutoCache,
     required this.onSoon,
   });
 
@@ -35,6 +39,12 @@ class FolderMoreSheet extends StatefulWidget {
 
   /// 缓存全部; the sheet closes first.
   final VoidCallback onCacheAll;
+
+  /// 自动缓存's switch; null hides the row.
+  final bool? autoCache;
+
+  /// 自动缓存 flipped to the value given; the sheet stays up so the switch is seen moving.
+  final ValueChanged<bool> onAutoCache;
 
   /// Every other row; the sheet closes first.
   final VoidCallback onSoon;
@@ -146,6 +156,8 @@ class _FolderMoreSheetState extends State<FolderMoreSheet> with SingleTickerProv
                     onSoon: _closeThen(widget.onSoon),
                     onPlayAll: _closeThen(widget.onPlayAll),
                     onCacheAll: _closeThen(widget.onCacheAll),
+                    autoCache: widget.autoCache,
+                    onAutoCache: widget.onAutoCache,
                   ),
                 ),
               ),
@@ -158,11 +170,19 @@ class _FolderMoreSheetState extends State<FolderMoreSheet> with SingleTickerProv
 }
 
 class _Sheet extends StatelessWidget {
-  const _Sheet({required this.onSoon, required this.onPlayAll, required this.onCacheAll});
+  const _Sheet({
+    required this.onSoon,
+    required this.onPlayAll,
+    required this.onCacheAll,
+    required this.autoCache,
+    required this.onAutoCache,
+  });
 
   final VoidCallback onSoon;
   final VoidCallback onPlayAll;
   final VoidCallback onCacheAll;
+  final bool? autoCache;
+  final ValueChanged<bool> onAutoCache;
 
   @override
   Widget build(BuildContext context) {
@@ -197,6 +217,16 @@ class _Sheet extends StatelessWidget {
         onTap: onCacheAll,
         tapKey: 'fav-more-cache',
       ),
+      if (autoCache case final on?)
+        _Row(
+          name: '自动缓存',
+          note: '收藏到这里的视频会自动缓存',
+          icon: FolderMoreArt.autoCache,
+          iconWidth: FavouritesTheme.moreCacheIcon,
+          onTap: () => onAutoCache(!on),
+          tapKey: 'fav-more-auto-cache',
+          toggled: on,
+        ),
       _Row(
         name: '编辑信息',
         icon: FolderMoreArt.edit,
@@ -272,6 +302,7 @@ class _Row {
     required this.tapKey,
     this.note,
     this.chevron = false,
+    this.toggled,
   });
 
   final String name;
@@ -282,6 +313,9 @@ class _Row {
   final String tapKey;
   final bool chevron;
 
+  /// The switch's state, drawn at the row's end; null for a row without one.
+  final bool? toggled;
+
   Widget build({required bool last}) {
     final words = favStyle(FavouritesTheme.moreText, FavouritesTheme.moreInk, line: FavouritesTheme.moreLine);
     final grey = favStyle(
@@ -289,17 +323,19 @@ class _Row {
       FavouritesTheme.moreNoteInk,
       line: FavouritesTheme.moreNoteLine,
     );
+    final toggled = this.toggled;
     Widget line(String text, TextStyle style, double centre) => Positioned(
       left: FavouritesTheme.moreTextLeft,
-      right: 0,
+      right: toggled == null ? 0 : FavouritesTheme.moreSwitchTextRight,
       top: centre - style.height! * style.fontSize! / 2,
       child: Text(text, maxLines: 1, style: style, strutStyle: BiliFonts.strut(style)),
     );
     final note = this.note;
-    return FavTap(
+    return _Tap(
       key: ValueKey(tapKey),
       label: name,
       onTap: onTap,
+      toggled: toggled,
       child: SizedBox(
         height: FavouritesTheme.moreRow,
         child: Stack(
@@ -342,6 +378,13 @@ class _Row {
                   ),
                 ),
               ),
+            if (toggled != null)
+              Positioned(
+                right: FavouritesTheme.moreSwitchRight,
+                top: 0,
+                bottom: 0,
+                child: Center(child: SettingsSwitch(on: toggled)),
+              ),
             if (!last)
               Positioned(
                 left: FavouritesTheme.moreTextLeft,
@@ -353,6 +396,29 @@ class _Row {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// [FavTap], or with [toggled] set a switch's: VoiceOver reads its state, and a press flips it.
+class _Tap extends StatelessWidget {
+  const _Tap({super.key, required this.label, required this.onTap, required this.toggled, required this.child});
+
+  final String label;
+  final VoidCallback onTap;
+  final bool? toggled;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final toggled = this.toggled;
+    if (toggled == null) return FavTap(label: label, onTap: onTap, child: child);
+    return Semantics(
+      toggled: toggled,
+      label: label,
+      onTap: onTap,
+      excludeSemantics: true,
+      child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: onTap, child: child),
     );
   }
 }
