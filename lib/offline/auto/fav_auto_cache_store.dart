@@ -22,6 +22,13 @@ final class FavWaiting {
   /// Answers that refused it so far.
   final int tries;
 
+  FavWaiting copyWith({List<OfflineFavFolder>? folders, int? favouritedAt, int? tries}) => FavWaiting(
+    aid: aid,
+    folders: folders ?? this.folders,
+    favouritedAt: favouritedAt ?? this.favouritedAt,
+    tries: tries ?? this.tries,
+  );
+
   Map<String, Object?> toJson() => {
     'aid': aid,
     if (folders.isNotEmpty) 'folders': [for (final folder in folders) folder.toJson()],
@@ -204,12 +211,9 @@ class FavAutoCacheStore {
     final account = _account(mid);
     final at = account.waiting.indexWhere((kept) => kept.aid == entry.aid);
     if (at >= 0) {
-      final kept = account.waiting[at];
-      account.waiting[at] = FavWaiting(
-        aid: kept.aid,
-        folders: entry.folders.isEmpty ? kept.folders : entry.folders,
-        favouritedAt: entry.favouritedAt ?? kept.favouritedAt,
-        tries: kept.tries,
+      account.waiting[at] = account.waiting[at].copyWith(
+        folders: entry.folders.isEmpty ? null : entry.folders,
+        favouritedAt: entry.favouritedAt,
       );
     } else {
       account.waiting.add(entry);
@@ -237,16 +241,10 @@ class FavAutoCacheStore {
     final account = _accounts[mid];
     final at = account?.waiting.indexWhere((entry) => entry.aid == aid) ?? -1;
     if (account == null || at < 0) return 0;
-    final kept = account.waiting[at];
-    final next = FavWaiting(
-      aid: kept.aid,
-      folders: kept.folders,
-      favouritedAt: kept.favouritedAt,
-      tries: kept.tries + 1,
-    );
-    account.waiting[at] = next;
+    final next = account.waiting[at].tries + 1;
+    account.waiting[at] = account.waiting[at].copyWith(tries: next);
     _changed();
-    return next.tries;
+    return next;
   }
 
   /// The switch went off: every account starts again from its next baseline. A hold stays.

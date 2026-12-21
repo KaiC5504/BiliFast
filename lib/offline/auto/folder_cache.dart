@@ -182,11 +182,7 @@ class FolderCache {
         }
         // A part already cached keeps the video on its line: the rest go there too.
         final cached = library.items.where((item) => item.request.bvid == detail.bvid).firstOrNull;
-        final folder = OfflineFavFolder(
-          id: run.folder.id,
-          title: run.folder.title,
-          favouritedAt: video.favTime > 0 ? video.favTime : null,
-        );
+        final folder = run.folder.withTime(video.favTime > 0 ? video.favTime : null);
         final every = favouriteParts(detail, cached == null ? folder : cached.request.favFolder);
         if (every.isEmpty) {
           run.invalid++;

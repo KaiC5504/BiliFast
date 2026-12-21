@@ -215,7 +215,8 @@ void main() {
     });
 
     test('every part takes the folder with its favourite time', () {
-      const timed = OfflineFavFolder(id: 5, title: '二乃', favouritedAt: 1764475200);
+      final timed = folder.withTime(1764475200);
+      expect(timed, const OfflineFavFolder(id: 5, title: '二乃', favouritedAt: 1764475200));
       final parts = favouriteParts(videoDetail(3001, parts: 3), timed);
       expect(parts.map((part) => part.favFolder?.favouritedAt), [1764475200, 1764475200, 1764475200]);
       expect(OfflineRequest.fromJson(parts.first.toJson())?.favFolder, timed, reason: 'kept with the files');

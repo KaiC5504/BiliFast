@@ -43,9 +43,14 @@ final class OfflineFavFolder {
   final int id;
   final String title;
 
-  /// When the video was favourited, in seconds since the epoch (the favourites list's `fav_time`), for the line's
-  /// 最新在前; null when it wasn't known at the caching, and then the line goes by when the part was added.
+  /// When the video was favourited, in seconds since the epoch: the favourites list's `fav_time`, else when this phone
+  /// saw it favourited or a sync found it; for the line's order. Null when none was known at the caching, and then the
+  /// line goes by when the part was added. A folder that only names one (the favourites sheet's, a waiting
+  /// favourite's) has none.
   final int? favouritedAt;
+
+  /// This folder on a request for a video favourited at [seconds].
+  OfflineFavFolder withTime(int? seconds) => OfflineFavFolder(id: id, title: title, favouritedAt: seconds);
 
   Map<String, Object?> toJson() => {'id': id, 'title': title, 'favouritedAt': ?favouritedAt};
 
