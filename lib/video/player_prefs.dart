@@ -182,8 +182,8 @@ class PlayerPrefs {
   FeedRefreshSize get feedRefreshSize => _feedRefreshSize;
   set feedRefreshSize(FeedRefreshSize value) => _set(() => _feedRefreshSize = value);
 
-  /// 竖屏模式设置 (173)'s 竖屏视频全屏用竖屏模式播放: off, an upright video's full screen is the ordinary landscape one,
-  /// pillarboxed, as on the iPad.
+  /// 竖屏模式设置 (173)'s 竖屏视频全屏用竖屏模式播放: off, an upright video's full screen has the ordinary controls,
+  /// upright, with no feed to swipe.
   bool get verticalFullScreen => _verticalFullScreen;
   set verticalFullScreen(bool value) => _set(() => _verticalFullScreen = value);
 

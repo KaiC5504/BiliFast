@@ -318,19 +318,22 @@ void main() {
       expect(droppedWhy(), ['ended'], reason: 'nothing was waiting any more');
     });
 
-    test('竖屏 turned off by the time the page begins again ends the wait: the full screen asked for is taken', () {
+    test('竖屏 turned off by the time the page begins again, the full screen asked for still waits for the shape', () {
       phone.enterFullScreen();
       verticalFullScreen = false;
       phone.begin(page, videoIsVertical: null);
-      expect(phone.presentation, Presentation.landscape);
-      phone.setVideoIsVertical(false, owner: page);
-      expect(phone.presentation, Presentation.landscape);
+      expect(phone.presentation, Presentation.inline);
+      phone.setVideoIsVertical(true, owner: page);
+      expect(phone.presentation, Presentation.vertical);
+      expect(phone.plainVertical, isTrue);
     });
 
-    test('竖屏 turned off by the time the page begins again takes a phone held sideways to landscape', () {
+    test('竖屏 turned off by the time the page begins again, a phone held sideways still waits for the shape', () {
       host.turn(PhoneOrientation.landscapeLeft);
       verticalFullScreen = false;
       phone.begin(page, videoIsVertical: null);
+      expect(phone.presentation, Presentation.inline);
+      phone.setVideoIsVertical(false, owner: page);
       expect(phone.presentation, Presentation.landscape);
     });
 
@@ -767,64 +770,72 @@ void main() {
       expect(phone.presentation, Presentation.landscape);
     });
 
-    test('off, enterFullScreen takes an upright video sideways, asking for landscape', () async {
+    test('off, enterFullScreen keeps an upright video upright with the ordinary controls', () async {
       phone.begin(page, videoIsVertical: true);
       expect(phone.uprightTakesVertical, isFalse);
       expect(phone.takesVertical, isFalse);
       phone.enterFullScreen();
-      expect(phone.presentation, Presentation.landscape);
+      expect(phone.presentation, Presentation.vertical);
+      expect(phone.plainVertical, isTrue);
       await settle();
-      expect(host.requests, [(1, OrientationMask.landscape)]);
+      expect(host.requests, [(1, OrientationMask.portrait)]);
       expect(controls.calls, ['enter']);
+
+      phone.exitToInline();
+      expect(phone.plainVertical, isFalse);
+      expect(controls.calls, ['enter', 'leave']);
     });
 
-    test('off, turning the phone takes an upright video into landscape and back, as a wide one', () async {
-      phone.begin(page, videoIsVertical: true);
-      host.turn(PhoneOrientation.landscapeLeft);
-      expect(phone.presentation, Presentation.landscape);
-      host.turn(PhoneOrientation.faceUp);
-      expect(phone.presentation, Presentation.landscape);
-      host.turn(PhoneOrientation.portrait);
-      expect(phone.presentation, Presentation.inline);
-      await settle();
-      expect(host.requests.map((request) => request.$2), [OrientationMask.landscape, OrientationMask.portrait]);
-    });
-
-    test('off, the lock and the wait for a real landscape hold an upright video as a wide one', () async {
-      phone.begin(page, videoIsVertical: true);
-      host.turn(PhoneOrientation.faceUp);
+    test("off, a wide video goes sideways, and 竖屏's button still opens the feed", () {
+      phone.begin(page, videoIsVertical: false);
       phone.enterFullScreen();
-      await settle();
-      host.turn(PhoneOrientation.portrait);
-      expect(phone.presentation, Presentation.landscape, reason: 'lifted off the table, not turned');
-
-      phone.toggleLock();
-      host.turn(PhoneOrientation.landscapeLeft);
-      host.turn(PhoneOrientation.portrait);
       expect(phone.presentation, Presentation.landscape);
-      phone.toggleLock();
-      host.turn(PhoneOrientation.portrait);
-      expect(phone.presentation, Presentation.inline);
+      expect(phone.plainVertical, isFalse);
+      phone
+        ..exitToInline()
+        ..enterVertical();
+      expect(phone.presentation, Presentation.vertical);
+      expect(phone.plainVertical, isFalse);
     });
 
-    test('off, the drawn turn goes out for an upright video exactly as for a wide one', () async {
-      Future<List<String>> run(bool vertical) async {
-        final sent = FakeOrientationHost();
-        final controller = OrientationController(host: sent, verticalFullScreen: () => false);
-        addTearDown(controller.dispose);
-        await controller.setTurnTakeover(true);
-        controller.begin(page, videoIsVertical: vertical);
-        sent.turn(PhoneOrientation.landscapeLeft);
-        expect(controller.turnTakeover, isTrue);
-        sent.turn(PhoneOrientation.portrait);
-        controller.end(page);
-        await settle();
-        return sent.sent;
-      }
+    test('off, turning the phone moves an upright video neither from the small player nor in full screen', () async {
+      phone.begin(page, videoIsVertical: true);
+      host.turn(PhoneOrientation.landscapeLeft);
+      expect(phone.presentation, Presentation.inline);
+      host.turn(PhoneOrientation.portrait);
 
-      final wide = await run(false);
-      expect(wide, ['takeover on', 'landscape', 'portrait', 'takeover off']);
-      expect(await run(true), wide);
+      phone.enterFullScreen();
+      host.turn(PhoneOrientation.landscapeRight);
+      expect(phone.presentation, Presentation.vertical);
+      host.turn(PhoneOrientation.portrait);
+      expect(phone.presentation, Presentation.vertical);
+      expect(phone.plainVertical, isTrue);
+      await settle();
+      expect(host.requests, [(1, OrientationMask.portrait)]);
+    });
+
+    test(
+      'off, a wide video starting in the upright full screen turns with the phone, and back to the small player',
+      () {
+        phone.begin(page, videoIsVertical: true);
+        phone
+          ..enterFullScreen()
+          ..setVideoIsVertical(false, owner: page);
+        expect(phone.presentation, Presentation.vertical);
+        host.turn(PhoneOrientation.landscapeLeft);
+        expect(phone.presentation, Presentation.landscape);
+        host.turn(PhoneOrientation.portrait);
+        expect(phone.presentation, Presentation.inline);
+      },
+    );
+
+    test('on, turning the phone leaves the feed where it is', () {
+      verticalFullScreen = true;
+      phone.begin(page, videoIsVertical: true);
+      phone.enterFullScreen();
+      expect(phone.plainVertical, isFalse);
+      host.turn(PhoneOrientation.landscapeLeft);
+      expect(phone.presentation, Presentation.vertical);
     });
 
     test('is read when a page begins, so a change applies from the next claim', () {
@@ -832,21 +843,22 @@ void main() {
       phone.begin(page, videoIsVertical: true);
       verticalFullScreen = false;
       expect(phone.takesVertical, isTrue, reason: 'this page keeps what it began with');
-      host.turn(PhoneOrientation.landscapeLeft);
-      expect(phone.presentation, Presentation.inline);
-      host.turn(PhoneOrientation.portrait);
+      phone.enterFullScreen();
+      expect(phone.plainVertical, isFalse);
+      phone.exitToInline();
 
       phone.begin(page, videoIsVertical: true);
       expect(phone.takesVertical, isFalse, reason: 'shown again, it reads the choice again');
-      host.turn(PhoneOrientation.landscapeLeft);
-      expect(phone.presentation, Presentation.landscape);
-      host.turn(PhoneOrientation.portrait);
+      phone.enterFullScreen();
+      expect(phone.plainVertical, isTrue);
+      phone.exitToInline();
 
       verticalFullScreen = true;
       phone.begin(Object(), videoIsVertical: true);
       expect(phone.takesVertical, isTrue);
       phone.enterFullScreen();
       expect(phone.presentation, Presentation.vertical);
+      expect(phone.plainVertical, isFalse);
     });
 
     test('with no page it follows the choice as it is now, and a wide video never takes 竖屏', () {
@@ -861,17 +873,15 @@ void main() {
       expect(phone.takesVertical, isFalse);
     });
 
-    test('off, nothing waits for the shape: a turn and full screen go sideways at once', () async {
+    test('off, a turn and full screen wait for the shape', () {
       phone.begin(page, videoIsVertical: null);
       host.turn(PhoneOrientation.landscapeLeft);
-      expect(phone.presentation, Presentation.landscape);
-      host.turn(PhoneOrientation.portrait);
       expect(phone.presentation, Presentation.inline);
-      await settle();
       phone.enterFullScreen();
-      expect(phone.presentation, Presentation.landscape);
+      expect(phone.presentation, Presentation.inline);
       phone.setVideoIsVertical(true, owner: page);
-      expect(phone.presentation, Presentation.landscape);
+      expect(phone.presentation, Presentation.vertical);
+      expect(phone.plainVertical, isTrue);
     });
 
     test("by default it is PlayerPrefs.shared's", () {
@@ -881,7 +891,7 @@ void main() {
       orientation.begin(page, videoIsVertical: true);
       expect(orientation.takesVertical, isFalse);
       orientation.enterFullScreen();
-      expect(orientation.presentation, Presentation.landscape);
+      expect(orientation.plainVertical, isTrue);
 
       PlayerPrefs.shared = PlayerPrefs.memory();
       orientation.begin(Object(), videoIsVertical: true);

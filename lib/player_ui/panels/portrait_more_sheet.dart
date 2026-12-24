@@ -6,7 +6,6 @@ import 'package:flutter/material.dart' show Icons;
 import 'package:flutter/widgets.dart';
 
 import '../../devtools/log_forwarder.dart';
-import '../../device/orientation.dart';
 import '../../offline/sheet/sheet_art.dart';
 import '../../player/bili_player.dart';
 import '../../settings/playback/playback_settings_page.dart';
@@ -126,7 +125,7 @@ class _PortraitMoreSheetState extends State<PortraitMoreSheet> {
   );
 
   Widget _root(BuildContext context) {
-    final vertical = _ui.presentation == Presentation.vertical;
+    final story = _ui.inStory;
     final session = _session;
     final rows = _rows;
     final remaining = session.sleepRemaining;
@@ -137,7 +136,7 @@ class _PortraitMoreSheetState extends State<PortraitMoreSheet> {
           title: '倍速',
           overlay: _SpeedStrip(rate: session.rate, onSelect: rows.setRate),
         ),
-        if (vertical)
+        if (story)
           _ToggleRow(
             icon: PanelGlyph(PanelGlyphKind.autoplay, color: DownloadSheetTheme.ink),
             title: '自动上滑',
@@ -174,7 +173,7 @@ class _PortraitMoreSheetState extends State<PortraitMoreSheet> {
             ),
           ),
         ),
-        if (vertical)
+        if (story)
           _SheetRow(
             icon: PanelGlyph(PanelGlyphKind.gesture, color: DownloadSheetTheme.ink),
             title: '单双击手势',
@@ -188,7 +187,7 @@ class _PortraitMoreSheetState extends State<PortraitMoreSheet> {
           value: session.backgroundListen,
           onChanged: rows.setBackgroundListen,
         ),
-        if (vertical)
+        if (story)
           _SheetRow(
             key: const ValueKey('more-quality'),
             icon: PanelGlyph(PanelGlyphKind.quality, color: DownloadSheetTheme.ink),
@@ -222,7 +221,7 @@ class _PortraitMoreSheetState extends State<PortraitMoreSheet> {
           value: session.mirrored,
           onChanged: rows.setMirrored,
         ),
-        if (!vertical)
+        if (!story)
           _SheetRow(
             key: const ValueKey('more-play-settings'),
             // 277 sits it a point below the row's middle, a third right of the column the others share.

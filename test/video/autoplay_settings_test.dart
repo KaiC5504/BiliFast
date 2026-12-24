@@ -576,7 +576,9 @@ void main() {
       await back(tester);
     });
 
-    testWidgets('an upright video with 竖屏模式设置 off takes the landscape one', (tester) async {
+    testWidgets('an upright video with 竖屏模式设置 off stays upright, with the ordinary controls and no feed', (
+      tester,
+    ) async {
       prefs
         ..detailFullScreen = true
         ..verticalFullScreen = false;
@@ -588,7 +590,21 @@ void main() {
       );
       await host(tester);
       await open(tester, const VideoRoute(bvid: bv, cid: p1, start: 0));
-      expect(orientation.presentation, Presentation.landscape);
+      expect(orientation.presentation, Presentation.vertical);
+      expect(find.byKey(const ValueKey('chrome-upright')), findsOneWidget);
+      expect(find.byKey(const ValueKey('chrome-vertical')), findsNothing);
+      expect(ui(tester).story?.value, isNull);
+      expect(ui(tester).session.loopsAtEnd, isFalse);
+      expect(
+        tester.getSize(find.byKey(const ValueKey('video-view'))),
+        tester.getSize(find.byType(VideoPage)),
+        reason: 'the picture is centred on the whole screen',
+      );
+
+      ui(tester).onBack();
+      await frames(tester, 20);
+      expect(orientation.presentation, Presentation.inline);
+      expect(find.byKey(const ValueKey('chrome-inline')), findsOneWidget);
       await back(tester);
     });
 

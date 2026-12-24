@@ -244,7 +244,9 @@ void main() {
   });
 
   group('竖屏模式设置 off', () {
-    testWidgets("an upright video's row ends at 全屏 alone, which turns it sideways", (tester) async {
+    testWidgets("an upright video's row ends at 全屏 alone, which keeps it upright with the ordinary controls", (
+      tester,
+    ) async {
       final semantics = tester.ensureSemantics();
       final rig = Rig()
         ..verticalFullScreen = false
@@ -253,8 +255,10 @@ void main() {
 
       expect(find.byKey(const ValueKey('portrait-vertical')), findsNothing);
       expect(find.bySemanticsLabel('竖屏'), findsNothing);
+      rig.orientation.begin(rig, videoIsVertical: true);
       await tester.tap(find.byKey(const ValueKey('portrait-fullscreen')));
-      expect(rig.orientation.presentation, Presentation.landscape);
+      expect(rig.orientation.presentation, Presentation.vertical);
+      expect(rig.orientation.plainVertical, isTrue);
       semantics.dispose();
     });
 

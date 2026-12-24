@@ -293,6 +293,9 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
   late final _slide = AnimationController(vsync: this);
   Presentation? _slideTo;
 
+  /// The slide's full screen has the ordinary controls; kept for the slide out, when the orientation's own is over.
+  bool _slidePlain = false;
+
   /// Mid-slide, where the video is on the screen, for the player area.
   final _slid = ValueNotifier<Rect?>(null);
 
@@ -445,6 +448,15 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
     return _holdVertical ? Presentation.vertical : Presentation.inline;
   }
 
+  /// This page's full screen is the ordinary controls upright, with no feed.
+  bool get _plainVertical => _owning && _orientation.plainVertical;
+
+  /// Full screen is 竖屏's feed.
+  bool get _inFeed => _presentation == Presentation.vertical && !_plainVertical;
+
+  /// [_inFeed], as laid out.
+  bool get _feedLaidOut => _laidOut.value == Presentation.vertical && !_plainVertical;
+
   /// Landscape full screen is laid out once the screen is landscape, and stays until it is upright again; 竖屏 stays
   /// until the screen is landscape.
   Presentation _layoutFor(Size size) {
@@ -537,6 +549,7 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
       return;
     }
     final into = layout == Presentation.vertical;
+    if (into) _slidePlain = _plainVertical;
     _slideTo = layout;
     _slide
       ..duration = into ? VerticalEnterTheme.enter : VerticalEnterTheme.exit
@@ -557,6 +570,7 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
       upright: session != null && VerticalChrome.uprightShape(session),
       fit: session?.fit ?? FitMode.fit,
       video: shape == null ? null : Size(shape.width.toDouble(), shape.height.toDouble()),
+      plain: _slidePlain,
     );
     final place = Rect.fromLTRB(0, picture.top, screen.width, picture.bottom);
     return to == Presentation.vertical
@@ -1010,7 +1024,7 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
     final controller = playback.controller!;
     final session = playback.session!;
     _session = session;
-    session.loopsAtEnd = _presentation == Presentation.vertical;
+    session.loopsAtEnd = _inFeed;
     _collapse.session = session;
     controller.addListener(_follow);
     // An offline page asks Bilibili for nothing about its video: no actions, counts or uploader card.
@@ -1345,7 +1359,7 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
     if (_presentation.fullScreen) _offlineSheet.value = null;
     // A finger on 竖屏's page as it turns to landscape moves nothing: the page is back where it was.
     if (_presentation != Presentation.vertical && _storyDrag.moving) _storyDrag.land();
-    _session?.loopsAtEnd = _presentation == Presentation.vertical;
+    _session?.loopsAtEnd = _inFeed;
     setState(() {});
     _applySystemUi();
     _standAside();
@@ -1361,6 +1375,7 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
         !_pad &&
         _attached &&
         playback != null &&
+        !_plainVertical &&
         (presentation == Presentation.vertical ||
             (presentation == Presentation.landscape && _upright == Presentation.vertical));
     if (on == (_story.value != null)) return;
@@ -1416,7 +1431,7 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
     // 竖屏's controls never hide by themselves.
     _chrome.autoHide =
         _attached &&
-        _laidOut.value != Presentation.vertical &&
+        !_feedLaidOut &&
         controller.phase == PlaybackPhase.playing &&
         session.readout.wantsPlay &&
         session.scrubbing.value == null &&
@@ -1474,7 +1489,7 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
     _openPanel = _panels.value;
     // A panel closed, by a pick, a tap outside or back, goes back to the bare video, as the official app does; in
     // 竖屏, where the controls stay up, back to them.
-    if (_openPanel == null && closed != null && _laidOut.value != Presentation.vertical) _chrome.hide();
+    if (_openPanel == null && closed != null && !_feedLaidOut) _chrome.hide();
     if (mounted) setState(() {});
   }
 
@@ -1759,7 +1774,7 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
   }
 
   /// A page pushed from the sheet's 相关视频 goes back to the one under it from 竖屏, sliding off it (270).
-  bool get _popsFromStory => widget.route.relatedStory != null && _presentation == Presentation.vertical;
+  bool get _popsFromStory => widget.route.relatedStory != null && _inFeed;
 
   /// The sheet's stop or tab changed, or it moved: the page builds again when it goes up or comes down, and 评论详情
   /// and the comments' overlays inside it go with it once it closes.

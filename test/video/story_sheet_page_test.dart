@@ -24,6 +24,7 @@ import 'package:bilifast/playback/playback_controller.dart';
 import 'package:bilifast/player/bili_player.dart';
 import 'package:bilifast/player_ui/panels/panel_layer.dart';
 import 'package:bilifast/player_ui/player_ui.dart';
+import 'package:bilifast/player_ui/upright_chrome.dart';
 import 'package:bilifast/player_ui/vertical_chrome.dart';
 import 'package:bilifast/shared/theme.dart';
 import 'package:bilifast/space/fake_space_api.dart';
@@ -36,6 +37,7 @@ import 'package:bilifast/video/page_details.dart';
 import 'package:bilifast/video/page_playback.dart';
 import 'package:bilifast/video/page_session.dart';
 import 'package:bilifast/video/page_tabs.dart';
+import 'package:bilifast/video/player_prefs.dart';
 import 'package:bilifast/video/player_session.dart';
 import 'package:bilifast/video/story/story_feed.dart';
 import 'package:bilifast/video/story/story_intro.dart';
@@ -632,6 +634,40 @@ void main() {
       expect(under.stop, SheetStop.closed);
       expect(find.byType(VerticalChrome), findsOneWidget);
       expect(feeds.where((made) => made.related == null), hasLength(1), reason: 'the old feed carried on');
+      orientation.exitToInline();
+      await frames(tester);
+      await back(tester);
+    });
+
+    testWidgets('with 竖屏模式设置 off, ‹ on its upright full screen goes to its small player, not off the page', (
+      tester,
+    ) async {
+      final saved = PlayerPrefs.shared;
+      addTearDown(() => PlayerPrefs.shared = saved);
+      PlayerPrefs.shared = PlayerPrefs.memory()..verticalFullScreen = false;
+      await vertical(tester, related: related);
+      ui(tester).onIntroSheet!();
+      await frames(tester);
+      tester.widget<StoryIntro>(find.byType(StoryIntro)).onOpenRelated(5);
+      await frames(tester, 20);
+      sessions.last
+        ..video = controller.video
+        ..isVertical = true
+        ..videoShape = _upright264
+        ..changed();
+      await frames(tester, 4);
+      orientation.exitToInline();
+      await frames(tester);
+      orientation.enterFullScreen();
+      await frames(tester);
+      expect(orientation.plainVertical, isTrue);
+      expect(find.byType(UprightChrome), findsOneWidget);
+
+      ui(tester).onBack();
+      await frames(tester, 20);
+      expect(find.byType(VideoPage, skipOffstage: false), findsNWidgets(2), reason: 'the page is still up');
+      expect(orientation.presentation, Presentation.inline);
+      await back(tester);
       orientation.exitToInline();
       await frames(tester);
       await back(tester);
