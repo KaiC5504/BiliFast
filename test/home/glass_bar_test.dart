@@ -924,6 +924,34 @@ void main() {
         expect((night[post]! as Map)['icon'], isNot((day[post]! as Map)['icon']), reason: '发布 keeps its own colours');
         expect(views.calls('create'), hasLength(1), reason: 'the same view');
       }, variant: ios);
+
+      testWidgets("started before the screen's scale is known, the pictures are drawn again at it and sent in an "
+          '`update`', (tester) async {
+        final scale = tester.view.devicePixelRatio;
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        Widget app() => MediaQuery.fromView(view: tester.view, child: host());
+        await tester.pumpWidget(app());
+        await views.make(tester);
+        final first = (tester.widget<UiKitView>(native).creationParams! as Map<String, Object?>)['items']! as List;
+        expect((first.first as Map)['scale'], 1);
+
+        tester.view.devicePixelRatio = scale;
+        await tester.pump();
+        await views.until(tester, () => views.updates.any((update) => update.containsKey('items')));
+        final sent = views.updates.where((update) => update.containsKey('items')).single['items']! as List;
+        for (final (i, tab) in HomeTab.values.indexed) {
+          final item = sent[i]! as Map;
+          final side = tab == HomeTab.post ? GlassBarTheme.post : GlassBarTheme.glyph;
+          expect(item['scale'], scale, reason: tab.label);
+          expect(
+            ByteData.sublistView(item['icon']! as Uint8List).getUint32(16),
+            (side * scale).ceil(),
+            reason: '${tab.label}: its width',
+          );
+        }
+        expect(views.calls('create'), hasLength(1), reason: 'the same view');
+      }, variant: ios);
     });
   });
 
