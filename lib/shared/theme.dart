@@ -2385,6 +2385,38 @@ abstract final class CommentTextTheme {
   static const viewerThrowBack = Duration(milliseconds: 250);
 }
 
+/// An upright video's full screen with 竖屏模式设置 off, measured on an official screenshot (430 × 932 pt, 59 above and
+/// 34 below, at 3 px per pt): the picture centred on the screen, the lines set from the safe areas.
+abstract final class UprightChromeTheme {
+  /// N人正在看's top under the safe area's.
+  static const onlineTop = 33.7;
+  static const onlineInset = 6.4;
+
+  /// The bottom row's centre above the safe area, then the bar's, play's and the uploader's above it.
+  static const rowCentre = 34.0;
+  static const barLift = 48.0;
+  static const playLift = 96.0;
+  static const uploaderLift = 137.0;
+
+  static const playLead = 1.0;
+  static const barInset = 14.0;
+  static const uploaderInset = 12.0;
+  static const nextGap = 11.0;
+  static const timeGap = 12.7;
+  static const fieldGap = 2.0;
+  static const qualityGap = 11.7;
+  static const rowTrailing = 10.0;
+
+  /// The quality's tag ends with its name here.
+  static const tagOverhang = -2.67;
+
+  static const topShade = 130.0;
+  static const bottomShade = 250.0;
+
+  /// The player's notes clear the uploader's chip by this much.
+  static const notesGap = 8.0;
+}
+
 /// Landscape's seek preview while the bar is dragged, measured on recording 102 (956 × 440): the frame in a
 /// 1 pt white border with 6 pt corners, 184 pt from the top of the screen, and the time 15 pt under it, centred.
 abstract final class SeekPreviewTheme {

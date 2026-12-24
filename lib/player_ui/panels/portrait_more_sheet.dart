@@ -6,7 +6,6 @@ import 'package:flutter/material.dart' show Icons;
 import 'package:flutter/widgets.dart';
 
 import '../../devtools/log_forwarder.dart';
-import '../../device/orientation.dart';
 import '../../offline/sheet/sheet_art.dart';
 import '../../player/bili_player.dart';
 import '../../settings/playback/playback_settings_page.dart';
@@ -28,7 +27,7 @@ const _playSettingsWidth = 53 / 3;
 
 /// ⋮ in the small player and 竖屏 (42, 43): the official light sheet. Its squares, then a card of rows, each doing what
 /// landscape's [MorePanel] does through [MoreRows]. Ours: 42's row of share apps is one 分享 square that opens the
-/// system's share sheet. The small player's 更多播放设置 (277) opens 设置's 播放设置.
+/// system's share sheet. 更多播放设置 (277), out of 竖屏's feed, opens 设置's 播放设置.
 class PortraitMoreSheet extends StatefulWidget {
   const PortraitMoreSheet({
     super.key,
@@ -126,7 +125,7 @@ class _PortraitMoreSheetState extends State<PortraitMoreSheet> {
   );
 
   Widget _root(BuildContext context) {
-    final vertical = _ui.presentation == Presentation.vertical;
+    final story = _ui.inStory;
     final session = _session;
     final rows = _rows;
     final remaining = session.sleepRemaining;
@@ -137,7 +136,7 @@ class _PortraitMoreSheetState extends State<PortraitMoreSheet> {
           title: '倍速',
           overlay: _SpeedStrip(rate: session.rate, onSelect: rows.setRate),
         ),
-        if (vertical)
+        if (story)
           _ToggleRow(
             icon: PanelGlyph(PanelGlyphKind.autoplay, color: DownloadSheetTheme.ink),
             title: '自动上滑',
@@ -174,7 +173,7 @@ class _PortraitMoreSheetState extends State<PortraitMoreSheet> {
             ),
           ),
         ),
-        if (vertical)
+        if (story)
           _SheetRow(
             icon: PanelGlyph(PanelGlyphKind.gesture, color: DownloadSheetTheme.ink),
             title: '单双击手势',
@@ -188,7 +187,7 @@ class _PortraitMoreSheetState extends State<PortraitMoreSheet> {
           value: session.backgroundListen,
           onChanged: rows.setBackgroundListen,
         ),
-        if (vertical)
+        if (story)
           _SheetRow(
             key: const ValueKey('more-quality'),
             icon: PanelGlyph(PanelGlyphKind.quality, color: DownloadSheetTheme.ink),
@@ -222,7 +221,7 @@ class _PortraitMoreSheetState extends State<PortraitMoreSheet> {
           value: session.mirrored,
           onChanged: rows.setMirrored,
         ),
-        if (!vertical)
+        if (!story)
           _SheetRow(
             key: const ValueKey('more-play-settings'),
             // 277 sits it a point below the row's middle, a third right of the column the others share.

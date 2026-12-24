@@ -25,9 +25,9 @@ import '../player_ui/player_loading.dart';
 import '../player_ui/player_ui.dart';
 import '../player_ui/portrait_controls.dart';
 import '../player_ui/stats_overlay.dart';
+import '../player_ui/upright_chrome.dart';
 import '../player_ui/vertical_chrome.dart';
 import '../shared/theme.dart';
-import 'player_session.dart';
 import 'story/story_drag.dart';
 import 'story/story_pager.dart';
 import 'story/story_sheet.dart';
@@ -181,7 +181,7 @@ class VideoPlayerArea extends StatelessWidget {
     final ui = this.ui;
     final session = ui?.session;
     final ended = session?.ended ?? false;
-    final band = _verticalBand(session);
+    final band = _verticalBand(ui);
     final turn = verticalTurn?.value;
     final heightFactor = switch (turn) {
       final t? => band + (1 - band) * t,
@@ -384,11 +384,13 @@ class VideoPlayerArea extends StatelessWidget {
     ];
   }
 
-  double _loadingBand(PlayerUi? ui) => presentation == Presentation.vertical ? _verticalBand(ui?.session) : 1;
+  double _loadingBand(PlayerUi? ui) => presentation == Presentation.vertical ? _verticalBand(ui) : 1;
 
   /// Square videos take the upright band, as the chrome's last button takes them as upright.
-  static double _verticalBand(PlayerSession? session) =>
-      verticalBand(upright: session != null && VerticalChrome.uprightShape(session));
+  static double _verticalBand(PlayerUi? ui) => verticalBand(
+    upright: ui != null && VerticalChrome.uprightShape(ui.session),
+    plain: ui?.orientation.plainVertical ?? false,
+  );
 
   /// Not painted while [unseen], and deaf to touches, but laid out and animating, so it comes back as it was.
   static Widget _unseen(bool unseen, Widget child, {Key? key}) => Visibility(
@@ -403,6 +405,10 @@ class VideoPlayerArea extends StatelessWidget {
   Widget _chrome(PlayerUi ui) => switch (presentation) {
     Presentation.inline => PortraitControls(key: const ValueKey('chrome-inline'), ui: ui),
     Presentation.landscape => LandscapeChrome(key: const ValueKey('chrome-landscape'), ui: ui),
+    Presentation.vertical when ui.orientation.plainVertical => UprightChrome(
+      key: const ValueKey('chrome-upright'),
+      ui: ui,
+    ),
     Presentation.vertical => _SheetAside(
       sheet: ui.storySheet,
       child: VerticalChrome(key: const ValueKey('chrome-vertical'), ui: ui),
@@ -425,6 +431,10 @@ class VideoPlayerArea extends StatelessWidget {
   Widget _endScreen(PlayerUi ui) => switch (presentation) {
     Presentation.inline => EndScreenPortrait(key: const ValueKey('end-inline'), ui: ui),
     Presentation.landscape => EndScreenLandscape(key: const ValueKey('end-landscape'), ui: ui),
+    Presentation.vertical when ui.orientation.plainVertical => Builder(
+      key: const ValueKey('end-upright'),
+      builder: (context) => EndScreenPortrait(ui: ui, insets: MediaQuery.paddingOf(context)),
+    ),
     // 竖屏 keeps the small player's end screen, over the band where the video sits.
     Presentation.vertical => LayoutBuilder(
       key: const ValueKey('end-vertical'),
@@ -447,14 +457,14 @@ class VideoPlayerArea extends StatelessWidget {
 }
 
 /// 竖屏's video band from the screen's top, as a share of its height: the video letterboxes into it, centred on 09's
-/// line when wide and 16's when upright.
-double verticalBand({required bool upright}) =>
-    (upright ? BiliMetrics.verticalUprightCentre : BiliMetrics.verticalVideoCentre) * 2;
+/// line when wide and 16's when upright. With the ordinary controls ([plain]) it is the whole screen.
+double verticalBand({required bool upright, bool plain = false}) =>
+    plain ? 1 : (upright ? BiliMetrics.verticalUprightCentre : BiliMetrics.verticalVideoCentre) * 2;
 
 /// Where the player draws the picture in 竖屏's band on a [screen] of that size, cut to the band: fitted for [fit] and
 /// the [video]'s shape, and before the shape is known a wide video's 16:9 or an upright one filling the band.
-Rect verticalPicture(Size screen, {required bool upright, required FitMode fit, Size? video}) {
-  final band = Offset.zero & Size(screen.width, screen.height * verticalBand(upright: upright));
+Rect verticalPicture(Size screen, {required bool upright, required FitMode fit, Size? video, bool plain = false}) {
+  final band = Offset.zero & Size(screen.width, screen.height * verticalBand(upright: upright, plain: plain));
   return _verticalFit(band.size, upright: upright, fit: fit, video: video).intersect(band);
 }
 
