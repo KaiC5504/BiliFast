@@ -62,6 +62,10 @@ class _GlassBarSurfaceState extends State<GlassBarSurface> {
 
   /// The tone [_items] were drawn in: 发布 keeps its own colours, which differ at night.
   bool? _itemsDark;
+
+  /// The scale [_items] were drawn at. Started in the background (通知's refresh), the app has no window yet and reads
+  /// 1 until it is opened.
+  double? _itemsScale;
   double _scale = 3;
 
   MethodChannel? _channel;
@@ -82,13 +86,13 @@ class _GlassBarSurfaceState extends State<GlassBarSurface> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     _scale = MediaQuery.devicePixelRatioOf(context);
-    if (_native && _itemsDark != BiliTheme.dark) unawaited(_draw());
+    if (_native && _stale) unawaited(_draw());
   }
 
   @override
   void didUpdateWidget(GlassBarSurface old) {
     super.didUpdateWidget(old);
-    if (_native && _itemsDark != BiliTheme.dark) unawaited(_draw());
+    if (_native && _stale) unawaited(_draw());
     _push();
   }
 
@@ -97,6 +101,8 @@ class _GlassBarSurfaceState extends State<GlassBarSurface> {
     _channel?.setMethodCallHandler(null);
     super.dispose();
   }
+
+  bool get _stale => _itemsDark != BiliTheme.dark || _itemsScale != _scale;
 
   String? _badge(HomeTab tab) {
     final count = switch (tab) {
@@ -124,7 +130,7 @@ class _GlassBarSurfaceState extends State<GlassBarSurface> {
   /// its pink square and selects nothing.
   Future<void> _draw() async {
     final dark = _itemsDark = BiliTheme.dark;
-    final scale = _scale;
+    final scale = _itemsScale = _scale;
     try {
       final items = <Map<String, Object?>>[];
       for (final tab in HomeTab.values) {
@@ -142,7 +148,7 @@ class _GlassBarSurfaceState extends State<GlassBarSurface> {
           'selects': !post,
         });
       }
-      if (!mounted || dark != _itemsDark) return;
+      if (!mounted || dark != _itemsDark || scale != _itemsScale) return;
       final first = _items == null;
       setState(() => _items = items);
       if (first) return;
