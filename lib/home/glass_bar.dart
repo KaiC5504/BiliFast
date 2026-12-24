@@ -57,7 +57,8 @@ class GlassBarSurface extends StatefulWidget {
 class _GlassBarSurfaceState extends State<GlassBarSurface> {
   static bool get _native => defaultTargetPlatform == TargetPlatform.iOS && !kIsWeb;
 
-  /// The places' pictures, drawn once for the native bar; null until then, and for good when they can't be.
+  /// The places' pictures for the native bar, drawn again when the tone or the scale changes; null until first drawn,
+  /// and for good when they can't be.
   List<Map<String, Object?>>? _items;
 
   /// The tone [_items] were drawn in: 发布 keeps its own colours, which differ at night.
