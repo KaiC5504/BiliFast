@@ -858,6 +858,43 @@ void main() {
       await back(tester);
     });
 
+    testWidgets('brought back over the ordinary upright full screen, its ‹ finds the small player, not the feed', (
+      tester,
+    ) async {
+      final saved = PlayerPrefs.shared;
+      addTearDown(() => PlayerPrefs.shared = saved);
+      PlayerPrefs.shared = PlayerPrefs.memory()..verticalFullScreen = false;
+      await vertical(tester, related: related);
+      ui(tester).onIntroSheet!();
+      await frames(tester);
+      tester.widget<StoryIntro>(find.byType(StoryIntro)).onOpenRelated(4);
+      await frames(tester, 20);
+      final small = player;
+      small.emit(const PictureInPictureChanged(true));
+      await tester.pump();
+      ui(tester).onBack();
+      await frames(tester, 20);
+      orientation.exitToInline();
+      await frames(tester);
+      orientation.enterFullScreen();
+      await frames(tester);
+      expect(orientation.plainVertical, isTrue);
+      expect(find.byType(UprightChrome), findsOneWidget);
+
+      small.emit(const PictureInPictureRestore());
+      await frames(tester, 20);
+      expect(find.byType(VideoPage, skipOffstage: false), findsNWidgets(2));
+      small.emit(const PictureInPictureChanged(false));
+      await tester.pump();
+      ui(tester).onBack();
+      await frames(tester, 20);
+      expect(find.byType(VideoPage, skipOffstage: false), findsOneWidget);
+      expect(orientation.presentation, Presentation.inline);
+      expect(find.byType(VerticalChrome), findsNothing);
+      expect(ui(tester).story?.value, isNull);
+      await back(tester);
+    });
+
     testWidgets('left from its 详情页, the small window brings it back as an ordinary page in its small player', (
       tester,
     ) async {

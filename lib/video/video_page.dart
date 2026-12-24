@@ -884,10 +884,7 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
     // has the screen's bars as its own meanwhile. A related video's page was held for already, and is in 竖屏 itself;
     // so is one the small window brings back on its related list, held for here (270).
     final related = PagePlayback.pushing?.relatedStory != null;
-    if (!_holdVertical &&
-        !_pad &&
-        (related || _storySheet.stop != SheetStop.closed) &&
-        _presentation == Presentation.vertical) {
+    if (!_holdVertical && !_pad && (related || _storySheet.stop != SheetStop.closed) && _inFeed) {
       _holdVertical = true;
       _heldUnder = !related;
       _applySystemUi();

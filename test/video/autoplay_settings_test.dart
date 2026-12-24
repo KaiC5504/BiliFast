@@ -17,6 +17,7 @@ import 'package:bilifast/home/feed_inline_player.dart';
 import 'package:bilifast/home/recent_store.dart';
 import 'package:bilifast/playback/playback_controller.dart';
 import 'package:bilifast/player/bili_player.dart';
+import 'package:bilifast/player_ui/panels/panel_controller.dart';
 import 'package:bilifast/player_ui/panels/panel_layer.dart';
 import 'package:bilifast/player_ui/player_ui.dart';
 import 'package:bilifast/settings/autoplay_policy.dart';
@@ -28,6 +29,7 @@ import 'package:bilifast/video/page_session.dart' show PagePlayerSession;
 import 'package:bilifast/video/player_prefs.dart';
 import 'package:bilifast/video/player_session.dart';
 import 'package:bilifast/video/video_page.dart';
+import 'package:bilifast/video/video_player_area.dart' show verticalPicture;
 import 'package:bilifast/video/video_route.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -601,7 +603,43 @@ void main() {
         reason: 'the picture is centred on the whole screen',
       );
 
+      players.single.emit(const StatusChanged(PlayerStatus.playing));
+      await tester.pump();
+      final chrome = ui(tester).chrome;
+      chrome.show();
+      await tester.pump(const Duration(milliseconds: 2900));
+      expect(chrome.visible, isTrue);
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(chrome.visible, isFalse, reason: 'they hide by themselves');
+
+      chrome.show();
+      await tester.pump();
+      ui(tester).panels.open(PlayerPanel.more);
+      await frames(tester, 20);
+      expect(find.text('自动连播'), findsOneWidget);
+      expect(find.text('更多播放设置'), findsOneWidget);
+      expect(find.text('自动上滑'), findsNothing);
+      expect(find.text('单双击手势'), findsNothing);
+      ui(tester).panels.close();
+      await frames(tester, 20);
+      expect(chrome.visible, isFalse, reason: 'a closed panel leaves the bare video');
+
+      final screen = tester.getSize(find.byType(VideoPage));
+      double pictureBottom({required bool plain}) => verticalPicture(
+        screen,
+        upright: true,
+        fit: ui(tester).session.fit,
+        video: const Size(2160, 3840),
+        plain: plain,
+      ).bottom;
+      expect(pictureBottom(plain: true), isNot(closeTo(pictureBottom(plain: false), 1)));
       ui(tester).onBack();
+      await tester.pump();
+      expect(
+        tester.getRect(find.byKey(const ValueKey('page-player'))).bottom,
+        closeTo(pictureBottom(plain: true), 0.5),
+        reason: 'the slide out starts from the picture as it was',
+      );
       await frames(tester, 20);
       expect(orientation.presentation, Presentation.inline);
       expect(find.byKey(const ValueKey('chrome-inline')), findsOneWidget);
