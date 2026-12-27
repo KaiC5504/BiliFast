@@ -294,7 +294,7 @@ class LandscapeChrome extends StatelessWidget {
   /// [aside] false keeps only the bar.
   Widget _bottomBar(BuildContext context, EdgeInsets insets, {required bool aside}) {
     final session = ui.session;
-    final next = session.next;
+    final next = ChromeNextButton.of(ui, _touch);
     final bar = FullScreenSeekBar.repaintOf(ui);
     return Padding(
       padding: EdgeInsets.only(
@@ -336,17 +336,7 @@ class LandscapeChrome extends StatelessWidget {
                     pauseGap: BiliMetrics.chromePauseGap,
                     pauseHeight: BiliMetrics.chromePauseShare,
                   ),
-                  if (next != null || session.episodes.isNotEmpty || session.queue != null) ...[
-                    const SizedBox(width: BiliMetrics.landscapeDanmakuLead),
-                    _NextButton(
-                      onTap: next != null
-                          ? _touch(() => session.playEpisode(next))
-                          : session.nextOnLaterPage
-                          ? _touch(session.playNextQueued)
-                          : null,
-                      keepUp: ui.chrome.show,
-                    ),
-                  ],
+                  if (next != null) ...[const SizedBox(width: BiliMetrics.landscapeDanmakuLead), next],
                   Padding(
                     padding: const EdgeInsets.only(left: BiliMetrics.landscapeDanmakuLead),
                     child: ChromeTap(
@@ -367,7 +357,7 @@ class LandscapeChrome extends StatelessWidget {
                     ),
                     const SizedBox(width: BiliMetrics.chromeFieldGap),
                     Expanded(
-                      child: _DanmakuField(
+                      child: ChromeDanmakuField(
                         closed: danmaku.closed,
                         onTap: danmaku.closed ? ui.chrome.show : _touch(danmaku.openSend),
                       ),
@@ -376,7 +366,7 @@ class LandscapeChrome extends StatelessWidget {
                     const Expanded(child: SizedBox.shrink()),
                   const SizedBox(width: BiliMetrics.chromeSpeedGap),
                   if (session.episodes.isNotEmpty || session.queue != null) ...[
-                    _TextButton(
+                    ChromeTextButton(
                       key: const ValueKey('landscape-episodes'),
                       label: '选集',
                       text: '选集',
@@ -384,7 +374,7 @@ class LandscapeChrome extends StatelessWidget {
                     ),
                     const SizedBox(width: LandscapeActionTheme.episodesGap),
                   ],
-                  _TextButton(
+                  ChromeTextButton(
                     key: const ValueKey('landscape-speed'),
                     label: '倍速',
                     text: speedLabel(session.rate),
@@ -392,7 +382,7 @@ class LandscapeChrome extends StatelessWidget {
                   ),
                   if (session.hiResOffered) ...[
                     const SizedBox(width: HiResButtonTheme.gap),
-                    _TextButton(
+                    ChromeTextButton(
                       key: const ValueKey('landscape-hi-res'),
                       label: HiResButtonTheme.label,
                       text: HiResButtonTheme.label,
@@ -411,15 +401,9 @@ class LandscapeChrome extends StatelessWidget {
                     ),
                   ],
                   SizedBox(width: session.hiResOffered ? HiResButtonTheme.qualityGap : BiliMetrics.chromeQualityGap),
-                  _TextButton(
+                  ChromeTextButton.quality(
                     key: const ValueKey('landscape-quality'),
-                    label: '清晰度',
-                    text: QualityNames.short(
-                      qn: session.playingQuality,
-                      serverText: session.qualityName(session.playingQuality),
-                    ),
-                    tag: QualityNames.tag(session.playingQuality),
-                    bold: true,
+                    session: session,
                     onTap: _touch(() => ui.panels.open(PlayerPanel.quality)),
                   ),
                 ],
@@ -656,8 +640,8 @@ class ChromeShade extends StatelessWidget {
 }
 
 /// A line of text on the bottom row, as tall as the glyph buttons.
-class _TextButton extends StatelessWidget {
-  const _TextButton({
+class ChromeTextButton extends StatelessWidget {
+  const ChromeTextButton({
     super.key,
     required this.label,
     required this.text,
@@ -667,10 +651,27 @@ class _TextButton extends StatelessWidget {
     this.tagKey = const ValueKey('landscape-quality-tag'),
     this.tagLine = BiliMetrics.chromeTagLine,
     this.tagPad = BiliMetrics.chromeTagPad,
+    this.tagOverhang = BiliMetrics.chromeTagOverhang,
     this.untaggedPad = false,
     this.bold = false,
     this.toggled,
   });
+
+  /// The quality playing, with its tag.
+  ChromeTextButton.quality({
+    Key? key,
+    required PlayerSession session,
+    required VoidCallback onTap,
+    double tagOverhang = BiliMetrics.chromeTagOverhang,
+  }) : this(
+         key: key,
+         label: '清晰度',
+         text: QualityNames.short(qn: session.playingQuality, serverText: session.qualityName(session.playingQuality)),
+         tag: QualityNames.tag(session.playingQuality),
+         tagOverhang: tagOverhang,
+         bold: true,
+         onTap: onTap,
+       );
 
   final String label;
   final String text;
@@ -682,6 +683,9 @@ class _TextButton extends StatelessWidget {
   final Key tagKey;
   final Color tagLine;
   final double tagPad;
+
+  /// How far the tag's right end runs past the text's own pad.
+  final double tagOverhang;
 
   /// Keeps the untagged pads under a tag, as 274's Hi-Res无损 does.
   final bool untaggedPad;
@@ -727,7 +731,7 @@ class _TextButton extends StatelessWidget {
                   button,
                   Positioned(
                     top: BiliMetrics.chromeTagTop,
-                    right: pad - BiliMetrics.chromeTaggedPad - BiliMetrics.chromeTagOverhang,
+                    right: pad - BiliMetrics.chromeTaggedPad - tagOverhang,
                     child: QualityTag(tag, key: tagKey, color: color, line: tagLine, pad: tagPad),
                   ),
                 ],
@@ -777,8 +781,23 @@ class QualityTag extends StatelessWidget {
 
 /// ⏭ after ▶ (05), playing the next part or 合集 episode; with episodes but nothing next it stays, greyed, as on 34,
 /// and a tap on it only keeps the controls up.
-class _NextButton extends StatelessWidget {
-  const _NextButton({required this.onTap, required this.keepUp});
+class ChromeNextButton extends StatelessWidget {
+  const ChromeNextButton({super.key, required this.onTap, required this.keepUp});
+
+  /// Null for a video on its own, which has no ⏭.
+  static ChromeNextButton? of(PlayerUi ui, ChromeTouch touch) {
+    final session = ui.session;
+    final next = session.next;
+    if (next == null && session.episodes.isEmpty && session.queue == null) return null;
+    return ChromeNextButton(
+      onTap: next != null
+          ? touch(() => session.playEpisode(next))
+          : session.nextOnLaterPage
+          ? touch(session.playNextQueued)
+          : null,
+      keepUp: ui.chrome.show,
+    );
+  }
 
   final VoidCallback? onTap;
   final VoidCallback keepUp;
@@ -859,8 +878,8 @@ class _NextPainter extends CustomPainter {
 }
 
 /// 04's capsule, opening the send bar; with the uploader's danmaku closed it reads UP主已关闭弹幕 and opens nothing.
-class _DanmakuField extends StatelessWidget {
-  const _DanmakuField({required this.closed, required this.onTap});
+class ChromeDanmakuField extends StatelessWidget {
+  const ChromeDanmakuField({super.key, required this.closed, required this.onTap});
 
   final bool closed;
   final VoidCallback onTap;
@@ -907,14 +926,14 @@ class _DanmakuField extends StatelessWidget {
   }
 }
 
-typedef _Touch = VoidCallback Function(VoidCallback action);
+typedef ChromeTouch = VoidCallback Function(VoidCallback action);
 
 /// 点赞 评论 收藏 投币 充电 分享 at the right of the room kept before ⋮; nothing until the video's actions arrive.
 class _TopActions extends StatelessWidget {
   const _TopActions({required this.ui, required this.touch});
 
   final PlayerUi ui;
-  final _Touch touch;
+  final ChromeTouch touch;
 
   @override
   Widget build(BuildContext context) {
@@ -931,7 +950,7 @@ class _TopActions extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
                   for (final action in [
-                    _TopAction(
+                    ChromeTopAction(
                       key: const ValueKey('landscape-like'),
                       label: actions.liked ? '取消点赞' : '点赞',
                       glyph: ActionGlyph.like,
@@ -939,14 +958,14 @@ class _TopActions extends StatelessWidget {
                       count: actions.likeCount,
                       onTap: touch(() => unawaited(actions.toggleLike())),
                     ),
-                    _TopAction(
+                    ChromeTopAction(
                       key: const ValueKey('landscape-comments'),
                       label: '评论',
                       glyph: ActionGlyph.comment,
                       count: ui.replies,
                       onTap: touch(() => ui.onComments?.call()),
                     ),
-                    _TopAction(
+                    ChromeTopAction(
                       key: const ValueKey('landscape-favourite'),
                       label: actions.favorited ? '已收藏' : '收藏',
                       glyph: ActionGlyph.favourite,
@@ -954,20 +973,20 @@ class _TopActions extends StatelessWidget {
                       count: actions.favCount,
                       onTap: touch(() => actions.ask(ActionPrompt.favourites)),
                     ),
-                    _TopAction(
+                    ChromeTopAction(
                       key: const ValueKey('landscape-coin'),
                       label: actions.coins > 0 ? '已投币' : '投币',
                       glyph: ActionGlyph.coin,
                       active: actions.coins > 0,
                       onTap: touch(() => actions.ask(ActionPrompt.coin)),
                     ),
-                    _TopAction(
+                    ChromeTopAction(
                       key: const ValueKey('landscape-charge'),
                       label: '充电',
                       glyph: ActionGlyph.charge,
                       onTap: touch(() => showToast(context, '暂不支持充电')),
                     ),
-                    _TopAction(
+                    ChromeTopAction(
                       key: const ValueKey('landscape-share'),
                       label: '分享',
                       glyph: ActionGlyph.share,
@@ -982,8 +1001,8 @@ class _TopActions extends StatelessWidget {
 }
 
 /// A 44 pt action with its count, when it has one, as a superscript at its top right (04).
-class _TopAction extends StatelessWidget {
-  const _TopAction({
+class ChromeTopAction extends StatelessWidget {
+  const ChromeTopAction({
     super.key,
     required this.label,
     required this.glyph,
@@ -1123,7 +1142,7 @@ class _UploaderBlock extends StatelessWidget {
   const _UploaderBlock({required this.ui, required this.touch});
 
   final PlayerUi ui;
-  final _Touch touch;
+  final ChromeTouch touch;
 
   @override
   Widget build(BuildContext context) {
@@ -1152,7 +1171,7 @@ class _UploaderBlock extends StatelessWidget {
                   padding: const EdgeInsets.only(
                     left: LandscapeActionTheme.avatarInset - LandscapeActionTheme.chipInset,
                   ),
-                  child: _Chip(
+                  child: UploaderChip(
                     key: const ValueKey('landscape-uploader'),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
@@ -1176,7 +1195,7 @@ class _UploaderBlock extends StatelessWidget {
                           ),
                         ],
                         if (actions != null)
-                          _Follow(actions: actions, touch: touch, divided: name.isNotEmpty)
+                          ChromeFollow(actions: actions, touch: touch, divided: name.isNotEmpty)
                         else
                           const SizedBox(width: LandscapeActionTheme.followTrailing),
                       ],
@@ -1201,8 +1220,8 @@ class _UploaderBlock extends StatelessWidget {
 
 /// 05's translucent capsule behind a row of the uploader block, [LandscapeActionTheme.chipHeight] tall and centred
 /// in whatever height the row takes, so its buttons can keep a taller target than the capsule.
-class _Chip extends StatelessWidget {
-  const _Chip({super.key, required this.child});
+class UploaderChip extends StatelessWidget {
+  const UploaderChip({super.key, required this.child});
 
   final Widget child;
 
@@ -1270,7 +1289,7 @@ class _MusicChip extends StatelessWidget {
     key: const ValueKey('landscape-bgm'),
     label: name,
     excludeSemantics: true,
-    child: _Chip(
+    child: UploaderChip(
       child: SizedBox(
         height: LandscapeActionTheme.chipHeight,
         child: Row(
@@ -1452,11 +1471,11 @@ class LandscapeCornerOnline extends StatelessWidget {
 
 /// The chip's + 关注 (05): white text with a thin plus after the divider, the chip's end its own; 已关注 is grey in
 /// the same place. Without a name before it, it follows the avatar as on 04, with no divider.
-class _Follow extends StatelessWidget {
-  const _Follow({required this.actions, required this.touch, required this.divided});
+class ChromeFollow extends StatelessWidget {
+  const ChromeFollow({super.key, required this.actions, required this.touch, required this.divided});
 
   final VideoActions actions;
-  final _Touch touch;
+  final ChromeTouch touch;
   final bool divided;
 
   @override

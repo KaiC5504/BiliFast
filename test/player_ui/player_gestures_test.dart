@@ -131,7 +131,8 @@ final class Rig {
   final session = FakePlayerSession();
   final chrome = ChromeState();
   final panels = PanelController();
-  final orientation = OrientationController();
+  bool verticalFullScreen = true;
+  late final orientation = OrientationController(verticalFullScreen: () => verticalFullScreen);
   final device = RecordingDevice();
   final story = ValueNotifier<StoryFeed?>(null);
   final storyDrag = RecordingStoryDrag();
@@ -175,6 +176,15 @@ final class Rig {
   /// 竖屏, the player filling the upright screen.
   Future<void> mountVertical(WidgetTester tester) {
     orientation.enterVertical();
+    return tester.pumpWidget(Directionality(textDirection: TextDirection.ltr, child: player()));
+  }
+
+  /// An upright video's full screen with 竖屏模式设置 off: upright, with the ordinary controls and no feed.
+  Future<void> mountUpright(WidgetTester tester) {
+    verticalFullScreen = false;
+    orientation
+      ..begin(this, videoIsVertical: true)
+      ..enterFullScreen();
     return tester.pumpWidget(Directionality(textDirection: TextDirection.ltr, child: player()));
   }
 
@@ -1386,6 +1396,48 @@ void main() {
       expect(rig.device.sets.last, 'volume 0.0');
       expect(rig.device.views, isEmpty);
       await tester.pump(_tapSettles);
+    });
+  });
+
+  group('upright full screen with 竖屏模式设置 off', () {
+    late Rig rig;
+
+    setUp(() => rig = Rig());
+    tearDown(() => rig.dispose());
+
+    testWidgets('a tap shows and hides the controls; a double tap plays or pauses', (tester) async {
+      await rig.mountUpright(tester);
+      final shown = rig.chrome.visible;
+      await tester.tapAt(const Offset(400, 300));
+      await tester.pump(PlayerGestureLayer.doubleTapWindow * 2);
+      expect(rig.chrome.visible, !shown);
+      expect(rig.calls, isEmpty);
+
+      await tester.tapAt(const Offset(400, 300));
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.tapAt(const Offset(400, 300));
+      await tester.pump(PlayerGestureLayer.doubleTapWindow * 2);
+      expect(rig.calls, ['togglePlay']);
+    });
+
+    testWidgets('a drag up on the right turns the volume up and moves no feed', (tester) async {
+      rig.story.value = EmptyStoryFeed();
+      await rig.mountUpright(tester);
+      await tester.timedDragFrom(const Offset(700, 400), const Offset(0, -120), const Duration(milliseconds: 200));
+      await tester.pump(const Duration(seconds: 2));
+      expect(rig.device.volumeLevel, greaterThan(0.5));
+      expect(rig.storyDrag.events, isEmpty);
+    });
+
+    testWidgets('a held 2x has no lock', (tester) async {
+      rig.playing();
+      await rig.mountUpright(tester);
+      final finger = await tester.startGesture(const Offset(400, 300));
+      await tester.pump(const Duration(seconds: 1));
+      expect(rig.chrome.hud.value, isA<SpeedUpHud>());
+      expect(rig.speedLock.value, SpeedLockPhase.off);
+      await finger.up();
+      await tester.pump(const Duration(seconds: 1));
     });
   });
 }

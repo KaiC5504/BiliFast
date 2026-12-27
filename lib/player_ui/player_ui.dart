@@ -103,6 +103,10 @@ final class PlayerUi {
   /// [orientation]'s.
   Presentation get presentation => layout?.value ?? orientation.presentation;
 
+  /// 竖屏 as the feed swiped up and down, rather than the ordinary controls upright
+  /// ([OrientationController.plainVertical]).
+  bool get inStory => presentation == Presentation.vertical && !orientation.plainVertical;
+
   /// Fires when [presentation] may have changed.
   Listenable get presentationChanges => layout ?? orientation;
 

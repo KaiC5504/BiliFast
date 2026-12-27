@@ -12,7 +12,7 @@ import 'seek_bar.dart';
 
 /// The small player's controls, filling the player (laid out as the official app's 15): back and ⋮ at the top; play,
 /// the bar with the TV face, the time, 竖屏 and full screen at the bottom. An upright video's row ends at 竖屏, in full
-/// screen's place, the bar taking the room (17), unless 竖屏模式设置 sends its full screen to landscape. While they
+/// screen's place, the bar taking the room (17), unless 竖屏模式设置 gives it the ordinary full screen. While they
 /// are hidden the thin line runs along the bottom edge instead. The player's notes stand over the bottom row either
 /// way, centred as 竖屏's (307).
 class PortraitControls extends StatefulWidget {
@@ -160,7 +160,7 @@ class _PortraitControlsState extends State<PortraitControls> {
 
   Widget _bottomRow() {
     final upright = _session.layoutVertical;
-    // 竖屏模式设置 off, an upright video's full screen is landscape's, and its row ends at 全屏 alone.
+    // 竖屏模式设置 off, an upright video takes the ordinary full screen, and its row ends at 全屏 alone.
     final toVertical = upright && _ui.orientation.uprightTakesVertical;
     // An offline page's wide video has no 竖屏 (158); an upright one keeps it, its only way to full screen.
     final vertical = toVertical || (!upright && !_session.offline);

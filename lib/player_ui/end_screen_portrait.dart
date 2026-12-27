@@ -45,9 +45,17 @@ Future<void> shareFromEndScreen(BuildContext context, PlayerUi ui, ShareLink sha
 /// The small player's end screen (laid out as the official app's 26): the last frame dimmed, back and ⋮, 推荐视频 with
 /// the first related video and 立即播放, then 重播 and 分享. It fills the player and its parts rise in one after another.
 class EndScreenPortrait extends StatefulWidget {
-  const EndScreenPortrait({super.key, required this.ui, this.share = shareThroughSystem});
+  const EndScreenPortrait({
+    super.key,
+    required this.ui,
+    this.share = shareThroughSystem,
+    this.insets = EdgeInsets.zero,
+  });
 
   final PlayerUi ui;
+
+  /// Kept clear of everything but the dim, where it fills an upright screen.
+  final EdgeInsets insets;
 
   /// Tests pass their own so nothing reaches the platform.
   final ShareLink share;
@@ -93,61 +101,64 @@ class _EndScreenPortraitState extends State<EndScreenPortrait> with SingleTicker
               opacity: _stage(0, 0.45),
               child: const ColoredBox(color: BiliColors.endDim),
             ),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                EndRise(
-                  animation: _stage(0.1, 0.6),
-                  child: Row(
-                    children: [
-                      ChromeTap(
-                        key: const ValueKey('end-back'),
-                        label: '返回',
-                        onTap: _tap(_ui.onBack),
-                        child: const BackGlyph(),
-                      ),
-                      const Spacer(),
-                      ChromeTap(
-                        key: const ValueKey('end-more'),
-                        label: '更多',
-                        onTap: _tap(() => _ui.panels.open(PlayerPanel.more)),
-                        child: const MoreDots(),
-                      ),
-                    ],
-                  ),
-                ),
-                const Spacer(),
-                if (card != null)
+            Padding(
+              padding: widget.insets,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
                   EndRise(
-                    animation: _stage(0.2, 0.8),
-                    child: _Recommended(card: card, onPlay: _tap(() => _session.playRelated(card))),
-                  ),
-                const Spacer(),
-                EndRise(
-                  animation: _stage(0.35, 1),
-                  child: Padding(
-                    padding: const EdgeInsets.only(left: BiliMetrics.endActionsLeading),
+                    animation: _stage(0.1, 0.6),
                     child: Row(
-                      spacing: BiliMetrics.endActionSpacing,
                       children: [
-                        _EndAction(
-                          key: const ValueKey('end-replay'),
-                          title: '重播',
-                          glyph: const _ReplayGlyph(),
-                          onTap: _tap(() => unawaited(_session.replay())),
+                        ChromeTap(
+                          key: const ValueKey('end-back'),
+                          label: '返回',
+                          onTap: _tap(_ui.onBack),
+                          child: const BackGlyph(),
                         ),
-                        if (_session.shareLink != null)
-                          _EndAction(
-                            key: const ValueKey('end-share'),
-                            title: '分享',
-                            glyph: const _ShareGlyph(),
-                            onTap: _tap(() => unawaited(_share())),
-                          ),
+                        const Spacer(),
+                        ChromeTap(
+                          key: const ValueKey('end-more'),
+                          label: '更多',
+                          onTap: _tap(() => _ui.panels.open(PlayerPanel.more)),
+                          child: const MoreDots(),
+                        ),
                       ],
                     ),
                   ),
-                ),
-              ],
+                  const Spacer(),
+                  if (card != null)
+                    EndRise(
+                      animation: _stage(0.2, 0.8),
+                      child: _Recommended(card: card, onPlay: _tap(() => _session.playRelated(card))),
+                    ),
+                  const Spacer(),
+                  EndRise(
+                    animation: _stage(0.35, 1),
+                    child: Padding(
+                      padding: const EdgeInsets.only(left: BiliMetrics.endActionsLeading),
+                      child: Row(
+                        spacing: BiliMetrics.endActionSpacing,
+                        children: [
+                          _EndAction(
+                            key: const ValueKey('end-replay'),
+                            title: '重播',
+                            glyph: const _ReplayGlyph(),
+                            onTap: _tap(() => unawaited(_session.replay())),
+                          ),
+                          if (_session.shareLink != null)
+                            _EndAction(
+                              key: const ValueKey('end-share'),
+                              title: '分享',
+                              glyph: const _ShareGlyph(),
+                              onTap: _tap(() => unawaited(_share())),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ],
         );

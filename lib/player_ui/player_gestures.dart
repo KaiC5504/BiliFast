@@ -228,9 +228,9 @@ class _PlayerGestureLayerState extends State<PlayerGestureLayer> {
 
   /// Out of 竖屏, the feed's drag and the lock end; a hold goes on as a plain one.
   void _presentationChanged() {
-    if (_vertical) return;
+    if (_inStory) return;
     _afterBuild(() {
-      if (!mounted || _vertical) return;
+      if (!mounted || _inStory) return;
       _endStory();
       final lock = _ui.speedLock;
       if (lock == null) return;
@@ -300,6 +300,8 @@ class _PlayerGestureLayerState extends State<PlayerGestureLayer> {
 
   bool get _vertical => _ui.presentation == Presentation.vertical;
 
+  bool get _inStory => _ui.inStory;
+
   bool get _screenLocked => _ui.screenLocked(_pad ? FormFactor.pad : FormFactor.phone);
 
   /// A seek across a chapter's dot ticks the hand as the bar's drag does: while 章节进度条 shows the dots, never on the
@@ -317,7 +319,7 @@ class _PlayerGestureLayerState extends State<PlayerGestureLayer> {
   }
 
   void _singleTap() {
-    if (_vertical) {
+    if (_inStory) {
       _ui.session.togglePlay();
       _ui.chrome.show();
     } else {
@@ -350,7 +352,7 @@ class _PlayerGestureLayerState extends State<PlayerGestureLayer> {
       _singleTap();
       return;
     }
-    if (_vertical && !_secondTapDown) {
+    if (_inStory && !_secondTapDown) {
       _singleTap();
       return;
     }
@@ -382,9 +384,9 @@ class _PlayerGestureLayerState extends State<PlayerGestureLayer> {
     _holding = true;
     _ui.session.speedUp(true);
     unawaited(HapticFeedback.mediumImpact());
-    if (!_vertical) _ui.chrome.hide();
+    if (!_inStory) _ui.chrome.hide();
     _ui.chrome.showHud(const SpeedUpHud());
-    if (_vertical) _ui.speedLock?.value = SpeedLockPhase.holding;
+    if (_inStory) _ui.speedLock?.value = SpeedLockPhase.holding;
   }
 
   void _holdMoved(LongPressMoveUpdateDetails details) {
@@ -398,7 +400,7 @@ class _PlayerGestureLayerState extends State<PlayerGestureLayer> {
   /// Let go on the armed band, the 2× stays; anywhere else the hold ends.
   void _holdLifted() {
     final lock = _ui.speedLock;
-    if (!_holding || lock == null || lock.value != SpeedLockPhase.armed || !_vertical) {
+    if (!_holding || lock == null || lock.value != SpeedLockPhase.armed || !_inStory) {
       _holdEnded();
       return;
     }
@@ -428,7 +430,7 @@ class _PlayerGestureLayerState extends State<PlayerGestureLayer> {
       return;
     }
     // 竖屏 gives up and down to the feed's swipe, as the official app does; without a feed they do nothing.
-    if (_vertical) {
+    if (_inStory) {
       final story = _ui.storyDrag;
       if (story == null || _ui.story?.value == null) return;
       _story = story;
