@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:io' show Platform;
 import 'dart:math' as math;
-import 'dart:ui' show lerpDouble;
+import 'dart:ui' show ImageFilter, lerpDouble;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -809,6 +809,9 @@ class _MoveTargets extends StatelessWidget {
 }
 
 /// Lays its child out at [size] and scales it to its own size; with no [size] it is just its child.
+///
+/// What is scaled is the child's picture, not its drawing: under a plain transform every outlined danmaku glyph is
+/// rasterized again at each frame's scale, which takes an iPad longer than a 120 Hz frame lasts.
 class _Pinned extends SingleChildRenderObjectWidget {
   const _Pinned({super.key, required this.size, this.even = false, required super.child});
 
@@ -849,9 +852,14 @@ class _RenderPinned extends RenderProxyBox {
 
   set pinned(Size? value) {
     if (value == _pinned) return;
+    final layered = alwaysNeedsCompositing;
     _pinned = value;
+    if (alwaysNeedsCompositing != layered) markNeedsCompositingBitsUpdate();
     markNeedsLayout();
   }
+
+  @override
+  bool get alwaysNeedsCompositing => _active != null;
 
   Size? get _active {
     final pinned = _pinned;
@@ -887,13 +895,13 @@ class _RenderPinned extends RenderProxyBox {
       layer = null;
       return super.paint(context, offset);
     }
-    layer = context.pushTransform(
-      needsCompositing,
-      offset,
-      _scale(pinned),
-      super.paint,
-      oldLayer: layer is TransformLayer ? layer! as TransformLayer : null,
-    );
+    final onto = Matrix4.translationValues(offset.dx, offset.dy, 0)
+      ..multiply(_scale(pinned))
+      ..translateByDouble(-offset.dx, -offset.dy, 0, 1);
+    final filter = ImageFilter.matrix(onto.storage, filterQuality: FilterQuality.medium);
+    final kept = layer is ImageFilterLayer ? layer! as ImageFilterLayer : ImageFilterLayer();
+    layer = kept..imageFilter = filter;
+    context.pushLayer(kept, super.paint, offset);
   }
 
   @override

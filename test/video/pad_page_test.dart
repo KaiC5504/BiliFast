@@ -1310,6 +1310,13 @@ void main() {
           final size = tester.renderObject<RenderBox>(layer).size;
           final drawn = tester.getRect(layer);
           expect(drawn.width / size.width, closeTo(drawn.height / size.height, 0.001), reason: 'frame $i');
+          if (drawn.width != size.width) {
+            final over = <Layer>[];
+            for (var up = _layerOver(tester.renderObject(layer)); up != null; up = up.parent) {
+              over.add(up);
+            }
+            expect(over.whereType<ImageFilterLayer>(), hasLength(1), reason: 'glyphs keep their size, frame $i');
+          }
           final view = onScreen(find.byKey(const ValueKey('video-view')));
           final picture = videoPicture(view.size, fit: sessions.single.fit, video: const Size(1920, 800))!;
           expect(
@@ -2436,4 +2443,12 @@ class _Asked implements LoginGate {
     told();
     return false;
   }
+}
+
+/// The layer [object] paints into.
+Layer? _layerOver(RenderObject object) {
+  for (RenderObject? up = object; up != null; up = up.parent) {
+    if (up.debugLayer case final layer?) return layer;
+  }
+  return null;
 }
