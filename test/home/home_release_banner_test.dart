@@ -26,6 +26,7 @@ import '../support/look_alike.dart';
 import '../video/mixed_lines.dart' show appTheme;
 import 'fake_login_gate.dart';
 import 'feed_fakes.dart';
+import 'pad/pad_sheet.dart';
 
 /// Answers only when the test says so: the release check still on its way as 首页 is drawn.
 final class _HeldFeed implements ReleaseFeed {
@@ -78,13 +79,9 @@ void main() {
     }
   }
 
-  /// The shell as the phone (or the iPad) draws it, SideStore the one signer on the phone as url_launcher answers.
-  Future<void> show(WidgetTester tester, SideloadModel sideload, {bool pad = false}) async {
-    if (pad) {
-      showAsPad(tester);
-    } else {
-      showAsPhone(tester);
-    }
+  /// The shell as the phone draws it, SideStore the one signer on the phone as url_launcher answers.
+  Future<void> show(WidgetTester tester, SideloadModel sideload) async {
+    showAsPhone(tester);
     const launcher = MethodChannel('plugins.flutter.io/url_launcher');
     final there = {'sidestore://', '$sideStoreAddSource'};
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(launcher, (call) async {
@@ -129,8 +126,8 @@ void main() {
   List<Rect> cards(WidgetTester tester) => [for (var i = 0; i < 4; i++) tester.getRect(card('BV1c$i'))];
 
   /// Where the first cards sit on 首页 today, with nothing over them.
-  Future<List<Rect>> todays(WidgetTester tester, {bool pad = false}) async {
-    await show(tester, SideloadModel.none(), pad: pad);
+  Future<List<Rect>> todays(WidgetTester tester) async {
+    await show(tester, SideloadModel.none());
     final rects = cards(tester);
     await tester.pumpWidget(const SizedBox());
     return rects;
@@ -171,17 +168,22 @@ void main() {
   });
 
   testWidgets("the iPad: the first row of its 推荐, at that list's own margins and gap", (tester) async {
-    final before = await todays(tester, pad: true);
-    await show(tester, await started(model()), pad: true);
+    await showPadHome(tester, http: http);
+    final before = tester.getRect(card('BV1c0'));
+    final last = tester.getRect(card('BV1c3'));
+    await tester.pumpWidget(const SizedBox());
+    await showPadHome(tester, http: http, sideload: await started(model()));
     final row = tester.getRect(banner);
-    final width = tester.view.physicalSize.width / tester.view.devicePixelRatio;
-    expect(row.top, before.first.top);
-    expect(row.left, PadHomeTheme.margin);
-    expect(row.right, width - PadHomeTheme.rightMargin(width));
-    final drop = ExpiryBannerTheme.height + PadHomeTheme.firstRow;
-    expect(tester.getRect(card('BV1c0')), before.first.shift(Offset(0, drop)));
+    final sheet = padSheet(const Size(1194, 834));
+    expect(row.top, before.top);
+    expect((row.left, row.right), (sheet.left + PadIslandTheme.feedInset, sheet.right - PadIslandTheme.feedInset));
+    expect(row.right, moreOrLessEquals(last.right), reason: "as wide as the cards' row");
+    expect(
+      tester.getRect(card('BV1c0')),
+      before.shift(const Offset(0, ExpiryBannerTheme.height + PadHomeTheme.firstRow)),
+    );
     final box = tester.widget<Container>(banner).decoration! as BoxDecoration;
-    expect(box.borderRadius, BorderRadius.circular(PadHomeTheme.coverRadius));
+    expect(box.borderRadius, BorderRadius.circular(PadIslandTheme.coverRadius));
   });
 
   testWidgets("a tap opens the change list with the release's lines; 稍后 and back leave the banner", (tester) async {

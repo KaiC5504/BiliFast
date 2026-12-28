@@ -7395,111 +7395,79 @@ abstract final class FollowingListTheme {
   static const spinnerRadius = 9.0;
 }
 
-/// The iPad's 首页 (ipad/01, 02), measured at 2× (pt = px / 2).
+/// The iPad's 首页 inside its sheet (ours, see [PadIslandTheme]): what differs from the iPhone's pages, whose own tokens
+/// hold for the rest.
 abstract final class PadHomeTheme {
-  /// 推荐's grid: 375 pt cards sideways and 255 upright, 22 pt from the edges and 12 apart; the first row starts as
-  /// far under the hairline as 01's banner does.
-  static const columns = 3;
-  static Color get page => BiliColors.card;
-  static const margin = 22.0;
-  static const gutter = 12.0;
-  static const rowGap = 12.0;
-  static const firstRow = 18.0;
+  /// The top: the tabs and the search entry on one row, [headTop] under the sheet's top. The tabs start where 直播's
+  /// words line up with the covers.
+  static const headHeight = 64.0;
+  static const headTop = 16.0;
+  static const tabsLeft = PadIslandTheme.feedInset - (HomeTabRowTheme.pitch - BiliMetrics.tabText * 2) / 2;
 
-  /// Bilibili's own pink, as the iPad's selected tab, bar place and 推荐 draw it.
-  static Color get pink => tone(0xFFFB7299, 0xFFD44E7D);
+  /// The search entry: a grey stadium, narrower where the sheet is upright.
+  static double fieldWidth(double row) => row >= 800 ? 300 : 230;
+  static const fieldHeight = 40.0;
 
-  /// The top: one row from the status bar to the hairline, everything centred [rowCentre] under the status bar.
-  static const rowHeight = 45.5;
-  static const rowCentre = 21.0;
-  static const hairline = 0.5;
-  static const avatar = 40.0;
-  static const avatarLeft = 20.0;
-
-  /// The search entry: a grey stadium from 75 pt, as wide as its word up to [fieldTabGap] short of the tab row.
-  static const fieldLeft = 75.0;
-  static const fieldHeight = 30.0;
-
-  /// At night the palette's surface grey (Ga1_s), not the page's: the field sits on the card-coloured row.
+  /// At night the palette's surface grey (Ga1_s), not the page's: the field sits on the card-coloured sheet.
   static Color get fieldFill => tone(0xFFF1F2F3, 0xFF232527);
-  static const fieldGlyph = 13.0;
-  static const fieldGlyphLead = 16.5;
-  static Color get fieldGlyphInk => tone(0xFF999999, 0xFF757A81);
+  static const fieldGlyph = 15.0;
+  static const fieldGlyphCentre = 23.5;
+  static const fieldTextStart = 39.0;
+  static const fieldText = 14.0;
 
-  /// The dressed field's ink, the day's at night too (see [HomeTabBarTheme.headField]).
-  static const headFieldInk = Color(0xFF9499A0);
-  static const headFieldGlyphInk = Color(0xFF999999);
-  static const fieldTextStart = 35.5;
-  static const fieldTextEnd = 17.0;
-  static const fieldText = 13.0;
-  static Color get fieldInk => BiliColors.secondaryText;
-  static const fieldTabGap = 40.0;
+  /// Each page's first row starts this far under the top.
+  static const firstRow = 8.0;
 
-  /// 直播 推荐 热门 追番 影视, centred on the screen, 65 pt apart.
-  static const tabs = ['直播', '推荐', '热门', '追番', '影视'];
-  static const tabText = 16.0;
-  static const tabPitch = 65.0;
-  static Color get tabInk => tone(0xFF999999, 0xFF757A81);
-  static const tabRise = 1.25;
+  /// 推荐's card, the iPhone's with no fill of its own: a 16:9 cover, its words from the cover's own left edge.
+  static const coverAspect = 16 / 9;
+  static const titleTop = 10.0;
+  static const titleText = 15.0;
+  static const titleLine = 21.0;
+  static const titleWeight = FontWeight.w500;
+  static const footer = 27.0;
+  static const footerText = 13.0;
+  static const upWidth = 16.0;
+  static const upHeight = 13.6;
+  static const upDrop = 0.5;
 
-  /// Scan, 历史记录 and 消息, their centres this far from the right edge.
-  static const icon = 20.0;
-  static Color get iconInk => tone(0xFF757575, 0xFF8B9097);
-  static const scanRight = 142.0;
-  static const historyRight = 90.0;
-  static const messagesRight = 38.0;
-  static const iconLine = 1.5;
-
-  /// A card: the cover's corners, its counts row, then the face, two title lines, the uploader and date, and ⋮.
-  static const coverRadius = 4.0;
-  static const footer = 87.0;
-  static const face = 40.0;
-  static const faceTop = 8.0;
-  static const titleLeft = 46.0;
-  static const titleRight = 39.0;
-  static const titleTop = 7.75;
-  static const titleText = 14.0;
-  static const titleLine = 19.5;
-  static const subTop = 51.0;
-  static const subText = 13.0;
-  static Color get subInk => BiliColors.secondaryText;
-  static const bylineDotGap = 2.0;
-  static const moreRight = 17.0;
-  static const moreCentre = 27.0;
-  static const moreDot = 3.0;
-  static const morePitch = 5.0;
-  static Color get moreInk => tone(0xFF757575, 0xFF8B9097);
+  /// ⋮, the middle of its dots this far from the card's right.
+  static const more = 20.0;
+  static const moreRight = 3.0;
   static const moreTarget = 34.0;
-  static const tagHeight = 16.0;
-  static const tagText = 11.0;
-  static const tagPad = 4.0;
-  static const tagRadius = 2.0;
-  static const tagGap = 4.0;
-  static const statText = 11.0;
-  static const statIconWidth = 13.0;
-  static const statIconHeight = 11.0;
-  static const statLead = 10.5;
-  static const statIconGap = 6.0;
-  static const statGap = 15.0;
-  static const statTrail = 11.5;
-  static const statCentre = 17.5;
-  static const durationGap = 4.0;
-  static const shade = 40.0;
 
-  /// The loading card's two grey title bars: the first [skeletonTitleDrop] under the face's top, [skeletonLineGap]
-  /// between them.
-  static const skeletonTitleDrop = 4.0;
-  static const skeletonLineGap = 10.0;
+  /// The counts over the cover, clear of its round corners.
+  static const statText = 12.0;
+  static const statWeight = FontWeight.w500;
+  static const statIconWidth = 15.0;
+  static const statIconHeight = 12.75;
+  static const statInset = 11.0;
+  static const statIconGap = 5.0;
+  static const statGap = 14.0;
+  static const statCentre = 16.5;
+  static const shade = 50.0;
 
-  /// The cover's height on a card [width] wide: 16:9 and a pt and a half (212 sideways, 145 upright).
-  static double coverHeight(double width) => (width * 9 / 16 + 1.5).roundToDouble();
+  /// 推荐's cards wait as this many rows of grey, more than any iPad's sheet shows.
+  static const skeletonRows = 6;
 
-  static double cardHeight(double width) => coverHeight(width) + footer;
+  /// 热门: two rows side by side, each keeping its own gutter inside the sheet's inset, with a smaller, rounder cover
+  /// and no line under it.
+  static const hotColumns = 2;
+  static const hotSide = PadIslandTheme.feedInset - HotListTheme.gutter;
+  static const hotCover = Size(144, 81);
+  static const hotCoverRadius = 10.0;
 
-  /// How wide each of the [columns] cards is in a grid [width] wide: whole points, the rest left at the right.
-  static double cardWidth(double width) => ((width - margin * 2 - gutter * (columns - 1)) / columns).floorToDouble();
-
-  static double rightMargin(double width) => width - margin - cardWidth(width) * columns - gutter * (columns - 1);
+  /// 直播 on the sheet's white: the carousel's card no wider than [liveCardWidth] in the soft grey, the followed rooms
+  /// side by side at least [followingMin] wide, and what the iPhone sets in a cover's corner drawn whole
+  /// [coverTagInset] inside the round one.
+  static const liveCardWidth = 560.0;
+  static Color get liveCardFill => fieldFill;
+  static const followingMin = 320.0;
+  static const liveSectionGap = 16.0;
+  static const coverTagInset = 8.0;
+  static const liveCornerWidth = 48.0;
+  static const liveGridTextLead = 40.0;
+  static const liveMoreRight = 2.0;
+  static const areaIconRight = PadIslandTheme.feedInset + LiveTabTheme.areaGridIcon / 2;
 }
 
 /// The iPad's own look: white rounded cards ("islands") on a soft grey page, 首页 beside a rail and the video page's

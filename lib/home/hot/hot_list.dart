@@ -7,6 +7,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../app/app_scope.dart';
+import '../../app/form_factor.dart';
 import '../../player_ui/end_screen_portrait.dart' show ShareLink, shareThroughSystem;
 import '../../search/results/video_row.dart' show searchStyle;
 import '../../shared/loading_tv.dart';
@@ -20,7 +21,7 @@ import 'hot_model.dart';
 import 'hot_row.dart';
 import 'hot_share_sheet.dart';
 
-/// 首页's 热门 (204): the website's popular list, pulled to refresh and loaded on as it nears the end.
+/// 首页's 热门 (204): the website's popular list, two rows across on the iPad, pulled to refresh and loaded on as it nears the end.
 class HotList extends StatefulWidget {
   const HotList({
     super.key,
@@ -229,7 +230,7 @@ class _HotListState extends State<HotList> with SkinRefreshRoom, AutomaticKeepAl
     final inset = MediaQuery.paddingOf(context).bottom;
     final still = MediaQuery.disableAnimationsOf(context);
     final room = refreshRoom;
-    final now = widget.now();
+    final pad = FormFactor.of(context).isPad;
     return NotificationListener<ScrollNotification>(
       onNotification: _scrolled,
       child: CustomScrollView(
@@ -278,24 +279,41 @@ class _HotListState extends State<HotList> with SkinRefreshRoom, AutomaticKeepAl
               ),
             )
           else ...[
-            SliverFixedExtentList.builder(
-              itemExtent: HotRow.height,
-              itemCount: videos.length,
-              itemBuilder: (_, index) {
-                final video = videos[index];
-                return HotRow(
-                  key: ValueKey('hot-${video.card.bvid}'),
-                  video: video,
-                  now: now,
-                  onOpen: () => _open(video),
-                  onMore: () => unawaited(showHotShareSheet(context, video, share: widget.share)),
-                );
-              },
-            ),
+            _rows(pad, videos),
             SliverToBoxAdapter(child: _footer(model)),
             SliverToBoxAdapter(child: SizedBox(height: inset)),
           ],
         ],
+      ),
+    );
+  }
+
+  /// One under the other, or two across on the iPad.
+  Widget _rows(bool pad, List<PopularVideo> videos) {
+    final now = widget.now();
+    Widget row(BuildContext _, int index) {
+      final video = videos[index];
+      return HotRow(
+        key: ValueKey('hot-${video.card.bvid}'),
+        video: video,
+        now: now,
+        onOpen: () => _open(video),
+        onMore: () => unawaited(showHotShareSheet(context, video, share: widget.share)),
+      );
+    }
+
+    if (!pad) {
+      return SliverFixedExtentList.builder(itemExtent: HotRow.height(), itemCount: videos.length, itemBuilder: row);
+    }
+    return SliverPadding(
+      padding: const EdgeInsets.symmetric(horizontal: PadHomeTheme.hotSide),
+      sliver: SliverGrid.builder(
+        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: PadHomeTheme.hotColumns,
+          mainAxisExtent: HotRow.height(pad: true),
+        ),
+        itemCount: videos.length,
+        itemBuilder: row,
       ),
     );
   }

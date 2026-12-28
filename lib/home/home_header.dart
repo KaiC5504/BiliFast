@@ -85,6 +85,9 @@ class HeaderReveal extends ValueNotifier<bool> {
 /// [HomeHeaderTheme.trigger], it folds the top row away (121): everything moves up under the status bar, the top row
 /// fading out and a magnifier riding in at the tab row's end, which opens 搜索 in its place. Back under the trigger, or
 /// while [reveal] holds it open, it opens again.
+///
+/// The iPad's is one row that never folds: the tabs at the left and the search entry at the right, as the avatar is
+/// on the shell's rail.
 class HomeHeader extends StatefulWidget {
   const HomeHeader({
     super.key,
@@ -97,7 +100,6 @@ class HomeHeader extends StatefulWidget {
     required this.onAvatar,
     required this.onSearch,
     this.reveal,
-    this.onHistory,
   });
 
   final HeaderReveal? reveal;
@@ -115,9 +117,6 @@ class HomeHeader extends StatefulWidget {
   final ValueChanged<int> onPage;
   final VoidCallback onAvatar;
   final VoidCallback onSearch;
-
-  /// The iPad's clock at the top's right end.
-  final VoidCallback? onHistory;
 
   @override
   State<HomeHeader> createState() => _HomeHeaderState();
@@ -198,35 +197,43 @@ class _HomeHeaderState extends State<HomeHeader> with SingleTickerProviderStateM
     _still = MediaQuery.disableAnimationsOf(context);
     final head = widget.skin;
     final colour = head?.color;
-    // The iPad's one row holds the tabs too, so nothing folds away (no screenshot shows it scrolled).
+    final chosen = colour ?? BiliColors.pink;
+    final ink = colour?.withValues(alpha: HomeTabRowTheme.skinInkOpacity) ?? HomeTabRowTheme.ink;
     if (FormFactor.of(context).isPad) {
-      return Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _Head(
-            skin: head,
-            whole: true,
-            child: SafeArea(
-              bottom: false,
-              child: SizedBox(
-                height: PadHomeTheme.rowHeight,
-                child: _PadRow(
-                  face: widget.face,
-                  searchWord: widget.searchWord,
-                  skin: head,
-                  onAvatar: widget.onAvatar,
-                  onSearch: widget.onSearch,
-                  onHistory: widget.onHistory,
+      return _Head(
+        skin: head,
+        whole: true,
+        child: SizedBox(
+          height: PadHomeTheme.headHeight,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(
+              PadHomeTheme.tabsLeft,
+              PadHomeTheme.headTop,
+              PadIslandTheme.feedInset,
+              0,
+            ),
+            child: LayoutBuilder(
+              builder: (context, box) => Align(
+                alignment: Alignment.topCenter,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    SizedBox(
+                      width: HomeTabRowTheme.pitch * HomeTopTab.values.length,
+                      child: _TabRow(page: widget.page, chosen: chosen, ink: ink, onPage: widget.onPage),
+                    ),
+                    _SearchField(
+                      word: widget.searchWord,
+                      filled: head != null,
+                      padWidth: PadHomeTheme.fieldWidth(box.maxWidth),
+                      onTap: widget.onSearch,
+                    ),
+                  ],
                 ),
               ),
             ),
           ),
-          Divider(
-            height: PadHomeTheme.hairline,
-            thickness: PadHomeTheme.hairline,
-            color: head != null ? HomeTabBarTheme.headDivider : BiliColors.divider,
-          ),
-        ],
+        ),
       );
     }
     final content = Column(
@@ -259,12 +266,7 @@ class _HomeHeaderState extends State<HomeHeader> with SingleTickerProviderStateM
                   child: Stack(
                     alignment: Alignment.topCenter,
                     children: [
-                      _TabRow(
-                        page: widget.page,
-                        chosen: colour ?? BiliColors.pink,
-                        ink: colour?.withValues(alpha: HomeTabRowTheme.skinInkOpacity) ?? HomeTabRowTheme.ink,
-                        onPage: widget.onPage,
-                      ),
+                      _TabRow(page: widget.page, chosen: chosen, ink: ink, onPage: widget.onPage),
                       if (!_controller.isDismissed)
                         Positioned(
                           top: 0,
@@ -463,7 +465,7 @@ class _Head extends StatelessWidget {
   final Skin? skin;
   final Widget child;
 
-  /// `head_bg` behind all of it, as the iPad's one row has no tab strip of its own.
+  /// `head_bg` behind all of it: the iPad's tabs share the one row, with no strip of their own.
   final bool whole;
 
   @override
@@ -546,10 +548,13 @@ class _TopRow extends StatelessWidget {
 
 /// The search entry: the magnifier and the grey word in a stadium, greyed while pressed.
 class _SearchField extends StatefulWidget {
-  const _SearchField({required this.word, required this.filled, required this.onTap});
+  const _SearchField({required this.word, required this.filled, required this.onTap, this.padWidth});
 
   final String? word;
   final bool filled;
+
+  /// The iPad's, a taller grey field with no rim, this wide.
+  final double? padWidth;
   final VoidCallback onTap;
 
   @override
@@ -566,8 +571,17 @@ class _SearchFieldState extends State<_SearchField> {
   @override
   Widget build(BuildContext context) {
     final ink = widget.filled ? HomeTabBarTheme.headFieldInk : HomeTabBarTheme.fieldInk;
-    final word = TextStyle(fontSize: HomeTabBarTheme.fieldText, color: ink);
-    const glyphLead = HomeTabBarTheme.fieldGlyphCentre - HomeTabBarTheme.fieldGlyph / 2;
+    final padWidth = widget.padWidth;
+    final pad = padWidth != null;
+    final word = TextStyle(fontSize: pad ? PadHomeTheme.fieldText : HomeTabBarTheme.fieldText, color: ink);
+    final glyph = pad ? PadHomeTheme.fieldGlyph : HomeTabBarTheme.fieldGlyph;
+    final glyphLead = (pad ? PadHomeTheme.fieldGlyphCentre : HomeTabBarTheme.fieldGlyphCentre) - glyph / 2;
+    final textStart = pad ? PadHomeTheme.fieldTextStart : HomeTabBarTheme.fieldTextStart;
+    final fill = widget.filled
+        ? HomeTabBarTheme.headField
+        : pad
+        ? PadHomeTheme.fieldFill
+        : null;
     return Semantics(
       button: true,
       label: '搜索',
@@ -584,14 +598,12 @@ class _SearchFieldState extends State<_SearchField> {
           // rim's outer edge).
           child: Container(
             key: const ValueKey('home-search-field'),
-            width: HomeTabBarTheme.fieldWidth,
-            height: BiliMetrics.linkFieldHeight,
-            decoration: widget.filled
-                ? ShapeDecoration(color: HomeTabBarTheme.headField, shape: const StadiumBorder())
-                : null,
+            width: padWidth ?? HomeTabBarTheme.fieldWidth,
+            height: pad ? PadHomeTheme.fieldHeight : BiliMetrics.linkFieldHeight,
+            decoration: fill != null ? ShapeDecoration(color: fill, shape: const StadiumBorder()) : null,
             foregroundDecoration: ShapeDecoration(
               color: _pressed ? (widget.filled ? HomeTabBarTheme.headFieldPressed : BiliColors.pressedFill) : null,
-              shape: widget.filled
+              shape: fill != null
                   ? const StadiumBorder()
                   : StadiumBorder(
                       side: BorderSide(color: HomeTabBarTheme.fieldOutline, width: HomeTabBarTheme.fieldOutlineWidth),
@@ -599,12 +611,12 @@ class _SearchFieldState extends State<_SearchField> {
             ),
             child: Row(
               children: [
-                const SizedBox(width: glyphLead),
+                SizedBox(width: glyphLead),
                 Transform.translate(
                   offset: const Offset(0, -HomeTabBarTheme.fieldGlyphRise),
-                  child: SearchGlyphIcon(SearchGlyph.magnifier, size: HomeTabBarTheme.fieldGlyph, color: ink),
+                  child: SearchGlyphIcon(SearchGlyph.magnifier, size: glyph, color: ink),
                 ),
-                const SizedBox(width: HomeTabBarTheme.fieldTextStart - glyphLead - HomeTabBarTheme.fieldGlyph),
+                SizedBox(width: textStart - glyphLead - glyph),
                 Expanded(
                   child: Text(
                     widget.word ?? '',
@@ -625,7 +637,7 @@ class _SearchFieldState extends State<_SearchField> {
   }
 }
 
-/// 204's tab row: 直播 推荐 热门 动画 影视 centred on the screen, the chosen one larger and semibold in [chosen] over the
+/// 204's tab row: 直播 推荐 热门 动画 影视 centred in its box, the chosen one larger and semibold in [chosen] over the
 /// indicator, the others in [ink]. While the pages slide, the indicator moves between 直播, 推荐 and 热门 with them and
 /// the labels it passes trade size, weight and colour.
 class _TabRow extends StatelessWidget {
@@ -737,335 +749,4 @@ class _Tab extends StatelessWidget {
       ),
     );
   }
-}
-
-/// The iPad's top (ipad/01, 02): the avatar and the search entry at the left, 直播 推荐 热门 追番 影视 centred on the
-/// screen, scan, 历史记录 and 消息 at the right, all on one row. 推荐 is drawn chosen over its feed; no tab takes a tap.
-class _PadRow extends StatelessWidget {
-  const _PadRow({
-    required this.face,
-    required this.searchWord,
-    required this.skin,
-    required this.onAvatar,
-    required this.onSearch,
-    required this.onHistory,
-  });
-
-  final String? face;
-  final String? searchWord;
-  final Skin? skin;
-  final VoidCallback onAvatar;
-  final VoidCallback onSearch;
-  final VoidCallback? onHistory;
-
-  @override
-  Widget build(BuildContext context) {
-    const centre = PadHomeTheme.rowCentre;
-    const tabsWidth = PadHomeTheme.tabPitch * 5;
-    final colour = skin?.color;
-    final ink = colour?.withValues(alpha: HomeHeaderTheme.skinSearchOpacity) ?? PadHomeTheme.iconInk;
-    final tabInk = colour?.withValues(alpha: HomeHeaderTheme.skinSearchOpacity) ?? PadHomeTheme.tabInk;
-    Widget icon(double right, String key, String label, Widget glyph, VoidCallback onTap) => Positioned(
-      right: right - PadHomeTheme.icon,
-      top: centre - PadHomeTheme.icon,
-      width: PadHomeTheme.icon * 2,
-      height: PadHomeTheme.icon * 2,
-      child: Semantics(
-        button: true,
-        label: label,
-        child: GestureDetector(
-          key: ValueKey(key),
-          behavior: HitTestBehavior.opaque,
-          onTap: onTap,
-          child: Center(
-            child: SizedBox.square(dimension: PadHomeTheme.icon, child: glyph),
-          ),
-        ),
-      ),
-    );
-    return LayoutBuilder(
-      builder: (context, box) {
-        final tabsLeft = (box.maxWidth - tabsWidth) / 2;
-        return Stack(
-          children: [
-            Positioned(
-              left: PadHomeTheme.avatarLeft,
-              top: centre - PadHomeTheme.avatar / 2,
-              child: Semantics(
-                button: true,
-                label: '账号',
-                child: GestureDetector(
-                  key: const ValueKey('home-avatar'),
-                  onTap: onAvatar,
-                  child: _AccountAvatar(face: face, size: PadHomeTheme.avatar),
-                ),
-              ),
-            ),
-            Positioned(
-              left: PadHomeTheme.fieldLeft,
-              top: centre - PadHomeTheme.fieldHeight / 2,
-              height: PadHomeTheme.fieldHeight,
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxWidth: math.max(0, tabsLeft - PadHomeTheme.fieldTabGap - PadHomeTheme.fieldLeft),
-                ),
-                child: _PadSearchField(word: searchWord, filled: skin != null, onTap: onSearch),
-              ),
-            ),
-            Positioned(
-              left: tabsLeft,
-              top: 0,
-              width: tabsWidth,
-              height: centre * 2,
-              child: Row(
-                children: [
-                  for (final tab in PadHomeTheme.tabs)
-                    SizedBox(
-                      width: PadHomeTheme.tabPitch,
-                      child: Center(
-                        child: Transform.translate(
-                          offset: const Offset(0, -PadHomeTheme.tabRise),
-                          child: _PadTab(tab, colour: tab == '推荐' ? colour ?? PadHomeTheme.pink : tabInk),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            icon(
-              PadHomeTheme.scanRight,
-              'home-scan',
-              '扫一扫',
-              CustomPaint(painter: _PadGlyphPainter(_PadGlyph.scan, ink)),
-              () => showToast(context, '暂未开放'),
-            ),
-            icon(
-              PadHomeTheme.historyRight,
-              'home-history',
-              '历史记录',
-              CustomPaint(painter: _PadGlyphPainter(_PadGlyph.history, ink)),
-              onHistory ?? () {},
-            ),
-            icon(
-              PadHomeTheme.messagesRight,
-              'home-messages',
-              '消息',
-              CustomPaint(painter: _PadGlyphPainter(_PadGlyph.messages, ink)),
-              () => showToast(context, '暂未开放'),
-            ),
-          ],
-        );
-      },
-    );
-  }
-}
-
-class _PadTab extends StatelessWidget {
-  const _PadTab(this.text, {required this.colour});
-
-  final String text;
-  final Color colour;
-
-  @override
-  Widget build(BuildContext context) {
-    final selected = text == '推荐';
-    final style = TextStyle(
-      fontSize: PadHomeTheme.tabText,
-      fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-      color: colour,
-    );
-    return Semantics(
-      header: selected,
-      selected: selected,
-      child: Text(
-        text,
-        key: selected ? const ValueKey('home-tab-recommend') : ValueKey('home-pad-tab-$text'),
-        maxLines: 1,
-        style: style,
-        strutStyle: BiliFonts.strutOf(context, style),
-      ),
-    );
-  }
-}
-
-/// The iPad's search entry: a grey stadium as wide as its word needs, up to what the row leaves it.
-class _PadSearchField extends StatefulWidget {
-  const _PadSearchField({required this.word, required this.filled, required this.onTap});
-
-  final String? word;
-  final bool filled;
-  final VoidCallback onTap;
-
-  @override
-  State<_PadSearchField> createState() => _PadSearchFieldState();
-}
-
-class _PadSearchFieldState extends State<_PadSearchField> {
-  bool _pressed = false;
-
-  void _press(bool pressed) {
-    if (_pressed != pressed) setState(() => _pressed = pressed);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final word = TextStyle(
-      fontSize: PadHomeTheme.fieldText,
-      color: widget.filled ? PadHomeTheme.headFieldInk : PadHomeTheme.fieldInk,
-    );
-    return Semantics(
-      button: true,
-      label: '搜索',
-      value: widget.word,
-      child: GestureDetector(
-        key: const ValueKey('home-search'),
-        behavior: HitTestBehavior.opaque,
-        onTapDown: (_) => _press(true),
-        onTapUp: (_) => _press(false),
-        onTapCancel: () => _press(false),
-        onTap: widget.onTap,
-        child: ExcludeSemantics(
-          child: Container(
-            key: const ValueKey('home-search-field'),
-            height: PadHomeTheme.fieldHeight,
-            decoration: ShapeDecoration(
-              color: widget.filled ? HomeTabBarTheme.headField : PadHomeTheme.fieldFill,
-              shape: const StadiumBorder(),
-            ),
-            foregroundDecoration: ShapeDecoration(
-              color: _pressed ? (widget.filled ? HomeTabBarTheme.headFieldPressed : BiliColors.pressedFill) : null,
-              shape: const StadiumBorder(),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const SizedBox(width: PadHomeTheme.fieldGlyphLead),
-                SearchGlyphIcon(
-                  SearchGlyph.magnifier,
-                  size: PadHomeTheme.fieldGlyph,
-                  color: widget.filled ? PadHomeTheme.headFieldGlyphInk : PadHomeTheme.fieldGlyphInk,
-                ),
-                const SizedBox(
-                  width: PadHomeTheme.fieldTextStart - PadHomeTheme.fieldGlyphLead - PadHomeTheme.fieldGlyph,
-                ),
-                Flexible(
-                  child: Text(
-                    widget.word ?? '',
-                    key: const ValueKey('home-search-word'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: word,
-                    strutStyle: BiliFonts.strutOf(context, word),
-                  ),
-                ),
-                const SizedBox(width: PadHomeTheme.fieldTextEnd),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-enum _PadGlyph { scan, history, messages }
-
-/// The iPad's scan, its clock with the turning arrow and its round bubble with three dots (ipad/01), drawn in a 20 pt
-/// square: the APK has no clock or bubble, and its scans (`ic_scan_cast`, `ic_mine_scan`) draw heavier strokes and a
-/// bar that stops inside the brackets.
-class _PadGlyphPainter extends CustomPainter {
-  _PadGlyphPainter(this.glyph, this.color);
-
-  final _PadGlyph glyph;
-  final Color color;
-
-  static const _design = 20.0;
-  static const _degree = math.pi / 180;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas
-      ..save()
-      ..scale(size.width / _design);
-    final line = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = PadHomeTheme.iconLine
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round;
-    switch (glyph) {
-      case _PadGlyph.scan:
-        _scan(canvas, line);
-      case _PadGlyph.history:
-        _clock(canvas, line);
-      case _PadGlyph.messages:
-        _bubble(canvas, line);
-    }
-    canvas.restore();
-  }
-
-  /// Four rounded corners 15.6 apart and a bar running 0.7 past them on either side, square-ended (01, measured).
-  void _scan(Canvas canvas, Paint line) {
-    const near = 2.2;
-    const far = 20 - near;
-    const radius = 2.0;
-    const armEnd = 3.025;
-    const legEnd = 4.0;
-    for (final (x, y) in const [(near, near), (far, near), (near, far), (far, far)]) {
-      final sx = x < 10 ? 1.0 : -1.0;
-      final sy = y < 10 ? 1.0 : -1.0;
-      canvas.drawPath(
-        Path()
-          ..moveTo(x, 10 - sy * legEnd)
-          ..lineTo(x, y + sy * radius)
-          ..arcToPoint(Offset(x + sx * radius, y), radius: const Radius.circular(radius), clockwise: sx * sy > 0)
-          ..lineTo(10 - sx * armEnd, y),
-        line,
-      );
-    }
-    canvas.drawRect(
-      const Rect.fromLTRB(1.085, 10 - PadHomeTheme.iconLine / 2, 18.915, 10 + PadHomeTheme.iconLine / 2),
-      Paint()..color = color,
-    );
-  }
-
-  /// The ring opens between the arrow's tip at the upper right and its other end at the right.
-  void _clock(Canvas canvas, Paint line) {
-    const tip = Offset(17.9, 5.6);
-    canvas
-      ..drawArc(Rect.fromCircle(center: const Offset(10, 10), radius: 9.25), -4 * _degree, 324 * _degree, false, line)
-      ..drawPath(
-        Path()
-          ..moveTo(tip.dx, tip.dy - 3.6)
-          ..lineTo(tip.dx, tip.dy)
-          ..lineTo(tip.dx - 3.6, tip.dy),
-        line,
-      )
-      ..drawPath(
-        Path()
-          ..moveTo(9.25, 5.6)
-          ..lineTo(9.25, 10.9)
-          ..lineTo(14.25, 10.9),
-        line,
-      );
-  }
-
-  /// A round bubble whose tail flicks out at the lower left.
-  void _bubble(Canvas canvas, Paint line) {
-    const centre = Offset(9.9, 9.9);
-    const radius = 9.05;
-    final outline = Path()
-      ..addArc(Rect.fromCircle(center: centre, radius: radius), 147 * _degree, 327 * _degree)
-      ..lineTo(1.6, 17.7)
-      ..lineTo(5.3, 16.2)
-      ..lineTo(centre.dx + radius * math.cos(147 * _degree), centre.dy + radius * math.sin(147 * _degree));
-    canvas.drawPath(outline, line);
-    final dot = Paint()..color = color;
-    for (final x in const [6.1, 10.5, 14.9]) {
-      canvas.drawCircle(Offset(x, 9.5), 1.25, dot);
-    }
-  }
-
-  @override
-  bool shouldRepaint(_PadGlyphPainter oldDelegate) => oldDelegate.color != color || oldDelegate.glyph != glyph;
 }

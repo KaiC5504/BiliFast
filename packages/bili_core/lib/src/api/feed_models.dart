@@ -20,7 +20,6 @@ final class FeedCard {
     this.dislike,
     this.big,
     this.ownerFace = '',
-    this.published = 0,
     this.idx,
     this.trackId,
     this.flowData,
@@ -48,7 +47,6 @@ final class FeedCard {
       reason: reason == null || reason.isEmpty ? null : reason,
       isVertical: attempt(() => _isVertical(object.nested('dimension'))) ?? false,
       ownerFace: owner?.string('face') ?? '',
-      published: object.integer('pubdate') ?? 0,
     );
   }
 
@@ -155,11 +153,8 @@ final class FeedCard {
   /// Set on the official feed's big card (`large_cover_v9`), drawn full width and playing inline; null on the rest.
   final FeedBig? big;
 
-  /// The uploader's face, '' when the card names none; the iPad's cards show it.
+  /// The uploader's face, '' when the card names none.
   final String ownerFace;
-
-  /// Unix seconds, 0 when unknown: the web feed's `pubdate` (the official feed sends none).
-  final int published;
 
   /// The official feed's own position number for the card, which the next request names; null on the web feed's.
   final int? idx;
@@ -191,7 +186,6 @@ final class FeedCard {
       other.dislike == dislike &&
       other.big == big &&
       other.ownerFace == ownerFace &&
-      other.published == published &&
       other.idx == idx &&
       other.trackId == trackId &&
       other.flowData == flowData;
@@ -215,7 +209,6 @@ final class FeedCard {
     dislike,
     big,
     ownerFace,
-    published,
     idx,
     trackId,
     flowData,
