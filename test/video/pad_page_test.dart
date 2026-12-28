@@ -1285,7 +1285,17 @@ void main() {
     testWidgets('upright, the danmaku keep their shape as the video grows', (tester) async {
       await host(tester, landscape: false);
       await opened(tester);
+      sessions.single
+        ..videoShape = (width: 1920, height: 800)
+        ..changed();
+      await frames(tester);
       final layer = find.byType(DanmakuLayer);
+      Rect onScreen(Finder finder, [Rect? part]) {
+        final box = tester.renderObject<RenderBox>(finder);
+        final rect = part ?? Offset.zero & box.size;
+        return Rect.fromPoints(box.localToGlobal(rect.topLeft), box.localToGlobal(rect.bottomRight));
+      }
+
       for (final go in [orientation.enterLandscape, orientation.exitToInline]) {
         go();
         var seen = 0;
@@ -1294,11 +1304,39 @@ void main() {
           final size = tester.renderObject<RenderBox>(layer).size;
           final drawn = tester.getRect(layer);
           expect(drawn.width / size.width, closeTo(drawn.height / size.height, 0.001), reason: 'frame $i');
+          final view = onScreen(find.byKey(const ValueKey('video-view')));
+          final picture = videoPicture(view.size, fit: sessions.single.fit, video: const Size(1920, 800))!;
+          expect(
+            onScreen(layer, tester.widget<DanmakuLayer>(layer).picture),
+            rectMoreOrLessEquals(picture.shift(view.topLeft), epsilon: 0.05),
+            reason: '人像防挡 stays on the picture, frame $i',
+          );
           if (area(tester) != Offset.zero & tall && area(tester) != tallPlayer) seen++;
         }
         expect(seen, greaterThan(5), reason: 'it was seen between the two');
       }
       await frames(tester);
+      await back(tester);
+    });
+
+    testWidgets('one of three fingers lifting is no pinch', (tester) async {
+      await host(tester);
+      await opened(tester);
+      orientation.enterLandscape();
+      await frames(tester, 20);
+      final middle = area(tester).center;
+      final left = await tester.startGesture(middle + const Offset(-20, 0));
+      final right = await tester.startGesture(middle + const Offset(20, 0), pointer: 2);
+      final far = await tester.startGesture(middle + const Offset(0, 160), pointer: 3);
+      await tester.pump();
+      await far.up();
+      await left.moveBy(const Offset(1, 0));
+      await frames(tester);
+      expect(orientation.presentation.fullScreen, isTrue);
+      await left.up();
+      await right.up();
+      orientation.exitToInline();
+      await frames(tester, 20);
       await back(tester);
     });
 

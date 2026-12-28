@@ -275,8 +275,8 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
   late final _padFull = AnimationController(vsync: this, duration: PadPageTheme.fullScreenGrow);
   bool _padFullTarget = false;
 
-  /// The width the iPad's lists are being dragged to, and the player's size as the drag began; null while the kept
-  /// width stands.
+  /// The width the iPad's lists are being dragged to, and the player's size and its danmaku's height as the drag began;
+  /// null while the kept width stands.
   ({double? width, Size from, double danmaku})? _padSideDrag;
   double? get _padSideWidth => _padSideDrag == null ? PlayerPrefs.shared.padSideWidth : _padSideDrag!.width;
 
