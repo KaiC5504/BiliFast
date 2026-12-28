@@ -43,11 +43,11 @@ abstract final class PhoneFrame {
   static ValueListenable<Brightness?> get statusBarBrightness => _statusBarBrightness;
   static final _statusBarBrightness = ValueNotifier<Brightness?>(null);
 
-  /// Makes the window the iPad, sideways.
-  static void usePad() {
+  /// Makes the window the iPad, sideways unless [upright] (`--upright`).
+  static void usePad({bool upright = false}) {
     if (!enabled) return;
     _pad = true;
-    unawaited(_resize(padLandscape));
+    unawaited(_resize(upright ? padPortrait : padLandscape));
   }
 
   /// Turns the window with landscape full screen and back. The iPad doesn't turn for full screen.
@@ -80,7 +80,8 @@ abstract final class PhoneFrame {
       data: media.copyWith(padding: padding, viewPadding: padding),
       child: child,
     );
-    // The phone hides its status bar in landscape full screen; the iPad keeps it (08).
+    // The phone hides its status bar in landscape full screen. The iPad's comes and goes with the controls, which this
+    // frame doesn't hear of: it always draws it.
     if (landscape && !_pad) return framed;
     return Stack(
       textDirection: TextDirection.ltr,

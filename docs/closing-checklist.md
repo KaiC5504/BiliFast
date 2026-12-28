@@ -345,10 +345,12 @@ looks wrong beside the official app.
 
 ### C9. The iPad (1.2.0 (1))
 
-1. 首页 against 01, 02 (three columns, the one-row header, the bar 首页 分区 动态 我的).
-2. The video page sideways (03, 04: 32 pt band, 437 pt related column) and upright (06); paused, the pink 立即播放 bar
-   (05, 20); turning keeps the place.
-3. Full screen both ways (08-19, 24), danmaku over the whole screen (09, 25), an upright video pillarboxed.
+1. The side rail (the avatar, 首页 关注 + 消息 我的) beside one sheet; 首页 in it with 直播 推荐 热门 and four columns of
+   cards sideways, three upright. No icon is cut.
+2. The video page sideways: the player over the info card, 推荐 | 评论 at the right. Upright: the player over 简介 | 评论;
+   paused, it shrinks to the pink 立即播放 bar; turning keeps the tab and the place.
+3. Full screen both ways goes in and out at once, nothing sliding; the status bar leaves and returns with the controls;
+   danmaku over the whole screen (09, 25), an upright video pillarboxed. A comment's picture opens whole.
 4. The launch log's `form factor` says pad via native on the iPad and phone via native on the iPhone (seen on both on
    2026-10-31: passed).
-5. *Guess:* full screen held upright, the upright 评论 tab and shrink, the sheets at the left column's width.
+5. *Guess:* full screen held upright, the sheets at the player's width.
