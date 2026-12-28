@@ -419,6 +419,11 @@ void main() {
       await pumpLive(tester, await liveServices(api: harness.api), harness.tab());
       tester.view.physicalSize = const Size(1194, 834);
       await settle(tester, 20);
+      expect(
+        tester.getTopLeft(find.byKey(const ValueKey('live-carousel'))).dy - tester.getTopLeft(list).dy,
+        moreOrLessEquals(PadHomeTheme.firstRow),
+        reason: "level with 推荐's and 热门's covers",
+      );
       await tester.fling(find.byKey(const ValueKey('live-carousel')), const Offset(-300, 0), 1000);
       await settle(tester, 40);
       double middle(int room, double screen) => tester

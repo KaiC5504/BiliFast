@@ -297,7 +297,7 @@ class _LiveTabState extends State<LiveTab> with SkinRefreshRoom, AutomaticKeepAl
           else ...[
             if (model.bigCards.isNotEmpty)
               SliverPadding(
-                padding: const EdgeInsets.only(top: LiveTabTheme.carouselTop),
+                padding: EdgeInsets.only(top: pad ? PadHomeTheme.firstRow : LiveTabTheme.carouselTop),
                 sliver: SliverToBoxAdapter(
                   child: LiveCarousel(
                     cards: model.bigCards,

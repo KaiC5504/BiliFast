@@ -462,10 +462,17 @@ class PadFullScreenChrome extends StatelessWidget {
           ),
           _Spaced.stretching(
             PadFullScreenTheme.settingsToField,
-            _DanmakuField(
+            Align(
               key: const ValueKey('field'),
-              closed: danmaku.closed,
-              onTap: danmaku.closed ? ui.chrome.show : _touch(danmaku.openSend),
+              alignment: Alignment.centerLeft,
+              heightFactor: 1,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: PadFullScreenTheme.fieldMost),
+                child: _DanmakuField(
+                  closed: danmaku.closed,
+                  onTap: danmaku.closed ? ui.chrome.show : _touch(danmaku.openSend),
+                ),
+              ),
             ),
             least: PadFullScreenTheme.fieldLeast,
           ),
@@ -685,9 +692,9 @@ class _GlyphButton extends StatelessWidget {
   }
 }
 
-/// 08's dark field, opening the send bar; with the uploader's danmaku closed it reads UP主已关闭弹幕 and opens nothing.
+/// The field that opens the send bar, at the left of the room it is given; with the uploader's danmaku closed it reads UP主已关闭弹幕 and opens nothing.
 class _DanmakuField extends StatelessWidget {
-  const _DanmakuField({super.key, required this.closed, required this.onTap});
+  const _DanmakuField({required this.closed, required this.onTap});
 
   final bool closed;
   final VoidCallback onTap;
@@ -714,7 +721,7 @@ class _DanmakuField extends StatelessWidget {
               alignment: Alignment.centerLeft,
               decoration: BoxDecoration(
                 color: PadFullScreenTheme.fieldFill,
-                borderRadius: BorderRadius.circular(PadFullScreenTheme.fieldRadius),
+                borderRadius: BorderRadius.circular(PadFullScreenTheme.fieldHeight / 2),
               ),
               child: Text(
                 text,

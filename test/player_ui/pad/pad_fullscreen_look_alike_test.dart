@@ -101,7 +101,7 @@ void main() {
     expect(centreOf(tester, 'pad-danmaku').dx, closeTo(157.6, 1));
     expect(centreOf(tester, 'pad-danmaku-settings').dx, closeTo(221.6, 1));
     expect(tester.getTopLeft(find.byKey(const ValueKey('pad-danmaku-field'))).dx, closeTo(264, 1));
-    expect(tester.getTopRight(find.byKey(const ValueKey('pad-danmaku-field'))).dx, closeTo(906.9, 2));
+    expect(tester.getSize(find.byKey(const ValueKey('pad-danmaku-field'))).width, PadFullScreenTheme.fieldMost);
     expect(centreOf(tester, 'pad-pip').dx, closeTo(1096.5, 1));
     expect(centreOf(tester, 'pad-exit').dx, closeTo(1159.8, 1));
     expect(centreOf(tester, 'pad-uploader').dy, closeTo(114, 1));

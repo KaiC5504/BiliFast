@@ -7415,8 +7415,8 @@ abstract final class PadHomeTheme {
   static const fieldTextStart = 39.0;
   static const fieldText = 14.0;
 
-  /// Each page's first row starts this far under the top.
-  static const firstRow = 8.0;
+  /// Each page's first row starts this far under the top, as 热门's covers do inside their rows.
+  static const firstRow = HotListTheme.coverTop;
 
   /// 推荐's card, the iPhone's with no fill of its own: a 16:9 cover, its words from the cover's own left edge.
   static const coverAspect = 16 / 9;
@@ -7538,7 +7538,7 @@ abstract final class PadRailTheme {
   static const placeGap = 6.0;
   static const top = 40.0;
   static const avatar = 42.0;
-  static const avatarGap = 20.0;
+  static const avatarGap = 26.0;
   static const icon = 25.0;
   static const iconGap = 5.0;
   static const label = 11.0;
@@ -7546,7 +7546,7 @@ abstract final class PadRailTheme {
 
   /// A place, its icon over its label, the same dressed or not; the + alone is [postHeight] tall.
   static const labelTop = placePadding + icon + iconGap;
-  static const labelLine = 14.0;
+  static const labelLine = 16.0;
   static const placeHeight = labelTop + labelLine + placePadding;
   static const postHeight = post + 14;
 
@@ -7842,13 +7842,13 @@ abstract final class PadFullScreenTheme {
   static const pauseBar = BiliMetrics.chromePauseBar * glyphScale;
   static const pauseGap = BiliMetrics.chromePauseGap * glyphScale;
 
-  /// 发个友善的弹幕见证当下 in a 29.7 pt field of 30% white with 5 pt corners, 12 pt half-white text 12.4 pt in.
-  static const fieldHeight = 29.7;
-  static const fieldRadius = 5.0;
-  static const fieldFill = Color(0x4DFFFFFF);
-  static const fieldInk = Color(0x80FFFFFF);
-  static const fieldInset = 12.4;
-  static const fieldText = 12.0;
+  /// 发个友善的弹幕见证当下 in a pill no wider than [fieldMost].
+  static const fieldHeight = 36.0;
+  static const fieldMost = 380.0;
+  static const fieldFill = Color(0x24FFFFFF);
+  static const fieldInk = Color(0xB3FFFFFF);
+  static const fieldInset = 16.0;
+  static const fieldText = 13.0;
 
   /// The least of the field a full row leaves (744 pt upright with parts and Hi-Res无损), 发个友善的弹幕 whole in it:
   /// the gaps between the buttons give way before it does.
