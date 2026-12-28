@@ -8,7 +8,6 @@ import 'package:flutter/services.dart';
 
 import '../../app/app_environment.dart';
 import '../../app/app_scope.dart';
-import '../../app/form_factor.dart';
 import '../../home/feed_inline_player.dart';
 import '../../home/tab_bar_icons.dart' show SkinDecodeGate;
 import '../../shared/loading_tv.dart';
@@ -123,8 +122,7 @@ class _FollowTabPageState extends State<FollowTabPage> with SkinRefreshRoom, Tic
     _model = FollowTabModel(
       api: _services.dynamicApi,
       mid: () => _environment.mid,
-      // The iPad's bar draws no count on 动态, so its 全部 hands nothing on.
-      onBaseline: FormFactor.of(context).isPad ? null : _services.followBadge.seen,
+      onBaseline: _services.followBadge.seen,
     )..addListener(_modelChanged);
     if (widget.active) _start();
   }
@@ -412,8 +410,8 @@ class _FollowTabPageState extends State<FollowTabPage> with SkinRefreshRoom, Tic
 
   void _openFace(DynamicUp up) {
     final box = _facesKey.currentContext?.findRenderObject();
-    final top = box is RenderBox && box.attached ? box.localToGlobal(Offset.zero).dy : null;
-    widget.faceSheet.open(up, model: _model!, rowOffset: _faces.hasClients ? _faces.offset : 0, originTop: top);
+    final origin = box is RenderBox && box.attached ? box.localToGlobal(Offset.zero) : null;
+    widget.faceSheet.open(up, model: _model!, rowOffset: _faces.hasClients ? _faces.offset : 0, origin: origin);
   }
 
   Rect? _listArea() {

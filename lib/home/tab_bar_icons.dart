@@ -13,7 +13,7 @@ import 'home_tab_bar.dart';
 
 /// A bottom-bar glyph, drawn as 01 (首页 selected, the rest not) and 02 (首页 not selected, 我的 selected) show it.
 /// [HomeTab.post] is the + on its pink rounded square, [TabIconTheme.postSquare] across; the others are line glyphs
-/// in a [TabIconTheme.size] square.
+/// in a [TabIconTheme.size] square. Under tight constraints it scales to them, as the iPad's rail draws it.
 class HomeTabIcon extends StatelessWidget {
   const HomeTabIcon(this.tab, {super.key, this.selected = false});
 
@@ -37,23 +37,6 @@ class HomeTabIcon extends StatelessWidget {
               ),
             ),
           ),
-  );
-}
-
-/// An iPad bar icon (ipad/01, 02): the APK's own tab bar art, tinted grey, or pink while [selected].
-class PadTabIcon extends StatelessWidget {
-  const PadTabIcon(this.tab, {super.key, this.selected = false});
-
-  final PadTab tab;
-  final bool selected;
-
-  @override
-  Widget build(BuildContext context) => Image.asset(
-    tab.art(selected: selected),
-    width: tab.iconWidth,
-    color: selected ? PadHomeTheme.pink : PadHomeTheme.barIconInk,
-    colorBlendMode: BlendMode.srcIn,
-    excludeFromSemantics: true,
   );
 }
 

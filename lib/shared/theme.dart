@@ -7450,19 +7450,6 @@ abstract final class PadHomeTheme {
   static const messagesRight = 38.0;
   static const iconLine = 1.5;
 
-  /// The bottom bar: 50 pt from its hairline to the home indicator, four 118 pt places centred.
-  static const barHeight = 50.0;
-  static const barSlot = 118.0;
-  static const barIconCentre = 18.25;
-  static const barLabelTop = 31.5;
-  static const barLabelText = 11.0;
-  static Color get barIconInk => tone(0xFF747474, 0xFF8B9097);
-  static Color get barLabelInk => tone(0xFF929292, 0xFF757A81);
-
-  /// A 装扮's bar picture is made for a phone: the iPad draws it at the phone's 440 pt width grown by the bars'
-  /// heights, centred, so it rises as far as on the phone (a guess: no screenshot of a dressed iPad bar).
-  static const barArtWidth = 440 * barHeight / HomeTabBarTheme.height;
-
   /// A card: the cover's corners, its counts row, then the face, two title lines, the uploader and date, and ⋮.
   static const coverRadius = 4.0;
   static const footer = 87.0;
@@ -7583,6 +7570,30 @@ abstract final class PadIslandTheme {
   static const feedRowGap = 24.0;
   static const coverRadius = 14.0;
   static int feedColumns(double width) => width >= 900 ? 4 : 3;
+}
+
+/// 首页's rail in what [PadIslandTheme] doesn't hold: a place's insides, and its look under a 装扮.
+abstract final class PadRailTheme {
+  /// A place, its icon over its label, the same dressed or not; the + alone is [postHeight] tall.
+  static const labelTop = PadIslandTheme.railPlacePadding + PadIslandTheme.railIcon + PadIslandTheme.railIconGap;
+  static const labelLine = 14.0;
+  static const placeHeight = labelTop + labelLine + PadIslandTheme.railPlacePadding;
+  static const postHeight = PadIslandTheme.railPost + 14;
+
+  /// A red count's middle, as far right of the icon's as on the bar for the icon's size.
+  static const countRight = MessageTabTheme.countRight * PadIslandTheme.railIcon / TabIconTheme.size;
+
+  /// A 装扮's icon: the bar's box at four fifths, whole inside the chosen place's round corners.
+  static const skinScale = 0.8;
+  static const skinIconWidth = HomeTabBarTheme.skinIconWidth * skinScale;
+  static const skinIconHeight = HomeTabBarTheme.skinIconHeight * skinScale;
+  static const skinIconTop = labelTop - 2 - skinIconHeight;
+  static const skinCountTop =
+      skinIconTop + (MessageTabTheme.countDressedTop + HomeTabBarTheme.skinIconOverhang) * skinScale;
+
+  /// The least contrast a 装扮's label colour needs on the page or the chosen place's card: it was picked for the bar's
+  /// picture, which the rail doesn't draw.
+  static const labelContrast = 2.0;
 }
 
 /// The iPad's video page frame: the two columns sideways (ipad/03, 05), one upright (06), the player's shrink to the
