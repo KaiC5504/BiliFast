@@ -540,12 +540,17 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
     _padFullTarget = full;
     if (_drawnWide == null || MediaQuery.disableAnimationsOf(context)) {
       _padFull.value = full ? 1 : 0;
-    } else if (full) {
-      unawaited(_padFull.forward());
     } else {
-      unawaited(_padFull.reverse());
+      _runPadFull();
+      // This frame builds the whole page for its new state and can outlast several: started again after it, the motion
+      // doesn't skip what it took.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && full == _padFullTarget && _padFull.isAnimating) _runPadFull();
+      });
     }
   }
+
+  void _runPadFull() => unawaited(_padFullTarget ? _padFull.forward() : _padFull.reverse());
 
   /// Past its limits the width stands at them. Under full screen the finger still on the grip moves nothing.
   void _dragPadSide(double? width, PadPageFrame frame, Size screen) {
@@ -1700,8 +1705,9 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
     // The iPad doesn't turn: the page is laid out again once the frame is, and only the player has still to shrink.
     if (_pad) {
       if (_presentation.fullScreen) _orientation.exitToInline();
-      if (mounted) await SchedulerBinding.instance.endOfFrame;
-      if (mounted && _padFull.isAnimating) await _wait(PadPageTheme.fullScreenGrow);
+      do {
+        await SchedulerBinding.instance.endOfFrame;
+      } while (mounted && _padFull.isAnimating);
       return;
     }
     if (_presentation.fullScreen) {

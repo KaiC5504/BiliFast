@@ -200,6 +200,12 @@ void main() {
     }
   }
 
+  /// The frame that builds the page's new state, then the motion's own first.
+  Future<void> began(WidgetTester tester) async {
+    await tester.pump();
+    await tester.pump();
+  }
+
   Widget page(VideoRoute route) => VideoPage(route: route, createSession: fakeSession, createDetails: fakeDetails);
 
   /// A page with its video known, its detail and related videos in, playing.
@@ -1028,7 +1034,7 @@ void main() {
 
           for (final go in [orientation.enterLandscape, orientation.exitToInline]) {
             go();
-            await tester.pump();
+            await began(tester);
             for (var i = 0; i < 3; i++) {
               await tester.pump(const Duration(milliseconds: 60));
               final video = area(tester);
@@ -1501,17 +1507,77 @@ void main() {
       await back(tester);
     });
 
+    testWidgets('a slow first frame skips none of the motion', (tester) async {
+      await host(tester);
+      await opened(tester);
+      for (final go in [orientation.enterLandscape, orientation.exitToInline]) {
+        final from = area(tester);
+        go();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(area(tester), from);
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(area(tester), isNot(from));
+        await frames(tester);
+      }
+      await back(tester);
+    });
+
+    for (final (name, size) in [('sideways', wide), ('upright', tall)]) {
+      for (final (fit, shape) in [
+        (FitMode.fit, (width: 1920, height: 1080)),
+        (FitMode.fit, (width: 1080, height: 1920)),
+        (FitMode.fill, (width: 1920, height: 1080)),
+        (FitMode.stretch, (width: 1920, height: 1080)),
+        (FitMode.ratio4x3, (width: 1920, height: 1080)),
+      ]) {
+        testWidgets('$name, ${fit.name} ${shape.width}×${shape.height}: the native video is never laid out again, and '
+            'its picture stays where the box has it', (tester) async {
+          await host(tester, landscape: size == wide);
+          await opened(tester);
+          sessions.single
+            ..fit = fit
+            ..videoShape = shape
+            ..changed();
+          await frames(tester);
+          final video = find.byKey(const ValueKey('fake-video'));
+          final laidOut = tester.renderObject<RenderBox>(video).size;
+          void steady(String at) {
+            expect(tester.renderObject<RenderBox>(video).size, laidOut, reason: at);
+            final view = tester.getRect(find.byKey(const ValueKey('video-view')));
+            final picture = videoPicture(
+              view.size,
+              fit: fit,
+              video: Size(shape.width.toDouble(), shape.height.toDouble()),
+            )!;
+            expect(tester.getRect(video), rectMoreOrLessEquals(picture.shift(view.topLeft), epsilon: 0.05), reason: at);
+          }
+
+          steady('at rest');
+          for (final go in [orientation.enterLandscape, orientation.exitToInline]) {
+            go();
+            for (var i = 0; i < 24; i++) {
+              await tester.pump(i == 0 ? Duration.zero : const Duration(milliseconds: 16));
+              steady('frame $i');
+            }
+          }
+          await frames(tester);
+          await back(tester);
+        });
+      }
+    }
+
     testWidgets('left again half-way, the video goes back from where it is', (tester) async {
       await host(tester);
       await opened(tester);
       final box = area(tester);
       orientation.enterLandscape();
-      await tester.pump();
+      await began(tester);
       await tester.pump(const Duration(milliseconds: 150));
       final half = area(tester);
       expect(half.width, inExclusiveRange(box.width, wide.width));
       orientation.exitToInline();
-      await tester.pump();
+      await began(tester);
       expectRect(area(tester), half);
       await tester.pump(const Duration(milliseconds: 60));
       expect(area(tester).width, lessThan(half.width));
@@ -1602,7 +1668,7 @@ void main() {
           .radius;
       expect(radius(), PadIslandTheme.playerRadius);
       orientation.enterLandscape();
-      await tester.pump();
+      await began(tester);
       expect(radius(), PadIslandTheme.playerRadius);
       await tester.pump(const Duration(milliseconds: 100));
       expect(radius(), 0, reason: 'square before it is over an island, whose colour they don\'t have');

@@ -29,6 +29,8 @@ import '../player_ui/stats_overlay.dart';
 import '../player_ui/upright_chrome.dart';
 import '../player_ui/vertical_chrome.dart';
 import '../shared/theme.dart';
+import 'player_session.dart';
+import 'steady_picture.dart';
 import 'story/story_drag.dart';
 import 'story/story_pager.dart';
 import 'story/story_sheet.dart';
@@ -162,7 +164,7 @@ class VideoPlayerArea extends StatelessWidget {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                ..._layers(pad: pad, story: story),
+                ..._layers(context, pad: pad, story: story),
                 if (story != null && (moveTargets ?? Platform.isWindows))
                   _MoveTargets(key: const ValueKey('story-move-targets'), pager: story),
               ],
@@ -173,12 +175,17 @@ class VideoPlayerArea extends StatelessWidget {
     );
   }
 
+  static Size? _shapeOf(PlayerSession? session) => switch (session?.videoShape) {
+    (:final width, :final height) => Size(width.toDouble(), height.toDouble()),
+    null => null,
+  };
+
   StoryPager? _story({required bool pad}) {
     final pager = storyPager;
     return !pad && ui != null && presentation == Presentation.vertical && pager?.feed != null ? pager : null;
   }
 
-  List<Widget> _layers({required bool pad, required StoryPager? story}) {
+  List<Widget> _layers(BuildContext context, {required bool pad, required StoryPager? story}) {
     final ui = this.ui;
     final session = ui?.session;
     final ended = session?.ended ?? false;
@@ -204,7 +211,17 @@ class VideoPlayerArea extends StatelessWidget {
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    KeyedSubtree(key: const ValueKey('video-view'), child: video),
+                    KeyedSubtree(
+                      key: const ValueKey('video-view'),
+                      child: pad
+                          ? SteadyPicture(
+                              screen: MediaQuery.sizeOf(context),
+                              fit: session?.fit ?? FitMode.fit,
+                              video: _shapeOf(session),
+                              child: video,
+                            )
+                          : video,
+                    ),
                     if (session != null)
                       _unseen(
                         turn != null || slid != null || settling,
@@ -217,10 +234,7 @@ class VideoPlayerArea extends StatelessWidget {
                             room: room != null,
                             videoIsVertical: VerticalChrome.uprightShape(session),
                             fit: session.fit,
-                            video: switch (session.videoShape) {
-                              (:final width, :final height) => Size(width.toDouble(), height.toDouble()),
-                              null => null,
-                            },
+                            video: _shapeOf(session),
                             builder: (picture, area, shareOf) => ClipRect(
                               // A playing upright box held at 16:9 by the scroll isn't shrunk, but its danmaku still
                               // run the full height.
