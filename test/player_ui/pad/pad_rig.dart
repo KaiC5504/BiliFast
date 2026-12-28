@@ -21,7 +21,9 @@ final class PadRig {
   final orientation = OrientationController()..enterLandscape();
   final FakePageDetails? details;
   final DanmakuRig? danmaku;
+  final replies = ValueNotifier<int?>(null);
   int backs = 0;
+  int comments = 0;
 
   late final ui = PlayerUi(
     session: session,
@@ -30,6 +32,8 @@ final class PadRig {
     orientation: orientation,
     device: orientation.controls,
     onBack: () => backs += 1,
+    onComments: () => comments += 1,
+    replyCount: replies,
     details: details,
     danmaku: danmaku?.session,
   );
@@ -62,6 +66,7 @@ final class PadRig {
     orientation.dispose();
     session.dispose();
     details?.dispose();
+    replies.dispose();
     danmaku?.dispose();
   }
 }

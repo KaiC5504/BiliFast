@@ -9,9 +9,12 @@ import 'collection_row.dart' show Chevron;
 /// The topic and BGM chips in a sideways row (03); plain tags are the title block's. Only the first name too long for
 /// its chip scrolls; a later one ends in …, as 03's topic does after its scrolling BGM.
 class TagChips extends StatelessWidget {
-  const TagChips({super.key, required this.tags});
+  const TagChips({super.key, required this.tags, this.gutter = BiliMetrics.gutter});
 
   final List<VideoTag> tags;
+
+  /// Before the first chip and after the last; the row scrolls to its own edges.
+  final double gutter;
 
   @override
   Widget build(BuildContext context) {
@@ -28,7 +31,7 @@ class TagChips extends StatelessWidget {
           height: IntroListTheme.chipHeight,
           child: LayoutBuilder(
             builder: (context, constraints) {
-              final row = constraints.maxWidth - BiliMetrics.gutter * 2;
+              final row = constraints.maxWidth - gutter * 2;
               // A fourth chip onwards keeps 03's width and the row scrolls, rather than squeezing every name.
               final sharing = math.min(shown.length, 3);
               final widest = math.min(row / 2, (row - IntroListTheme.chipGap * (sharing - 1)) / sharing);
@@ -40,7 +43,7 @@ class TagChips extends StatelessWidget {
               }
               return ListView.separated(
                 scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: BiliMetrics.gutter),
+                padding: EdgeInsets.symmetric(horizontal: gutter),
                 itemCount: shown.length,
                 separatorBuilder: (context, index) => const SizedBox(width: IntroListTheme.chipGap),
                 itemBuilder: (context, index) => _Chip(shown[index], room: rooms[index], scrolls: index == scrolling),

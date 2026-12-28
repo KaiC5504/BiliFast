@@ -18,7 +18,7 @@ import '../../support/stand_in_fonts.dart';
 import '../../video/mixed_lines.dart' show appTheme;
 import 'pad_rig.dart';
 
-/// The iPad's full screen under the system font at 2×, against ipad/08, 14, 15, 16 and 19. With BILIFAST_SHOTS naming a
+/// The iPad's full screen under the system font at 2×, its bars where ipad/08, 14, 15, 16 and 19 have them. With BILIFAST_SHOTS naming a
 /// folder outside the repo the shots are saved there for tools/screen_diff.py; with BILIFAST_PAD_REF naming
 /// `local/official-app-reference/ipad`, the official frame with the controls hidden (09, 19) stands in for the video,
 /// so a shot differs from its screenshot only where the controls do. Without it a flat grey 16:9 box stands in.
@@ -167,7 +167,6 @@ void main() {
     await shoot(tester, 'pad-15');
     final pill = tester.getRect(find.byKey(const ValueKey('hud-speed-pill')));
     expect(pill.center.dx, closeTo(597, 1));
-    expect(find.byKey(const ValueKey('pad-strip')), findsOneWidget);
   });
 
   testWidgets('16: the end screen', (tester) async {

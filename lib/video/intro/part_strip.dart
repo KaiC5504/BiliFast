@@ -9,9 +9,18 @@ import 'collection_row.dart';
 
 /// A video in parts: 选集 N/M > over a row of part chips; a chip plays its part, the header opens the 选集 sheet.
 class PartStrip extends StatefulWidget {
-  const PartStrip({super.key, required this.parts, required this.onChoose, required this.onOpenList});
+  const PartStrip({
+    super.key,
+    required this.parts,
+    required this.onChoose,
+    required this.onOpenList,
+    this.gutter = BiliMetrics.gutter,
+  });
 
   final List<Episode> parts;
+
+  /// Before the first chip and after the last; the row scrolls to its own edges.
+  final double gutter;
   final ValueChanged<Episode> onChoose;
   final VoidCallback onOpenList;
 
@@ -27,8 +36,9 @@ class _PartStripState extends State<PartStrip> {
   /// Puts the playing chip in the middle of the strip where the strip can scroll that far.
   double _offsetFor(int index, double viewport) {
     const pitch = IntroListTheme.partChipWidth + IntroListTheme.partChipGap;
-    final centre = BiliMetrics.gutter + index * pitch + IntroListTheme.partChipWidth / 2;
-    final content = BiliMetrics.gutter * 2 + widget.parts.length * pitch - IntroListTheme.partChipGap;
+    final gutter = widget.gutter;
+    final centre = gutter + index * pitch + IntroListTheme.partChipWidth / 2;
+    final content = gutter * 2 + widget.parts.length * pitch - IntroListTheme.partChipGap;
     return math.max(0, math.min(centre - viewport / 2, content - viewport));
   }
 
@@ -81,9 +91,9 @@ class _PartStripState extends State<PartStrip> {
                 child: SizedBox(
                   height: IntroListTheme.partHeaderHeight,
                   child: Padding(
-                    padding: const EdgeInsets.only(
-                      left: BiliMetrics.gutter,
-                      right: BiliMetrics.gutter + IntroListTheme.collectionTrailing - IntroListTheme.collectionLead,
+                    padding: EdgeInsets.only(
+                      left: widget.gutter,
+                      right: widget.gutter + IntroListTheme.collectionTrailing - IntroListTheme.collectionLead,
                     ),
                     child: Row(
                       children: [
@@ -130,7 +140,7 @@ class _PartStripState extends State<PartStrip> {
                   return ListView.separated(
                     controller: _scroll,
                     scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.symmetric(horizontal: BiliMetrics.gutter),
+                    padding: EdgeInsets.symmetric(horizontal: widget.gutter),
                     itemCount: parts.length,
                     separatorBuilder: (context, index) => const SizedBox(width: IntroListTheme.partChipGap),
                     itemBuilder: (context, index) {

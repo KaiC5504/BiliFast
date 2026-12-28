@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 
 import '../../home/tab_bar_icons.dart' show SkinDecodeGate;
@@ -14,8 +16,10 @@ class FollowHeader extends StatelessWidget {
   final Skin? skin;
   final VoidCallback onWrite;
 
-  /// How tall it is under [topPadding], the status bar's.
-  static double heightOf(double topPadding) => topPadding + DynamicFeedTheme.barRow - DynamicFeedTheme.barRise;
+  /// How tall it is under [topPadding], the status bar's, which its row rises into; without one (the iPad's sheet) the
+  /// row stays whole.
+  static double heightOf(double topPadding) =>
+      DynamicFeedTheme.barRow + math.max(0, topPadding - DynamicFeedTheme.barRise);
 
   @override
   Widget build(BuildContext context) {

@@ -7450,19 +7450,6 @@ abstract final class PadHomeTheme {
   static const messagesRight = 38.0;
   static const iconLine = 1.5;
 
-  /// The bottom bar: 50 pt from its hairline to the home indicator, four 118 pt places centred.
-  static const barHeight = 50.0;
-  static const barSlot = 118.0;
-  static const barIconCentre = 18.25;
-  static const barLabelTop = 31.5;
-  static const barLabelText = 11.0;
-  static Color get barIconInk => tone(0xFF747474, 0xFF8B9097);
-  static Color get barLabelInk => tone(0xFF929292, 0xFF757A81);
-
-  /// A 装扮's bar picture is made for a phone: the iPad draws it at the phone's 440 pt width grown by the bars'
-  /// heights, centred, so it rises as far as on the phone (a guess: no screenshot of a dressed iPad bar).
-  static const barArtWidth = 440 * barHeight / HomeTabBarTheme.height;
-
   /// A card: the cover's corners, its counts row, then the face, two title lines, the uploader and date, and ⋮.
   static const coverRadius = 4.0;
   static const footer = 87.0;
@@ -7585,6 +7572,30 @@ abstract final class PadIslandTheme {
   static int feedColumns(double width) => width >= 900 ? 4 : 3;
 }
 
+/// 首页's rail in what [PadIslandTheme] doesn't hold: a place's insides, and its look under a 装扮.
+abstract final class PadRailTheme {
+  /// A place, its icon over its label, the same dressed or not; the + alone is [postHeight] tall.
+  static const labelTop = PadIslandTheme.railPlacePadding + PadIslandTheme.railIcon + PadIslandTheme.railIconGap;
+  static const labelLine = 14.0;
+  static const placeHeight = labelTop + labelLine + PadIslandTheme.railPlacePadding;
+  static const postHeight = PadIslandTheme.railPost + 14;
+
+  /// A red count's middle, as far right of the icon's as on the bar for the icon's size.
+  static const countRight = MessageTabTheme.countRight * PadIslandTheme.railIcon / TabIconTheme.size;
+
+  /// A 装扮's icon: the bar's box at four fifths, whole inside the chosen place's round corners.
+  static const skinScale = 0.8;
+  static const skinIconWidth = HomeTabBarTheme.skinIconWidth * skinScale;
+  static const skinIconHeight = HomeTabBarTheme.skinIconHeight * skinScale;
+  static const skinIconTop = labelTop - 2 - skinIconHeight;
+  static const skinCountTop =
+      skinIconTop + (MessageTabTheme.countDressedTop + HomeTabBarTheme.skinIconOverhang) * skinScale;
+
+  /// The least contrast a 装扮's label colour needs on the page or the chosen place's card: it was picked for the bar's
+  /// picture, which the rail doesn't draw.
+  static const labelContrast = 2.0;
+}
+
 /// The iPad's video page frame: the paused player's shrink to the pink 立即播放 bar, and what the islands leave it.
 abstract final class PadPageTheme {
   static const statusBand = 32.0;
@@ -7614,237 +7625,113 @@ abstract final class PadPageTheme {
   static const uprightLimit = 1 / BiliMetrics.videoAspect;
 }
 
-/// The iPad's page body: 简介's sections and the related column (ipad/03, 04, 06).
+/// What the iPad's info card holds, inside [PadIslandTheme.infoInset], and 推荐's rows. Sizes not here are the iPhone's
+/// ([IntroTheme], [ActionTheme], [IntroListTheme]).
 abstract final class PadBodyTheme {
-  /// Everything in 简介's head starts 20 in, the action cells too (03).
-  static const gutter = 20.0;
+  /// Upright the switch sits above the title, so the title starts closer under it than under the card's own top.
+  static const uprightTop = 14.0;
 
-  /// The avatar's top is 10 below the player sideways (03) and below the tab row upright (06).
-  static const uploaderTop = 10.0;
-  static const avatar = 40.0;
-  static const avatarGap = 10.0;
-  static const nameText = 14.0;
-  static const nameLine = 18.0;
-  static const fansText = 12.0;
-  static const fansLine = 15.0;
+  /// Under the last section: the card's end sideways, 推荐's hairline upright.
+  static const bottom = 16.0;
 
-  /// The name's and the counts' centres below the avatar's top.
-  static const nameCentre = 10.0;
-  static const fansCentre = 29.0;
+  static const titleText = 20.0;
+  static const titleLine = 28.0;
+  static const chevronWidth = 15.0;
+  static const chevronHeight = 8.5;
+  static const chevronStroke = 1.6;
 
-  /// + 关注 follows the wider of the name and the counts, 21.5 after it: a 72 × 26 card with 4 pt corners.
-  static const followGap = 21.5;
-  static const followWidth = 72.0;
-  static const followHeight = 26.0;
-  static const followRadius = 4.0;
-  static const followText = 13.0;
-  static const followPlus = 9.5;
-  static const followPlusStroke = 1.1;
-  static const followPlusGap = 5.0;
+  static const metaGap = 6.0;
+  static const metaLine = 19.0;
+  static const metaText = 13.0;
+  static const metaIconWidth = 16.0;
+  static const metaIconHeight = 14.0;
+  static const metaIconGap = 5.0;
+  static const metaGroupGap = 16.0;
 
-  /// 点我发弹幕 and the 弹 toggle (03 sideways, 06 in the tab row upright): 158 × 32, 20 from the right edge, the
-  /// words 15 in, the toggle's white 39.5 wide with the glyph centred 18.5 from the capsule's end.
-  static const capsuleWidth = 158.0;
-  static const capsuleHeight = 32.0;
-  static const capsuleBorder = 0.5;
-  static const capsuleToggle = 39.5;
-  static const capsuleToggleOff = 44.0;
-  static const capsuleTextLead = 15.0;
-  static const capsuleText = 13.0;
-  static const capsuleMarkCentre = 18.5;
-
-  /// The words sit 1 lower than centred in the capsule.
-  static const capsuleTextDrop = 1.0;
-
-  /// The title's centre below the avatar's bottom: 32.5 sideways, 30.5 upright (03, 06).
-  static const titleGap = 32.5;
-  static const titleGapUpright = 30.5;
-  static const titleText = 18.0;
-  static const titleLine = 24.0;
-
-  /// The iPad's title is the name's grey in a medium weight, lighter than the iPhone's.
-  static Color get titleInk => IntroTheme.name;
-
-  /// The 活动 capsule sits 1 below the title's centre.
-  static const honorHeight = 20.0;
-  static const honorDrop = 1.0;
-  static const honorPadding = 8.0;
-  static const honorText = 12.0;
-  static const honorGap = 4.5;
-
-  /// The meta line: 30 under the title's centre, ▶ 1.5 in, 15 × 13 icons 4 before their counts, groups 15.5 apart,
-  /// then the BV id and 查看简介 with its 9 × 4.5 chevron 2.5 after it.
-  static const metaGap = 30.0;
-  static const metaLine = 16.0;
-  static const metaText = 12.0;
-  static const metaLead = 1.5;
-  static const metaIconWidth = 15.0;
-  static const metaIconHeight = 13.0;
-  static const metaIconGap = 4.0;
-  static const metaGroupGap = 15.5;
-  static const toggleChevronGap = 2.5;
-  static const toggleChevronWidth = 9.0;
-  static const toggleChevronHeight = 4.5;
-
-  /// 查看简介 opened (04): the description's 17 pt lines start 8.5 under the meta line, then the plain tags, 26 tall,
-  /// 6.5 under the description, 12 apart, their names 13.5 from each end.
-  static const descGap = 8.5;
   static const descText = 13.0;
-  static const descLine = 17.0;
-  static const tagsGap = 6.5;
-  static const tagHeight = 26.0;
-  static const tagText = 12.0;
-  static const tagPadding = 13.5;
-  static const tagSpacing = 12.0;
-  static Color get tagInk => IntroTheme.name;
+  static const descLine = 20.0;
+  static const tagHeight = 30.0;
+  static const tagText = 13.0;
   static Color get tagFill => tone(0xFFF1F2F3, 0xFF1E2022);
 
-  /// The actions (03): 70 pt cells from the gutter, a 30 pt icon centred 35.5 under the meta line's centre, its count
-  /// centred 26.75 below the icon's in the icons' grey, and the head ending 21.25 under the counts, where 热门评论's
-  /// hairline is.
-  static const actionCell = 70.0;
-  static const actionTopGap = 35.5 - metaLine / 2 - actionIcon / 2;
-  static const actionIcon = 30.0;
-  static const actionCountLine = 15.0;
-  static const actionCountGap = 26.75 - actionIcon / 2 - actionCountLine / 2;
+  /// The uploader: + 关注 follows the name and the counts, 点我发弹幕 ends the row sideways.
+  static const uploaderTop = 16.0;
+  static const avatar = 42.0;
+  static const badge = 13.0;
+  static const nameText = 15.0;
+  static const nameLine = 20.0;
+  static const fansText = 12.0;
+  static const fansLine = 17.0;
+  static const followHeight = 30.0;
+
+  /// 点我发弹幕 joined to the 弹 toggle, the glyph in the middle of the toggle.
+  static const capsuleWidth = 164.0;
+  static const capsuleHeight = 34.0;
+  static const capsuleBorder = 0.5;
+  static const capsuleToggle = 50.0;
+  static const capsuleTextLead = 16.0;
+  static const capsuleText = 13.0;
+
+  /// The five actions, spread from the title's left edge to the ⌄'s.
+  static const actionCell = 72.0;
+  static const actionTopGap = 16.0;
+  static const actionCountGap = 4.0;
+  static const actionCountLine = 17.0;
   static const actionCountText = 12.0;
   static Color get actionCount => ActionTheme.icon;
-  static const actionsBottom = 21.25 - actionCountLine / 2;
-  static const actionRing = 40.0;
 
-  /// The sections that follow (合集, parts, topic chips) keep the iPhone's look at the iPad's gutter.
-  static const sectionInset = gutter - BiliMetrics.gutter;
-
-  /// A related row (03, 06): 97 apart, a 138 × 77 cover 10 below the row's top, the text 10.5 right of it. No
-  /// hairlines between rows; upright the list opens with one 10 under the head, 10 in from each side.
+  /// A 推荐 row: 97 apart, a 144 × 81 cover 8 below the row's top and the text 12 right of it. The centres are below
+  /// the cover's top.
   static const relatedRowHeight = 97.0;
-  static const relatedCoverTop = 10.0;
-  static const relatedCoverWidth = 138.0;
-  static const relatedCoverHeight = 77.0;
-  static const relatedTextGap = 10.5;
-  static const relatedTitleLift = 1.5;
-
-  /// The iPad's related titles are medium, where the iPhone's are regular.
+  static const relatedCoverTop = 8.0;
+  static const relatedCoverWidth = 144.0;
+  static const relatedCoverHeight = 81.0;
+  static const relatedCoverRadius = 10.0;
+  static const relatedTextGap = 12.0;
   static const relatedTitleWeight = FontWeight.w500;
-
-  /// The first cover sits where the ad's does, 16 under the column's top or the list's hairline.
-  static const relatedListTop = 6.0;
-  static const relatedHairlineGap = 10.0;
-  static const relatedHairlineInset = 10.0;
-
-  /// Sideways the column's rows sit 10 from its edges; upright the page's 20.
-  static const relatedColumnGutter = 10.0;
-  static const relatedUploaderCentre = 49.75;
-  static const relatedCountsCentre = 69.0;
-  static const relatedMetaLead = 0.5;
-  static const relatedMetaGap = 6.0;
-  static const relatedCountSpacing = 12.5;
+  static const relatedTitleLine = 20.0;
+  static const relatedTitleLift = 2.0;
+  static const relatedUploaderCentre = 52.0;
+  static const relatedCountsCentre = 72.0;
+  static const relatedMetaGap = 4.0;
   static const relatedIconWidth = 14.0;
   static const relatedIconHeight = 12.0;
   static const relatedUpFont = 8.0;
   static const relatedUpRadius = 3.0;
 
-  /// ⋮: three 3 pt dots 1.5 apart, centred 8 inside the gutter on the counts' line.
-  static const moreDot = 3.0;
-  static const moreDotGap = 1.5;
-  static const moreInset = 8.0;
+  /// ⋮'s centre inside the row's text, and the room the counts leave it.
+  static const moreInset = 3.0;
+  static const moreRoom = 10.0;
 
-  /// The cover's duration tag (06), 5 in from the corner, a lighter shade than the iPhone's, reads 04:15 as the iPad
-  /// writes it.
-  static const durationInset = 5.0;
-  static const durationHeight = 14.0;
-  static const durationPad = 4.5;
-  static const durationRadius = 3.0;
-  static const durationFill = Color(0x80000000);
+  /// The duration's tag, clear of the cover's round corner.
+  static const durationInset = 6.0;
+  static const durationHeight = 17.0;
+  static const durationPad = 5.0;
+  static const durationRadius = 5.0;
+
+  /// Upright the rows stand two across, this far apart, under a hairline.
+  static const relatedColumns = 2;
+  static const relatedColumnGap = 20.0;
+  static const relatedListTop = 10.0;
 }
 
-/// The iPad's controls over the page's player and its end screen (ipad/03, 07, 17).
+/// The iPad's page player: what the iPhone's small-player controls (`PortraitControls`) take there, and its end screen.
 abstract final class PadInlineControlsTheme {
-  /// A control's centre from its edge of the player: back, ⋮ and 全屏 (03: 28.5-29 pt; 07 the same).
-  static const edgeCentre = 29.0;
+  /// The rows' 44 pt buttons from the player's sides, and from its top and bottom: every glyph then clears the player's
+  /// rounded corners.
+  static const side = 6.0;
+  static const edge = 4.0;
 
-  /// The top row's centre from the player's top, and the bottom row's from its bottom.
-  static const topCentre = 29.0;
-  static const bottomCentre = 29.0;
+  /// The iPhone's glyphs, this much larger, under a deeper shade.
+  static const glyphScale = 1.15;
+  static const shadeHeight = 110.0;
 
-  /// From the player's right: the 投屏 TV and 倍速 share a column, the 小窗 icon is left of the TV.
-  static const castCentre = 87.0;
-  static const floatCentre = 144.25;
+  static const barLeading = 8.0;
+  static const timeLeading = 12.0;
+  static const timeTrailing = 6.0;
+  static const timeFont = 13.0;
 
-  /// The glyphs' ink (03, 07), drawn from the APK's `biliplayer_ic_topbar_floatwindow` and `_tv`.
-  static const floatWidth = 24.5;
-  static const floatHeight = 19.5;
-  static const castWidth = 24.0;
-  static const castHeight = 19.33;
-  static const backWidth = 9.0;
-  static const backHeight = 18.0;
-  static const moreDot = 3.0;
-  static const moreDotGap = 4.5;
-
-  /// The float window's lines, 1 of its 22-unit viewport at the ink's scale.
-  static const floatStroke = 1.17;
-
-  /// ⏮ (the APK's `bili_mini_player_ctrl_play_prev`), its centre from the left, and half white with nothing before.
-  static const previousCentre = 29.0;
-  static const previousWidth = 11.67;
-  static const previousHeight = 13.33;
-  static const previousOffOpacity = 0.5;
-
-  static const playCentre = 86.5;
-  static const playWidth = 17.0;
-  static const playHeight = 20.0;
-
-  /// The bar's left end (the TV's left at 0:00: its centre at 116) and the gap before the time; the time ends 142
-  /// from the right, so the bar ends 232.5 from it with 03's time.
-  static const barLeft = 107.0;
-  static const timeGap = 17.0;
-  static const timeRight = 142.0;
-  static const timeFont = 12.5;
-
-  static const speedFont = 16.0;
-  static const speedWidth = 60.0;
-  static const fullScreenGlyph = 16.0;
-
-  /// 章节 · (chapter) ›: 14 pt from 21 pt in, its centre 65.75 above the player's bottom; the chevron 6.5 × 11, 11
-  /// after the text.
-  static const chapterLeft = 21.0;
-  static const chapterCentre = 65.75;
-  static const chapterFont = 14.0;
-  static const chapterHeight = 24.0;
-  static const chevronWidth = 6.5;
-  static const chevronHeight = 11.0;
-  static const chevronGap = 11.0;
-  static const chevronStroke = 1.5;
-  static const chapterShadow = 2.0;
-
-  /// The shades behind both rows (07 against 06, the same frame): near black at the edge, gone 96 pt in.
-  static const shadeHeight = 96.0;
-  static const shade = [
-    Color(0xFF000000),
-    Color(0xF5000000),
-    Color(0xC7000000),
-    Color(0x87000000),
-    Color(0x42000000),
-    Color(0x14000000),
-    Color(0x00000000),
-  ];
-  static const shadeStops = [0.0, 1 / 6, 2 / 6, 3 / 6, 4 / 6, 5 / 6, 1.0];
-
-  /// With the controls hidden, the chapters across the bottom (06): each title 9 pt, centred on its stretch, 10.67
-  /// above the bottom, between hairlines 20 pt tall, over a 22 pt shade.
-  static const stripFont = 9.0;
-  static const stripCentre = 10.67;
-  static const stripLine = 0.5;
-  static const stripLineHeight = 20.0;
-  static const stripLineInk = Color(0x4DFFFFFF);
-  static const stripShadeHeight = 22.0;
-  static const stripShade = Color(0x9E000000);
-  static const stripPad = 4.0;
-
-  /// The end screen (17) on a 756.5 × 425.5 player, its block placed from the player's middle.
-  static const endTopCentre = 42.0;
-  static const endEdgeCentre = 21.5;
-  static const endBackWidth = 9.5;
+  /// The end screen (17), its block placed from the player's middle; back and ⋮ stand where the controls have them.
   static const endCaptionLeft = 51.0;
   static const endCaptionCentre = -34.25;
   static const endCaptionFont = 13.5;
@@ -7874,11 +7761,7 @@ abstract final class PadInlineControlsTheme {
   static const endActionsCentre = -33.75;
   static const endActionsRight = 67.5;
   static const endActionFont = 14.0;
-  static const endReplayWidth = 19.5;
-  static const endReplayHeight = 21.0;
-  static const endReplayGap = 10.0;
-  static const endShareInk = 24.0;
-  static const endShareGap = 6.7;
+  static const endActionGap = 9.0;
   static const endActionSpacing = 37.2;
 }
 
@@ -7893,14 +7776,18 @@ abstract final class PadFullScreenTheme {
   static const bottomShade = 108.0;
   static const bottomShadeSolid = 6.0;
 
+  /// The iPad's status bar, kept clear of whether it shows or not.
+  static const statusBar = 24.0;
+
+  /// The icons the iPhone's full screen has too are its own, this much larger, their lines with them.
+  static const glyphScale = 1.17;
+
   /// The top row: 44 pt tall, centred 28.8 pt under the status bar; ‹ centred 28.3 pt in, the title from 58.8.
   static const topRowTop = 6.8;
   static const backLeft = 6.3;
-  static const backWidth = 10.0;
-  static const backHeight = 17.3;
   static const titleLeft = 58.8;
   static const titleText = 18.0;
-  static const titleGap = 16.0;
+  static const titleGap = 29.0;
 
   /// The system font's ink sits 1.5 pt higher in its line than 08's title, 1.2 pt for the times' digits, 2 for the
   /// chapter line and 1 for 关注.
@@ -7909,20 +7796,9 @@ abstract final class PadFullScreenTheme {
   static const chapterDrop = 2.0;
   static const followDrop = 1.0;
 
-  /// 点赞 不喜欢 投币 收藏 充电 分享, 70 pt apart, then ⋮ centred 34 pt from the right edge.
-  static const actionSlot = 70.0;
-  static const actionsToMore = 13.0;
+  /// 点赞 评论 收藏 投币 充电 分享, 70 pt apart, then ⋮ centred 34 pt from the right edge.
+  static const actionGap = 26.0;
   static const moreRight = 12.0;
-  static const actionIcon = 28.5;
-  static const actionStroke = 1.3;
-
-  /// 不喜欢's thumb hangs lower in its box than 08 draws it.
-  static const dislikeLift = 2.2;
-
-  /// The superscript like count: its left edge 7.8 pt right of the button's centre, on a baseline 12.4 pt into it.
-  static const countText = 10.0;
-  static const countLead = 7.8;
-  static const countBaseline = 12.4;
 
   /// N人正在看 centred 83 pt down, its icon under the title's first character, in white where the phone's is 60%.
   static const onlineCentre = 58.0;
@@ -7954,10 +7830,6 @@ abstract final class PadFullScreenTheme {
   static const tileRight = 8.3;
   static const tileGap = 16.5;
   static const tilesLift = 18.6;
-  static const cameraWidth = 23.5;
-  static const cameraHeight = 18.0;
-  static const lockWidth = 21.5;
-  static const lockHeight = 23.3;
 
   /// From the safe area's bottom: the bottom row's centre 36 pt up, the bar's 82, the chapter line's 113.4.
   static const rowBottom = 14.0;
@@ -7980,9 +7852,11 @@ abstract final class PadFullScreenTheme {
   static const timeText = 13.0;
 
   /// The bottom row: ⏮ centred 29.1 pt in, ▶ 92, 弹 157.6, 弹幕设置 221.6; the field from 264 to 287.1 pt from the
-  /// right edge; 倍速, 1080P, 小窗 and 退出全屏 centred 240.7, 169.7, 97.5 and 34.2 pt from it.
+  /// right edge; 倍速, 1080P, 小窗 and 退出全屏 centred 240.7, 169.7, 97.5 and 34.2 pt from it. With parts or a queue
+  /// the iPhone's ⏭ comes after ▶, moving what follows along.
   static const prevLeft = 7.1;
   static const prevToPlay = 18.9;
+  static const playToNext = 8.0;
   static const playToDanmaku = 21.6;
   static const danmakuToSettings = 20.0;
   static const settingsToField = 20.4;
@@ -7994,21 +7868,13 @@ abstract final class PadFullScreenTheme {
   static const textPad = 8.0;
   static const labelText = 15.0;
 
-  /// ⏮ (the APK's `bili_player_ctrl_play_previous`) 13.7 × 14.5 pt, half white with nothing before it; ▶'s ink 23 ×
-  /// 26.4, its box larger by what the rounded corners take off.
-  static const prevWidth = 13.7;
-  static const prevHeight = 14.5;
-  static const prevOff = Color(0x80FFFFFF);
-  static const playWidth = 25.0;
-  static const playHeight = 29.5;
-  static const playCorner = 1.6;
-  static const playShift = 1.2;
-  static const pauseBar = 6.5;
-  static const pauseGap = 5.5;
-
-  /// 弹 and 弹幕设置, the phone's TVs drawn 24 × 23.
-  static const danmakuWidth = 24.0;
-  static const danmakuHeight = 23.0;
+  /// The iPhone's ▶, [glyphScale] larger.
+  static const playWidth = BiliMetrics.chromePlayWidth * glyphScale;
+  static const playHeight = BiliMetrics.chromePlayHeight * glyphScale;
+  static const playCorner = BiliMetrics.chromePlayCorner * glyphScale;
+  static const playShift = BiliMetrics.chromePlayShift * glyphScale;
+  static const pauseBar = BiliMetrics.chromePauseBar * glyphScale;
+  static const pauseGap = BiliMetrics.chromePauseGap * glyphScale;
 
   /// 发个友善的弹幕见证当下 in a 29.7 pt field of 30% white with 5 pt corners, 12 pt half-white text 12.4 pt in.
   static const fieldHeight = 29.7;
@@ -8022,20 +7888,14 @@ abstract final class PadFullScreenTheme {
   static const tagRise = 14.9;
   static const tagOverhang = 10.8;
 
-  /// 小窗's ink (the APK's `biliplayer_ic_topbar_floatwindow`, as the page's player draws it) 24.4 × 19.6; 退出全屏's
-  /// two brackets 21 pt, the elbows 8.5 pt in from their corners.
+  /// 小窗's ink (the APK's `biliplayer_ic_topbar_floatwindow`) 24.4 × 19.6; 退出全屏's two brackets 21 pt, the elbows 8.5
+  /// pt in from their corners, in the lines the iPhone's glyphs have here.
   static const pipWidth = 24.4;
   static const pipHeight = 19.6;
   static const exitBox = 21.0;
   static const exitElbow = 8.5;
-  static const glyphStroke = 1.3;
+  static const glyphStroke = BiliMetrics.chromeLineStroke * glyphScale;
   static const offOpacity = 0.5;
-
-  /// 09's strip while the controls are hidden: 19 pt under the video, the played part a grey fading down, under the
-  /// inline player's titles (`PadChapterStrip`), whose box ends 22.3 pt down so they centre 11.6 pt under the video.
-  static const stripHeight = 19.0;
-  static const stripBox = 22.3;
-  static const stripPlayed = Color(0x99B4B4B4);
 
   /// The hold's arrows (15), smaller than the phone's: 16.8 × 10.9 pt, 7.6 pt before the label.
   static const hudArrowWidth = 9.6;
@@ -8091,11 +7951,14 @@ abstract final class PadFullScreenTheme {
   /// centre.
   static const endActionSlot = 70.0;
   static const endActionsRight = 38.0;
-  static const endActionIcon = 28.5;
+  static const endActionIcon = LandscapeActionTheme.iconSize * glyphScale;
 
-  /// The phone's replay ring, which scales by its height, drawn about as wide as 16's 21 pt.
-  static const endReplayWidth = 21.0;
-  static const endReplayHeight = 20.0;
+  /// 不喜欢's thumb hangs lower in its box than 16 draws it.
+  static const endDislikeLift = 2.2;
+
+  /// The phone's replay ring, about as wide as 16's 21 pt, in a box as wide as its arrowhead reaches.
+  static const endReplayWidth = BiliMetrics.replayGlyphWidth * glyphScale;
+  static const endReplayHeight = BiliMetrics.replayGlyphHeight * glyphScale;
   static const endIconCentre = 13.8;
   static const endLabelCentre = 54.1;
   static const endLabelText = 15.0;
@@ -10928,8 +10791,8 @@ abstract final class CentredNoteTheme {
   /// their bottom this far over its top.
   static const clearOfPausedPlay = 8.0;
 
-  /// The iPad page player's notes stay clear of the chapter line's room over the bottom row.
-  static const padInlineRows = PadInlineControlsTheme.chapterCentre + PadInlineControlsTheme.chapterHeight / 2 + 8;
+  /// The iPad page player's notes stay clear of its bottom row.
+  static const padInlineRows = PadInlineControlsTheme.edge + BiliMetrics.chromeButton + 8;
 }
 
 /// 空降助手's marks on the seek bar, drawn over the video in the colours its browser plugin gives each category, and

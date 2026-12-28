@@ -26,7 +26,7 @@ void main() {
     await tester.pump();
   }
 
-  testWidgets('the top row: back, 点赞 with its count, 不喜欢, 投币, 收藏, 充电, 分享 and ⋮ each do their thing', (tester) async {
+  testWidgets('the top row: back, 点赞 with its count, 评论, 收藏, 投币, 充电, 分享 and ⋮ each do their thing', (tester) async {
     final rig = await mount(tester);
     final actions = actionsOf(rig);
     expect(find.text('3959'), findsOneWidget);
@@ -34,12 +34,14 @@ void main() {
     await tap(tester, 'pad-back');
     expect(rig.backs, 1);
     await tap(tester, 'pad-like');
-    await tap(tester, 'pad-dislike');
-    await tap(tester, 'pad-coin');
+    await tap(tester, 'pad-comments');
+    expect(rig.comments, 1);
     await tap(tester, 'pad-favourite');
+    await tap(tester, 'pad-coin');
     await tap(tester, 'pad-share');
-    expect(actions.calls, ['toggleLike', 'toggleDislike', 'ask coin', 'ask favourites', 'ask share']);
+    expect(actions.calls, ['toggleLike', 'ask favourites', 'ask coin', 'ask share']);
     expect(rig.chrome.shows, 5);
+    expect(find.bySemanticsLabel('不喜欢'), findsNothing);
 
     await tap(tester, 'pad-charge');
     expect(find.text('暂不支持充电'), findsOneWidget);
@@ -47,6 +49,76 @@ void main() {
 
     await tap(tester, 'pad-more');
     expect(rig.panels.value, PlayerPanel.more);
+  });
+
+  testWidgets("the iPhone's order, with 评论's count following the page's", (tester) async {
+    final rig = await mount(tester);
+    final places = [
+      for (final key in [
+        'pad-like',
+        'pad-comments',
+        'pad-favourite',
+        'pad-coin',
+        'pad-charge',
+        'pad-share',
+        'pad-more',
+      ])
+        centreOf(tester, key).dx,
+    ];
+    expect(places, [...places]..sort());
+    for (var i = 1; i < 6; i++) {
+      expect(places[i] - places[i - 1], closeTo(70, 0.01));
+    }
+
+    Finder count(String text) =>
+        find.descendant(of: find.byKey(const ValueKey('pad-comments')), matching: find.text(text));
+    expect(count('63'), findsNothing);
+    rig.replies.value = 63;
+    await tester.pump();
+    expect(count('63'), findsOneWidget);
+  });
+
+  testWidgets('the rows hold their place as the status bar goes and its inset with it, and comes back', (tester) async {
+    final rig = await mount(tester);
+    const keys = ['pad-back', 'pad-title', 'pad-online', 'pad-uploader', 'pad-like', 'pad-more', 'pad-bar', 'pad-exit'];
+    Map<String, Offset> places() => {for (final key in keys) key: centreOf(tester, key)};
+    Future<void> inset(double top) async {
+      final padding = FakeViewPadding(top: top * 2, bottom: 40);
+      tester.view
+        ..padding = padding
+        ..viewPadding = padding;
+      await tester.pumpAndSettle();
+    }
+
+    final shown = places();
+    expect(shown['pad-back']!.dy, closeTo(52.8, 0.01));
+    rig.chrome.hide();
+    await inset(0);
+    rig.chrome.show();
+    await tester.pumpAndSettle();
+    expect(places(), shown, reason: 'back on screen before iOS gives the inset back');
+    await inset(24);
+    expect(places(), shown);
+
+    await inset(32);
+    final lower = places();
+    expect(lower['pad-back']!.dy, closeTo(60.8, 0.01));
+    await inset(0);
+    expect(places(), lower, reason: 'the largest seen is kept');
+  });
+
+  testWidgets('entered with the status bar already gone, the top row leaves its room', (tester) async {
+    final rig = rig08();
+    await rig.mount(
+      tester,
+      Builder(
+        builder: (context) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(padding: EdgeInsets.zero),
+          child: PadFullScreenChrome(ui: rig.ui),
+        ),
+      ),
+    );
+    expect(centreOf(tester, 'pad-back').dy, closeTo(52.8, 0.01));
   });
 
   testWidgets('N人正在看 and the uploader chip under the title; + 关注 follows and reads 已关注 after', (tester) async {
@@ -169,9 +241,27 @@ void main() {
     await tester.pump();
     await tap(tester, 'pad-prev');
     expect(rig.session.calls, ['playEpisode BV1 1']);
+    // The last part has no next: ⏭ is there, faded.
+    await tap(tester, 'landscape-next');
+    expect(rig.session.calls, ['playEpisode BV1 1']);
     // With parts, 选集 comes before 倍速 as on the phone.
     await tap(tester, 'pad-episodes');
     expect(rig.panels.value, PlayerPanel.episodes);
+  });
+
+  testWidgets("the iPhone's ⏭ comes after ▶ with parts, playing the next; a single video has none", (tester) async {
+    final rig = await mount(tester);
+    expect(find.byKey(const ValueKey('landscape-next')), findsNothing);
+    const next = Episode(bvid: 'BV1', cid: 2, title: 'P2', current: false);
+    rig.session
+      ..episodes = const [Episode(bvid: 'BV1', cid: 1, title: 'P1', current: true), next]
+      ..next = next
+      ..changed();
+    await tester.pump();
+    expect(centreOf(tester, 'landscape-next').dx, greaterThan(centreOf(tester, 'pad-play').dx + 44));
+    expect(centreOf(tester, 'pad-danmaku').dx, greaterThan(centreOf(tester, 'landscape-next').dx + 44));
+    await tap(tester, 'landscape-next');
+    expect(rig.session.calls, ['playEpisode BV1 2']);
   });
 
   testWidgets('the field reads UP主已关闭弹幕 and opens nothing when the uploader closed danmaku', (tester) async {
@@ -204,30 +294,21 @@ void main() {
     expect(centreOf(tester, 'pad-bar').dy, closeTo(732, 1));
   });
 
-  testWidgets('hidden: the controls fade and take no touches, 09\'s strip names the chapters; a panel hides both', (
+  testWidgets('hidden: the controls fade and take no touches, nothing in their place; a panel puts them aside too', (
     tester,
   ) async {
     final rig = await mount(tester);
     IgnorePointer chrome() => tester.widget<IgnorePointer>(find.byKey(const ValueKey('pad-chrome')));
-    double stripOpacity() => tester
-        .widget<AnimatedOpacity>(
-          find.ancestor(of: find.byKey(const ValueKey('pad-strip')), matching: find.byType(AnimatedOpacity)).first,
-        )
-        .opacity;
     expect(chrome().ignoring, isFalse);
-    expect(stripOpacity(), 0);
 
     rig.chrome.hide();
     await tester.pumpAndSettle();
     expect(chrome().ignoring, isTrue);
-    expect(stripOpacity(), 1);
-    expect(find.text('寻找好位置'), findsOneWidget);
-    // Under 16:9's video, 752.8 pt down.
-    expect(tester.getTopLeft(find.byKey(const ValueKey('pad-strip'))).dy, closeTo(752.8, 0.5));
+    expect(find.text('寻找好位置'), findsNothing);
 
+    rig.chrome.show();
     rig.panels.open(PlayerPanel.speed);
     await tester.pumpAndSettle();
-    expect(stripOpacity(), 0);
     expect(chrome().ignoring, isTrue);
   });
 
@@ -285,6 +366,32 @@ void main() {
     expect(title.right, lessThan(834 - 454 - 22));
     expect(tester.getSize(find.byKey(const ValueKey('pad-danmaku-field'))).width, greaterThan(200));
   });
+
+  for (final size in const [Size(1133, 744), Size(744, 1133), Size(1376, 1032), Size(1032, 1376)]) {
+    testWidgets('laid out without overflow at ${size.width.toInt()} × ${size.height.toInt()}, parts and all', (
+      tester,
+    ) async {
+      final rig = rig08();
+      const next = Episode(bvid: 'BV1', cid: 3, title: 'P3', current: false);
+      rig.session
+        ..episodes = const [
+          Episode(bvid: 'BV1', cid: 1, title: 'P1', current: false),
+          Episode(bvid: 'BV1', cid: 2, title: 'P2', current: true),
+          next,
+        ]
+        ..next = next
+        ..rate = 1.25;
+      await mount(tester, rig: rig);
+      tester.view.physicalSize = size * 2;
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(centreOf(tester, 'pad-exit').dx, closeTo(size.width - 34.2, 1));
+      expect(tester.getSize(find.byKey(const ValueKey('pad-danmaku-field'))).width, greaterThan(70));
+      final title = tester.getRect(find.byKey(const ValueKey('pad-title')));
+      expect(title.width, greaterThan(120));
+      expect(title.right, lessThan(tester.getRect(find.byKey(const ValueKey('pad-like'))).left));
+    });
+  }
 
   testWidgets('the phone keeps LandscapeChrome; the iPad chrome is its own', (tester) async {
     final rig = await mount(tester);

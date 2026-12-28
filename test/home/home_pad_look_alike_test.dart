@@ -1,165 +1,162 @@
 import 'dart:io';
 
-import 'package:bili_core/devlog.dart';
-import 'package:bilifast/account/keychain_store.dart';
-import 'package:bilifast/app/app_environment.dart';
-import 'package:bilifast/app/app_scope.dart';
-import 'package:bilifast/app/phone_frame.dart';
+import 'package:bilifast/dynamic/follow_tab/follow_tab_page.dart';
+import 'package:bilifast/home/home_page.dart';
 import 'package:bilifast/home/home_tab_bar.dart';
-import 'package:bilifast/home/main_shell.dart';
-import 'package:bilifast/home/recent_store.dart';
-import 'package:bilifast/search/fake_search_api.dart';
-import 'package:bilifast/shared/cover_placeholder.dart';
-import 'package:bilifast/shared/remote_image.dart';
-import 'package:bilifast/shared/theme.dart';
+import 'package:bilifast/home/pad/pad_rail.dart';
+import 'package:bilifast/me/me_page.dart';
+import 'package:bilifast/message/fake_message_api.dart';
+import 'package:bilifast/message/message_page.dart';
+import 'package:bilifast/shared/pad_island.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import '../app/fake_keychain.dart';
-import '../playback/fakes.dart';
+import '../dynamic/follow_tab/follow_fixtures.dart';
 import '../support/look_alike.dart';
-import '../support/stand_in_fonts.dart';
-import '../video/mixed_lines.dart';
-import 'feed_fakes.dart';
+import 'skin_fixtures.dart';
 
-/// 02's search word, cut short upright and whole sideways.
-const _word = '星之海传说森林之歌pc';
+const _upright = Size(834, 1194);
+const _sideways = Size(1194, 834);
 
-const _screen = ValueKey('screen');
+/// The mini, the 11" and the 13", both ways.
+const _sizes = [Size(744, 1133), Size(1133, 744), _upright, _sideways, Size(1032, 1376), Size(1376, 1032)];
 
-/// A web feed row with the uploader's face and a date, as 01's and 02's cards show them.
-Map<String, Object?> _row(String bvid, String title, {String? reason, int daysAgo = 1}) => {
-  ...feedItem(bvid, title: title, reason: reason),
-  'title': title,
-  'owner': {'mid': 7, 'name': '山顶小松鼠', 'face': 'https://i0.hdslb.com/bfs/face/$bvid.jpg'},
-  'pubdate': DateTime.now().subtract(Duration(days: daysAgo)).millisecondsSinceEpoch ~/ 1000,
+const _pages = {
+  HomeTab.home: HomePage,
+  HomeTab.follow: FollowTabPage,
+  HomeTab.messages: MessagePage,
+  HomeTab.mine: MePage,
 };
 
-FeedHttp _feed() => FeedHttp()
-  ..pages[1] = [
-    _row('BV1aaa', '小猫们找朋友大会：深林山洞篇【AI全城创作者】'),
-    _row('BV1bbb', '【插件制作】我的PC小人走到屏幕上了！！', reason: '2万点赞', daysAgo: 6),
-    _row('BV1ccc', 'ABC官方合作联名游戏【足球男孩：奔向远方】，遇见快乐赛场！'),
-    _row('BV1ddd', '设计者：小游戏作者甲 设计作品', daysAgo: 3),
-    _row('BV1eee', '狂写千行codes，我在电脑上做出了Capella......'),
-    _row('BV1fff', '【回看2023】老歌再听日记'),
-    _row('BV1ggg', '准备好走进探索森林的旅程了吗？'),
-    _row('BV1hhh', '中秋节有8个礼物领取点，不要忘记拿礼物哦。'),
-    _row('BV1iii', '小明哥的超级侠本领到底有多大？太酷了'),
-  ];
-
-/// 首页 at the iPad's size under the system font, its feed answered by [http], inside a boundary keyed [_screen].
-Future<void> _showHome(WidgetTester tester, FeedHttp http, {required bool landscape}) async {
-  final saved = BiliFonts.family;
-  addTearDown(() => BiliFonts.family = saved);
-  await tester.runAsync(loadSystemFontStandIns);
-  showAsPad(tester, landscape: landscape);
-  final logger = Logger(session: 'test');
-  final environment = await AppEnvironment.load(
-    keychain: FakeKeychain(const StoredCookies(Canned.cookies)),
-    http: http,
-    logger: logger,
-  );
-  await environment.refreshAccount();
-  final playback = AppPlayback(() => throw StateError('no playback here'));
-  addTearDown(playback.dispose);
-  final services = AppServices(
-    environment: environment,
-    playback: playback,
-    recents: await RecentStore.load(null, logger: logger),
-    searchApi: FakeSearchApi(defaultWord: _word),
-  );
-  BiliFonts.family = BiliFonts.system;
-  await tester.pumpWidget(
-    MaterialApp(
-      theme: appTheme(),
-      builder: (context, child) => RepaintBoundary(
-        key: _screen,
-        child: AppScope(services: services, child: child!),
-      ),
-      home: const MainShell(),
-    ),
-  );
-  for (var i = 0; i < 40; i++) {
-    await tester.pump(const Duration(milliseconds: 50));
-  }
-  final context = tester.element(find.byType(MainShell));
-  await tester.runAsync(
-    () => Future.wait([
-      for (final asset in [
-        DefaultAvatar.asset,
-        CoverPlaceholder.asset,
-        'assets/images/card/stat_play.png',
-        'assets/images/card/stat_danmaku.png',
-        for (final tab in PadTab.values) ...[tab.art(selected: false), tab.art(selected: true)],
-      ])
-        precacheImage(AssetImage(asset), context),
-    ]),
-  );
-  await tester.pump();
-}
-
-Rect _rect(WidgetTester tester, String key) => tester.getRect(find.byKey(ValueKey(key)));
-
-/// 首页 as an iPad Pro 11" draws it, under the system font, against ipad/01's and 02's measures (px / 2). With
-/// BILIFAST_SHOTS naming a folder outside the repo, the 2× shots are saved there for tools/screen_diff.py.
+/// The iPad's whole shell: the rail and the sheet beside it. With BILIFAST_SHOTS naming a folder outside the repo, the
+/// 2× shots are saved there.
 void main() {
-  for (final landscape in [true, false]) {
-    final shot = landscape ? '01-home-landscape' : '02-home-portrait';
-    final width = landscape ? PhoneFrame.padLandscape.width : PhoneFrame.padPortrait.width;
-    final card = landscape ? 375.0 : 255.0;
-    final cover = landscape ? 212.0 : 145.0;
+  late SkinPictures pictures;
+  setUpAll(() async => pictures = await SkinPictures.draw());
+  tearDownAll(() => pictures.dispose());
 
-    testWidgets('$shot: the top row, three columns of $card pt cards and the bar where the iPad has them', (
+  final shots = Platform.environment['BILIFAST_SHOTS'];
+
+  Future<void> tapPlace(WidgetTester tester, HomeTab tab) async {
+    await tester.tap(find.byKey(ValueKey('home-tab-${tab.name}')));
+    await settle(tester, 20);
+  }
+
+  Rect sheetOf(Size size) => Rect.fromLTRB(84, 32, size.width - 12, size.height - 12);
+
+  for (final size in _sizes) {
+    for (final dark in [false, true]) {
+      final name = '${size.width.round()}x${size.height.round()}-${dark ? 'night' : 'day'}';
+      testWidgets('$name: the rail at the left, each place filling one sheet, nothing overflowing', (tester) async {
+        final rig = await showShell(tester, pad: size, dark: dark, messageApi: FakeMessageApi());
+        rig.badge.show(3);
+        await tester.runAsync(loadIconFonts);
+        await settle(tester, 40);
+        expect(find.byType(HomeTabBar), findsNothing);
+        expect(tester.getRect(find.byType(PadIsland).first), sheetOf(size));
+        final rail = tester.getRect(find.byType(PadRail));
+        expect(rail.topLeft, const Offset(10, 40));
+        expect(rail.right, lessThan(sheetOf(size).left));
+        expect(rail.bottom, lessThan(size.height - 20));
+        for (final MapEntry(key: tab, value: page) in _pages.entries) {
+          await tapPlace(tester, tab);
+          expect(tester.takeException(), isNull, reason: '${tab.label} at $name');
+          expect(tester.getRect(find.byType(page)), sheetOf(size), reason: tab.label);
+          final media = MediaQuery.of(tester.element(find.byType(page)));
+          expect(media.size, sheetOf(size).size);
+          expect((media.padding, media.viewPadding), (EdgeInsets.zero, EdgeInsets.zero));
+          expect(tester.getRect(find.byType(PadRail)), rail, reason: 'the rail stays put');
+          if (shots != null) {
+            await saveShot(tester, find.byKey(shellScreen), '$shots/shell-${tab.name}-$name.png', pixelRatio: 2);
+          }
+        }
+      });
+    }
+  }
+
+  for (final size in [const Size(744, 1133), _upright, _sideways]) {
+    testWidgets("${size.width.round()} pt wide: every glyph and word at a page's top is whole inside the sheet", (
       tester,
     ) async {
-      await _showHome(tester, _feed(), landscape: landscape);
-
-      expect(_rect(tester, 'home-avatar'), const Rect.fromLTWH(20, 25, 40, 40));
-      final field = _rect(tester, 'home-search');
-      expect(field.left, 75);
-      expect(field.top, 30);
-      expect(field.height, 30);
-      expect(field.right, lessThanOrEqualTo(width / 2 - 162.5 - 40), reason: 'it stops 40 pt short of the tabs');
-      expect(_rect(tester, 'home-tab-recommend').center.dx, moreOrLessEquals(width / 2 - 65, epsilon: 0.5));
-      expect(_rect(tester, 'home-history').center, Offset(width - 90, 45));
-      expect(tester.getRect(find.byType(Divider).first).top, 69.5);
-
-      final first = _rect(tester, 'feed-card-BV1aaa');
-      final second = _rect(tester, 'feed-card-BV1bbb');
-      final third = _rect(tester, 'feed-card-BV1ccc');
-      final fourth = _rect(tester, 'feed-card-BV1ddd');
-      expect(first.left, 22);
-      expect(first.width, card);
-      expect(second.left - first.right, 12);
-      expect(third.right, width - 23, reason: 'whole-point cards, the odd point left at the right');
-      expect(fourth.left, 22, reason: 'the fourth card starts the second row');
-      expect(first.top, 88);
-      expect(fourth.top - first.top, cover + 99);
-
-      final bar = tester.getRect(find.byType(HomeTabBar));
-      expect(bar.top, (landscape ? 834 : 1194) - 20 - 50);
-      for (final (i, tab) in PadTab.values.indexed) {
-        expect(_rect(tester, 'home-tab-${tab.key}').center.dx, width / 2 - 177 + 118.0 * i);
+      await showShell(tester, pad: size, messageApi: FakeMessageApi());
+      await settle(tester, 20);
+      final sheet = sheetOf(size);
+      final shape = RRect.fromRectAndRadius(sheet, const Radius.circular(20));
+      for (final tab in [HomeTab.follow, HomeTab.messages, HomeTab.mine]) {
+        await tapPlace(tester, tab);
+        final drawn = find.descendant(
+          of: find.byType(_pages[tab]!),
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is Text ||
+                widget is Image && widget.width != double.infinity ||
+                widget is CustomPaint && (widget.painter ?? widget.foregroundPainter) != null,
+          ),
+        );
+        var checked = 0;
+        for (final element in drawn.evaluate()) {
+          final box = element.renderObject! as RenderBox;
+          final rect = box.localToGlobal(Offset.zero) & box.size;
+          if (rect.isEmpty || rect.height > 60 || rect.width > 200 || rect.top > sheet.top + 60) continue;
+          checked++;
+          for (final corner in [rect.topLeft, rect.topRight, rect.bottomLeft, rect.bottomRight]) {
+            expect(shape.contains(corner), isTrue, reason: '${tab.label}: ${element.widget} at $rect');
+          }
+        }
+        expect(checked, greaterThan(1), reason: tab.label);
       }
-
-      final shots = Platform.environment['BILIFAST_SHOTS'];
-      if (shots != null) await saveShot(tester, find.byKey(_screen), '$shots/pad-$shot-ours.png', pixelRatio: 2);
     });
   }
 
-  testWidgets('turning the iPad reflows 推荐 at once: 375 pt cards sideways, 255 upright, three to a row both ways', (
-    tester,
-  ) async {
-    await _showHome(tester, _feed(), landscape: true);
-    expect(_rect(tester, 'feed-card-BV1aaa').width, 375);
-    showAsPad(tester);
-    await tester.pump();
-    expect(_rect(tester, 'feed-card-BV1aaa').width, 255);
-    expect(_rect(tester, 'feed-card-BV1ddd').left, 22);
-    showAsPad(tester, landscape: true);
-    await tester.pump();
-    expect(_rect(tester, 'feed-card-BV1aaa').width, 375);
-    expect(_rect(tester, 'feed-card-BV1ddd').left, 22);
+  testWidgets('turning the iPad keeps the place and its page, the sheet taking the new size', (tester) async {
+    await showShell(tester, pad: _sideways, messageApi: FakeMessageApi());
+    await settle(tester);
+    await tapPlace(tester, HomeTab.mine);
+    final me = tester.state(find.byType(MePage));
+    tester.view.physicalSize = _upright * 2;
+    await settle(tester);
+    expect(tester.state(find.byType(MePage)), same(me));
+    expect(tester.getRect(find.byType(MePage)), sheetOf(_upright));
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final dark in [false, true]) {
+    testWidgets(
+      'the status bar follows the page, ${dark ? 'light at night' : 'dark by day'}, whatever a 装扮 inside asks for',
+      (tester) async {
+        // The fixture's header asks for light text over its dark picture.
+        final skin = pictures.skin();
+        expect(skin.lightStatusHome, isTrue);
+        await showShell(tester, pad: _sideways, dark: dark, skin: skin, messageApi: FakeMessageApi());
+        await tester.runAsync(loadIconFonts);
+        await settle(tester, 40);
+        for (final tab in _pages.keys) {
+          await tapPlace(tester, tab);
+          expect(tester.takeException(), isNull, reason: tab.label);
+          expect(
+            SystemChrome.latestStyle?.statusBarIconBrightness,
+            dark ? Brightness.light : Brightness.dark,
+            reason: tab.label,
+          );
+          if (shots != null) {
+            final name = 'skin-${tab.name}-${dark ? 'night' : 'day'}';
+            await saveShot(tester, find.byKey(shellScreen), '$shots/$name.png', pixelRatio: 2);
+          }
+        }
+      },
+    );
+  }
+
+  testWidgets("关注's face sheet covers the whole screen, the rail too", (tester) async {
+    await showShell(tester, pad: _sideways, messageApi: FakeMessageApi());
+    await tester.runAsync(loadIconFonts);
+    await settle(tester, 40);
+    await tapPlace(tester, HomeTab.follow);
+    await tester.tap(find.byKey(const ValueKey('follow-face-101')));
+    await settle(tester, 20);
+    expect(tester.getRect(find.byKey(const ValueKey('face-sheet-frost'))), Offset.zero & _sideways);
+    expect(tester.takeException(), isNull);
+    if (shots != null) await saveShot(tester, find.byKey(shellScreen), '$shots/face-sheet.png', pixelRatio: 2);
   });
 }

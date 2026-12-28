@@ -73,7 +73,8 @@ final class IntroContent {
 /// topic and BGM chips, and the related videos. Each section keeps its own gap above and its own gutters. Nothing
 /// shows, and nothing spins, until the video's detail arrives; then the column fades up into place. A detail that
 /// never came leaves 加载失败，点击重试 in the middle instead. Its list scrolls with the page's primary scroll
-/// controller and starts [PlayerReserve] below its top. On the iPad its sections are [PadIntroHead]'s.
+/// controller and starts [PlayerReserve] below its top. Upright on the iPad the sections are
+/// [PadIntroHead]'s and the related videos stand two across.
 class IntroTab extends StatelessWidget {
   const IntroTab({
     super.key,

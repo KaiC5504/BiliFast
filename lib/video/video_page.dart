@@ -2590,7 +2590,6 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
       child: SingleChildScrollView(
         key: PageStorageKey('pad-info-${detail.bvid}'),
         primary: false,
-        padding: const EdgeInsets.only(bottom: PadIslandTheme.margin),
         child: PadIntroHead(
           content: _intro,
           details: details,

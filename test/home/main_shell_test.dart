@@ -324,16 +324,24 @@ void main() {
     expectSelected(tester, HomeTab.messages);
   });
 
-  testWidgets('the iPad has no 消息: the shell starts no counts, and a show request changes nothing', (tester) async {
+  testWidgets('the iPad counts as the phone does: 消息 starts once, and a show request shows it', (tester) async {
     late _Messages model;
     await show(tester, size: const Size(834, 1194), messages: (environment) => model = _Messages(environment));
     await settle(tester);
-    expect(model.starts, 0);
+    expect(model.starts, 1);
+    final count = find.byKey(const ValueKey('home-tab-messages-count'));
+    expect(count, findsNothing);
+    model.setBadge(7);
+    await tester.pump();
+    expect(find.descendant(of: count, matching: find.text('7')), findsOneWidget);
     model.requestShow();
     await settle(tester);
-    expect(tester.widget<MessagePage>(find.byType(MessagePage, skipOffstage: false)).active, isFalse);
-    expect(find.byType(HomePage), findsOneWidget);
-    expect(model.refreshes, 0);
+    expect(tester.widget<MessagePage>(find.byType(MessagePage)).active, isTrue);
+    expect(find.byType(HomePage), findsNothing);
+    expect(model.refreshes, 1);
+    await tapTab(tester, HomeTab.messages);
+    await settle(tester);
+    expect(model.refreshes, 2, reason: 'reloaded');
   });
 
   testWidgets("the bar's 关注 count follows the badge: none at 0, and none while 关注 shows", (tester) async {
@@ -395,19 +403,23 @@ void main() {
     expect(badge.baselines, ['p0', 'p0']);
   });
 
-  testWidgets("the iPad's bar draws no 关注 count: the shell starts none, and 动态 hands no baseline on", (tester) async {
+  testWidgets("the iPad's 关注 count: started once, cleared as 关注 opens over it, and 全部 hands its baseline on", (
+    tester,
+  ) async {
     await show(tester, size: const Size(834, 1194));
     await settle(tester);
-    expect(badge.starts, 0);
+    expect(badge.starts, 1);
     badge.show(5);
     await tester.pump();
-    expect(find.byType(TabCount), findsNothing);
+    final count = find.byKey(const ValueKey('home-tab-follow-count'));
+    expect(find.descendant(of: count, matching: find.text('5')), findsOneWidget);
 
     await tapTab(tester, HomeTab.follow);
     await settle(tester);
+    expect(count, findsNothing);
     expect(dynamicApi.calls, contains('feed all offset='));
-    expect(badge.baselines, isEmpty);
-    expect(badge.clears, 0);
+    expect(badge.baselines, isNotEmpty);
+    expect(badge.clears, 1);
   });
 
   testWidgets('+ says 暂未开放 and changes nothing, from either tab', (tester) async {
