@@ -128,7 +128,7 @@ class _BlockWordsViewState extends State<BlockWordsView> {
           child: LayoutBuilder(
             builder: (context, constraints) {
               final width = constraints.maxWidth;
-              // The phone's landscape has no top inset; the iPad's status bar can stay up over full screen (08).
+              // The phone's landscape has no top inset; the iPad keeps its status bar's room.
               final top = insets.top;
               final listTop = top + BlockWordsTheme.tabsTop + BlockWordsTheme.tabsHeight;
               return Stack(

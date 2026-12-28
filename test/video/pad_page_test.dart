@@ -69,7 +69,7 @@ const p1 = 137649199;
 const wide = Size(1194, 834);
 const tall = Size(834, 1194);
 
-/// Where the islands are on it, as the layout's sample draws them.
+/// Where the islands are on it.
 // 16:9 to the nearest whole pixel.
 const widePlayer = Rect.fromLTWH(12, 32, 822, 462.5);
 final wideInfo = Rect.fromLTRB(12, widePlayer.bottom + 12, 834, 822);
@@ -328,10 +328,13 @@ void main() {
       await frames(tester, 2);
       expect(retry, findsNothing);
       expect(empty, findsNothing);
+      final loading = inLists(find.byKey(const ValueKey('related-loading')));
+      expect(loading, findsOneWidget);
       session
         ..relatedState = RelatedState.failed
         ..changed();
       await frames(tester, 2);
+      expect(loading, findsNothing);
       expect(tester.getCenter(retry).dx, closeTo(wideLists.center.dx, 0.5));
       await tester.tap(retry);
       expect(session.relatedRetries, 1);

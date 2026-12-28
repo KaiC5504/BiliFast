@@ -2,6 +2,7 @@ import 'package:bili_core/api.dart' show VideoCard;
 import 'package:flutter/widgets.dart';
 
 import '../../danmaku/danmaku_session.dart';
+import '../../shared/loading_tv.dart';
 import '../../shared/theme.dart';
 import '../intro/intro_tab.dart';
 import '../intro/related_list.dart';
@@ -11,7 +12,7 @@ import '../player_prefs.dart';
 import '../player_session.dart';
 
 /// 推荐 in the iPad's right card sideways: one column on the primary scroll controller, or in the card's middle
-/// 加载失败，点击重试, or that there is nothing.
+/// the loading TV, 加载失败，点击重试, or that there is nothing.
 class PadRelatedColumn extends StatelessWidget {
   const PadRelatedColumn({
     super.key,
@@ -42,6 +43,7 @@ class PadRelatedColumn extends StatelessWidget {
   );
 
   Widget? get _note => switch ((state, onRetry)) {
+    (RelatedState.asking, _) => const LoadingTvState(key: ValueKey('related-loading')),
     (RelatedState.failed, final retry?) => IntroRetryLine(onRetry: retry),
     (RelatedState.loaded, _) => Text(
       '这里还什么都没有呢～',
