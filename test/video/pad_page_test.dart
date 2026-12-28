@@ -39,6 +39,7 @@ import 'package:bilifast/video/actions/video_actions.dart';
 import 'package:bilifast/video/fake_page_api.dart';
 import 'package:bilifast/video/intro/intro_tab.dart';
 import 'package:bilifast/video/intro/related_list.dart';
+import 'package:bilifast/video/intro/uploader_row.dart';
 import 'package:bilifast/video/pad/pad_body.dart';
 import 'package:bilifast/video/page_details.dart';
 import 'package:bilifast/video/page_session.dart';
@@ -244,10 +245,7 @@ void main() {
       expectRect(area(tester), widePlayer);
       expectRect(at(tester, 'pad-info'), wideInfo);
       expectRect(at(tester, 'pad-lists'), wideLists);
-      expect(
-        find.descendant(of: find.byKey(const ValueKey('pad-info')), matching: find.byType(PadIntroHead)),
-        findsOne,
-      );
+      expect(find.descendant(of: find.byKey(const ValueKey('pad-info')), matching: find.byType(IntroHead)), findsOne);
       expect(find.byType(PadRelatedColumn).hitTestable(), findsOneWidget);
       expect(find.byType(IntroTab), findsNothing);
       expect(find.text('推荐'), findsOneWidget);
@@ -302,7 +300,7 @@ void main() {
     ) async {
       await host(tester);
       await opened(tester);
-      UploaderTap.maybeOf(tester.element(find.byType(PadIntroHead)))!(const UploaderRef(mid: 9, name: 'UP主', face: ''));
+      UploaderTap.maybeOf(tester.element(find.byType(IntroHead)))!(const UploaderRef(mid: 9, name: 'UP主', face: ''));
       await frames(tester, 20);
       expectRect(at(tester, 'uploader-sheet'), wideLists);
       expect(tester.takeException(), isNull);
@@ -656,7 +654,7 @@ void main() {
     testWidgets('an uploader sheet open as it begins is gone when the page is back', (tester) async {
       await host(tester);
       await opened(tester);
-      UploaderTap.maybeOf(tester.element(find.byType(PadIntroHead)))!(const UploaderRef(mid: 9, name: 'UP主', face: ''));
+      UploaderTap.maybeOf(tester.element(find.byType(IntroHead)))!(const UploaderRef(mid: 9, name: 'UP主', face: ''));
       await frames(tester, 20);
       orientation.enterLandscape();
       await frames(tester, 20);
@@ -929,12 +927,12 @@ void main() {
       final saved = debugOnRebuildDirtyWidget;
       debugOnRebuildDirtyWidget = (element, _) {
         if (element.widget is VideoPage) pages++;
-        if (element.widget is! PadIntroHead && element.widget is! CommentRow) return;
+        if (element.widget is! IntroHead && element.widget is! CommentRow) return;
         if (seen.add(element)) {
           if (element.widget is CommentRow) built++;
           return;
         }
-        if (element.widget is PadIntroHead) heads++;
+        if (element.widget is IntroHead) heads++;
         if (element.widget is CommentRow) rows++;
       };
       addTearDown(() => debugOnRebuildDirtyWidget = saved);
@@ -1124,7 +1122,7 @@ void main() {
       expect(find.byType(PageTabRow), findsOneWidget);
       expect(find.byType(PadListsHeader), findsNothing);
       expect(find.byType(PadIsland), findsNothing);
-      expect(find.byType(PadIntroHead), findsNothing);
+      expect(tester.widget<UploaderRow>(find.byType(UploaderRow)).metrics, UploaderMetrics.phone);
       expect(area(tester).top, 62);
       expect(tester.widget<DanmakuLayer>(find.byKey(const ValueKey('video-danmaku'))).formFactor, FormFactor.phone);
       await back(tester);

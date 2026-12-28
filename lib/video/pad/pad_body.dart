@@ -3,98 +3,12 @@ import 'package:flutter/widgets.dart';
 
 import '../../danmaku/danmaku_session.dart';
 import '../../shared/theme.dart';
-import '../intro/action_row.dart';
-import '../intro/collection_row.dart';
 import '../intro/intro_tab.dart';
-import '../intro/part_strip.dart';
 import '../intro/related_list.dart';
-import '../intro/tag_chips.dart';
-import '../intro/title_block.dart';
-import '../intro/uploader_row.dart';
-import '../page_details.dart';
 import '../page_session.dart' show PagePlayerSession;
 import '../page_tabs.dart' show DanmakuMark;
 import '../player_prefs.dart';
 import '../player_session.dart';
-
-/// The iPad's info card's insides, 简介 without the related videos: the iPhone's sections at the card's sizes, the
-/// title first. Sideways 点我发弹幕 ends the uploader's row; upright the field is the switch's row's, and 推荐
-/// follows under a hairline.
-class PadIntroHead extends StatelessWidget {
-  const PadIntroHead({
-    super.key,
-    required this.content,
-    required this.details,
-    required this.onSeek,
-    required this.onOpenVideo,
-    required this.onPlayEpisode,
-    required this.onOpenEpisodes,
-    this.player,
-    this.danmaku,
-  });
-
-  final IntroContent content;
-  final PageDetails details;
-  final ValueChanged<double> onSeek;
-  final ValueChanged<String> onOpenVideo;
-  final ValueChanged<Episode> onPlayEpisode;
-  final VoidCallback onOpenEpisodes;
-
-  /// The page's session, for the 弹 toggle sideways; before it exists the toggle shows the saved switch.
-  final PlayerSession? player;
-
-  /// The page's danmaku, which 点我发弹幕 opens the send bar of.
-  final DanmakuSession? danmaku;
-
-  @override
-  Widget build(BuildContext context) {
-    final size = MediaQuery.sizeOf(context);
-    final sideways = size.width > size.height;
-    return ListenableBuilder(
-      listenable: details,
-      builder: (context, _) {
-        final detail = content.detail;
-        if (detail == null) return const SizedBox.shrink();
-        final actions = details.actions;
-        final season = detail.season;
-        const gutter = PadIslandTheme.infoInset;
-        return Padding(
-          padding: EdgeInsets.only(
-            top: sideways ? PadIslandTheme.infoTop : PadBodyTheme.uprightTop,
-            bottom: PadBodyTheme.bottom,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              TitleBlock(
-                metrics: TitleMetrics.pad,
-                detail: detail,
-                online: details.online,
-                tags: details.tags,
-                onSeek: onSeek,
-                onOpenVideo: onOpenVideo,
-              ),
-              UploaderRow(
-                metrics: UploaderMetrics.pad,
-                detail: detail,
-                card: details.uploader,
-                actions: actions,
-                trailing: sideways ? PadDanmakuEntry(player: player, danmaku: danmaku) : null,
-              ),
-              if (actions != null) ActionRow(actions: actions, metrics: ActionRowMetrics.pad),
-              if (content.episodesAreParts && content.episodes.isNotEmpty)
-                PartStrip(parts: content.episodes, onChoose: onPlayEpisode, onOpenList: onOpenEpisodes, gutter: gutter)
-              else if (season != null)
-                CollectionRow(title: season.title, episodes: content.episodes, onOpen: onOpenEpisodes, gutter: gutter),
-              TagChips(tags: details.tags, gutter: gutter),
-            ],
-          ),
-        );
-      },
-    );
-  }
-}
 
 /// 推荐 in the iPad's right card sideways: one column on the primary scroll controller, or in the card's middle
 /// 加载失败，点击重试, or that there is nothing.

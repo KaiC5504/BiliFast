@@ -100,7 +100,7 @@ final padRelated = [
   padCard('BV1r5', '石头', '河边dot', 119000, 67, 61),
 ];
 
-/// The video page's cards round [PadIntroHead] and the related videos, at their places on a screen of [screen]:
+/// The video page's cards round [IntroHead] and the related videos, at their places on a screen of [screen]:
 /// sideways the info card under a 16:9 player and 推荐's card at the right, upright one card holding [IntroTab].
 Widget padCards({
   required Size screen,
@@ -128,13 +128,14 @@ Widget padCards({
             child: PadIsland(
               child: SingleChildScrollView(
                 primary: false,
-                child: PadIntroHead(
+                child: IntroHead(
                   content: content,
                   details: details,
                   onSeek: (_) {},
                   onOpenVideo: openNothing,
                   onPlayEpisode: (_) {},
                   onOpenEpisodes: () {},
+                  trailing: const PadDanmakuEntry(player: null, danmaku: null),
                 ),
               ),
             ),

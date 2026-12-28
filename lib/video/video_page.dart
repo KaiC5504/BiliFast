@@ -2584,15 +2584,14 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
       child: SingleChildScrollView(
         key: PageStorageKey('pad-info-${detail.bvid}'),
         primary: false,
-        child: PadIntroHead(
+        child: IntroHead(
           content: _intro,
           details: details,
           onSeek: (seconds) => unawaited(session.seekAndPlay(seconds)),
           onOpenVideo: (id) => unawaited(_openVideoId(id)),
           onPlayEpisode: session.playEpisode,
           onOpenEpisodes: () => _panels.open(PlayerPanel.episodes),
-          player: session,
-          danmaku: _danmaku,
+          trailing: PadDanmakuEntry(player: session, danmaku: _danmaku),
         ),
       ),
     );
