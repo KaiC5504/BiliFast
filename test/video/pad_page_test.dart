@@ -16,6 +16,7 @@ import 'package:bilifast/comments/comment_overlays.dart';
 import 'package:bilifast/comments/comment_row.dart';
 import 'package:bilifast/comments/comments_tab.dart';
 import 'package:bilifast/comments/comments_model.dart';
+import 'package:bilifast/comments/mention_picker.dart';
 import 'package:bilifast/comments/picture_viewer.dart';
 import 'package:bilifast/comments/thread_view.dart';
 import 'package:bilifast/danmaku/danmaku_layer.dart';
@@ -49,7 +50,9 @@ import 'package:bilifast/video/player_session.dart';
 import 'package:bilifast/video/video_page.dart';
 import 'package:bilifast/video/video_player_area.dart';
 import 'package:bilifast/video/video_route.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -310,6 +313,43 @@ void main() {
       expect(find.byType(VideoPage), findsOneWidget);
       await back(tester);
     });
+
+    testWidgets('a detail that never came offers the retry in the info card', (tester) async {
+      await host(tester);
+      unawaited(
+        nav.currentState!.push(
+          SwipeBackPageRoute<void>(
+            builder: (_) => page(const VideoRoute(bvid: bv, cid: p1, start: 0)),
+          ),
+        ),
+      );
+      await frames(tester, 20);
+      sessions.single
+        ..video = controller.video
+        ..detailFailed = true
+        ..changed();
+      await frames(tester);
+      await tester.tap(
+        find.descendant(of: find.byKey(const ValueKey('pad-info')), matching: find.byType(IntroRetryLine)),
+      );
+      expect(sessions.single.detailRetries, 1);
+      await back(tester);
+    });
+
+    testWidgets('评论 loads as it first shows, clear of the home indicator', (tester) async {
+      await host(tester);
+      await opened(tester);
+      final comments = tester.widget<CommentOverlays>(find.byType(CommentOverlays)).model!;
+      expect(comments.comments, isEmpty);
+      await showComments(tester);
+      expect(comments.comments, isNotEmpty);
+      expect(
+        MediaQuery.paddingOf(tester.element(find.byType(CommentsTab))).bottom,
+        20 - PadIslandTheme.margin,
+        reason: 'the card already ends over the screen\'s bottom',
+      );
+      await back(tester);
+    });
   });
 
   group('sideways, 推荐', () {
@@ -504,6 +544,22 @@ void main() {
         await frames(tester);
         await back(tester);
       });
+
+      testWidgets('$name: the @ picker is the card\'s width', (tester) async {
+        await host(tester, landscape: size == wide);
+        await opened(tester);
+        await showComments(tester);
+        final overlays = tester.widget<CommentOverlays>(find.byType(CommentOverlays)).controller;
+        overlays.compose(const ReplyToVideo());
+        await frames(tester);
+        await tester.tap(find.byKey(const ValueKey('composer-mention')));
+        await frames(tester);
+        final picker = tester.getRect(find.byType(MentionPicker));
+        expect((picker.left, picker.right), (card.left, card.right));
+        overlays.close();
+        await frames(tester);
+        await back(tester);
+      });
     }
   });
 
@@ -608,6 +664,77 @@ void main() {
       }
       await back(tester);
     });
+
+    for (final (name, from, to) in [('upright', wide, tall), ('sideways', tall, wide)]) {
+      final lists = to == wide ? wideLists : tallLists;
+      final under = to == wide ? wideInfo : tallLists;
+
+      testWidgets('$name keeps the composer, 评论详情 and the uploader sheet open, each on its card', (tester) async {
+        await host(tester, landscape: from == wide);
+        await opened(tester);
+        await showComments(tester);
+        final overlays = tester.widget<CommentOverlays>(find.byType(CommentOverlays));
+        overlays.controller.compose(const ReplyToVideo());
+        await frames(tester);
+        await turn(tester, to);
+        final composer = at(tester, 'composer-sheet');
+        expect((composer.left, composer.right, composer.bottom), (lists.left, lists.right, lists.bottom));
+        overlays.controller.close();
+        await frames(tester);
+
+        await turn(tester, from);
+        overlays.callbacks.openThread(comment(301));
+        await frames(tester, 20);
+        await turn(tester, to);
+        final top = to == wide ? lists.top + PadListsHeader.height : lists.top;
+        expectRect(tester.getRect(find.byType(ThreadView)), Rect.fromLTRB(lists.left, top, lists.right, lists.bottom));
+        await back(tester);
+
+        await turn(tester, from);
+        UploaderTap.maybeOf(tester.element(find.byType(CommentsTab)))!(
+          const UploaderRef(mid: 9, name: 'UP主', face: ''),
+        );
+        await frames(tester, 20);
+        await turn(tester, to);
+        await frames(tester);
+        expectRect(at(tester, 'uploader-sheet'), lists);
+        await back(tester);
+        await back(tester);
+      });
+
+      testWidgets('$name keeps a panel, 收藏 and the send bar open, each on the card under the player', (tester) async {
+        withActions = true;
+        addTearDown(() => withActions = false);
+        await host(tester, landscape: from == wide);
+        await opened(tester);
+        final panels = ui(tester).panels..open(PlayerPanel.more);
+        await frames(tester);
+        await turn(tester, to);
+        expectRect(at(tester, 'panel-frame'), under);
+        panels.close();
+        await frames(tester);
+
+        await turn(tester, from);
+        final actions = tester.widget<ActionOverlays>(find.byType(ActionOverlays)).controller
+          ..value = ActionPrompt.favourites;
+        await frames(tester);
+        await turn(tester, to);
+        await frames(tester);
+        expectRect(at(tester, 'favourite-sheet'), under);
+        actions.close();
+        await frames(tester);
+
+        await turn(tester, from);
+        final danmaku = ui(tester).danmaku!..openSend();
+        await frames(tester);
+        await turn(tester, to);
+        final bar = at(tester, 'danmaku-send-bar');
+        expect((bar.left, bar.right), (under.left, under.right));
+        danmaku.closeSend();
+        await frames(tester);
+        await back(tester);
+      });
+    }
   });
 
   group('full screen', () {
@@ -617,6 +744,16 @@ void main() {
       for (final key in ['pad-info', 'pad-lists', 'page-player', 'pad-switch-pill', 'page-tabs-area'])
         if (find.byKey(ValueKey(key)).evaluate().isNotEmpty) at(tester, key),
     ];
+
+    Future<Uint8List> pixels(WidgetTester tester) async {
+      final screen = tester.renderObject<RenderRepaintBoundary>(find.byKey(const ValueKey('screen')));
+      return (await tester.runAsync(() async {
+        final image = await screen.toImage();
+        final bytes = (await image.toByteData())!.buffer.asUint8List();
+        image.dispose();
+        return bytes;
+      }))!;
+    }
 
     for (final (name, size) in [('sideways', wide), ('upright', tall)]) {
       testWidgets('$name: in and out at once, everything in its place on the first frame', (tester) async {
@@ -648,6 +785,25 @@ void main() {
         await back(tester);
       });
 
+      testWidgets('$name: its first frame and the page\'s are drawn whole, nothing fading', (tester) async {
+        await host(tester, landscape: size == wide);
+        await opened(tester);
+        ui(tester).chrome.show();
+        await frames(tester);
+        orientation.enterLandscape();
+        await tester.pump();
+        final full = await pixels(tester);
+        await frames(tester);
+        expect(listEquals(await pixels(tester), full), isTrue, reason: 'in');
+        orientation.exitToInline();
+        await tester.pump();
+        final inline = await pixels(tester);
+        expect(listEquals(inline, full), isFalse);
+        await frames(tester);
+        expect(listEquals(await pixels(tester), inline), isTrue, reason: 'out');
+        await back(tester);
+      });
+
       testWidgets('$name: 评论 lands on the page with 评论 open, at once', (tester) async {
         await host(tester, landscape: size == wide);
         await opened(tester);
@@ -675,6 +831,40 @@ void main() {
       orientation.exitToInline();
       await tester.pump();
       expect(find.byKey(const ValueKey('uploader-sheet')), findsNothing);
+      await back(tester);
+    });
+
+    testWidgets('评论详情 on its way out as it begins is gone when the page is back', (tester) async {
+      await host(tester);
+      await opened(tester);
+      await showComments(tester);
+      tester.widget<CommentOverlays>(find.byType(CommentOverlays)).callbacks.openThread(comment(301));
+      await frames(tester, 20);
+      unawaited(nav.currentState!.maybePop());
+      await tester.pump();
+      expect(find.byType(ThreadView), findsOneWidget, reason: 'still leaving');
+      orientation.enterLandscape();
+      await frames(tester, 20);
+      orientation.exitToInline();
+      await tester.pump();
+      expect(find.byType(ThreadView), findsNothing);
+      await back(tester);
+    });
+
+    testWidgets('the player\'s round corners are the page\'s alone', (tester) async {
+      await host(tester);
+      await opened(tester);
+      double radius() => tester
+          .widget<PadCorners>(
+            find.descendant(of: find.byKey(const ValueKey('page-player')), matching: find.byType(PadCorners)),
+          )
+          .radius;
+      expect(radius(), PadIslandTheme.playerRadius);
+      orientation.enterLandscape();
+      await tester.pump();
+      expect(radius(), 0);
+      orientation.exitToInline();
+      await tester.pump();
       await back(tester);
     });
 
@@ -1191,6 +1381,31 @@ void main() {
       expect(tester.widget<UploaderRow>(find.byType(UploaderRow)).metrics, UploaderMetrics.phone);
       expect(area(tester).top, 62);
       expect(tester.widget<DanmakuLayer>(find.byKey(const ValueKey('video-danmaku'))).formFactor, FormFactor.phone);
+      await back(tester);
+    });
+
+    testWidgets('the iPhone\'s status bar is light by day and stays in full screen as the controls go', (tester) async {
+      final calls = <Object?>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method.startsWith('SystemChrome.setEnabledSystemUI')) calls.add(call.arguments);
+        return null;
+      });
+      addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+      await host(tester, phone: true);
+      await opened(tester);
+      final style = tester.widget<AnnotatedRegion<SystemUiOverlayStyle>>(
+        find.descendant(of: find.byType(VideoPage), matching: find.byType(AnnotatedRegion<SystemUiOverlayStyle>)).first,
+      );
+      expect(style.value, SystemUiOverlayStyle.light);
+      orientation.enterVertical();
+      await frames(tester, 20);
+      ui(tester).chrome.hide();
+      await frames(tester, 4);
+      expect(calls, [
+        ['SystemUiOverlay.top'],
+      ]);
+      orientation.exitToInline();
+      await frames(tester, 20);
       await back(tester);
     });
   });

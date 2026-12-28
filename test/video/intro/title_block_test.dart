@@ -144,6 +144,12 @@ void main() {
       expect(find.textContaining('03:15'), findsNothing);
     });
 
+    testWidgets("the ⌄ is centred the iPhone's 20 in from the right", (tester) async {
+      final rig = Rig();
+      await rig.mount(tester, _detail());
+      expect(tester.getCenter(find.byType(AnimatedRotation)).dx, moreOrLessEquals(440 - IntroTheme.chevronTrailing));
+    });
+
     testWidgets('a long title is cut with … and wraps once expanded', (tester) async {
       final rig = Rig();
       final long = _detail(title: '很长的标题' * 12);
@@ -182,6 +188,10 @@ void main() {
       expect(find.text('2026年10月11日 21:05'), findsOneWidget);
       expect(find.text(TimeFormat.publish(_detail().pubdate)), findsOneWidget);
       expect(find.text('53人正在看'), findsOneWidget);
+      expect(
+        tester.getSize(find.byWidgetPredicate((widget) => widget is CustomPaint && widget.painter is OnlinePainter)),
+        const Size(IntroTheme.metaIconWidth, IntroTheme.onlineIconHeight),
+      );
     });
 
     testWidgets('N人正在看 waits for the count and follows it', (tester) async {
