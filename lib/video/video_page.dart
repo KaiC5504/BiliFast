@@ -1707,7 +1707,7 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
       if (_presentation.fullScreen) _orientation.exitToInline();
       do {
         await SchedulerBinding.instance.endOfFrame;
-      } while (mounted && _padFull.isAnimating);
+      } while (mounted && !_covered && _padFull.isAnimating);
       return;
     }
     if (_presentation.fullScreen) {

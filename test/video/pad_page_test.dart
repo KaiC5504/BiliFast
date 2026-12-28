@@ -1305,17 +1305,19 @@ void main() {
       for (final go in [orientation.enterLandscape, orientation.exitToInline]) {
         go();
         var seen = 0;
+        final scales = <double>{};
         for (var i = 0; i < 24; i++) {
           await tester.pump(i == 0 ? Duration.zero : const Duration(milliseconds: 16));
           final size = tester.renderObject<RenderBox>(layer).size;
           final drawn = tester.getRect(layer);
           expect(drawn.width / size.width, closeTo(drawn.height / size.height, 0.001), reason: 'frame $i');
           if (drawn.width != size.width) {
-            final over = <Layer>[];
-            for (var up = _layerOver(tester.renderObject(layer)); up != null; up = up.parent) {
-              over.add(up);
-            }
-            expect(over.whereType<ImageFilterLayer>(), hasLength(1), reason: 'glyphs keep their size, frame $i');
+            final drawnAt = _drawnAt(
+              tester.renderObject(find.descendant(of: layer, matching: find.byType(RepaintBoundary)).first),
+            );
+            expect(drawnAt, isNotNull, reason: 'its picture is scaled, frame $i');
+            expect(drawnAt! * size.width, greaterThanOrEqualTo(drawn.width - 0.01), reason: 'never blown up, frame $i');
+            scales.add(drawnAt);
           }
           final view = onScreen(find.byKey(const ValueKey('video-view')));
           final picture = videoPicture(view.size, fit: sessions.single.fit, video: const Size(1920, 800))!;
@@ -1327,6 +1329,7 @@ void main() {
           if (area(tester) != Offset.zero & tall && area(tester) != tallPlayer) seen++;
         }
         expect(seen, greaterThan(5), reason: 'it was seen between the two');
+        expect(scales, hasLength(1), reason: 'each glyph is drawn at one size throughout');
       }
       await frames(tester);
       await back(tester);
@@ -1573,6 +1576,34 @@ void main() {
         });
       }
     }
+
+    testWidgets('another video opening leaves the last one\'s frame as it was until it is there', (tester) async {
+      await host(tester);
+      await opened(tester);
+      orientation.enterLandscape();
+      await frames(tester);
+      sessions.single
+        ..videoShape = (width: 1920, height: 1080)
+        ..changed();
+      await frames(tester);
+      final video = find.byKey(const ValueKey('fake-video'));
+      sessions.single
+        ..opening = true
+        ..videoShape = (width: 1080, height: 1920)
+        ..changed();
+      await frames(tester);
+      expect(tester.getRect(video), Offset.zero & wide);
+      expect(tester.renderObject<RenderBox>(video).size, wide);
+      sessions.single
+        ..opening = false
+        ..changed();
+      await frames(tester);
+      expect(tester.getRect(video).height, closeTo(wide.height, 0.01));
+      expect(tester.getRect(video).width, closeTo(wide.height * 1080 / 1920, 0.01));
+      orientation.exitToInline();
+      await frames(tester);
+      await back(tester);
+    });
 
     testWidgets('left again half-way, the video goes back from where it is', (tester) async {
       await host(tester);
@@ -2445,10 +2476,12 @@ class _Asked implements LoginGate {
   }
 }
 
-/// The layer [object] paints into.
-Layer? _layerOver(RenderObject object) {
-  for (RenderObject? up = object; up != null; up = up.parent) {
-    if (up.debugLayer case final layer?) return layer;
+/// The scale [boundary] is drawn at inside the picture the page scales; null while its drawing is scaled itself.
+double? _drawnAt(RenderObject boundary) {
+  var scale = 1.0;
+  for (var layer = boundary.debugLayer; layer != null; layer = layer.parent) {
+    if (layer is ImageFilterLayer) return scale;
+    if (layer is TransformLayer) scale *= layer.transform!.storage[0];
   }
   return null;
 }

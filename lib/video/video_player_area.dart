@@ -217,7 +217,9 @@ class VideoPlayerArea extends StatelessWidget {
                           ? SteadyPicture(
                               screen: MediaQuery.sizeOf(context),
                               fit: session?.fit ?? FitMode.fit,
-                              video: _shapeOf(session),
+                              // While another video opens, the last one's frame is still in the view: fitted in the
+                              // box, both keep their own shape.
+                              video: session?.opening ?? true ? null : _shapeOf(session),
                               child: video,
                             )
                           : video,
@@ -244,6 +246,7 @@ class VideoPlayerArea extends StatelessWidget {
                               child: _Pinned(
                                 size: pin?.value,
                                 even: pad,
+                                widest: pad ? MediaQuery.sizeOf(context).width : null,
                                 child: OverflowBox(
                                   alignment: Alignment.topCenter,
                                   minHeight: danmakuHeight,
@@ -298,6 +301,7 @@ class VideoPlayerArea extends StatelessWidget {
       _Pinned(
         key: const ValueKey('video-pinned'),
         size: pin?.value,
+        widest: pad ? MediaQuery.sizeOf(context).width : null,
         child: Stack(
           fit: StackFit.expand,
           children: _controls(pad: pad, story: story),
@@ -810,16 +814,19 @@ class _MoveTargets extends StatelessWidget {
 
 /// Lays its child out at [size] and scales it to its own size; with no [size] it is just its child.
 ///
-/// What is scaled is the child's picture, not its drawing: under a plain transform every outlined danmaku glyph is
-/// rasterized again at each frame's scale, which takes an iPad longer than a 120 Hz frame lasts.
+/// Under a transform that changes every frame, every outlined danmaku glyph is rasterized again at each frame's scale,
+/// which takes an iPad longer than a 120 Hz frame lasts. With [widest], the greatest width it will be scaled to, the
+/// child is drawn at that one's scale throughout and the picture of it is shrunk from there, so it is never blown up.
 class _Pinned extends SingleChildRenderObjectWidget {
-  const _Pinned({super.key, required this.size, this.even = false, required super.child});
+  const _Pinned({super.key, required this.size, this.even = false, this.widest, required super.child});
 
   final Size? size;
 
   /// Scaled by its width alone, from the top: the iPad's upright box and screen differ in shape, and text pulled onto
   /// the one in between would be squashed.
   final bool even;
+
+  final double? widest;
 
   /// [rect] in a box of [area] as the child sees it, laid out at [pinned] and scaled onto the box.
   static Rect? unscale(Rect? rect, {required Size area, required Size? pinned, required bool even}) {
@@ -830,19 +837,29 @@ class _Pinned extends SingleChildRenderObjectWidget {
   }
 
   @override
-  RenderObject createRenderObject(BuildContext context) => _RenderPinned(size, even: even);
+  RenderObject createRenderObject(BuildContext context) => _RenderPinned(size, even: even, widest: widest);
 
   @override
   void updateRenderObject(BuildContext context, _RenderPinned renderObject) => renderObject
     ..pinned = size
-    ..even = even;
+    ..even = even
+    ..widest = widest;
 }
 
 class _RenderPinned extends RenderProxyBox {
-  _RenderPinned(this._pinned, {required this._even});
+  _RenderPinned(this._pinned, {required this._even, required this._widest});
 
   Size? _pinned;
   bool _even;
+  double? _widest;
+
+  set widest(double? value) {
+    if (value == _widest) return;
+    final layered = alwaysNeedsCompositing;
+    _widest = value;
+    if (alwaysNeedsCompositing != layered) markNeedsCompositingBitsUpdate();
+    markNeedsPaint();
+  }
 
   set even(bool value) {
     if (value == _even) return;
@@ -859,7 +876,7 @@ class _RenderPinned extends RenderProxyBox {
   }
 
   @override
-  bool get alwaysNeedsCompositing => _active != null;
+  bool get alwaysNeedsCompositing => _active != null && _widest != null;
 
   Size? get _active {
     final pinned = _pinned;
@@ -895,13 +912,29 @@ class _RenderPinned extends RenderProxyBox {
       layer = null;
       return super.paint(context, offset);
     }
+    final widest = _widest;
+    if (widest == null) {
+      layer = context.pushTransform(
+        needsCompositing,
+        offset,
+        _scale(pinned),
+        super.paint,
+        oldLayer: layer is TransformLayer ? layer! as TransformLayer : null,
+      );
+      return;
+    }
+    final drawn = math.max(1.0, widest / pinned.width);
     final onto = Matrix4.translationValues(offset.dx, offset.dy, 0)
       ..multiply(_scale(pinned))
+      ..scaleByDouble(1 / drawn, 1 / drawn, 1, 1)
       ..translateByDouble(-offset.dx, -offset.dy, 0, 1);
-    final filter = ImageFilter.matrix(onto.storage, filterQuality: FilterQuality.medium);
     final kept = layer is ImageFilterLayer ? layer! as ImageFilterLayer : ImageFilterLayer();
-    layer = kept..imageFilter = filter;
-    context.pushLayer(kept, super.paint, offset);
+    layer = kept..imageFilter = ImageFilter.matrix(onto.storage, filterQuality: FilterQuality.medium);
+    context.pushLayer(
+      kept,
+      (context, offset) => context.pushTransform(true, offset, Matrix4.diagonal3Values(drawn, drawn, 1), super.paint),
+      offset,
+    );
   }
 
   @override
