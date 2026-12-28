@@ -7848,7 +7848,12 @@ abstract final class PadFullScreenTheme {
   static const fieldInset = 12.4;
   static const fieldText = 12.0;
 
-  /// 高码率's tag: centred 14.9 pt above the row's centre, its right end 10.8 pt past 1080P's.
+  /// The least of the field a full row leaves (744 pt upright with parts and Hi-Res无损), 发个友善的弹幕 whole in it:
+  /// the gaps between the buttons give way before it does.
+  static const fieldLeast = 2 * fieldInset + 7 * fieldText + 0.2;
+
+  /// 高码率's tag, and 大会员's over Hi-Res无损: centred 14.9 pt above the row's centre, its right end 10.8 pt past the
+  /// words'.
   static const tagRise = 14.9;
   static const tagOverhang = 10.8;
 

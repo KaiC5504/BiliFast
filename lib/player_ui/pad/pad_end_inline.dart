@@ -12,10 +12,10 @@ import '../panels/panel_controller.dart';
 import '../player_ui.dart';
 import '../portrait_controls.dart';
 
-/// The end screen over the iPad page's player (ipad/17): the last frame dimmed, back and ⋮ where the controls have them,
-/// then 推荐视频 with the first related video's cover, title, uploader and counts on the left and 重播 and 分享 on the
-/// right, all in the iPhone's icons. The block keeps 17's place about the player's middle; its parts rise in one after
-/// another as the phone's.
+/// The end screen over the iPad page's player (ipad/17): the last frame dimmed, back and ⋮ where the controls have
+/// them, then 推荐视频 with the first related video's cover, title, uploader and counts on the left and 重播 and 分享 on
+/// the right, all in the iPhone's icons. The block keeps 17's place about the player's middle; its parts rise in one
+/// after another as the phone's.
 class PadEndInline extends StatefulWidget {
   const PadEndInline({super.key, required this.ui, this.share = shareThroughSystem});
 

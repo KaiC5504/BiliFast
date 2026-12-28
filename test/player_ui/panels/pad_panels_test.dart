@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:bili_core/api.dart' show BiliClient, CookieJar, QualityOption;
+import 'package:bili_core/api.dart' show BiliClient, Chapter, CookieJar, QualityOption;
 import 'package:bili_core/devlog.dart';
 import 'package:bilifast/danmaku/block_rule_store.dart';
 import 'package:bilifast/danmaku/danmaku_session.dart';
@@ -31,6 +31,12 @@ const _qualities = [
   QualityOption(id: 64, name: '高清 720P'),
   QualityOption(id: 32, name: '清晰 480P'),
   QualityOption(id: 16, name: '流畅 360P'),
+];
+
+const _chapters = [
+  Chapter(from: 0, to: 20, title: '开场'),
+  Chapter(from: 20, to: 92, title: '寻找好位置'),
+  Chapter(from: 92, to: 254, title: '队长出发'),
 ];
 
 class PadRig {
@@ -69,7 +75,8 @@ Future<PadRig> pumpPad(
   final panels = PanelController();
   final session = FakePlayerSession()
     ..qualities = _qualities
-    ..quality = 112;
+    ..quality = 112
+    ..chapters = _chapters;
   final store = DanmakuSettingsStore.memory(const DanmakuSettings());
   final api = FakePageApi();
   final logger = Logger(session: 'test');
@@ -163,6 +170,7 @@ void main() {
       PlayerPanel.danmakuSettings: PadPanelTheme.wideWidth,
       PlayerPanel.danmakuList: PadPanelTheme.wideWidth,
       PlayerPanel.episodes: PadPanelTheme.wideWidth,
+      PlayerPanel.chapters: PadPanelTheme.wideWidth,
     };
     for (final held in Held.values) {
       for (final MapEntry(key: panel, value: width) in widths.entries) {
@@ -185,6 +193,7 @@ void main() {
       final shades = {
         PlayerPanel.quality: PadPanelTheme.shade,
         PlayerPanel.more: PadPanelTheme.shade,
+        PlayerPanel.chapters: PadPanelTheme.shade,
         PlayerPanel.speed: PadPanelTheme.darkShade,
         PlayerPanel.danmakuSettings: PadPanelTheme.darkShade,
       };
@@ -298,6 +307,29 @@ void main() {
       await tapText(tester, '填充');
       expect(rig.session.calls.last, 'setFit fill');
     });
+
+    for (final held in Held.values) {
+      testWidgets("章节: the phone's rows and switch inside the strip, 16 from the edge, held ${held.name}", (
+        tester,
+      ) async {
+        final rig = await pumpPad(tester, held: held);
+        await openPanel(tester, rig, PlayerPanel.chapters);
+        expect(tester.takeException(), isNull);
+        final left = rig.size.width - PadPanelTheme.wideWidth;
+        final right = rig.size.width - PadPanelTheme.trailing;
+        expect(tester.getTopLeft(find.text('章节')).dx, left + ChapterPanelTheme.lead);
+        final toggle = find.byKey(const ValueKey('chapter-bar-switch'));
+        expect(tester.getRect(toggle).right, closeTo(right - ChapterPanelTheme.switchRight, 0.01));
+        expect(tester.getRect(find.text('寻找好位置')).right, lessThan(right));
+        await tester.tap(toggle);
+        await tester.pumpAndSettle();
+        expect(rig.session.calls, ['setChapterBar false']);
+        expect(rig.panels.value, PlayerPanel.chapters);
+        await tapText(tester, '队长出发');
+        expect(rig.session.calls.last, startsWith('commitSeek 92'));
+        expect(rig.panels.value, isNull);
+      });
+    }
 
     testWidgets('弹幕设置: its cards 288 pt wide, 16 from either edge, the first 80 pt down as in 12', (tester) async {
       final rig = await pumpPad(tester);

@@ -68,7 +68,7 @@ class LandscapeChrome extends StatelessWidget {
       builder: (context, _) {
         final locked = ui.screenLocked(FormFactor.of(context));
         final shown = ui.chrome.visible && ui.panels.value == null && !locked;
-        final strip = _stripOpen;
+        final strip = OpenChapterStrip.showing(ui);
         return Stack(
           fit: StackFit.expand,
           children: [
@@ -78,7 +78,7 @@ class LandscapeChrome extends StatelessWidget {
               lifted: strip,
               prefs: prefs,
             ),
-            _chapterStrip(context, open: strip),
+            OpenChapterStrip(session: ui.session, open: strip),
             _controls(context, insets, shown),
             IgnorePointer(
               ignoring: locked,
@@ -92,27 +92,6 @@ class LandscapeChrome extends StatelessWidget {
           ],
         );
       },
-    );
-  }
-
-  bool get _stripOpen =>
-      ui.panels.value == PlayerPanel.chapters && ui.session.chapterBar && ui.session.chapters.isNotEmpty;
-
-  /// Under the 章节 panel's shade with 章节进度条 on (273); nothing there while the controls are only hidden.
-  Widget _chapterStrip(BuildContext context, {required bool open}) {
-    final session = ui.session;
-    final chapters = session.chapters;
-    return Positioned(
-      left: 0,
-      right: 0,
-      bottom: 0,
-      height: ChapterStripTheme.height,
-      child: AnimatedSwitcher(
-        duration: chromeMotion(context),
-        child: open
-            ? ChapterStrip(key: ObjectKey(chapters), chapters: chapters, duration: session.duration)
-            : const SizedBox.shrink(),
-      ),
     );
   }
 
@@ -382,23 +361,7 @@ class LandscapeChrome extends StatelessWidget {
                   ),
                   if (session.hiResOffered) ...[
                     const SizedBox(width: HiResButtonTheme.gap),
-                    ChromeTextButton(
-                      key: const ValueKey('landscape-hi-res'),
-                      label: HiResButtonTheme.label,
-                      text: HiResButtonTheme.label,
-                      color: session.hiResOn ? HiResButtonTheme.on : BiliColors.onVideo,
-                      tag: HiResButtonTheme.tag,
-                      tagKey: const ValueKey('landscape-hi-res-tag'),
-                      tagLine: session.hiResOn ? HiResButtonTheme.tagLineOn : BiliMetrics.chromeTagLine,
-                      tagPad: HiResButtonTheme.tagPad,
-                      untaggedPad: true,
-                      toggled: session.hiResOn,
-                      onTap: _touch(
-                        () => toastFailure(session.setHiRes(!session.hiResOn), (message) {
-                          if (context.mounted) showToast(context, message);
-                        }),
-                      ),
-                    ),
+                    ChromeHiResButton(key: const ValueKey('landscape-hi-res'), session: session, touch: _touch),
                   ],
                   SizedBox(width: session.hiResOffered ? HiResButtonTheme.qualityGap : BiliMetrics.chromeQualityGap),
                   ChromeTextButton.quality(
@@ -411,6 +374,35 @@ class LandscapeChrome extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// [ChapterStrip] along the screen's bottom, under the 章节 panel's shade with 章节进度条 on (273); nothing there while the
+/// controls are only hidden. A child of the chrome's Stack.
+class OpenChapterStrip extends StatelessWidget {
+  const OpenChapterStrip({super.key, required this.session, required this.open});
+
+  static bool showing(PlayerUi ui) =>
+      ui.panels.value == PlayerPanel.chapters && ui.session.chapterBar && ui.session.chapters.isNotEmpty;
+
+  final PlayerSession session;
+  final bool open;
+
+  @override
+  Widget build(BuildContext context) {
+    final chapters = session.chapters;
+    return Positioned(
+      left: 0,
+      right: 0,
+      bottom: 0,
+      height: ChapterStripTheme.height,
+      child: AnimatedSwitcher(
+        duration: chromeMotion(context),
+        child: open
+            ? ChapterStrip(key: ObjectKey(chapters), chapters: chapters, duration: session.duration)
+            : const SizedBox.shrink(),
       ),
     );
   }
@@ -647,10 +639,12 @@ class ChromeTextButton extends StatelessWidget {
     required this.text,
     required this.onTap,
     this.color = BiliColors.onVideo,
+    this.fontSize = BiliMetrics.chromeLabelText,
     this.tag,
     this.tagKey = const ValueKey('landscape-quality-tag'),
     this.tagLine = BiliMetrics.chromeTagLine,
     this.tagPad = BiliMetrics.chromeTagPad,
+    this.tagTop = BiliMetrics.chromeTagTop,
     this.tagOverhang = BiliMetrics.chromeTagOverhang,
     this.untaggedPad = false,
     this.bold = false,
@@ -677,12 +671,14 @@ class ChromeTextButton extends StatelessWidget {
   final String text;
   final VoidCallback onTap;
   final Color color;
+  final double fontSize;
 
   /// Drawn small and outlined over the text's top right, as 1080P's 60帧, in [color] with a [tagLine] outline.
   final String? tag;
   final Key tagKey;
   final Color tagLine;
   final double tagPad;
+  final double tagTop;
 
   /// How far the tag's right end runs past the text's own pad.
   final double tagOverhang;
@@ -708,11 +704,7 @@ class ChromeTextButton extends StatelessWidget {
             latinSpacedFromChinese(text),
             maxLines: 1,
             softWrap: false,
-            style: TextStyle(
-              color: color,
-              fontSize: BiliMetrics.chromeLabelText,
-              fontWeight: bold ? FontWeight.bold : FontWeight.normal,
-            ),
+            style: TextStyle(color: color, fontSize: fontSize, fontWeight: bold ? FontWeight.bold : FontWeight.normal),
           ),
         ),
       ),
@@ -730,7 +722,7 @@ class ChromeTextButton extends StatelessWidget {
                 children: [
                   button,
                   Positioned(
-                    top: BiliMetrics.chromeTagTop,
+                    top: tagTop,
                     right: pad - BiliMetrics.chromeTaggedPad - tagOverhang,
                     child: QualityTag(tag, key: tagKey, color: color, line: tagLine, pad: tagPad),
                   ),
@@ -739,6 +731,47 @@ class ChromeTextButton extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 274's Hi-Res无损 under its 大会员 tag, pink while on, for a part that offers it.
+class ChromeHiResButton extends StatelessWidget {
+  const ChromeHiResButton({
+    super.key,
+    required this.session,
+    required this.touch,
+    this.fontSize = BiliMetrics.chromeLabelText,
+    this.tagTop = BiliMetrics.chromeTagTop,
+    this.tagOverhang = BiliMetrics.chromeTagOverhang,
+  });
+
+  final PlayerSession session;
+  final ChromeTouch touch;
+
+  /// The iPad's row sets its words larger, with its own place for the tag over them.
+  final double fontSize;
+  final double tagTop;
+  final double tagOverhang;
+
+  @override
+  Widget build(BuildContext context) => ChromeTextButton(
+    label: HiResButtonTheme.label,
+    text: HiResButtonTheme.label,
+    color: session.hiResOn ? HiResButtonTheme.on : BiliColors.onVideo,
+    fontSize: fontSize,
+    tag: HiResButtonTheme.tag,
+    tagKey: const ValueKey('landscape-hi-res-tag'),
+    tagLine: session.hiResOn ? HiResButtonTheme.tagLineOn : BiliMetrics.chromeTagLine,
+    tagPad: HiResButtonTheme.tagPad,
+    tagTop: tagTop,
+    tagOverhang: tagOverhang,
+    untaggedPad: true,
+    toggled: session.hiResOn,
+    onTap: touch(
+      () => toastFailure(session.setHiRes(!session.hiResOn), (message) {
+        if (context.mounted) showToast(context, message);
+      }),
+    ),
+  );
 }
 
 /// 1080P's 高码率 or 60帧, small and outlined; 274's 大会员 over Hi-Res无损 in its colour.

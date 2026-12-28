@@ -183,7 +183,15 @@ final class PanelFrame {
         shade: PadPanelTheme.darkShade,
         trailing: PadPanelTheme.trailing,
       ),
-      PlayerPanel.blockWords || PlayerPanel.chapters => phone,
+      PlayerPanel.chapters => PanelFrame(
+        width: phone.width,
+        sheetHeight: phone.sheetHeight,
+        points: PadPanelTheme.wideWidth,
+        shade: PadPanelTheme.shade,
+        trailing: PadPanelTheme.trailing,
+        ownScroll: true,
+      ),
+      PlayerPanel.blockWords => phone,
     };
   }
 
