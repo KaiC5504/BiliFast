@@ -7,6 +7,7 @@ import 'package:flutter/cupertino.dart' show CupertinoActivityIndicator;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
+import '../app/form_factor.dart';
 import '../shared/remote_image.dart';
 import '../shared/theme.dart';
 import 'comment_row.dart' show CommentPictures;
@@ -39,6 +40,9 @@ class _PictureViewerState extends State<PictureViewer> with SingleTickerProvider
   CurvedAnimation? _throwCurve;
   bool _thrownAway = false;
 
+  /// The box last laid out, which a turn of the screen changes.
+  Size? _box;
+
   int get _start => widget.pictures.isEmpty ? 0 : widget.initialIndex.clamp(0, widget.pictures.length - 1);
 
   @override
@@ -59,6 +63,14 @@ class _PictureViewerState extends State<PictureViewer> with SingleTickerProvider
     _throw.dispose();
     _pages.dispose();
     super.dispose();
+  }
+
+  /// Each picture starts again in the new box, so no zoom or half swipe is left; one already thrown away still closes.
+  void _boxChanged() {
+    _zoomed = false;
+    if (_thrownAway) return;
+    _throw.stop();
+    _thrown = Offset.zero;
   }
 
   void _throwStep() {
@@ -111,14 +123,20 @@ class _PictureViewerState extends State<PictureViewer> with SingleTickerProvider
       LayoutBuilder(builder: (context, constraints) => _viewer(context, constraints.biggest));
 
   Widget _viewer(BuildContext context, Size box) {
+    if (_box != box) {
+      if (_box != null) _boxChanged();
+      _box = box;
+    }
     final pictures = widget.pictures;
     final top = MediaQuery.paddingOf(context).top;
     final still = MediaQuery.disableAnimationsOf(context);
     final thrown = box.height <= 0
         ? 0.0
         : (_thrown.dy.abs() / (box.height * CommentTextTheme.viewerThrowFade)).clamp(0.0, 1.0);
+    final pad = FormFactor.of(context).isPad;
     // A long picture's vertical drags scroll it, so only a tap closes it.
-    final throwable = !_zoomed && !_thrownAway && pictures.isNotEmpty && !isLongPicture(pictures[_index], box);
+    final throwable =
+        !_zoomed && !_thrownAway && pictures.isNotEmpty && !isLongPicture(pictures[_index], box, pad: pad);
     return BlockSemantics(
       child: TweenAnimationBuilder<double>(
         tween: Tween(begin: still ? 1 : 0, end: 1),
@@ -152,6 +170,7 @@ class _PictureViewerState extends State<PictureViewer> with SingleTickerProvider
                         key: ValueKey((index, pictures[index].url)),
                         picture: pictures[index],
                         box: box,
+                        pad: pad,
                         label: '图片 ${index + 1}/${pictures.length}',
                         onClose: widget.onClose,
                         onZoomChanged: (zoomed) => setState(() => _zoomed = zoomed),
@@ -216,6 +235,7 @@ class _PicturePage extends StatefulWidget {
     super.key,
     required this.picture,
     required this.box,
+    required this.pad,
     required this.label,
     required this.onClose,
     required this.onZoomChanged,
@@ -225,6 +245,7 @@ class _PicturePage extends StatefulWidget {
 
   /// The viewer's size.
   final Size box;
+  final bool pad;
   final String label;
   final VoidCallback onClose;
   final ValueChanged<bool> onZoomChanged;
@@ -241,12 +262,38 @@ class _PicturePageState extends State<_PicturePage> with SingleTickerProviderSta
   Offset _doubleTapAt = Offset.zero;
   bool _zoomed = false;
 
+  /// Keeps the picture loaded while the [InteractiveViewer] around it is replaced.
+  final _image = GlobalKey();
+
+  bool get _long => isLongPicture(widget.picture, widget.box, pad: widget.pad);
+
+  double get _contentHeight =>
+      _long ? widget.box.width * widget.picture.height / widget.picture.width : widget.box.height;
+
   @override
   void initState() {
     super.initState();
     _transform.addListener(_followZoom);
     _zoom.addListener(() => _transform.value = _zoomTo.evaluate(_zoomCurve));
   }
+
+  /// In a new box the picture starts again at full size, a long one with the same share of its height above the screen.
+  @override
+  void didUpdateWidget(_PicturePage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final was = oldWidget.box;
+    if (was == widget.box) return;
+    _zoom.stop();
+    // Set first, so the listener has no change to report in the middle of a build: the viewer has reset its own.
+    _zoomed = false;
+    final wasLong = isLongPicture(oldWidget.picture, was, pad: oldWidget.pad);
+    // Its shape gives a long picture's height per width, so the same share of one is the same share of the other.
+    final top = _long && wasLong ? _transform.toScene(Offset.zero).dy * widget.box.width / was.width : 0.0;
+    _transform.value = _scrolledTo(top);
+  }
+
+  Matrix4 _scrolledTo(double top) =>
+      Matrix4.translationValues(0, -clampDouble(top, 0, math.max(0, _contentHeight - widget.box.height)), 0);
 
   @override
   void dispose() {
@@ -264,13 +311,12 @@ class _PicturePageState extends State<_PicturePage> with SingleTickerProviderSta
   }
 
   /// In around the tapped point, or back out to the whole width; a long picture stays scrolled where it was.
-  void _toggleZoom(double contentHeight) {
+  void _toggleZoom() {
     const scale = CommentTextTheme.viewerDoubleTapScale;
     final point = _doubleTapAt;
     final Matrix4 end;
     if (_zoomed) {
-      final top = _transform.toScene(Offset.zero).dy;
-      end = Matrix4.translationValues(0, -clampDouble(top, 0, math.max(0, contentHeight - widget.box.height)), 0);
+      end = _scrolledTo(_transform.toScene(Offset.zero).dy);
     } else {
       end = Matrix4.identity()
         ..translateByDouble(point.dx, point.dy, 0, 1)
@@ -293,9 +339,9 @@ class _PicturePageState extends State<_PicturePage> with SingleTickerProviderSta
     final box = widget.box;
     final pixels = box * MediaQuery.devicePixelRatioOf(context);
     final picture = widget.picture;
-    final long = isLongPicture(picture, box);
-    final contentHeight = long ? box.width * picture.height / picture.width : box.height;
+    final long = _long;
     final image = _LoadingPicture(
+      key: _image,
       address: viewerAddress(picture, pixels, long: long),
       thumbnail: _thumbnail,
       firstScreen: long ? box.height : null,
@@ -307,16 +353,20 @@ class _PicturePageState extends State<_PicturePage> with SingleTickerProviderSta
         behavior: HitTestBehavior.opaque,
         onTap: widget.onClose,
         onDoubleTapDown: (details) => _doubleTapAt = details.localPosition,
-        onDoubleTap: () => _toggleZoom(contentHeight),
+        onDoubleTap: () => _toggleZoom(),
         // A long picture sits full width from its top and scrolls under the finger, as the official app's.
         child: InteractiveViewer(
+          // A new one for a new box: a scroll still gliding would go on to where it was headed in the old one.
+          key: ValueKey(box),
           transformationController: _transform,
           constrained: !long,
           panEnabled: long || _zoomed,
           minScale: 1,
           maxScale: CommentTextTheme.viewerMaxScale,
           onInteractionStart: (_) => _zoom.stop(),
-          child: long ? SizedBox(width: box.width, height: contentHeight, child: image) : SizedBox.expand(child: image),
+          child: long
+              ? SizedBox(width: box.width, height: _contentHeight, child: image)
+              : SizedBox.expand(child: image),
         ),
       ),
     );
@@ -336,10 +386,18 @@ class _PicturePageState extends State<_PicturePage> with SingleTickerProviderSta
   static const _thumbnailWidest = 2400;
 }
 
-/// Taller than the [box]'s own shape: fitted inside it, such a picture would be a narrow strip.
+/// Taller than the [box]'s own shape: fitted inside it, such a picture would be a narrow strip. On the [pad], whose
+/// screen is wide enough to show an ordinary photo whole, only one taller than a phone's screen is long, held either
+/// way.
 @visibleForTesting
-bool isLongPicture(CommentPicture picture, Size box) =>
-    picture.width > 0 && picture.height > 0 && !box.isEmpty && picture.height / picture.width > box.height / box.width;
+bool isLongPicture(CommentPicture picture, Size box, {bool pad = false}) =>
+    picture.width > 0 &&
+    picture.height > 0 &&
+    !box.isEmpty &&
+    picture.height / picture.width > (pad ? _phoneShape : box.height / box.width);
+
+/// The iPhone 17 Pro Max's height to its width.
+const _phoneShape = 956 / 440;
 
 /// The picture scaled by Bilibili's image CDN, never above its own size: fitted inside the viewer (`@…w_…h` with no
 /// `c` keeps the whole picture), or for a [long] one by width alone so it can be read at full width.
@@ -357,7 +415,7 @@ String viewerAddress(CommentPicture picture, Size pixels, {required bool long}) 
 
 /// The picture fading in over the list's [thumbnail] and a spinner, or a picture glyph if it fails.
 class _LoadingPicture extends StatelessWidget {
-  const _LoadingPicture({required this.address, required this.thumbnail, this.firstScreen});
+  const _LoadingPicture({super.key, required this.address, required this.thumbnail, this.firstScreen});
 
   final String address;
   final StoredNetworkImage? thumbnail;

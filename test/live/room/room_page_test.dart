@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:bili_core/api.dart';
 import 'package:bilifast/app/app_environment.dart';
 import 'package:bilifast/app/app_scope.dart';
+import 'package:bilifast/app/phone_frame.dart';
 import 'package:bilifast/app/route_observer.dart';
 import 'package:bilifast/live/danmaku/live_send_input.dart';
 import 'package:bilifast/live/fake_live_api.dart';
@@ -823,6 +824,122 @@ void main() {
       await settle(tester);
       expect(find.byType(RoomSuperChatCard), findsNothing);
       expect(find.byType(RoomSuperChatActions), findsNothing);
+    });
+  });
+
+  group('the iPad', () {
+    testWidgets('held sideways, back leaves the room; an open panel closes first, and no turn is asked for', (
+      tester,
+    ) async {
+      final harness = await pumpRoom(tester, await roomServices(gate: gate), landscape: true, pad: true);
+      expect(key('live-room-full-screen'), findsOneWidget);
+      tester.widget<LivePlayerView>(find.byType(LivePlayerView)).overlays.open(LiveOverlay.more);
+      await settle(tester);
+      await tester.binding.handlePopRoute();
+      await settle(tester);
+      expect(find.byType(LiveMorePanel), findsNothing);
+      expect(find.byType(LiveRoomPage), findsOneWidget);
+
+      final player = harness.controller!;
+      await tester.binding.handlePopRoute();
+      await settle(tester);
+      expect(find.byType(LiveRoomPage), findsNothing);
+      expect(player.fullScreenAsks, isEmpty);
+    });
+
+    testWidgets("held sideways, the full-screen player's ‹ leaves the room", (tester) async {
+      await pumpRoom(tester, await roomServices(gate: gate), landscape: true, pad: true);
+      await tester.tap(key('live-back'));
+      await settle(tester);
+      expect(find.byType(LiveRoomPage), findsNothing);
+    });
+
+    testWidgets('held upright, the full-screen button fills the screen, ‹ undoes it and the next back leaves', (
+      tester,
+    ) async {
+      final harness = await pumpRoom(tester, await roomServices(gate: gate), pad: true);
+      expect(find.byType(RoomHeader), findsOneWidget);
+      await tester.tap(key('live-box-full-screen'));
+      await settle(tester);
+      final player = harness.controller!;
+      expect(player.fullScreenAsks, [true]);
+      expect(key('live-room-full-screen'), findsOneWidget);
+      expect(find.byType(RoomHeader), findsNothing);
+      expect(tester.getRect(find.byType(LivePlayerView)), Offset.zero & PhoneFrame.padPortrait);
+
+      final overlays = tester.widget<LivePlayerView>(find.byType(LivePlayerView)).overlays;
+      for (final (overlay, type) in [
+        (LiveOverlay.more, LiveMorePanel),
+        (LiveOverlay.quality, LiveQualityPicker),
+        (LiveOverlay.danmakuSettings, LiveDanmakuSettingsPanel),
+        (LiveOverlay.rank, LiveRankSheet),
+        (LiveOverlay.send, LiveSendInput),
+      ]) {
+        overlays.open(overlay);
+        await settle(tester);
+        expect(find.byType(type), findsOneWidget, reason: '$overlay');
+      }
+      overlays.close();
+      await settle(tester);
+
+      await tester.tap(key('live-full-gestures'));
+      await settle(tester);
+      await tester.tap(key('live-back'));
+      await settle(tester);
+      expect(player.fullScreenAsks, [true, false]);
+      expect(find.byType(RoomHeader), findsOneWidget);
+
+      await tester.binding.handlePopRoute();
+      await settle(tester);
+      expect(find.byType(LiveRoomPage), findsNothing);
+    });
+
+    testWidgets('put in full screen upright and turned sideways, back undoes full screen, then leaves', (tester) async {
+      final harness = await pumpRoom(tester, await roomServices(gate: gate), pad: true);
+      await tester.tap(key('live-box-full-screen'));
+      await settle(tester);
+      holdPad(tester, landscape: true);
+      await settle(tester);
+      final player = harness.controller!;
+      await tester.binding.handlePopRoute();
+      await settle(tester);
+      expect(player.fullScreenAsks, [true, false]);
+      expect(find.byType(LiveRoomPage), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await settle(tester);
+      expect(find.byType(LiveRoomPage), findsNothing);
+    });
+
+    for (final landscape in [true, false]) {
+      testWidgets('logged out ${landscape ? 'sideways' : 'upright'}, 关注 opens the login page at once, with no turn '
+          'asked for', (tester) async {
+        final harness = await pumpRoom(
+          tester,
+          await roomServices(loggedIn: false, gate: gate),
+          landscape: landscape,
+          pad: true,
+        );
+        await tester.tap(key('live-follow'));
+        await tester.pump();
+        await tester.pump();
+        expect(gate.requests, 1);
+        expect(harness.controller!.fullScreenAsks, isEmpty);
+        expect(harness.model!.follows, isEmpty);
+        await settle(tester);
+      });
+    }
+
+    testWidgets('logged out in full screen, 关注 ends it and opens the login page at once', (tester) async {
+      final harness = await pumpRoom(tester, await roomServices(loggedIn: false, gate: gate), pad: true);
+      await tester.tap(key('live-box-full-screen'));
+      await settle(tester);
+      await tester.tap(key('live-follow'));
+      await tester.pump();
+      await tester.pump();
+      expect(harness.controller!.fullScreenAsks, [true, false]);
+      expect(gate.requests, 1);
+      expect(find.byType(RoomHeader), findsOneWidget);
+      await settle(tester);
     });
   });
 }
