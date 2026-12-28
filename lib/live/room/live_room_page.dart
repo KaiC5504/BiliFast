@@ -10,6 +10,7 @@ import '../../app/app_environment.dart';
 import '../../app/app_scope.dart';
 import '../../app/form_factor.dart';
 import '../../app/route_observer.dart';
+import '../../player_ui/pad/held_top_inset.dart';
 import '../../shared/theme.dart';
 import '../../shared/toast.dart';
 import '../../video/actions/actions_model.dart' show ActionsModel;
@@ -399,7 +400,9 @@ class _LiveRoomPageState extends State<LiveRoomPage> with RouteAware {
             child: Material(
               key: const ValueKey('live-room-page'),
               type: MaterialType.transparency,
-              child: full ? _fullScreen() : _portrait(context),
+              child: FormFactor.of(context).isPad
+                  ? HeldTopInset(child: Builder(builder: (context) => full ? _fullScreen() : _portrait(context)))
+                  : (full ? _fullScreen() : _portrait(context)),
             ),
           ),
         );

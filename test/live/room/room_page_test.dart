@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:bili_core/api.dart';
+import 'package:bilifast/account/login_gate.dart';
 import 'package:bilifast/app/app_environment.dart';
 import 'package:bilifast/app/app_scope.dart';
 import 'package:bilifast/app/phone_frame.dart';
@@ -23,6 +24,7 @@ import 'package:bilifast/live/room/live_chat_item.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show debugOnProfilePaint;
+import 'package:flutter/services.dart' show SystemChannels;
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../home/fake_login_gate.dart';
@@ -827,6 +829,166 @@ void main() {
     });
   });
 
+  group("the iPad's status bar", () {
+    const shown = ['SystemUiOverlay.top'];
+    const gone = <String>[];
+    const givenBack = 'SystemUiMode.edgeToEdge';
+    late List<Object?> asks;
+
+    void listen(WidgetTester tester) {
+      asks = [];
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method.startsWith('SystemChrome.setEnabledSystemUI')) asks.add(call.arguments);
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    }
+
+    Future<void> tapPicture(WidgetTester tester) async {
+      await tester.tap(key('live-full-gestures'));
+      await settle(tester);
+    }
+
+    testWidgets('sideways it goes and comes with the controls, a panel taking both, and is back on leaving', (
+      tester,
+    ) async {
+      listen(tester);
+      await pumpRoom(tester, await roomServices(gate: gate), landscape: true, pad: true);
+      expect(asks, [shown]);
+      await tapPicture(tester);
+      expect(asks, [shown, gone]);
+      await tapPicture(tester);
+      expect(asks, [shown, gone, shown]);
+      final overlays = tester.widget<LivePlayerView>(find.byType(LivePlayerView)).overlays..open(LiveOverlay.more);
+      await settle(tester);
+      expect(asks.last, gone);
+      overlays.close();
+      await settle(tester);
+
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      expect(asks.last, givenBack, reason: 'as the page starts to go');
+      final left = asks.length;
+      await settle(tester);
+      expect(asks, hasLength(left));
+    });
+
+    testWidgets('upright the room keeps it, and full screen gives it back', (tester) async {
+      listen(tester);
+      await pumpRoom(tester, await roomServices(gate: gate), pad: true);
+      expect(asks, isEmpty);
+      await tester.tap(key('live-box-full-screen'));
+      await settle(tester);
+      await tapPicture(tester);
+      expect(asks, [shown, gone]);
+      await tester.binding.handlePopRoute();
+      await settle(tester);
+      expect(find.byType(RoomHeader), findsOneWidget);
+      expect(asks, [shown, gone, givenBack]);
+
+      holdPad(tester, landscape: true);
+      await settle(tester);
+      await tapPicture(tester);
+      expect(asks.last, gone);
+      holdPad(tester, landscape: false);
+      await settle(tester);
+      expect(asks.last, givenBack, reason: 'turned upright');
+    });
+
+    testWidgets('a page over the room has it, the login page too, until the room shows again', (tester) async {
+      final page = _PageGate();
+      listen(tester);
+      final harness = await pumpRoom(
+        tester,
+        await roomServices(loggedIn: false, gate: page),
+        landscape: true,
+        pad: true,
+      );
+      await tapPicture(tester);
+      unawaited(harness.navigator.currentState!.push(MaterialPageRoute<void>(builder: (_) => const Scaffold())));
+      await tester.pump();
+      expect(asks.last, givenBack);
+      await settle(tester);
+      harness.navigator.currentState!.pop();
+      await settle(tester);
+      expect(asks.last, gone, reason: 'the controls are still hidden');
+
+      await tapPicture(tester);
+      await tester.tap(key('live-follow'));
+      await settle(tester);
+      expect(page.requests, 1);
+      expect(asks.last, givenBack);
+      final covered = asks.length;
+      // The controls hide by themselves under it.
+      await settle(tester, 120);
+      expect(asks, hasLength(covered));
+    });
+
+    testWidgets('a room replaced by another leaves it to the new one', (tester) async {
+      final services = await roomServices(gate: gate);
+      listen(tester);
+      final harness = await pumpRoom(tester, services, landscape: true, pad: true);
+      await tapPicture(tester);
+      unawaited(
+        harness.navigator.currentState!.pushReplacement(
+          MaterialPageRoute<void>(
+            builder: (_) => LiveRoomPage(
+              entry: roomEntry,
+              createModel: (_, _) => TestRoomModel(info: roomInfo()),
+              createController: (services, room) => TestPlayerController(room: room, services: services),
+            ),
+          ),
+        ),
+      );
+      await settle(tester, 20);
+      expect(asks.last, shown);
+    });
+
+    testWidgets('nothing at the top moves as iOS drops the inset with it', (tester) async {
+      await pumpRoom(tester, await roomServices(gate: gate), landscape: true, pad: true);
+      final overlays = tester.widget<LivePlayerView>(find.byType(LivePlayerView)).overlays;
+      final back = tester.getRect(key('live-back'));
+      final tops = <LiveOverlay, double>{};
+      Future<void> read(LiveOverlay overlay, void Function(double top) check) async {
+        overlays.open(overlay);
+        await settle(tester);
+        check(tester.getRect(find.text(overlay == LiveOverlay.more ? '弹幕设置' : '画质').first).top);
+        overlays.close();
+        await settle(tester);
+      }
+
+      await read(LiveOverlay.more, (top) => tops[LiveOverlay.more] = top);
+      tester.view.padding = const FakeViewPadding(bottom: 20);
+      await settle(tester);
+      expect(tester.getRect(key('live-back')), back);
+      await read(LiveOverlay.more, (top) => expect(top, tops[LiveOverlay.more]));
+
+      // Turned upright with the bar still gone, the header sits where it will.
+      tester.view
+        ..physicalSize = PhoneFrame.padPortrait
+        ..padding = const FakeViewPadding(bottom: 20);
+      await settle(tester);
+      final header = tester.getRect(find.byType(RoomHeader));
+      holdPad(tester, landscape: false);
+      await settle(tester);
+      expect(tester.getRect(find.byType(RoomHeader)), header);
+    });
+
+    testWidgets("the iPhone's room asks nothing of it", (tester) async {
+      listen(tester);
+      await pumpRoom(tester, await roomServices(gate: gate), landscape: true);
+      await tapPicture(tester);
+      await tapPicture(tester);
+      tester.view
+        ..physicalSize = const Size(440, 956)
+        ..padding = const FakeViewPadding(top: 62, bottom: 34);
+      await settle(tester);
+      await tester.pumpWidget(const SizedBox());
+      expect(asks, isEmpty);
+    });
+  });
+
   group('the iPad', () {
     testWidgets('held sideways, back leaves the room; an open panel closes first, and no turn is asked for', (
       tester,
@@ -942,6 +1104,21 @@ void main() {
       await settle(tester);
     });
   });
+}
+
+/// Puts a page up as the real gate does.
+final class _PageGate implements LoginGate {
+  int requests = 0;
+
+  @override
+  Future<bool> request(BuildContext context) async {
+    requests++;
+    return await Navigator.of(
+          context,
+          rootNavigator: true,
+        ).push<bool>(MaterialPageRoute(fullscreenDialog: true, builder: (_) => const Scaffold())) ??
+        false;
+  }
 }
 
 /// A room whose state the test moves.
