@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -12,6 +13,7 @@ import '../dynamic/follow_tab/follow_tab_page.dart';
 import '../me/me_page.dart';
 import '../message/message_model.dart';
 import '../message/message_page.dart';
+import '../shared/pad_island.dart';
 import '../shared/theme.dart';
 import '../shared/toast.dart';
 import '../settings/icon_notice.dart';
@@ -21,6 +23,7 @@ import '../skin/skin_model.dart';
 import 'glass_bar.dart';
 import 'home_page.dart';
 import 'home_tab_bar.dart';
+import 'pad/pad_rail.dart';
 
 /// The bottom bar's places: 首页, 关注, 消息 and 我的 kept alive side by side, the bar under them (01, 02, 127). A bar dressed
 /// by the equipped 装扮 lies over the pages' bottom instead, so they show behind its picture (109, 110), and so does
@@ -29,7 +32,7 @@ import 'home_tab_bar.dart';
 /// reminder question at launch, a release's change list when its banner is tapped).
 /// 消息's counts start with the shell; their total
 /// is the bar's badge (211), and a tapped 私信 notification shows 消息. 关注's count (238) starts with it too, and isn't
-/// drawn while 关注 shows. The iPad has no 消息 and no count on 动态.
+/// drawn while 关注 shows. The iPad has the same places on a rail beside one sheet that holds the pages.
 class MainShell extends StatefulWidget {
   const MainShell({super.key, this.developerPage, this.initialLink, @visibleForTesting this.skin});
 
@@ -50,12 +53,13 @@ class _MainShellState extends State<MainShell> with SingleTickerProviderStateMix
   final _followReloads = _Reloads();
   final _followCountReloads = _Reloads();
   final _messageReloads = _Reloads();
+  final _avatarTaps = _Reloads();
   final _faceSheet = FaceSheetController();
   HomeTab _tab = HomeTab.home;
   MessageModel? _messages;
   FollowBadge? _followBadge;
 
-  /// What the bar's counts follow: 消息's, and on the phone 关注's.
+  /// What the bar's counts follow: 消息's and 关注's.
   late Listenable _counts;
 
   /// The glass bar's surface is plain while the face sheet is up and while it closes: the sheet's full-screen frost
@@ -88,16 +92,10 @@ class _MainShellState extends State<MainShell> with SingleTickerProviderStateMix
     if (_messages != null) return;
     final services = AppScope.of(context);
     _prefs = services.interfacePrefs..addListener(_prefsChanged);
-    final messages = _messages = services.messages;
-    _counts = messages;
-    // The iPad's bar has no 消息 and no count on 动态: nothing asks for either, and a tapped 私信 notification only
-    // opens the app.
-    if (FormFactor.of(context).isPad) return;
-    messages
+    final messages = _messages = services.messages
       ..start()
       ..showRequests.addListener(_showMessages);
-    final followBadge = _followBadge = services.followBadge;
-    followBadge.start();
+    final followBadge = _followBadge = services.followBadge..start();
     _counts = Listenable.merge([messages, followBadge]);
   }
 
@@ -110,6 +108,7 @@ class _MainShellState extends State<MainShell> with SingleTickerProviderStateMix
     _followReloads.dispose();
     _followCountReloads.dispose();
     _messageReloads.dispose();
+    _avatarTaps.dispose();
     _faceSheet.dispose();
     _sheetClosing.dispose();
     _plainBar.dispose();
@@ -156,7 +155,7 @@ class _MainShellState extends State<MainShell> with SingleTickerProviderStateMix
       case HomeTab.home || HomeTab.follow || HomeTab.messages || HomeTab.mine:
         if (tab == _tab) return;
         _faceSheet.close();
-        if (tab == HomeTab.follow && (_followBadge?.count ?? 0) > 0) {
+        if (tab == HomeTab.follow && _followBadge!.count > 0) {
           _followBadge!.clear();
           _followCountReloads.request();
         }
@@ -164,6 +163,15 @@ class _MainShellState extends State<MainShell> with SingleTickerProviderStateMix
       case HomeTab.post:
         showToast(context, '暂未开放');
     }
+  }
+
+  /// The rail's avatar opens its page over 首页, which holds it.
+  void _avatarTapped() {
+    if (_tab != HomeTab.home) {
+      _faceSheet.close();
+      setState(() => _tab = HomeTab.home);
+    }
+    _avatarTaps.request();
   }
 
   @override
@@ -179,11 +187,8 @@ class _MainShellState extends State<MainShell> with SingleTickerProviderStateMix
   }
 
   Widget _build(BuildContext context, Skin? skin) {
-    final mine = _tab == HomeTab.mine;
-    final follow = _tab == HomeTab.follow;
-    final messages = _tab == HomeTab.messages;
-    final media = MediaQuery.of(context);
     _still = MediaQuery.disableAnimationsOf(context);
+    final pad = FormFactor.of(context).isPad;
     final glass = GlassBar.shows(AppScope.of(context).interfacePrefs, FormFactor.of(context));
     // Gone for a reason other than its switch (the window stopped reading as a phone), the next bar is a new one too.
     if (!glass && _nativeBar.value) {
@@ -191,10 +196,78 @@ class _MainShellState extends State<MainShell> with SingleTickerProviderStateMix
         if (mounted) _nativeBar.value = false;
       });
     }
+    final shell = Material(
+      color: pad ? PadIslandTheme.page : HomeTabBarTheme.bar,
+      child: Stack(
+        children: [
+          ...pad ? _padShell(context, skin) : _phoneShell(context, skin, glass: glass),
+          Positioned.fill(child: FaceSheetLayer(controller: _faceSheet)),
+          Positioned.fill(child: SideloadPrompts(model: AppScope.of(context).sideload)),
+          IconNoticePrompt(notice: AppScope.of(context).iconNotice, host: AppScope.of(context).appIcons),
+        ],
+      ),
+    );
+    if (!pad) return shell;
+    // iOS takes the status bar's style from the top centre, where the page lies whatever the sheet under it holds.
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: BiliTheme.dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+      child: shell,
+    );
+  }
+
+  /// The rail on the page, and right of it the sheet with the places' pages. They are told the sheet's own size, clear
+  /// of the status bar and the home indicator.
+  List<Widget> _padShell(BuildContext context, Skin? skin) {
+    final environment = AppScope.of(context).environment;
+    final media = MediaQuery.of(context);
+    final size = Size(
+      media.size.width - PadIslandTheme.railWidth - PadIslandTheme.margin,
+      media.size.height - PadIslandTheme.top - PadIslandTheme.margin,
+    );
+    return [
+      Positioned(
+        left: PadIslandTheme.railWidth,
+        top: PadIslandTheme.top,
+        right: PadIslandTheme.margin,
+        bottom: PadIslandTheme.margin,
+        child: PadIsland(
+          overVideo: true,
+          radius: PadIslandTheme.sheetRadius,
+          child: MediaQuery(
+            data: media.copyWith(
+              size: size,
+              padding: EdgeInsets.zero,
+              viewPadding: EdgeInsets.zero,
+              viewInsets: EdgeInsets.only(bottom: math.max(0, media.viewInsets.bottom - PadIslandTheme.margin)),
+            ),
+            child: _pages(skin),
+          ),
+        ),
+      ),
+      Positioned(
+        left: PadIslandTheme.railLeft,
+        top: PadIslandTheme.railTop,
+        child: ListenableBuilder(
+          listenable: Listenable.merge([_counts, environment]),
+          builder: (context, _) => PadRail(
+            selected: _tab,
+            onTap: _tapped,
+            onAvatar: _avatarTapped,
+            face: environment.face,
+            skin: skin,
+            messageBadge: _messages!.badge,
+            followBadge: _tab == HomeTab.follow ? 0 : _followBadge!.count,
+          ),
+        ),
+      ),
+    ];
+  }
+
+  List<Widget> _phoneShell(BuildContext context, Skin? skin, {required bool glass}) {
+    final media = MediaQuery.of(context);
+    final follow = _tab == HomeTab.follow;
     final dressed = !glass && HomeTabBar.dresses(skin);
-    final bar = glass
-        ? GlassBarTheme.extent(media.padding.bottom)
-        : HomeTabBar.heightOf(context) + media.padding.bottom;
+    final bar = glass ? GlassBarTheme.extent(media.padding.bottom) : HomeTabBarTheme.height + media.padding.bottom;
     // Under a dressed bar the pages run to the screen's bottom, inset by the stock bar, so lists end above its row
     // and scroll on behind its picture; under the glass bar, inset by the capsule, behind the glass.
     final pages = dressed || glass
@@ -203,106 +276,102 @@ class _MainShellState extends State<MainShell> with SingleTickerProviderStateMix
             viewPadding: media.viewPadding.copyWith(bottom: bar),
           )
         : media.removePadding(removeBottom: true);
-    return Material(
-      color: HomeTabBarTheme.bar,
-      child: Stack(
-        children: [
-          Positioned(
-            left: 0,
-            top: 0,
-            right: 0,
-            bottom: dressed || glass ? 0 : bar,
-            child: MediaQuery(
-              data: pages,
-              child: IndexedStack(
-                index: switch (_tab) {
-                  HomeTab.home || HomeTab.post => 0,
-                  HomeTab.follow => 1,
-                  HomeTab.messages => 2,
-                  HomeTab.mine => 3,
-                },
-                sizing: StackFit.expand,
-                children: [
-                  _Place(
-                    shown: _tab == HomeTab.home,
-                    child: HomePage(
-                      developerPage: widget.developerPage,
-                      initialLink: widget.initialLink,
-                      reloads: _reloads,
-                      skin: skin,
-                    ),
-                  ),
-                  _Place(
-                    shown: follow,
-                    child: FollowTabPage(
-                      active: follow,
-                      faceSheet: _faceSheet,
-                      reloads: _followReloads,
-                      countReloads: _followCountReloads,
-                      skin: skin,
-                    ),
-                  ),
-                  _Place(
-                    shown: messages,
-                    child: MessagePage(active: messages, skin: skin, reloads: _messageReloads),
-                  ),
-                  _Place(
-                    shown: mine,
-                    child: AnnotatedRegion<SystemUiOverlayStyle>(
-                      value: BiliTheme.dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
-                      child: MePage(active: mine, developerPage: widget.developerPage, skin: widget.skin),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          if (glass)
-            // Keyed, so the layers above keep their state as the switch comes and goes.
-            Positioned(
-              key: const ValueKey('glass-bar'),
-              left: GlassBarTheme.side - GlassBarTheme.room,
-              right: GlassBarTheme.side - GlassBarTheme.room,
-              bottom: GlassBarTheme.bottom(media.padding.bottom) - GlassBarTheme.room,
-              height: GlassBarTheme.height + 2 * GlassBarTheme.room,
-              child: ListenableBuilder(
-                listenable: Listenable.merge([_counts, _plainBar]),
-                builder: (context, _) => GlassBarSurface(
-                  plain: _plainBar.value,
-                  selected: _tab,
-                  onTap: _tapped,
-                  messageBadge: _messages!.badge,
-                  followBadge: follow ? 0 : _followBadge?.count ?? 0,
-                  onNative: () => _nativeBar.value = true,
-                ),
-              ),
-            ),
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            child: ListenableBuilder(
-              listenable: Listenable.merge([_counts, _plainBar, _nativeBar]),
-              // The system's tab bar draws the places itself; the row comes back with the plain capsule.
-              builder: (context, _) => Offstage(
-                offstage: glass && _nativeBar.value && !_plainBar.value,
-                child: HomeTabBar(
-                  selected: _tab,
-                  onTap: _tapped,
-                  onPartition: () => showToast(context, '暂未开放'),
-                  skin: skin,
-                  glass: glass,
-                  messageBadge: _messages!.badge,
-                  followBadge: follow ? 0 : _followBadge?.count ?? 0,
-                ),
-              ),
-            ),
-          ),
-          Positioned.fill(child: FaceSheetLayer(controller: _faceSheet)),
-          Positioned.fill(child: SideloadPrompts(model: AppScope.of(context).sideload)),
-          IconNoticePrompt(notice: AppScope.of(context).iconNotice, host: AppScope.of(context).appIcons),
-        ],
+    return [
+      Positioned(
+        left: 0,
+        top: 0,
+        right: 0,
+        bottom: dressed || glass ? 0 : bar,
+        child: MediaQuery(data: pages, child: _pages(skin)),
       ),
+      if (glass)
+        // Keyed, so the layers above keep their state as the switch comes and goes.
+        Positioned(
+          key: const ValueKey('glass-bar'),
+          left: GlassBarTheme.side - GlassBarTheme.room,
+          right: GlassBarTheme.side - GlassBarTheme.room,
+          bottom: GlassBarTheme.bottom(media.padding.bottom) - GlassBarTheme.room,
+          height: GlassBarTheme.height + 2 * GlassBarTheme.room,
+          child: ListenableBuilder(
+            listenable: Listenable.merge([_counts, _plainBar]),
+            builder: (context, _) => GlassBarSurface(
+              plain: _plainBar.value,
+              selected: _tab,
+              onTap: _tapped,
+              messageBadge: _messages!.badge,
+              followBadge: follow ? 0 : _followBadge!.count,
+              onNative: () => _nativeBar.value = true,
+            ),
+          ),
+        ),
+      Positioned(
+        left: 0,
+        right: 0,
+        bottom: 0,
+        child: ListenableBuilder(
+          listenable: Listenable.merge([_counts, _plainBar, _nativeBar]),
+          // The system's tab bar draws the places itself; the row comes back with the plain capsule.
+          builder: (context, _) => Offstage(
+            offstage: glass && _nativeBar.value && !_plainBar.value,
+            child: HomeTabBar(
+              selected: _tab,
+              onTap: _tapped,
+              skin: skin,
+              glass: glass,
+              messageBadge: _messages!.badge,
+              followBadge: follow ? 0 : _followBadge!.count,
+            ),
+          ),
+        ),
+      ),
+    ];
+  }
+
+  Widget _pages(Skin? skin) {
+    final follow = _tab == HomeTab.follow;
+    final messages = _tab == HomeTab.messages;
+    final mine = _tab == HomeTab.mine;
+    return IndexedStack(
+      index: switch (_tab) {
+        HomeTab.home || HomeTab.post => 0,
+        HomeTab.follow => 1,
+        HomeTab.messages => 2,
+        HomeTab.mine => 3,
+      },
+      sizing: StackFit.expand,
+      children: [
+        _Place(
+          shown: _tab == HomeTab.home,
+          child: HomePage(
+            developerPage: widget.developerPage,
+            initialLink: widget.initialLink,
+            reloads: _reloads,
+            avatarTaps: _avatarTaps,
+            skin: skin,
+          ),
+        ),
+        _Place(
+          shown: follow,
+          child: FollowTabPage(
+            active: follow,
+            faceSheet: _faceSheet,
+            reloads: _followReloads,
+            countReloads: _followCountReloads,
+            skin: skin,
+          ),
+        ),
+        _Place(
+          shown: messages,
+          child: MessagePage(active: messages, skin: skin, reloads: _messageReloads),
+        ),
+        _Place(
+          shown: mine,
+          child: AnnotatedRegion<SystemUiOverlayStyle>(
+            value: BiliTheme.dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+            child: MePage(active: mine, developerPage: widget.developerPage, skin: widget.skin),
+          ),
+        ),
+      ],
     );
   }
 }

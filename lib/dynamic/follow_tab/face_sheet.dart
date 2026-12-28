@@ -22,21 +22,21 @@ class FaceSheetController extends ChangeNotifier {
   FollowTabModel? _model;
   DynamicUp? _up;
 
-  /// Where the page's row was scrolled sideways, and where its faces' tops were on screen, when it opened.
+  /// Where the page's row was scrolled sideways, and where its faces' top left was on screen, when it opened.
   double _rowOffset = 0;
-  double? _originTop;
+  Offset? _origin;
 
   FollowTabModel? get model => _model;
   DynamicUp? get up => _up;
   bool get isOpen => _up != null;
   double get rowOffset => _rowOffset;
-  double? get originTop => _originTop;
+  Offset? get origin => _origin;
 
   /// Shows [up]'s posts; their dot goes.
-  void open(DynamicUp up, {required FollowTabModel model, double rowOffset = 0, double? originTop}) {
+  void open(DynamicUp up, {required FollowTabModel model, double rowOffset = 0, Offset? origin}) {
     _model = model;
     _rowOffset = rowOffset;
-    _originTop = originTop;
+    _origin = origin;
     _up = up;
     model.markSeen(up.mid);
     notifyListeners();
@@ -221,7 +221,7 @@ class _FaceSheetLayerState extends State<FaceSheetLayer> with SingleTickerProvid
     final padding = MediaQuery.paddingOf(context);
     final rowTop = padding.top + DynamicFeedTheme.sheetFacesTop;
     final sheetTop = padding.top + DynamicFeedTheme.sheetTop;
-    final origin = widget.controller.originTop ?? rowTop;
+    final origin = widget.controller.origin ?? Offset(0, rowTop);
     final open = widget.controller.isOpen;
     final centre = FollowFacesRow.centreOf(up.mid, _ups, model.liveUps) ?? DynamicFeedTheme.facePitch / 2;
     return AnnotatedRegion<SystemUiOverlayStyle>(
@@ -257,9 +257,10 @@ class _FaceSheetLayerState extends State<FaceSheetLayer> with SingleTickerProvid
               ),
               Positioned(
                 key: const ValueKey('face-sheet-faces'),
-                left: 0,
-                right: 0,
-                top: lerpDouble(origin, rowTop, t),
+                // The iPad's 关注 starts right of the rail; the row keeps the screen's width as it slides over.
+                left: origin.dx * (1 - t),
+                right: -origin.dx * (1 - t),
+                top: lerpDouble(origin.dy, rowTop, t),
                 height: sheetTop - rowTop,
                 child: IgnorePointer(
                   ignoring: !open,

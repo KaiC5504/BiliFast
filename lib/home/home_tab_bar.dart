@@ -2,7 +2,6 @@ import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 
-import '../app/form_factor.dart';
 import '../shared/theme.dart';
 import '../skin/skin.dart';
 import 'tab_bar_icons.dart';
@@ -24,70 +23,15 @@ enum HomeTab {
   final int? skinIcon;
 }
 
-/// The iPad's four places (ipad/01, 02), in the 装扮's own order: 动态 is the phone's 关注 place, and 分区 has no place
-/// of its own.
-enum PadTab {
-  home(HomeTab.home, '首页', 0, 'home', 20),
-  partition(null, '分区', 1, 'partition', 21),
-  moments(HomeTab.follow, '动态', 2, 'moments', 21),
-  mine(HomeTab.mine, '我的', 4, 'mine', 21);
-
-  const PadTab(this.place, this.label, this.skinIcon, this._art, this.iconWidth);
-
-  final HomeTab? place;
-  final String label;
-  final int skinIcon;
-  final String _art;
-
-  /// The icon's ink width on 01; its height follows the picture.
-  final double iconWidth;
-
-  /// The APK's tab bar icon; 首页 and 我的 change face when selected.
-  String art({required bool selected}) {
-    final selectedArt = selected && (this == home || this == mine);
-    return 'assets/images/home/pad_tab_$_art${selectedArt ? '_selected' : ''}.png';
-  }
-
-  /// The key the phone's bar gives the same place, so a place is found the same way on both.
-  String get key => place?.name ?? name;
-}
-
-/// One place on the bar as drawn: its key, label, 装扮 icon, stock icon and red count.
-typedef _Place = ({
-  String key,
-  String label,
-  int? skinIcon,
-  bool post,
-  bool selected,
-  Widget Function(bool selected) icon,
-  VoidCallback onTap,
-  int count,
-});
-
-/// What differs between the phone's bar and the iPad's.
-typedef _Shape = ({
-  double height,
-  double iconCentre,
-  double labelTop,
-  double labelText,
-  double? slot,
-  double? artWidth,
-  double hairline,
-  Color label,
-  Color selected,
-});
-
-/// The bottom bar under 首页 and 我的 (01, 02): 首页, 关注, the pink +, 消息 and 我的 over the home indicator, [selected]
-/// pink; on the iPad 首页, 分区, 动态 and 我的, centred (ipad/01, 02). A [skin] that [dresses] it draws its picture,
-/// icons and label colours instead (109, 110), once its still pictures have decoded; until then, or for good when
-/// one won't, the bar stays stock. [glass] puts the stock row in a floating capsule instead, where the system's own
-/// tab bar isn't drawn.
+/// The iPhone's bottom bar under 首页 and 我的 (01, 02): 首页, 关注, the pink +, 消息 and 我的 over the home indicator,
+/// [selected] pink. A [skin] that [dresses] it draws its picture, icons and label colours instead (109, 110), once its
+/// still pictures have decoded; until then, or for good when one won't, the bar stays stock. [glass] puts the stock
+/// row in a floating capsule instead, where the system's own tab bar isn't drawn. The iPad has `PadRail` instead.
 class HomeTabBar extends StatelessWidget {
   const HomeTabBar({
     super.key,
     required this.selected,
     required this.onTap,
-    this.onPartition,
     this.skin,
     this.glass = false,
     this.messageBadge = 0,
@@ -97,9 +41,6 @@ class HomeTabBar extends StatelessWidget {
   final HomeTab selected;
   final ValueChanged<HomeTab> onTap;
 
-  /// The iPad's 分区.
-  final VoidCallback? onPartition;
-
   /// The equipped 装扮; null, or one [dresses] refuses, leaves it stock.
   final Skin? skin;
 
@@ -108,7 +49,7 @@ class HomeTabBar extends StatelessWidget {
   /// on a pill; no fill, no hairline and no 装扮. Each place takes taps over the capsule's whole height.
   final bool glass;
 
-  /// 消息's red count (211); none at 0. The iPad's bar has no 消息.
+  /// 消息's red count (211); none at 0.
   final int messageBadge;
 
   /// 关注's red count (238), drawn as [messageBadge]; none at 0.
@@ -118,122 +59,65 @@ class HomeTabBar extends StatelessWidget {
   /// them the bar stays stock.
   static bool dresses(Skin? skin) => skin != null && skin.themesBar;
 
-  /// The bar's height over the home indicator, the hairline included.
-  static double heightOf(BuildContext context) =>
-      FormFactor.of(context).isPad ? PadHomeTheme.barHeight : HomeTabBarTheme.height;
-
-  static _BarShape get _phone => (
-    height: HomeTabBarTheme.height,
-    iconCentre: HomeTabBarTheme.iconCentre,
-    labelTop: HomeTabBarTheme.labelTop,
-    labelText: HomeTabBarTheme.labelText,
-    slot: null,
-    artWidth: null,
-    hairline: HomeTabBarTheme.hairlineWidth,
-    label: HomeTabBarTheme.label,
-    selected: HomeTabBarTheme.selected,
-  );
-
-  static _BarShape get _pad => (
-    height: PadHomeTheme.barHeight,
-    iconCentre: PadHomeTheme.barIconCentre,
-    labelTop: PadHomeTheme.barLabelTop,
-    labelText: PadHomeTheme.barLabelText,
-    slot: PadHomeTheme.barSlot,
-    artWidth: PadHomeTheme.barArtWidth,
-    hairline: PadHomeTheme.hairline,
-    label: PadHomeTheme.barLabelInk,
-    selected: PadHomeTheme.pink,
-  );
-
-  List<_Place> _places(bool pad) => pad
-      ? [
-          for (final tab in PadTab.values)
-            (
-              key: 'home-tab-${tab.key}',
-              label: tab.label,
-              skinIcon: tab.skinIcon,
-              post: false,
-              selected: tab.place == selected,
-              icon: (selected) => PadTabIcon(tab, selected: selected),
-              onTap: () => tab.place == null ? onPartition?.call() : onTap(tab.place!),
-              count: 0,
-            ),
-        ]
-      : [
-          for (final tab in HomeTab.values)
-            (
-              key: 'home-tab-${tab.name}',
-              label: tab.label,
-              skinIcon: tab.skinIcon,
-              post: tab == HomeTab.post,
-              selected: tab == selected,
-              icon: (selected) => HomeTabIcon(tab, selected: selected),
-              onTap: () => onTap(tab),
-              count: switch (tab) {
-                HomeTab.messages => messageBadge,
-                HomeTab.follow => followBadge,
-                _ => 0,
-              },
-            ),
-        ];
-
-  /// The still pictures a dressed bar draws. Animated icons wait on their own decode, over a still fallback.
-  static List<File> _stills(Skin skin, List<_Place> places) => [
-    skin.tailBg!,
+  /// The still pictures of a dressed bar's icons. Animated ones wait on their own decode, over a still fallback.
+  static List<File> iconStills(Skin skin) => [
     for (final icon in [
-      for (final place in places)
-        if (place.skinIcon case final index?) ...[skin.tailIcons[index], skin.tailIconsSelected[index]],
-      if (places.any((place) => place.post)) ?skin.pubButton,
+      for (final tab in HomeTab.values)
+        if (tab.skinIcon case final index?) ...[skin.tailIcons[index], skin.tailIconsSelected[index]],
+      ?skin.pubButton,
     ])
       if (!icon.animated) icon.file,
   ];
 
+  int _count(HomeTab tab) => switch (tab) {
+    HomeTab.messages => messageBadge,
+    HomeTab.follow => followBadge,
+    _ => 0,
+  };
+
   @override
   Widget build(BuildContext context) {
-    final pad = FormFactor.of(context).isPad;
-    final places = _places(pad);
-    final shape = pad ? _pad : _phone;
-    if (glass) return _glass(context, places, shape);
+    if (glass) return _glass(context);
     final skin = dresses(this.skin) ? this.skin : null;
     return SkinDecodeGate(
-      pictures: skin == null ? const [] : _stills(skin, places),
-      builder: (context, decoded) =>
-          skin != null && decoded ? _dressed(context, skin, places, shape) : _stock(context, places, shape),
+      pictures: skin == null ? const [] : [skin.tailBg!, ...iconStills(skin)],
+      builder: (context, decoded) => skin != null && decoded ? _dressed(context, skin) : _stock(context),
     );
   }
 
-  /// The phone's places share the width; the iPad's keep their own width, centred.
-  static Widget _slots(_Shape shape, List<Widget> children) {
-    final slot = shape.slot;
-    if (slot == null) return Row(children: [for (final child in children) Expanded(child: child)]);
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [for (final child in children) SizedBox(width: slot, child: child)],
-    );
-  }
+  /// The places share the width.
+  static Widget _slots(Widget Function(HomeTab tab) slot) =>
+      Row(children: [for (final tab in HomeTab.values) Expanded(child: slot(tab))]);
 
-  Widget _row(BuildContext context, Skin? skin, List<_Place> places, _Shape shape) => Padding(
+  Widget _places([Skin? skin]) => _slots(
+    (tab) => _Slot(
+      tab: tab,
+      selected: tab == selected,
+      onTap: () => onTap(tab),
+      count: _count(tab),
+      skin: skin,
+      glass: glass,
+    ),
+  );
+
+  Widget _row(BuildContext context, [Skin? skin]) => Padding(
     padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
-    child: SizedBox(
-      height: shape.height,
-      child: _slots(shape, [for (final place in places) _Slot(place: place, shape: shape, skin: skin)]),
-    ),
+    child: SizedBox(height: HomeTabBarTheme.height, child: _places(skin)),
   );
 
-  static BoxDecoration _stockFill(_Shape shape) => BoxDecoration(
-    color: HomeTabBarTheme.bar,
-    border: Border(
-      top: BorderSide(color: HomeTabBarTheme.hairline, width: shape.hairline),
+  Widget _stock(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(
+      color: HomeTabBarTheme.bar,
+      border: Border(
+        top: BorderSide(color: HomeTabBarTheme.hairline, width: HomeTabBarTheme.hairlineWidth),
+      ),
     ),
+    child: _row(context),
   );
-
-  Widget _stock(BuildContext context, List<_Place> places, _Shape shape) =>
-      DecoratedBox(decoration: _stockFill(shape), child: _row(context, null, places, shape));
 
   /// The capsule's own box: [GlassBarTheme.side] from the screen's sides, [GlassBarTheme.bottom] above its bottom.
   /// The clip draws nothing away: it only keeps taps past the capsule's round ends for the page.
-  Widget _glass(BuildContext context, List<_Place> places, _Shape shape) => Padding(
+  Widget _glass(BuildContext context) => Padding(
     padding: EdgeInsets.only(
       left: GlassBarTheme.side,
       right: GlassBarTheme.side,
@@ -242,64 +126,51 @@ class HomeTabBar extends StatelessWidget {
     child: ClipPath(
       clipper: const ShapeBorderClipper(shape: StadiumBorder()),
       clipBehavior: Clip.none,
-      child: SizedBox(
-        height: GlassBarTheme.height,
-        child: _slots(shape, [for (final place in places) _Slot(place: place, shape: shape, glass: true)]),
-      ),
+      child: SizedBox(height: GlassBarTheme.height, child: _places()),
     ),
   );
 
   /// The picture's own shape sets how far it rises over the row; one too flat to reach the row's top is cropped at
   /// the sides to cover it. Above the row the bar takes taps only over the icons' tops: the rest of a rising picture
-  /// leaves them to the page under it. The iPad draws it at [_Shape.artWidth], centred over the stock bar: the
-  /// picture is made for a phone's width, and at the iPad's whole width it rose over a third of the screen.
-  Widget _dressed(BuildContext context, Skin skin, List<_Place> places, _Shape shape) {
+  /// leaves them to the page under it.
+  Widget _dressed(BuildContext context, Skin skin) {
     final bottom = MediaQuery.paddingOf(context).bottom;
-    final artWidth = shape.artWidth;
-    final art = ConstrainedBox(
-      key: const ValueKey('home-tab-art'),
-      constraints: BoxConstraints(minHeight: shape.height + bottom),
-      child: SkinDecodeGate.image(skin.tailBg!, alignment: Alignment.bottomCenter),
-    );
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         SizedBox(
           height: HomeTabBarTheme.skinIconOverhang,
-          child: _slots(shape, [
-            for (final place in places)
-              place.skinIcon == null
-                  ? const SizedBox.shrink()
-                  : Center(
-                      child: GestureDetector(
-                        key: ValueKey('${place.key}-rise'),
-                        behavior: HitTestBehavior.opaque,
-                        excludeFromSemantics: true,
-                        onTap: place.onTap,
-                        child: const SizedBox(
-                          width: HomeTabBarTheme.skinIconWidth,
-                          height: HomeTabBarTheme.skinIconOverhang,
-                        ),
+          child: _slots(
+            (tab) => tab.skinIcon == null
+                ? const SizedBox.shrink()
+                : Center(
+                    child: GestureDetector(
+                      key: ValueKey('home-tab-${tab.name}-rise'),
+                      behavior: HitTestBehavior.opaque,
+                      excludeFromSemantics: true,
+                      onTap: () => onTap(tab),
+                      child: const SizedBox(
+                        width: HomeTabBarTheme.skinIconWidth,
+                        height: HomeTabBarTheme.skinIconOverhang,
                       ),
                     ),
-          ]),
+                  ),
+          ),
         ),
         Stack(
           clipBehavior: Clip.none,
           children: [
-            if (artWidth != null) Positioned.fill(child: DecoratedBox(decoration: _stockFill(shape))),
             Positioned(
               left: 0,
               right: 0,
               bottom: 0,
-              child: artWidth == null
-                  ? art
-                  : Align(
-                      alignment: Alignment.bottomCenter,
-                      child: SizedBox(width: artWidth, child: art),
-                    ),
+              child: ConstrainedBox(
+                key: const ValueKey('home-tab-art'),
+                constraints: BoxConstraints(minHeight: HomeTabBarTheme.height + bottom),
+                child: SkinDecodeGate.image(skin.tailBg!, alignment: Alignment.bottomCenter),
+              ),
             ),
-            _row(context, skin, places, shape),
+            _row(context, skin),
           ],
         ),
       ],
@@ -310,10 +181,19 @@ class HomeTabBar extends StatelessWidget {
 /// A glyph over its label, or the + alone, centred in the bar. Dressed, the 装扮's picture rises over the bar's top.
 /// In the [glass] capsule the same row sits [GlassBarTheme.rowTop] under its top, over the selected place's pill.
 class _Slot extends StatelessWidget {
-  const _Slot({required this.place, required this.shape, this.skin, this.glass = false});
+  const _Slot({
+    required this.tab,
+    required this.selected,
+    required this.onTap,
+    required this.count,
+    required this.skin,
+    required this.glass,
+  });
 
-  final _Place place;
-  final _Shape shape;
+  final HomeTab tab;
+  final bool selected;
+  final VoidCallback onTap;
+  final int count;
   final Skin? skin;
   final bool glass;
 
@@ -322,18 +202,18 @@ class _Slot extends StatelessWidget {
     final row = _row();
     return Semantics(
       button: true,
-      selected: place.selected,
-      label: place.label,
-      value: place.count > 0 ? TabCount.label(place.count) : null,
+      selected: selected,
+      label: tab.label,
+      value: count > 0 ? TabCount.label(count) : null,
       child: GestureDetector(
-        key: ValueKey(place.key),
+        key: ValueKey('home-tab-${tab.name}'),
         behavior: HitTestBehavior.opaque,
-        onTap: place.onTap,
+        onTap: onTap,
         child: ExcludeSemantics(
           child: glass
               ? Stack(
                   children: [
-                    if (place.selected && !place.post)
+                    if (selected && tab != HomeTab.post)
                       Positioned.fill(
                         child: Padding(
                           padding: const EdgeInsets.all(GlassBarTheme.pillInset),
@@ -343,7 +223,13 @@ class _Slot extends StatelessWidget {
                           ),
                         ),
                       ),
-                    Positioned(top: GlassBarTheme.rowTop, left: 0, right: 0, height: shape.height, child: row),
+                    Positioned(
+                      top: GlassBarTheme.rowTop,
+                      left: 0,
+                      right: 0,
+                      height: HomeTabBarTheme.height,
+                      child: row,
+                    ),
                   ],
                 )
               : row,
@@ -353,13 +239,12 @@ class _Slot extends StatelessWidget {
   }
 
   Widget _row() {
-    final post = place.post;
-    final selected = place.selected;
-    final centre = post ? HomeTabBarTheme.postCentre : shape.iconCentre;
+    final post = tab == HomeTab.post;
+    final centre = post ? HomeTabBarTheme.postCentre : HomeTabBarTheme.iconCentre;
     final skin = this.skin;
     final pub = skin?.pubButton;
     final labelColour = skin == null
-        ? (selected ? shape.selected : shape.label)
+        ? (selected ? HomeTabBarTheme.selected : HomeTabBarTheme.label)
         : (selected ? skin.tailColorSelected! : skin.tailColor!);
     return Stack(
       clipBehavior: skin == null ? Clip.hardEdge : Clip.none,
@@ -370,7 +255,7 @@ class _Slot extends StatelessWidget {
             left: 0,
             right: 0,
             height: centre * 2,
-            child: Center(child: place.icon(selected)),
+            child: Center(child: HomeTabIcon(tab, selected: selected)),
           )
         else if (pub != null && post)
           _box(
@@ -379,7 +264,7 @@ class _Slot extends StatelessWidget {
             height: HomeTabBarTheme.skinPostSize,
             child: SkinPicture(pub),
           )
-        else if (place.skinIcon case final index?)
+        else if (tab.skinIcon case final index?)
           _box(
             centre: HomeTabBarTheme.skinIconCentre,
             width: HomeTabBarTheme.skinIconWidth,
@@ -394,17 +279,17 @@ class _Slot extends StatelessWidget {
           ),
         if (!post)
           Positioned(
-            top: shape.labelTop,
+            top: HomeTabBarTheme.labelTop,
             left: 0,
             right: 0,
             child: Text(
-              place.label,
+              tab.label,
               textAlign: TextAlign.center,
               maxLines: 1,
-              style: TextStyle(fontSize: shape.labelText, color: labelColour),
+              style: TextStyle(fontSize: HomeTabBarTheme.labelText, color: labelColour),
             ),
           ),
-        if (place.count > 0)
+        if (count > 0)
           Positioned(
             top: skin == null ? MessageTabTheme.countStockTop : MessageTabTheme.countDressedTop,
             left: 0,
@@ -414,7 +299,7 @@ class _Slot extends StatelessWidget {
                 offset: const Offset(MessageTabTheme.countRight, 0),
                 child: FractionalTranslation(
                   translation: const Offset(0, -0.5),
-                  child: TabCount(place.count, key: ValueKey('${place.key}-count')),
+                  child: TabCount(count, key: ValueKey('home-tab-${tab.name}-count')),
                 ),
               ),
             ),
@@ -426,7 +311,7 @@ class _Slot extends StatelessWidget {
   /// A dressed picture's box, centred on the slot's column [centre] pt under the bar's top.
   Widget _box({required double centre, required double width, required double height, required Widget child}) =>
       Positioned(
-        key: ValueKey('${place.key}-skin'),
+        key: ValueKey('home-tab-${tab.name}-skin'),
         top: centre - height / 2,
         left: 0,
         right: 0,
@@ -489,15 +374,3 @@ class TabCount extends StatelessWidget {
     );
   }
 }
-
-typedef _BarShape = ({
-  double height,
-  double iconCentre,
-  double labelTop,
-  double labelText,
-  double? slot,
-  double? artWidth,
-  double hairline,
-  Color label,
-  Color selected,
-});

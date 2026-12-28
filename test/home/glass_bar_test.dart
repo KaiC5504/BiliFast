@@ -12,6 +12,7 @@ import 'package:bilifast/home/glass_bar.dart';
 import 'package:bilifast/home/home_page.dart';
 import 'package:bilifast/home/home_tab_bar.dart';
 import 'package:bilifast/home/main_shell.dart';
+import 'package:bilifast/home/pad/pad_rail.dart';
 import 'package:bilifast/home/recent_store.dart';
 import 'package:bilifast/home/tab_bar_icons.dart';
 import 'package:bilifast/me/fake_me_api.dart';
@@ -538,20 +539,19 @@ void main() {
     });
   }
 
-  testWidgets('the iPad keeps its stock bar and layout with the switch on', (tester) async {
+  testWidgets('the iPad keeps its rail and its sheet with the switch on', (tester) async {
     const pad = Size(834, 1194);
     await show(tester, glass: false, size: pad);
     await settle(tester);
-    final bar = tester.getRect(find.byType(HomeTabBar));
+    final rail = tester.getRect(find.byType(PadRail));
     final home = tester.getRect(find.byType(HomePage));
 
     await show(tester, size: pad);
     await settle(tester);
     expect(services.interfacePrefs.glassBar, isTrue);
     expect(find.byType(GlassBarSurface), findsNothing);
-    expect(pill(), findsNothing);
-    expect(tester.widget<HomeTabBar>(find.byType(HomeTabBar)).glass, isFalse);
-    expect(tester.getRect(find.byType(HomeTabBar)), bar);
+    expect(find.byType(HomeTabBar), findsNothing);
+    expect(tester.getRect(find.byType(PadRail)), rail);
     expect(tester.getRect(find.byType(HomePage)), home);
     expect(pageMedia(tester, HomePage).padding.bottom, 0);
   });
