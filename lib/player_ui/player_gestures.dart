@@ -304,8 +304,8 @@ class _PlayerGestureLayerState extends State<PlayerGestureLayer> {
 
   bool get _screenLocked => _ui.screenLocked(_pad ? FormFactor.pad : FormFactor.phone);
 
-  /// A seek across a chapter's dot ticks the hand as the bar's drag does: while 章节进度条 shows the dots, never on the
-  /// iPad, whose bar keeps its dark ticks.
+  /// A seek across a chapter's dot ticks the hand as the bar's drag does, while 章节进度条 shows the dots; never on the
+  /// iPad, which has no haptics.
   bool get _tickChapters => _ui.session.chapterBar && !_pad;
 
   void _edgeSwipeEnded(Offset delta, double velocity) {
