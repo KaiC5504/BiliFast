@@ -1,10 +1,11 @@
 import 'dart:io';
 
 import 'package:bili_core/api.dart' show Chapter, VideoCard;
-import 'package:bilifast/player/bili_player.dart' show PlayerStatus, StatusChanged;
+import 'package:bilifast/player/bili_player.dart' show PlayerStatus, PositionChanged, StatusChanged;
 import 'package:bilifast/player_ui/pad/pad_end_inline.dart';
-import 'package:bilifast/player_ui/pad/pad_inline_controls.dart';
+import 'package:bilifast/player_ui/portrait_controls.dart';
 import 'package:bilifast/player_ui/seek_bar.dart';
+import 'package:bilifast/shared/pad_island.dart';
 import 'package:bilifast/shared/theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -15,10 +16,9 @@ import '../video/mixed_lines.dart' show appTheme;
 import 'pad_end_inline_test.dart' show EndRig;
 import 'pad_inline_controls_test.dart' show PadRig;
 
-/// The iPad page's player controls (03 sideways, 07 upright) and end screen (17) at the page's player size under the
-/// system font's stand-ins. With BILIFAST_SHOTS naming a folder outside the repo, each screen is saved there at 2× for
-/// tools/screen_diff.py; BILIFAST_PAD_BACKDROP may name a picture (06's bare frame, cut to the player) drawn under the
-/// controls, so the shot can be laid over the official one.
+/// The iPad page's player controls and end screen at the page's player size, in its rounded corners on the page's grey,
+/// under the system font's stand-ins. With BILIFAST_SHOTS naming a folder outside the repo, each screen is saved there
+/// at 2×; BILIFAST_PAD_BACKDROP may name a 16:9 picture drawn under the controls.
 const _chapters = [
   Chapter(from: 0, to: 20, title: '开场'),
   Chapter(from: 20, to: 92.5, title: '寻找好位置'),
@@ -61,22 +61,24 @@ void main() {
     await tester.runAsync(SeekBar.precache);
     showAsPad(tester, landscape: landscape);
     BiliFonts.family = BiliFonts.system;
-    final width = landscape ? 756.5 : 834.0;
+    final width = landscape ? 822.0 : 810.0;
     final under = await backdrop(tester);
     await tester.pumpWidget(
       MaterialApp(
         theme: appTheme(),
         builder: (context, child) => RepaintBoundary(key: const ValueKey('screen'), child: child!),
         home: Material(
-          color: BiliColors.videoBackground,
+          color: PadIslandTheme.page,
           child: Stack(
             children: [
               Positioned(
-                left: 0,
-                top: 32,
+                left: PadIslandTheme.margin,
+                top: PadIslandTheme.top,
                 width: width,
                 height: width * 9 / 16,
-                child: Stack(fit: StackFit.expand, children: [under, child]),
+                child: PadCorners(
+                  child: Stack(fit: StackFit.expand, children: [under, child]),
+                ),
               ),
             ],
           ),
@@ -89,7 +91,7 @@ void main() {
     if (shots != null) await saveShot(tester, find.byKey(const ValueKey('screen')), '$shots/$name.png', pixelRatio: 2);
   }
 
-  for (final (name, landscape) in [('pad-03-controls', true), ('pad-07-controls', false)]) {
+  for (final (name, landscape) in [('pad-page-sideways', true), ('pad-page-upright', false)]) {
     testWidgets('$name: the rows at 0:00 of 4:14 with chapters, paused', (tester) async {
       final rig = PadRig()
         ..session.duration.value = 254
@@ -105,14 +107,13 @@ void main() {
         tester,
         landscape: landscape,
         name: name,
-        child: PadInlineControls(ui: rig.ui),
+        child: PortraitControls(ui: rig.ui, pad: true),
       );
-      expect(find.text('章节 · 开场'), findsOneWidget);
       expect(find.text('00:00/04:14'), findsOneWidget);
     });
   }
 
-  testWidgets('pad-06-hidden: the chapters along the bottom', (tester) async {
+  testWidgets('pad-page-hidden: the thin line alone', (tester) async {
     final rig = PadRig()
       ..session.duration.value = 254
       ..session.chapters = _chapters;
@@ -122,17 +123,20 @@ void main() {
       rig.orientation.dispose();
       rig.session.dispose();
     });
+    const at = PositionChanged(seconds: 120, hostMs: 0, rate: 1);
+    rig.session.clock.handle(at);
+    rig.session.player.emit(at);
     rig.chrome.hide();
     await render(
       tester,
       landscape: false,
-      name: 'pad-06-hidden',
-      child: PadInlineControls(ui: rig.ui),
+      name: 'pad-page-hidden',
+      child: PortraitControls(ui: rig.ui, pad: true),
     );
-    expect(find.text('寻找好位置'), findsOneWidget);
+    expect(find.text('寻找好位置'), findsNothing);
   });
 
-  testWidgets('pad-17-end: 推荐视频, 重播 and 分享', (tester) async {
+  testWidgets('pad-page-end: 推荐视频, 重播 and 分享', (tester) async {
     final rig = EndRig()
       ..session.related = const [_next]
       ..session.duration.value = 254
@@ -146,7 +150,7 @@ void main() {
     await render(
       tester,
       landscape: true,
-      name: 'pad-17-end',
+      name: 'pad-page-end',
       child: PadEndInline(ui: rig.ui, share: rig.share),
     );
     expect(find.text('推荐视频'), findsOneWidget);

@@ -1,4 +1,4 @@
-import 'package:bili_core/api.dart' show Chapter, VideoCard;
+import 'package:bili_core/api.dart' show VideoCard;
 import 'package:bilifast/device/device_controls.dart';
 import 'package:bilifast/device/orientation.dart';
 import 'package:bilifast/player_ui/chrome_state.dart';
@@ -162,34 +162,28 @@ void main() {
     semantics.dispose();
   });
 
-  testWidgets('17: the cover, the caption, the title and the actions sit where 17 has them', (tester) async {
-    final rig = EndRig()..session.related = const [_card];
-    await rig.mount(tester);
-    const middle = 425.5 / 2;
+  testWidgets(
+    '17: the cover, the caption, the title and the actions sit where 17 has them; back and ⋮ where the controls had them',
+    (tester) async {
+      final rig = EndRig()..session.related = const [_card];
+      await rig.mount(tester);
+      const middle = 425.5 / 2;
 
-    final cover = rig.rect(tester, 'end-cover');
-    expect(cover, const Rect.fromLTWH(50, middle - 18.75, 224, 126));
-    expect(tester.getRect(find.text('推荐视频')).left, 51);
-    expect(tester.getRect(find.text('推荐视频')).center.dy, closeTo(middle - 34.25, 0.5));
-    expect(rig.rect(tester, 'end-title').left, 285);
-    expect(rig.rect(tester, 'end-title').center.dy, closeTo(middle + 0.75, 0.5));
-    expect(rig.rect(tester, 'end-back').center, within(distance: 0.01, from: const Offset(21.5, 42)));
-    expect(rig.rect(tester, 'end-more').center, within(distance: 0.01, from: const Offset(756.5 - 21.5, 42)));
-    expect(rig.rect(tester, 'end-share').right, closeTo(756.5 - 67.5, 0.01));
-    expect(rig.rect(tester, 'end-share').center.dy, closeTo(middle - 33.75, 0.01));
-    expect(rig.rect(tester, 'end-replay').center.dy, closeTo(middle - 33.75, 0.01));
-    expect(
-      rig.rect(tester, 'end-share').left - rig.rect(tester, 'end-replay').right,
-      closeTo(PadInlineControlsTheme.endActionSpacing, 0.01),
-    );
-  });
-
-  testWidgets('the chapters stay under the dim, as 17 shows', (tester) async {
-    final rig = EndRig()
-      ..session.duration.value = 254
-      ..session.chapters = const [Chapter(from: 0, to: 100, title: '开场'), Chapter(from: 100, to: 254, title: '队长出发')];
-    await rig.mount(tester);
-    expect(find.byKey(const ValueKey('pad-chapter-strip')), findsOneWidget);
-    expect(find.text('队长出发'), findsOneWidget);
-  });
+      final cover = rig.rect(tester, 'end-cover');
+      expect(cover, const Rect.fromLTWH(50, middle - 18.75, 224, 126));
+      expect(tester.getRect(find.text('推荐视频')).left, 51);
+      expect(tester.getRect(find.text('推荐视频')).center.dy, closeTo(middle - 34.25, 0.5));
+      expect(rig.rect(tester, 'end-title').left, 285);
+      expect(rig.rect(tester, 'end-title').center.dy, closeTo(middle + 0.75, 0.5));
+      expect(rig.rect(tester, 'end-back').center, within(distance: 0.01, from: const Offset(28, 26)));
+      expect(rig.rect(tester, 'end-more').center, within(distance: 0.01, from: const Offset(756.5 - 28, 26)));
+      expect(rig.rect(tester, 'end-share').right, closeTo(756.5 - 67.5, 0.01));
+      expect(rig.rect(tester, 'end-share').center.dy, closeTo(middle - 33.75, 0.01));
+      expect(rig.rect(tester, 'end-replay').center.dy, closeTo(middle - 33.75, 0.01));
+      expect(
+        rig.rect(tester, 'end-share').left - rig.rect(tester, 'end-replay').right,
+        closeTo(PadInlineControlsTheme.endActionSpacing, 0.01),
+      );
+    },
+  );
 }

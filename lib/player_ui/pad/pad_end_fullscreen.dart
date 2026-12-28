@@ -102,11 +102,7 @@ class _PadEndFullScreenState extends State<PadEndFullScreen> with SingleTickerPr
                   key: const ValueKey('pad-end-back'),
                   label: '返回',
                   onTap: ui.onBack,
-                  child: const BackGlyph(
-                    width: PadFullScreenTheme.backWidth,
-                    height: PadFullScreenTheme.backHeight + 0.7,
-                    shadow: false,
-                  ),
+                  child: Transform.scale(scale: PadFullScreenTheme.glyphScale, child: const BackGlyph()),
                 ),
                 const SizedBox(
                   height: PadFullScreenTheme.endHeadTop - PadFullScreenTheme.endBackTop - BiliMetrics.chromeButton,
@@ -417,6 +413,7 @@ class _FollowPill extends StatelessWidget {
   }
 }
 
+/// An action's icon in the iPhone's line at the iPad's size.
 class _Glyph extends StatelessWidget {
   const _Glyph(this.glyph, {required this.active});
 
@@ -425,12 +422,12 @@ class _Glyph extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Transform.translate(
-    offset: Offset(0, glyph == ActionGlyph.dislike ? -PadFullScreenTheme.dislikeLift : 0),
+    offset: Offset(0, glyph == ActionGlyph.dislike ? -PadFullScreenTheme.endDislikeLift : 0),
     child: ActionPop(
       glyph,
       active: active,
       size: PadFullScreenTheme.endActionIcon,
-      stroke: PadFullScreenTheme.actionStroke,
+      stroke: LandscapeActionTheme.outline * PadFullScreenTheme.glyphScale,
     ),
   );
 }

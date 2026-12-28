@@ -499,7 +499,7 @@ class SeekBarState extends State<SeekBar> with TickerProviderStateMixin {
                         repaint: Listenable.merge([widget.repaint, _drag, _eyes, _blink, widget.marks]),
                       ),
                     ),
-                    // The phone's bar names no chapter while held (272); the iPad's inline controls count on it.
+                    // The phone's bar names no chapter while held (272); the iPad's does.
                     if (pad && widget.chapters.isNotEmpty)
                       Positioned(
                         left: 0,

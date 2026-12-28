@@ -8,18 +8,18 @@ import 'package:bilifast/player_ui/landscape_chrome.dart';
 import 'package:bilifast/player_ui/pad/pad_end_fullscreen.dart';
 import 'package:bilifast/player_ui/pad/pad_end_inline.dart';
 import 'package:bilifast/player_ui/pad/pad_fullscreen_chrome.dart';
-import 'package:bilifast/player_ui/pad/pad_inline_controls.dart';
 import 'package:bilifast/player_ui/panels/panel_controller.dart';
 import 'package:bilifast/player_ui/player_ui.dart';
 import 'package:bilifast/player_ui/portrait_controls.dart';
+import 'package:bilifast/player_ui/stats_overlay.dart';
 import 'package:bilifast/video/video_player_area.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/fake_player_session.dart';
 
-/// The page's player area picks the iPad's controls and end screens on the iPad, by the screen's size, and the
-/// iPhone's everywhere else.
+/// The page's player area picks the iPad's full screen, end screens and sizes of the page's controls on the iPad, by the
+/// screen's size, and the iPhone's everywhere else.
 void main() {
   late FakePlayerSession session;
   late PlayerUi ui;
@@ -67,12 +67,11 @@ void main() {
   ) async {
     for (final screen in [pad, padUpright]) {
       await show(tester, Presentation.inline, screen: screen);
-      expect(find.byType(PadInlineControls), findsOneWidget);
-      expect(find.byType(PortraitControls), findsNothing);
+      expect(tester.widget<PortraitControls>(find.byType(PortraitControls)).pad, isTrue);
 
       await show(tester, Presentation.landscape, screen: screen);
       expect(find.byType(PadFullScreenChrome), findsOneWidget);
-      expect(find.byType(PadInlineControls), findsNothing);
+      expect(find.byType(PortraitControls), findsNothing);
     }
   });
 
@@ -94,8 +93,7 @@ void main() {
 
   testWidgets('the iPhone keeps its own, whatever the iPad has', (tester) async {
     await show(tester, Presentation.inline, screen: phone);
-    expect(find.byType(PortraitControls), findsOneWidget);
-    expect(find.byType(PadInlineControls), findsNothing);
+    expect(tester.widget<PortraitControls>(find.byType(PortraitControls)).pad, isFalse);
 
     await show(tester, Presentation.landscape, screen: const Size(956, 440));
     expect(find.byType(LandscapeChrome), findsOneWidget);
@@ -107,6 +105,18 @@ void main() {
     await show(tester, Presentation.landscape, screen: const Size(956, 440));
     expect(find.byType(EndScreenLandscape), findsOneWidget);
     expect(find.byType(PadEndFullScreen), findsNothing);
+  });
+
+  testWidgets('in the iPad\'s full screen the stats keep their place as iOS takes the status bar\'s inset and gives it '
+      'back', (tester) async {
+    session.showStats = true;
+    double top() => tester.getTopLeft(find.byType(StatsOverlay)).dy;
+    for (final inset in [24.0, 0.0, 24.0]) {
+      await show(tester, Presentation.landscape, screen: pad, topInset: inset);
+      expect(top(), 24, reason: 'inset $inset');
+    }
+    await show(tester, Presentation.landscape, screen: const Size(956, 440));
+    expect(top(), 0, reason: 'the iPhone takes the inset as it is');
   });
 
   testWidgets('the iPad\'s danmaku fly over the whole box, status bar or not (09, 25); the iPhone\'s keep below it', (
