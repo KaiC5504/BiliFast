@@ -1,6 +1,6 @@
 ---
 name: running-a-slice
-description: Use before any feature-sized work in BiliFast, when KaiC says to start a slice or approves a slice plan, and for a smaller change to see how it is built, checked and landed.
+description: Use before any change to BiliFast's code, from a fix of a few lines or a GitHub issue to a full slice, and when KaiC says to start a slice or approves a plan. Sets the size, the limits, the checks and how it lands; the `efficient` skill is not loaded beside it.
 ---
 
 # Running a slice
@@ -9,21 +9,57 @@ KaiC's words: efficiency and speed. Every build and every check is done by paral
 shared pieces, merges and ships. Building a slice alone in the main session is the failure this skill prevents
 (slice 3 was built solo and had to be redone this way).
 
+This skill already holds what BiliFast takes from the global `efficient` skill: the sizes, the limits and the scope
+rules. Don't load that one here, and where the two disagree, this one wins.
+
+## Size and limits
+
+Pick the size first and say it in a line. Run `date` at the start and at each merge.
+
+| Size | What it is | Aim | Stop at |
+|---|---|---|---|
+| Small | one builder, no shared piece | 40 min, 25 calls | 75 min, 40 calls |
+| Middle | 2-3 builders, at most one shared piece, no core change | 75 min, 60 calls | 2 h, 90 calls |
+| Slice | more builders, or a core changes (step 1's landing rule names them) and one builder isn't enough | 2.5 h, 150 calls | 4 h, 230 calls |
+
+Time runs from the start of building (KaiC's go, where there is a plan) to the push, without the waits for KaiC.
+Calls are the lead's own; agents' don't count.
+
+- **At the stop:** finish if little is left. Otherwise commit, don't push, and say what is done and what is left.
+  A limit ends the work early; it never drops a check from work that lands.
+- **It proves larger:** move up one size, once, and say so. From small, that means planning it as the new size.
+- **Scope:** build what was agreed, to the official app's finish: its states, motion and edge cases are part of the
+  job. Anything beyond that, a new idea or a rare case nobody asked for, is reported and not built, unless it could
+  lose data, leak a login, open a security hole or not be undone. More scope needs KaiC's word.
+- **Two failed fixes for one problem:** stop trying, take the failed attempts out, finish the rest, and report what
+  was tried and seen. What it breaks doesn't land.
+- **Waiting:** anything over a minute runs in the background while the next piece goes on. Never do an agent's piece
+  as well.
+- **Reading:** only what the change needs, in a few batches.
+
 ## Smaller than a slice
 
-A fix or a small feature that one agent can build (a few files, no shared piece, nothing two builders would both
-touch) skips the plan screen, the worktrees and the rounds. It keeps every check:
+Neither size skips the gate, the Windows run or the fresh review.
+
+**Small** (a few files, nothing two builders would both touch): no plan screen, worktrees or rounds.
 
 1. Say in a line what will change, and ask only what is truly KaiC's (a product choice, a missing screenshot).
 2. One builder with an exact brief (the files, the behaviour, the tests), working in the main checkout, one writer at
    a time; a change of a few lines the lead makes itself. A widget test per behaviour.
-3. Press every control it touched on Windows (step 5's Windows run), or say why Windows can't reach it.
-4. One fresh, read-only review agent on the diff after it lands locally; fix what it verifies.
-5. `python scripts/gate.py`, then push, the release-notes line, and its entry in `local/notes/held-unreleased.md`
+3. Together, in one message: every control it touched pressed on Windows (step 5's Windows run), or why Windows can't
+   reach it; and one fresh, read-only review agent on the diff. Fix what they verify, then re-check as step 6 says.
+4. `python scripts/gate.py`, then push, the release-notes line, and its entry in `local/notes/held-unreleased.md`
    (step 7.2).
-6. His phone (`mac.py phone`) when the change needs the device or the account; otherwise it rides the next build.
+5. His phone (`mac.py phone`) when the change needs the device or the account; otherwise it rides the next build.
 
-When it turns out to need a second builder or a shared piece, stop and plan it as a slice.
+**Middle:** a slice with a short plan and a check round cut to the change.
+
+1. Five lines for KaiC, then wait for his go: what he will see, the pieces and who builds each, what is left out, where
+   it lands, and what only he can settle (a screenshot, a choice). Step 1's reading, screenshot and naming rules hold.
+2. Steps 2 to 4 as written: the shared piece first, builders in worktrees in one message, each merged as it lands.
+3. The check round, in one message: one code review that also covers silent failures, test gaps and comments; the
+   Windows run; the look-alike check when a screen changed; the Swift review and `mac.py sim` when Swift changed.
+4. Steps 6 and 7 as written.
 
 ## 1. Plan: KaiC's only stop
 
@@ -176,15 +212,16 @@ never thin the round to save usage: the checks are where the quality comes from.
 ## 6. Fix round
 
 Group the findings by file. Run one fix agent per group in worktrees, as `slice-builder` with a brief of the same
-shape (and a contracts commit if fixers share anything). Merge each as it lands. Run the look-alike check again on every screen that failed; repeat
-until each passes, or report the screens still failing and why.
+shape (and a contracts commit if fixers share anything). Merge each as it lands. Fix small findings directly.
 
-Then, in parallel, run:
-- a final seam review of how the merged branches fit;
-- a Swift review of the final Swift;
-- a second Windows run.
+Then re-check once, in parallel, only what the fixes touched:
+- the look-alike check on every screen that failed or that a fix changed;
+- a Windows run of the controls that failed and those a fix touched;
+- one fresh review of the fixes' diff and how the merged branches fit, unless the fixes were a few lines the lead made;
+- a Swift review when a fix changed Swift.
 
-Fix small findings directly.
+The full check round is not run twice. What still fails gets one more fix and the same re-check; after that it is a
+problem with two failed fixes ("Size and limits").
 
 ## 7. Phone, then ship only on KaiC's word
 
@@ -198,8 +235,8 @@ Fix small findings directly.
    or contributed, one blank line and a single last line `感谢 @name 的反馈（#5 #7）和 @name 的贡献（#15）`, which shows on
    the release page only. A slice that answers an issue or lands someone's pull request adds them to that line in
    this commit. `scripts/testflight.py`'s `notes_problems` holds the rules; the gate checks the file against them.
-   Held (the default): add the slice's entry to `local/notes/held-unreleased.md` as on main, not released, push
-   main, report and stop here. The rest of this section runs only when KaiC says ship; the build's entry in
+   Held (the default): add the slice's entry to `local/notes/held-unreleased.md` as on main, not released, run
+   `python scripts/gate.py` on the committed tree, push main, report and stop here. The rest of this section runs only when KaiC says ship; the build's entry in
    `local/notes/status.md` is written then, covering every held slice (CLAUDE.md's Status names the new build), and `docs/release-notes.md` is only read over and trimmed: against its format, and against what
    main holds since the last release (a line per thing a user notices, nobody missing from the 感谢 line); show KaiC
    the final text before starting the release.
@@ -232,6 +269,7 @@ Fix small findings directly.
 8. Report: the build number, what changed, how it works, the numbered phone steps from the plan, and what to watch.
 9. Where a usage report is at hand, run it over the slice's span and read its costliest agents and largest reads:
    an agent that read whole files it could have outlined, or a brief that sent it looking, is fixed in the next plan.
+   Work that passed its size's aim says why in a line; a limit that keeps being wrong is changed in this skill.
 
 ## Common mistakes
 
@@ -246,7 +284,9 @@ Fix small findings directly.
 | Asking KaiC between rounds | He approves the plan; then run through |
 | A pull request for a two-line fix, or a big slice on main beside other work | Judge where it lands in the plan (step 1) |
 | Pushing `claude/…` or a generated branch name | `<type>/<what-it-is>`, renamed before the first push (step 1) |
-| Running the whole plan for a two-file fix | "Smaller than a slice": one builder, every check kept |
+| Running the whole plan for a two-file fix, or the full check round for two builders | "Smaller than a slice": small or middle |
+| A third round of reviews on the same fixes | Step 6: one re-check of what the fixes touched, one more fix, then report |
+| Adding what nobody asked for because the code is open | Report it ("Size and limits") |
 | Builders each running the whole test suite | Their own test files at `--concurrency=4`; the lead runs the suite once per merge |
 | A brief that repeats the agent type's rules, or says "read CLAUDE.md" | The type carries them and CLAUDE.md is already loaded; a brief holds the piece's own facts |
 | Reading a whole file to find one method, grepping for callers | `tool/codemap.dart outline`, then the lines needed; `uses` for callers; `impact` for the tests |
