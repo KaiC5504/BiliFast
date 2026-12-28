@@ -80,7 +80,7 @@ class PadIntroHead extends StatelessWidget {
                 detail: detail,
                 card: details.uploader,
                 actions: actions,
-                trailing: sideways ? _DanmakuEntry(player: player, danmaku: danmaku) : null,
+                trailing: sideways ? PadDanmakuEntry(player: player, danmaku: danmaku) : null,
               ),
               if (actions != null) ActionRow(actions: actions, metrics: ActionRowMetrics.pad),
               if (content.episodesAreParts && content.episodes.isNotEmpty)
@@ -138,10 +138,12 @@ class PadRelatedColumn extends StatelessWidget {
   };
 }
 
-/// The page's 点我发弹幕 and 弹 toggle, following the session's switch and the send bar.
-class _DanmakuEntry extends StatelessWidget {
-  const _DanmakuEntry({required this.player, required this.danmaku});
+/// The page's 点我发弹幕 and 弹 toggle, following the session's switch and the send bar: at the end of the uploader's row
+/// sideways, of the switch's row upright.
+class PadDanmakuEntry extends StatelessWidget {
+  const PadDanmakuEntry({super.key, required this.player, required this.danmaku});
 
+  /// Null before it exists: the toggle then shows the saved switch.
   final PlayerSession? player;
   final DanmakuSession? danmaku;
 

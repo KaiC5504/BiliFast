@@ -2519,36 +2519,23 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
       listenable: Listenable.merge([session ?? _tabs, _listCount, ?danmaku, ?danmaku?.sendOpen]),
       builder: (context, _) {
         final replies = _listCount.value ?? _intro.detail?.stat.reply;
-        final on = session?.danmakuOn ?? PagePlayerSession.danmakuAtStart(PlayerPrefs.shared);
-        final toggle = session == null ? null : () => session.setDanmakuOn(!session.danmakuOn);
-        void send() => danmaku?.openSend();
-        final typing = danmaku?.sendOpen.value ?? false;
-        final closed = danmaku?.closed ?? false;
-        if (!_pad) {
-          return PageTabRow(
+        if (_pad) {
+          return PadListsHeader(
             controller: _tabs,
+            first: sideways ? '推荐' : '简介',
             replyCount: replies,
-            danmakuOn: on,
-            onToggleDanmaku: toggle,
-            onSendDanmaku: send,
-            danmakuInputOpen: typing,
-            danmakuClosed: closed,
+            onSelect: _selectPadList,
+            capsule: sideways ? null : PadDanmakuEntry(player: session, danmaku: danmaku),
           );
         }
-        return PadListsHeader(
+        return PageTabRow(
           controller: _tabs,
-          first: sideways ? '推荐' : '简介',
           replyCount: replies,
-          onSelect: _selectPadList,
-          capsule: sideways
-              ? null
-              : PadDanmakuCapsule(
-                  on: on,
-                  onToggle: toggle,
-                  onSend: closed ? null : send,
-                  text: closed ? 'UP主已关闭弹幕' : (typing ? '弹幕输入中' : '点我发弹幕'),
-                  duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 250),
-                ),
+          danmakuOn: session?.danmakuOn ?? PagePlayerSession.danmakuAtStart(PlayerPrefs.shared),
+          onToggleDanmaku: session == null ? null : () => session.setDanmakuOn(!session.danmakuOn),
+          onSendDanmaku: () => danmaku?.openSend(),
+          danmakuInputOpen: danmaku?.sendOpen.value ?? false,
+          danmakuClosed: danmaku?.closed ?? false,
         );
       },
     );
