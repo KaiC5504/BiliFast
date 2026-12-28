@@ -558,22 +558,21 @@ void main() {
     });
   });
 
-  group("the iPad card's uploader", () {
-    FeedCard padCard({int mid = 7, String face = 'https://i0.hdslb.com/bfs/face/up.jpg'}) => FeedCard(
+  group('the iPad card', () {
+    FeedCard padCard({int mid = 7, String? reason, bool vertical = false}) => FeedCard(
       aid: 1,
       bvid: 'BV1padup',
       cid: 1,
-      title: '奶家人捉迷藏大赛：幽邃地窟篇',
-      cover: '',
+      title: '小猫们找朋友大会：深林山洞篇',
+      cover: 'https://i0.hdslb.com/bfs/archive/pad.jpg',
       duration: 254,
       views: 594000,
       danmaku: 77,
-      ownerName: '暴风城老鼠',
+      ownerName: '山顶小松鼠',
       ownerMid: mid,
-      ownerFace: face,
-      reason: null,
-      isVertical: false,
-      published: 1761700000,
+      ownerFace: 'https://i0.hdslb.com/bfs/face/up.jpg',
+      reason: reason,
+      isVertical: vertical,
     );
 
     Future<({List<UploaderRef> opened, List<ZoomSource> videos})> show(WidgetTester tester, FeedCard shown) async {
@@ -587,7 +586,7 @@ void main() {
             child: Align(
               alignment: Alignment.topLeft,
               child: SizedBox(
-                width: 255,
+                width: 240,
                 child: FeedCardView(card: shown, onOpen: videos.add, onWatchLater: () {}),
               ),
             ),
@@ -597,68 +596,57 @@ void main() {
       return (opened: opened, videos: videos);
     }
 
-    final byline = find.byKey(const ValueKey('feed-card-byline'));
-    final face = find.byKey(const ValueKey('feed-card-face'));
     final target = find.byKey(const ValueKey('card-uploader'));
 
-    testWidgets("the byline's name and the face open the uploader, not the video, and don't shrink the card", (
-      tester,
-    ) async {
-      final shown = await show(tester, padCard());
-      final line = tester.getRect(byline);
-      final over = tester.getRect(target);
-      expect(over.left, line.left);
-      expect(over.width, lessThan(line.width), reason: 'the name only, not the date after it');
-      expect(over.top, lessThan(line.center.dy));
-      expect(over.bottom, greaterThan(line.center.dy));
+    testWidgets("is the iPhone's with a 16:9 cover, as tall as FeedCardSize says and with no fill", (tester) async {
+      await show(tester, padCard());
+      final size = tester.getSize(find.byType(FeedCardView));
+      expect(size.height, moreOrLessEquals(FeedCardSize.height(240, TextScaler.noScaling, pad: true)));
+      final cover = tester.widget<RemoteImage>(find.byType(RemoteImage));
+      expect(tester.getSize(find.byType(RemoteImage)), const Size(240, 135));
+      expect(FeedCardSize.cover(240, pad: true), const Size(240, 135), reason: 'what a precache asks for');
+      expect(cover.preset, isNull, reason: "the 4:3 preset is the iPhone's");
+      expect(tester.getTopLeft(find.text(padCard().title)).dx, 0);
+      expect(
+        find.descendant(
+          of: find.byType(FeedCardView),
+          matching: find.byWidgetPredicate((widget) => widget is ColoredBox && widget.color == BiliColors.card),
+        ),
+        findsNothing,
+      );
+      expect(find.byKey(const ValueKey('card-up-icon')), findsOneWidget);
+    });
 
-      double scale() => tester.widget<AnimatedScale>(find.byType(AnimatedScale)).scale;
+    testWidgets("the UP line opens the uploader, not the video, and doesn't shrink the card", (tester) async {
+      final shown = await show(tester, padCard());
       final held = await tester.startGesture(tester.getCenter(target));
       await tester.pump(const Duration(milliseconds: 300));
-      expect(scale(), 1);
+      expect(tester.widget<AnimatedScale>(find.byType(AnimatedScale)).scale, 1);
       await held.up();
       await tester.pump();
-      final faceTarget = find.byKey(const ValueKey('card-uploader-face'));
-      expect(tester.getRect(faceTarget), tester.getRect(face));
-      await tester.tap(faceTarget);
-      await tester.pump();
+      expect((shown.opened.single.mid, shown.opened.single.name), (7, '山顶小松鼠'));
       expect(shown.videos, isEmpty);
-      const uploader = (7, '暴风城老鼠', 'https://i0.hdslb.com/bfs/face/up.jpg');
-      expect([for (final up in shown.opened) (up.mid, up.name, up.face)], [uploader, uploader]);
-
-      await tester.tapAt(Offset(over.right + 20, over.center.dy));
+      await tester.tapAt(const Offset(120, 60));
       await tester.pump();
-      expect(shown.videos, hasLength(1), reason: 'the date after the name is the card');
-    });
-
-    testWidgets('a face-less uploader opens with none', (tester) async {
-      final shown = await show(tester, padCard(face: ''));
-      await tester.tap(target);
-      await tester.pump();
-      expect(shown.opened.single.face, isNull);
-    });
-
-    testWidgets('an uploader with no mid opens nothing: the byline and face open the video', (tester) async {
-      final shown = await show(tester, padCard(mid: 0));
-      expect(target, findsNothing);
-      await tester.tap(face);
-      await tester.pump();
-      expect(shown.opened, isEmpty);
       expect(shown.videos, hasLength(1));
     });
 
-    testWidgets('the uploader is its own accessibility button, named by the name', (tester) async {
-      final semantics = tester.ensureSemantics();
+    testWidgets("a reason tag stands in the uploader's place, 竖屏 beside the name", (tester) async {
+      await show(tester, padCard(reason: '2万点赞'));
+      expect(find.text('2万点赞'), findsOneWidget);
+      expect(target, findsNothing);
+      await show(tester, padCard(vertical: true));
+      expect(find.text('竖屏'), findsOneWidget);
+      expect(find.text('山顶小松鼠'), findsOneWidget);
+    });
+
+    testWidgets('⋮ opens its sheet', (tester) async {
       final shown = await show(tester, padCard());
-      expect(
-        tester.getSemantics(find.byKey(const ValueKey('card-uploader-semantics'))),
-        isSemantics(label: '暴风城老鼠', isButton: true, hasTapAction: true),
-      );
-      tester.semantics.tap(find.semantics.byLabel('暴风城老鼠'));
+      await tester.tap(find.byKey(const ValueKey('card-more')));
       await tester.pump();
-      expect(shown.opened.single.mid, 7);
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('添加至稍后再看'), findsOneWidget);
       expect(shown.videos, isEmpty);
-      semantics.dispose();
     });
   });
 

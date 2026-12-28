@@ -16,7 +16,6 @@ import '../app/swipe_back_route.dart';
 import '../app/zoom_back_route.dart';
 import '../player_ui/player_loading.dart';
 import '../player_ui/seek_bar.dart';
-import '../history/watch_history_page.dart';
 import '../search/results/video_row.dart' show searchLogReason;
 import '../search/search_page.dart';
 import '../shared/loading_tv.dart';
@@ -46,8 +45,9 @@ import '../shared/request_failure.dart';
 
 /// 首页 (01, 204, 205): the avatar and the search entry, the tab row, and 直播, 推荐's feed and
 /// 热门 side by side as pages, swiped between or chosen in the row, opening on 推荐, above the bottom bar `MainShell`
-/// holds. The iPad has 推荐 alone under its one row. The entry opens 搜索 with the default word; the avatar opens its
-/// page (49), with 设置, the shortcuts and the last videos watched.
+/// holds. The entry opens 搜索 with the default word; the avatar opens its page (49), with 设置, the shortcuts and the
+/// last videos watched. On the iPad the same three pages fill the shell's white sheet, in more columns, and the avatar
+/// is on the shell's rail ([avatarTaps]).
 class HomePage extends StatefulWidget {
   const HomePage({super.key, this.developerPage, this.initialLink, this.reloads, this.avatarTaps, this.skin});
 
@@ -136,6 +136,7 @@ class _HomePageState extends State<HomePage> {
   void initState() {
     super.initState();
     widget.reloads?.addListener(_reload);
+    widget.avatarTaps?.addListener(_openAvatarPage);
     _pages.addListener(_pageMoved);
     // Read at launch, so 大卡默认声音 changed in 设置 waits for the next one whether or not a big card has shown yet.
     FeedInlineChoices.sound;
@@ -147,6 +148,10 @@ class _HomePageState extends State<HomePage> {
     if (!identical(oldWidget.reloads, widget.reloads)) {
       oldWidget.reloads?.removeListener(_reload);
       widget.reloads?.addListener(_reload);
+    }
+    if (!identical(oldWidget.avatarTaps, widget.avatarTaps)) {
+      oldWidget.avatarTaps?.removeListener(_openAvatarPage);
+      widget.avatarTaps?.addListener(_openAvatarPage);
     }
   }
 
@@ -183,6 +188,7 @@ class _HomePageState extends State<HomePage> {
   @override
   void dispose() {
     widget.reloads?.removeListener(_reload);
+    widget.avatarTaps?.removeListener(_openAvatarPage);
     _opener.dispose();
     _environment.removeListener(_accountChanged);
     _services.appAuth.removeListener(_authChanged);
@@ -312,16 +318,11 @@ class _HomePageState extends State<HomePage> {
     unawaited(_visit(Navigator.of(context).push(page)));
   }
 
-  void _openHistory() {
-    final page = SwipeBackPageRoute<void>(builder: (_) => const WatchHistoryPage());
-    unawaited(_visit(Navigator.of(context).push(page)));
-  }
-
   void _openSearch() => unawaited(_visit(openSearchPage(context, placeholder: _searchWord)));
 
   /// 首页's tap reloads the page on screen.
   void _reload() {
-    switch (FormFactor.of(context).isPad ? _feedPage : _shownPage) {
+    switch (_shownPage) {
       case _livePage:
         _liveReloads.request();
       case _hotPage:
@@ -432,8 +433,8 @@ class _HomePageState extends State<HomePage> {
     final pad = FormFactor.of(context).isPad;
     // 首页 shown: MainShell stills the places out of sight.
     final placeShown = TickerMode.valuesOf(context).enabled;
-    final hotShown = !pad && _shownPage == _hotPage;
-    final liveShown = !pad && _shownPage == _livePage;
+    final hotShown = _shownPage == _hotPage;
+    final liveShown = _shownPage == _livePage;
     final feed = _FeedGrid(
       key: _grid,
       feed: _feed!,
@@ -451,11 +452,12 @@ class _HomePageState extends State<HomePage> {
       scrollOffset: _feedOffset,
     );
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: (head != null ? head.lightStatusHome : BiliTheme.dark)
+      // The iPad's status bar is over the shell's page, never over a dressed sheet.
+      value: (head != null && !pad ? head.lightStatusHome : BiliTheme.dark)
           ? SystemUiOverlayStyle.light
           : SystemUiOverlayStyle.dark,
       child: Scaffold(
-        backgroundColor: pad ? PadHomeTheme.page : BiliColors.pageGrey,
+        backgroundColor: pad ? PadIslandTheme.card : BiliColors.pageGrey,
         resizeToAvoidBottomInset: false,
         body: Stack(
           children: [
@@ -477,41 +479,38 @@ class _HomePageState extends State<HomePage> {
                     onPage: _turnTo,
                     onAvatar: _openAvatarPage,
                     onSearch: _openSearch,
-                    onHistory: _openHistory,
                     reveal: _headerReveal,
                   ),
                 ),
                 Expanded(
-                  child: pad
-                      ? feed
-                      : NotificationListener<ScrollNotification>(
-                          onNotification: _headerReveal.onScroll,
-                          child: SidewaysPager(
-                            viewKey: const ValueKey('home-pages'),
-                            controller: _pages,
-                            // Nothing lies left of 直播 or right of 热门 to bounce into.
-                            physics: const ClampingScrollPhysics(),
-                            children: [
-                              _HomeTabPage(
-                                shown: liveShown,
-                                child: LiveTab(
-                                  active: placeShown && liveShown,
-                                  scrollOffset: _liveOffset,
-                                  reloads: _liveReloads,
-                                ),
-                              ),
-                              _HomeTabPage(shown: !hotShown && !liveShown, child: feed),
-                              _HomeTabPage(
-                                shown: hotShown,
-                                child: HotList(
-                                  active: placeShown && hotShown,
-                                  scrollOffset: _hotOffset,
-                                  reloads: _hotReloads,
-                                ),
-                              ),
-                            ],
+                  child: NotificationListener<ScrollNotification>(
+                    onNotification: _headerReveal.onScroll,
+                    child: SidewaysPager(
+                      viewKey: const ValueKey('home-pages'),
+                      controller: _pages,
+                      // Nothing lies left of 直播 or right of 热门 to bounce into.
+                      physics: const ClampingScrollPhysics(),
+                      children: [
+                        _HomeTabPage(
+                          shown: liveShown,
+                          child: LiveTab(
+                            active: placeShown && liveShown,
+                            scrollOffset: _liveOffset,
+                            reloads: _liveReloads,
                           ),
                         ),
+                        _HomeTabPage(shown: !hotShown && !liveShown, child: feed),
+                        _HomeTabPage(
+                          shown: hotShown,
+                          child: HotList(
+                            active: placeShown && hotShown,
+                            scrollOffset: _hotOffset,
+                            reloads: _hotReloads,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
               ],
             ),
@@ -801,19 +800,29 @@ class _FeedGridState extends State<_FeedGrid> with SingleTickerProviderStateMixi
     if (feed.beforeInsert == _beforeInsert) feed.beforeInsert = null;
   }
 
-  /// Whether the last build laid the cards out as the iPad's three columns, where a big card is an ordinary one.
+  /// Whether the last build laid the cards out in the iPad's columns, where a big card is an ordinary one.
   bool _pad = false;
 
-  double _columnWidth(double gridWidth) =>
-      _pad ? PadHomeTheme.cardWidth(gridWidth) : (gridWidth - BiliMetrics.feedSpacing * 3) / 2;
+  int _columns(double gridWidth) => _pad ? PadIslandTheme.feedColumns(gridWidth) : 2;
+
+  double get _side => _pad ? PadIslandTheme.feedInset : BiliMetrics.feedSpacing;
+
+  double get _gutter => _pad ? PadIslandTheme.feedGutter : BiliMetrics.feedSpacing;
+
+  double get _firstRow => _pad ? PadHomeTheme.firstRow : BiliMetrics.feedSpacing;
+
+  double _columnWidth(double gridWidth) {
+    final columns = _columns(gridWidth);
+    return (gridWidth - _side * 2 - _gutter * (columns - 1)) / columns;
+  }
 
   static double _bigWidth(double gridWidth) => gridWidth - FeedBigCardTheme.spacing * 2;
 
   bool _isBig(FeedCard card) => !_pad && card.big != null;
 
-  double _cardHeight(double width) => _pad ? PadHomeTheme.cardHeight(width) : FeedCardSize.height(width, _scaler);
+  double _cardHeight(double width) => FeedCardSize.height(width, _scaler, pad: _pad);
 
-  double get _rowGap => _pad ? PadHomeTheme.rowGap : BiliMetrics.feedSpacing;
+  double get _rowGap => _pad ? PadIslandTheme.feedRowGap : BiliMetrics.feedSpacing;
 
   /// The cards' area on screen, above a dressed bar's row, for the big cards' half-visible rule.
   Rect? _feedArea() {
@@ -834,7 +843,7 @@ class _FeedGridState extends State<_FeedGrid> with SingleTickerProviderStateMixi
   }
 
   /// A refresh's extra page going in under [above]: the covers of its cards that land on screen, as the list is
-  /// scrolled now. On the iPad page 1 is about three rows, so these show at once.
+  /// scrolled now.
   CoverPrefetch _beforeInsert(List<FeedCard> above, List<FeedCard> added) {
     if (!mounted) return const CoverPrefetch.skipped(CoverSkip.unmounted);
     // Mid-way through 首页's scroll back to the top, the top is where the list is going.
@@ -847,18 +856,18 @@ class _FeedGridState extends State<_FeedGrid> with SingleTickerProviderStateMixi
     final viewport = _viewport;
     if (viewport == null) return const CoverPrefetch.skipped(CoverSkip.noLayout);
     const spacing = BiliMetrics.feedSpacing;
-    final columns = _pad ? PadHomeTheme.columns : 2;
+    final columns = _columns(viewport.width);
     final width = _columnWidth(viewport.width);
     final bigWidth = _bigWidth(viewport.width);
     final rowExtent = _cardHeight(width) + _rowGap;
-    final size = _pad ? Size(width, PadHomeTheme.coverHeight(width)) : FeedCardSize.cover(width);
+    final size = FeedCardSize.cover(width, pad: _pad);
     final bottom = viewport.height - _inset + scrolled;
     final asks = <Future<bool>>[];
     void ask(int slot) {
       if (slot >= from) asks.add(HomePage.precacheCover(context, cards[slot].cover, size));
     }
 
-    var top = _pad ? PadHomeTheme.firstRow : spacing;
+    var top = _firstRow;
     var slot = 0;
     while (slot < cards.length && top < bottom) {
       final card = cards[slot];
@@ -1109,9 +1118,7 @@ class _FeedGridState extends State<_FeedGrid> with SingleTickerProviderStateMixi
   /// The cards as slivers: each batch (the one above 刚刚看到这里, the one under it) split where a big card is, the big
   /// card across both columns and the cards around it in the grid, the feed's spacing between them all.
   List<Widget> _cardSlivers(SliverGridDelegate grid, List<FeedCard> cards, int? divider, {required bool still}) {
-    final side = _pad ? PadHomeTheme.margin : BiliMetrics.feedSpacing;
-    final right = _pad ? PadHomeTheme.rightMargin(_laidOutWidth ?? 0) : BiliMetrics.feedSpacing;
-    final top = _pad ? PadHomeTheme.firstRow : BiliMetrics.feedSpacing;
+    final side = _side;
     final gap = _rowGap;
     final topEnd = divider ?? cards.length;
     final slivers = <Widget>[];
@@ -1130,8 +1137,8 @@ class _FeedGridState extends State<_FeedGrid> with SingleTickerProviderStateMixi
           SliverPadding(
             padding: EdgeInsets.fromLTRB(
               side,
-              index > 0 ? gap : (first ? top : 0),
-              right,
+              index > 0 ? gap : (first ? _firstRow : 0),
+              side,
               index == pieces.length - 1 && last ? gap : 0,
             ),
             sliver: piece,
@@ -1169,7 +1176,6 @@ class _FeedGridState extends State<_FeedGrid> with SingleTickerProviderStateMixi
     _rebuilt = true;
     return LayoutBuilder(
       builder: (context, constraints) {
-        const spacing = BiliMetrics.feedSpacing;
         _viewport = constraints.biggest;
         final laidOut = _laidOut;
         if (!_rebuilt && laidOut != null && constraints.maxWidth == _laidOutWidth) return laidOut;
@@ -1179,9 +1185,9 @@ class _FeedGridState extends State<_FeedGrid> with SingleTickerProviderStateMixi
         final extent = _cardHeight(width);
         _rowExtent = extent + _rowGap;
         final grid = SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: pad ? PadHomeTheme.columns : 2,
+          crossAxisCount: _columns(constraints.maxWidth),
           mainAxisSpacing: _rowGap,
-          crossAxisSpacing: pad ? PadHomeTheme.gutter : spacing,
+          crossAxisSpacing: _gutter,
           mainAxisExtent: extent,
         );
         final cards = feed.cards;
@@ -1201,15 +1207,8 @@ class _FeedGridState extends State<_FeedGrid> with SingleTickerProviderStateMixi
           onDisarmed: widget.onPullDisarmed,
         );
         // The sideload banners' room: the first cards' sides and the gap above them.
-        final bannerPadding = pad
-            ? EdgeInsets.fromLTRB(
-                PadHomeTheme.margin,
-                PadHomeTheme.firstRow,
-                PadHomeTheme.rightMargin(constraints.maxWidth),
-                0,
-              )
-            : const EdgeInsets.fromLTRB(spacing, spacing, spacing, 0);
-        final bannerRadius = pad ? PadHomeTheme.coverRadius : BiliMetrics.cardRadius;
+        final bannerPadding = EdgeInsets.fromLTRB(_side, _firstRow, _side, 0);
+        final bannerRadius = pad ? PadIslandTheme.coverRadius : BiliMetrics.cardRadius;
         final sideload = AppScope.of(context).sideload;
         return _laidOut = AnimatedSwitcher(
           duration: still ? Duration.zero : const Duration(milliseconds: 320),
@@ -1220,19 +1219,12 @@ class _FeedGridState extends State<_FeedGrid> with SingleTickerProviderStateMixi
                   physics: const NeverScrollableScrollPhysics(),
                   slivers: [
                     SliverPadding(
-                      padding: pad
-                          ? EdgeInsets.fromLTRB(
-                              PadHomeTheme.margin,
-                              PadHomeTheme.firstRow,
-                              PadHomeTheme.rightMargin(constraints.maxWidth),
-                              PadHomeTheme.rowGap,
-                            )
-                          : const EdgeInsets.all(spacing),
+                      padding: EdgeInsets.fromLTRB(_side, _firstRow, _side, _rowGap),
                       sliver: SliverGrid(
                         gridDelegate: grid,
                         delegate: SliverChildBuilderDelegate(
                           (context, index) => const FeedCardSkeleton(),
-                          childCount: _skeletons,
+                          childCount: pad ? _columns(constraints.maxWidth) * PadHomeTheme.skeletonRows : _skeletons,
                         ),
                       ),
                     ),
