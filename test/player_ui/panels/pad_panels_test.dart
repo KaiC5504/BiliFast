@@ -12,9 +12,11 @@ import 'package:bilifast/playback/danmaku_feed.dart';
 import 'package:bilifast/player_ui/chrome_state.dart';
 import 'package:bilifast/player_ui/panels/panel_controller.dart';
 import 'package:bilifast/player_ui/panels/panel_layer.dart';
+import 'package:bilifast/player_ui/panels/panel_parts.dart';
 import 'package:bilifast/player_ui/player_ui.dart';
 import 'package:bilifast/shared/theme.dart';
 import 'package:bilifast/video/fake_page_api.dart';
+import 'package:bilifast/video/player_session.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -348,6 +350,16 @@ void main() {
       expect(rig.ui.danmaku!.settings.value.filter.dedupe, isTrue);
     });
 
+    testWidgets("选集: its title and cards sit in the strip as 弹幕设置's do, 16 from either edge", (tester) async {
+      final rig = await pumpPad(tester);
+      rig.session.episodes = const [Episode(bvid: 'BV1', cid: 1, title: '东边果园篇', current: true, duration: 255)];
+      await openPanel(tester, rig, PlayerPanel.episodes);
+      final strip = rig.size.width - PadPanelTheme.wideWidth;
+      expect(tester.getRect(find.text('选集')).left, strip + 16);
+      final card = tester.getRect(find.byType(PanelCardRow));
+      expect((card.left, card.right), (strip + 16, rig.size.width - 16));
+    });
+
     testWidgets('a tap outside closes every strip; a tap inside does not', (tester) async {
       final rig = await pumpPad(tester);
       for (final panel in [PlayerPanel.quality, PlayerPanel.speed, PlayerPanel.more, PlayerPanel.danmakuSettings]) {
@@ -401,8 +413,10 @@ void main() {
 
   group('on the iPad page', () {
     const band = PadIslandTheme.top;
-    PadSheetFrame frameOf(double column, double playerBottom) =>
-        PadSheetFrame(player: Rect.fromLTRB(0, band, column, playerBottom), column: column);
+    PadSheetFrame frameOf(double column, double playerBottom, double cardBottom) => PadSheetFrame(
+      player: Rect.fromLTRB(0, band, column, playerBottom),
+      card: Rect.fromLTRB(0, playerBottom + 12, column, cardBottom),
+    );
     Finder dim() => find.byType(PadSheetDim);
     bool dims(WidgetTester tester, Offset at) {
       final clip = tester.widget<ClipPath>(find.descendant(of: dim(), matching: find.byType(ClipPath)));
@@ -410,7 +424,7 @@ void main() {
     }
 
     testWidgets(
-      'sideways, the dark sheet keeps the phone height under the player in its column; all but the player dims',
+      'sideways, the dark sheet keeps the phone height on the card under the player; all but the player dims',
       (tester) async {
         const column = 822.0;
         const playerBottom = 449.0;
@@ -418,14 +432,18 @@ void main() {
           tester,
           fullScreen: false,
           playerBottom: playerBottom,
-          padFrame: frameOf(column, playerBottom),
+          padFrame: frameOf(column, playerBottom, 822),
         );
         await openPanel(tester, rig, PlayerPanel.speed);
         final rect = tester.getRect(frame);
         expect(rect.left, 0);
         expect(rect.width, column);
-        expect(rect.bottom, rig.size.height);
+        expect(rect.bottom, 822);
         expect(rect.height, closeTo(BiliMetrics.panelSpeedSheetHeight * PadPanelTheme.phoneHeight, 0.01));
+        await tester.tapAt(const Offset(400, playerBottom + 14));
+        await tester.pumpAndSettle();
+        expect(rig.panels.value, isNull, reason: 'a tap on the card over the short sheet closes it too');
+        await openPanel(tester, rig, PlayerPanel.speed);
         expect(dims(tester, const Offset(column + 100, 200)), isTrue, reason: 'the related column beside the player');
         expect(dims(tester, const Offset(400, band / 2)), isTrue, reason: 'the band');
         expect(dims(tester, const Offset(400, 200)), isFalse, reason: 'the player');
@@ -436,26 +454,24 @@ void main() {
         );
 
         await openPanel(tester, rig, PlayerPanel.quality);
-        expect(tester.getRect(frame).top, playerBottom);
+        expect(tester.getRect(frame).top, playerBottom + 12);
         expect(find.text('自动'), findsOneWidget);
         await tapText(tester, '1080P 高清');
         expect(rig.session.calls, ['setQuality 80']);
       },
     );
 
-    testWidgets("upright, the light sheets hang from the player the screen's width; a tap on the band closes them", (
-      tester,
-    ) async {
+    testWidgets("upright, the light sheets cover the card; a tap on the band closes them", (tester) async {
       const playerBottom = 493.0;
       final rig = await pumpPad(
         tester,
         held: Held.upright,
         fullScreen: false,
         playerBottom: playerBottom,
-        padFrame: frameOf(834, playerBottom),
+        padFrame: frameOf(834, playerBottom, 1182),
       );
       await openPanel(tester, rig, PlayerPanel.danmakuSettings);
-      expect(tester.getRect(frame), Rect.fromLTRB(0, playerBottom, 834, rig.size.height));
+      expect(tester.getRect(frame), const Rect.fromLTRB(0, playerBottom + 12, 834, 1182));
       expect(dims(tester, const Offset(400, band / 2)), isTrue);
       expect(dims(tester, const Offset(400, 200)), isFalse);
       await tester.tapAt(const Offset(400, band / 2));

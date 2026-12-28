@@ -9,6 +9,7 @@ import 'package:bilifast/app/app_scope.dart';
 import 'package:bilifast/home/recent_store.dart';
 import 'package:bilifast/playback/playback_controller.dart';
 import 'package:bilifast/shared/loading_tv.dart';
+import 'package:bilifast/shared/pad_island.dart';
 import 'package:bilifast/shared/theme.dart';
 import 'package:bilifast/space/fake_space_api.dart';
 import 'package:bilifast/space/space_page.dart';
@@ -117,7 +118,7 @@ void main() {
     bool reduceMotion = false,
     Listenable? logins,
     Size screen = const Size(440, 956),
-    ({Rect rect, BorderRadius corners})? card,
+    PadCardSlot? card,
   }) async {
     tester.view
       ..physicalSize = screen
@@ -240,10 +241,18 @@ void main() {
     tester,
   ) async {
     const rect = Rect.fromLTRB(846, 32, 1182, 822);
-    await show(tester, screen: const Size(1194, 834), card: (rect: rect, corners: BorderRadius.circular(18)));
+    await show(tester, screen: const Size(1194, 834), card: const PadCardSlot(rect));
     await open(tester);
     await frames(tester);
     expect(tester.getRect(text('uploader-sheet')), rect);
+    final line = tester
+        .widgetList<DecoratedBox>(find.descendant(of: find.byType(PadCardSheet), matching: find.byType(DecoratedBox)))
+        .last;
+    expect(
+      (line.decoration as BoxDecoration).border,
+      Border.all(color: PadIslandTheme.cardLine, width: PadIslandTheme.cardLineWidth),
+      reason: "the card's line, which the sheet covers",
+    );
     expect(find.descendant(of: text('uploader-sheet-grid'), matching: find.byType(UploaderVideoCard)), findsWidgets);
     expect(tester.takeException(), isNull);
 

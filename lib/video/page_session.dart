@@ -285,6 +285,7 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
   logic.PlayItem? _chaptersFor;
   String? _relatedFor;
   String? _relatedWaiting;
+  RelatedState _relatedState = RelatedState.asking;
   logic.PlayItem? _current;
   PlaybackPhase? _phaseSeen;
   double? _playerRateSeen;
@@ -440,6 +441,9 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
 
   @override
   List<VideoCard> get related => _related;
+
+  @override
+  RelatedState get relatedState => _relatedState;
 
   @override
   bool get offline => _playlist != null;
@@ -657,7 +661,17 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
     if (bvid == _relatedFor) return;
     _relatedFor = bvid;
     _related = const [];
+    _relatedState = RelatedState.asking;
     unawaited(_loadRelated(bvid));
+  }
+
+  @override
+  void retryRelated() {
+    final bvid = _relatedFor;
+    if (_disposed || bvid == null || _relatedState != RelatedState.failed) return;
+    _relatedFor = null;
+    _askRelated(bvid);
+    notifyListeners();
   }
 
   Future<void> _loadRelated(String bvid) async {
@@ -665,6 +679,7 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
       final cards = await _client.related(bvid: bvid);
       if (_disposed || _relatedFor != bvid) return;
       _related = cards;
+      _relatedState = RelatedState.loaded;
       _updateNowPlaying();
       notifyListeners();
     } catch (error) {
@@ -675,6 +690,9 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
         _ => null,
       };
       _logger.warn(LogCategory.api, 'related failed', {'bvid': bvid, 'error': '${error.runtimeType}', 'code': ?code});
+      if (_disposed || _relatedFor != bvid) return;
+      _relatedState = RelatedState.failed;
+      notifyListeners();
     }
   }
 
@@ -1442,7 +1460,10 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
   bool get detailFailed => _controller.detailFailed;
 
   @override
-  void retryDetail() => _controller.retryDetail();
+  void retryDetail() {
+    _controller.retryDetail();
+    retryRelated();
+  }
 
   @override
   set active(bool value) {

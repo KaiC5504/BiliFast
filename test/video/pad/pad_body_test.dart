@@ -103,15 +103,14 @@ void main() {
           alignment: Alignment.topLeft,
           child: SizedBox(
             width: width,
-            child: PadIntroHead(
+            child: IntroHead(
               content: content ?? IntroContent(detail: padDetail()),
               details: details,
               onSeek: (_) {},
               onOpenVideo: (_) {},
               onPlayEpisode: (Episode _) {},
               onOpenEpisodes: () {},
-              player: player,
-              danmaku: danmaku,
+              trailing: landscape ? PadDanmakuEntry(player: player, danmaku: danmaku) : null,
             ),
           ),
         ),
@@ -120,7 +119,7 @@ void main() {
     await tester.pump();
   }
 
-  group('PadIntroHead', () {
+  group('IntroHead', () {
     testWidgets(
       'the card holds the title, the counts, the uploader, the actions, the 合集 and the chips, at the insets',
       (tester) async {
@@ -318,7 +317,7 @@ void main() {
       showAsPad(tester, landscape: true);
       await tester.pumpWidget(
         page(
-          PadIntroHead(
+          IntroHead(
             content: const IntroContent(),
             details: details,
             onSeek: (_) {},
@@ -521,7 +520,11 @@ void main() {
       await tab(const Size(440, 956));
       expect(find.byType(UploaderRow), findsOneWidget);
       expect(find.byType(TitleBlock), findsOneWidget);
-      expect(find.byType(PadIntroHead), findsNothing);
+      expect(
+        tester.getRect(find.byType(UploaderRow)).top,
+        lessThan(tester.getRect(find.byType(TitleBlock)).top),
+        reason: 'the uploader first',
+      );
       expect(find.byKey(const ValueKey('related-hairline')), findsNothing);
       expect(tester.widget<UploaderRow>(find.byType(UploaderRow)).metrics, UploaderMetrics.phone);
       expect(tester.widget<TitleBlock>(find.byType(TitleBlock)).metrics.titleText, IntroTheme.titleText);
@@ -529,7 +532,11 @@ void main() {
       expect(phoneLike.width, closeTo((440 - 24) / 5, 0.01), reason: 'the five cells share the row');
 
       await tab(const Size(834, 1194));
-      expect(find.byType(PadIntroHead), findsOneWidget);
+      expect(
+        tester.getRect(find.byType(TitleBlock)).top,
+        lessThan(tester.getRect(find.byType(UploaderRow)).top),
+        reason: 'the title first',
+      );
       expect(find.byType(PadDanmakuCapsule), findsNothing);
       final head = tester.widget<TitleBlock>(find.byType(TitleBlock));
       expect(head.metrics.titleText, PadBodyTheme.titleText);

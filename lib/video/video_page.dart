@@ -30,6 +30,7 @@ import '../offline/page/offline_row_sheet.dart';
 import '../playback/playback_controller.dart';
 import '../player/bili_player.dart' show FitMode, PlayerStatus;
 import '../player_ui/chrome_state.dart';
+import '../player_ui/pad/held_top_inset.dart';
 import '../player_ui/panels/panel_controller.dart';
 import '../player_ui/panels/panel_layer.dart';
 import '../player_ui/player_gestures.dart' show PlayerGestureLayer;
@@ -115,12 +116,12 @@ typedef RelatedStoryFeedFactory = StoryFeed Function(PagePlayback playback, Rela
 
 /// The video page: the player at 16:9 under a black status bar with the tab row and 简介 | 评论 below it (on the iPad
 /// in islands, [PadPageFrame]), or the player alone over the whole screen in full screen, which is this page laid out
-/// again rather than a route of its own. It plays on a controller of its own ([PagePlayback]) and hands it to the [PipKeeper] when popped or replaced,
-/// which frees it unless the small window plays it. Covered by another page it pauses, and shown again it resumes
-/// where it was, without a reload. An offline route's page (158) plays a 离线缓存 part from the phone with the cached
-/// videos in place of the tabs, and has no details or comments. A video opened from the page replaces it
-/// ([replaceVideoPage]), except a related video in 竖屏's 简介/评论 sheet (264-271), pushed over it in 竖屏 of its own
-/// ([VideoRoute.relatedStory]); this page is back in 竖屏 under it when that one pops (270).
+/// again rather than a route of its own. It plays on a controller of its own ([PagePlayback]) and hands it to the
+/// [PipKeeper] when popped or replaced, which frees it unless the small window plays it. Covered by another page it
+/// pauses, and shown again it resumes where it was, without a reload. An offline route's page (158) plays a 离线缓存
+/// part from the phone with the cached videos in place of the tabs, and has no details or comments. A video opened from
+/// the page replaces it ([replaceVideoPage]), except a related video in 竖屏's 简介/评论 sheet (264-271), pushed over it
+/// in 竖屏 of its own ([VideoRoute.relatedStory]); this page is back in 竖屏 under it when that one pops (270).
 class VideoPage extends StatefulWidget {
   const VideoPage({
     super.key,
@@ -167,6 +168,10 @@ class VideoPage extends StatefulWidget {
   @override
   State<VideoPage> createState() => _VideoPageState();
 }
+
+/// The system's bars as the page asks for them: the app's own, full screen's status bar without the home indicator, or
+/// neither.
+enum _SystemBars { app, statusBar, none }
 
 class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderStateMixin {
   AppServices? _services;
@@ -299,9 +304,8 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
   /// the box's top inset.
   final _pin = ValueNotifier<Size?>(null);
 
-  /// The small player has shrunk from its full height, and [_barred] once it is the bar.
-  bool _shrunk = false;
-  bool _barred = false;
+  /// [_collapse]'s progress when the controls last followed it.
+  double _progressSeen = 0;
 
   /// Whether the controls showed when the player began to shrink, for when it is full again.
   bool _chromeBeforeShrink = false;
@@ -410,8 +414,8 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
   bool _covered = false;
   PageRoute<dynamic>? _route;
 
-  /// What the page last asked of the system's bars: full screen's, and there the status bar away; null for the app's.
-  ({bool full, bool bare})? _bars;
+  /// What the page last asked of the system's bars.
+  _SystemBars _bars = _SystemBars.app;
 
   /// An av id from the description is being looked up.
   bool _resolvingId = false;
@@ -1315,7 +1319,7 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
       _heldUnder = false;
       _owning = true;
       // The page above left full screen on its way out, which the cache didn't see.
-      _bars = null;
+      _bars = _SystemBars.app;
       _applySystemUi();
     } else {
       _holdVertical = false;
@@ -1342,6 +1346,11 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
     _applySystemUi();
     _standAside();
     _syncStory();
+    // The iPad's full screen left the controls alone while the player shrank or grew behind it.
+    if (_pad && !_presentation.fullScreen) {
+      _collapseChanged();
+      if (_collapse.progress > 0) _chrome.hide();
+    }
   }
 
   /// 竖屏's feed is up from 竖屏 until the page leaves it for the small player, kept through a wide video's turn to
@@ -1390,18 +1399,21 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
   }
 
   /// Full screen keeps the status bar, light on black as in 04 and 09, and hides the home indicator. The iPad's status
-  /// bar comes and goes with the controls there, and stays with the end screen.
+  /// bar comes and goes with the controls there, which an open panel puts away too, and stays with the end screen.
   void _applySystemUi() {
     final full = _presentation.fullScreen && !_heldUnder;
-    final bare = full && _pad && !_chrome.visible && !(_session?.ended ?? false);
-    final bars = (full: full, bare: bare);
-    if (bars == (_bars ?? (full: false, bare: false))) return;
+    final bare = full && _pad && (!_chrome.visible || _panels.value != null) && !(_session?.ended ?? false);
+    final bars = !full ? _SystemBars.app : (bare ? _SystemBars.none : _SystemBars.statusBar);
+    if (bars == _bars) return;
     _bars = bars;
-    unawaited(
-      full
-          ? SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual, overlays: [if (!bare) SystemUiOverlay.top])
-          : SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge),
-    );
+    unawaited(switch (bars) {
+      _SystemBars.app => SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge),
+      _SystemBars.statusBar => SystemChrome.setEnabledSystemUIMode(
+        SystemUiMode.manual,
+        overlays: [SystemUiOverlay.top],
+      ),
+      _SystemBars.none => SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual, overlays: []),
+    });
   }
 
   void _syncAutoHide() {
@@ -1436,20 +1448,18 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
   }
 
   /// The controls go as the player starts to shrink, leaving the thin line as on 11, and come back as they were once
-  /// it is full again.
+  /// it is full again. The iPad's full screen, which turns with its controls up, takes no part.
   void _collapseChanged() {
-    final progress = _collapse.progress;
-    final shrunk = progress > 0;
-    final barred = progress >= 1;
-    if (shrunk == _shrunk && barred == _barred) return;
-    if (shrunk && !_shrunk) {
+    if (_pad && _presentation.fullScreen) return;
+    final was = _progressSeen;
+    final progress = _progressSeen = _collapse.progress;
+    if ((progress > 0) == (was > 0) && (progress >= 1) == (was >= 1)) return;
+    if (progress > 0 && was == 0) {
       _chromeBeforeShrink = _chrome.visible;
       _chrome.hide();
-    } else if (!shrunk && _shrunk && _chromeBeforeShrink) {
+    } else if (progress == 0 && _chromeBeforeShrink) {
       _chrome.show();
     }
-    _shrunk = shrunk;
-    _barred = barred;
     if (mounted) setState(() {});
   }
 
@@ -1471,6 +1481,7 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
     // A panel closed, by a pick, a tap outside or back, goes back to the bare video, as the official app does; in
     // 竖屏, where the controls stay up, back to them.
     if (_openPanel == null && closed != null && !_feedLaidOut) _chrome.hide();
+    _applySystemUi();
     if (mounted) setState(() {});
   }
 
@@ -2089,7 +2100,9 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
         }
       },
       child: AnnotatedRegion<SystemUiOverlayStyle>(
-        value: pad && !fullScreen && !BiliTheme.dark ? SystemUiOverlayStyle.dark : SystemUiOverlayStyle.light,
+        value: pad && !fullScreen && !BiliTheme.dark && _commentOverlays.value is! PicturesOverlay
+            ? SystemUiOverlayStyle.dark
+            : SystemUiOverlayStyle.light,
         // A tap on the status bar scrolls the Scaffold's primary controller to the top: the shown tab's. Each tab hands
         // its list its own, and nothing else in the body takes one, so the composer's lists and the panels stay off it.
         child: ListenableBuilder(
@@ -2134,6 +2147,7 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
                     _uprightFrame = (size: constraints.biggest, top: top);
                   }
                   final upright = _uprightFrame ?? (size: constraints.biggest, top: top);
+                  final shrink = fullScreen ? 0.0 : _collapse.progress;
                   // 评论详情, the uploader sheet and the queue's sheet up cover the tab row and the list, for
                   // VoiceOver too, and stop what ticks there: each frame of 简介's playing mark is a frame of the whole
                   // page.
@@ -2204,8 +2218,8 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
                             failure: _failure(controller, mine),
                             onRetry: _retry,
                             endScreenAside: _overlayAside,
-                            shrunk: _shrunk && !fullScreen && !sideways,
-                            barred: _barred && !fullScreen && !sideways,
+                            shrunk: shrink > 0,
+                            barred: shrink >= 1,
                             danmakuHeight: fullScreen ? null : shape,
                             pin: _pin,
                             turning: _turningPlayer,
@@ -2509,36 +2523,23 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
       listenable: Listenable.merge([session ?? _tabs, _listCount, ?danmaku, ?danmaku?.sendOpen]),
       builder: (context, _) {
         final replies = _listCount.value ?? _intro.detail?.stat.reply;
-        final on = session?.danmakuOn ?? PagePlayerSession.danmakuAtStart(PlayerPrefs.shared);
-        final toggle = session == null ? null : () => session.setDanmakuOn(!session.danmakuOn);
-        void send() => danmaku?.openSend();
-        final typing = danmaku?.sendOpen.value ?? false;
-        final closed = danmaku?.closed ?? false;
-        if (!_pad) {
-          return PageTabRow(
+        if (_pad) {
+          return PadListsHeader(
             controller: _tabs,
+            first: sideways ? '推荐' : '简介',
             replyCount: replies,
-            danmakuOn: on,
-            onToggleDanmaku: toggle,
-            onSendDanmaku: send,
-            danmakuInputOpen: typing,
-            danmakuClosed: closed,
+            onSelect: _selectPadList,
+            capsule: sideways ? null : PadDanmakuEntry(player: session, danmaku: danmaku),
           );
         }
-        return PadListsHeader(
+        return PageTabRow(
           controller: _tabs,
-          first: sideways ? '推荐' : '简介',
           replyCount: replies,
-          onSelect: _selectPadList,
-          capsule: sideways
-              ? null
-              : PadDanmakuCapsule(
-                  on: on,
-                  onToggle: toggle,
-                  onSend: closed ? null : send,
-                  text: closed ? 'UP主已关闭弹幕' : (typing ? '弹幕输入中' : '点我发弹幕'),
-                  duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 250),
-                ),
+          danmakuOn: session?.danmakuOn ?? PagePlayerSession.danmakuAtStart(PlayerPrefs.shared),
+          onToggleDanmaku: session == null ? null : () => session.setDanmakuOn(!session.danmakuOn),
+          onSendDanmaku: () => danmaku?.openSend(),
+          danmakuInputOpen: danmaku?.sendOpen.value ?? false,
+          danmakuClosed: danmaku?.closed ?? false,
         );
       },
     );
@@ -2587,15 +2588,14 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
       child: SingleChildScrollView(
         key: PageStorageKey('pad-info-${detail.bvid}'),
         primary: false,
-        child: PadIntroHead(
+        child: IntroHead(
           content: _intro,
           details: details,
           onSeek: (seconds) => unawaited(session.seekAndPlay(seconds)),
           onOpenVideo: (id) => unawaited(_openVideoId(id)),
           onPlayEpisode: session.playEpisode,
           onOpenEpisodes: () => _panels.open(PlayerPanel.episodes),
-          player: session,
-          danmaku: _danmaku,
+          trailing: PadDanmakuEntry(player: session, danmaku: _danmaku),
         ),
       ),
     );
@@ -2631,11 +2631,9 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
     // Laid out as if the player were already the bar, under the header that rides the player's bottom edge: the card
     // cuts off what has scrolled past it.
     final listsTop = headerHeight + (_offline ? 0 : _collapse.full - _collapse.reserve - frame.player.height);
-    final sheets = fullScreen
-        ? null
-        : PadSheetFrame(player: frame.player, column: frame.player.width, left: frame.player.left);
+    final sheets = fullScreen ? null : PadSheetFrame(player: frame.player, card: frame.info ?? frame.lists);
     final overlays = actionOverlays(sheets);
-    const cardRadius = Radius.circular(PadIslandTheme.radius);
+    final card = PadCardSlot(frame.lists);
     // [ticking] keeps what is on its way out moving out of sight, so it isn't still leaving when the page is back.
     Widget hideable(Widget child, {bool ticking = false}) => Offstage(
       offstage: fullScreen,
@@ -2716,17 +2714,17 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
                 controller: _commentOverlays,
                 callbacks: _commentCallbacks,
                 threadTop: frame.lists.top + (sideways ? headerHeight : 0),
-                column: sideways
-                    ? (
-                        rect: Rect.fromLTRB(
+                card: sideways
+                    ? PadCardSlot(
+                        Rect.fromLTRB(
                           frame.lists.left,
                           frame.lists.top + headerHeight,
                           frame.lists.right,
                           frame.lists.bottom,
                         ),
-                        corners: const BorderRadius.vertical(bottom: cardRadius),
+                        corners: const BorderRadius.vertical(bottom: Radius.circular(PadIslandTheme.radius)),
                       )
-                    : (rect: frame.lists, corners: const BorderRadius.all(cardRadius)),
+                    : card,
               ),
             ),
           ),
@@ -2738,7 +2736,7 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
             UploaderSheetLayer(
               controller: _uploaderSheet,
               top: frame.lists.top,
-              card: (rect: frame.lists, corners: const BorderRadius.all(cardRadius)),
+              card: card,
               playingBvid: (_attached ? controller?.video?.bvid : null) ?? _playback?.bvid,
               followingOf: _followingOf,
               requestLogin: _askLogin,
@@ -2750,9 +2748,15 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
         if (ui != null)
           Positioned.fill(
             key: const ValueKey('video-panels'),
-            child: PanelLayer(ui: ui, playerBottom: fullScreen ? null : player.bottom, padFrame: sheets),
+            child: HeldTopInset(
+              child: PanelLayer(ui: ui, playerBottom: fullScreen ? null : player.bottom, padFrame: sheets),
+            ),
           ),
-        if (overlays != null) Positioned.fill(key: const ValueKey('video-overlays'), child: overlays),
+        if (overlays != null)
+          Positioned.fill(
+            key: const ValueKey('video-overlays'),
+            child: HeldTopInset(child: overlays),
+          ),
         if (ui != null && _danmaku != null)
           Positioned.fill(
             key: const ValueKey('danmaku-overlays'),
@@ -2788,6 +2792,8 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
             : sideways
             ? PadRelatedColumn(
                 cards: _intro.related,
+                state: _intro.relatedState,
+                onRetry: _intro.onRetryRelated,
                 onOpen: _openRelated,
                 onWatchLater: (card) => unawaited(_watchLater(card)),
               )

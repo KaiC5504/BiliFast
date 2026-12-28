@@ -116,7 +116,7 @@ class Rig {
   PicturePick toPick = const PicturePick([]);
 }
 
-Widget app(Rig rig, {double inset = 0, bool still = false, double? top}) => MaterialApp(
+Widget app(Rig rig, {double inset = 0, bool still = false, double? top, Rect? column}) => MaterialApp(
   home: MediaQuery(
     data: MediaQueryData(
       size: screen,
@@ -131,6 +131,7 @@ Widget app(Rig rig, {double inset = 0, bool still = false, double? top}) => Mate
         model: rig.model,
         onClose: () => rig.closes++,
         top: top,
+        column: column,
         pick: ({required limit}) async {
           rig.pickLimits.add(limit);
           return rig.toPick;
@@ -146,13 +147,14 @@ Future<Rig> pumpComposer(
   double inset = 0,
   bool still = false,
   double? top,
+  Rect? column,
 }) async {
   tester.view.physicalSize = screen;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   addTearDown(model.dispose);
   final rig = Rig(model);
-  await tester.pumpWidget(app(rig, inset: inset, still: still, top: top));
+  await tester.pumpWidget(app(rig, inset: inset, still: still, top: top, column: column));
   await tester.pump(const Duration(milliseconds: 300));
   return rig;
 }
@@ -297,6 +299,31 @@ void main() {
     expect(find.byType(EmotePanel), findsNothing);
     expect(sheet(tester).top, top);
     expect(find.bySemanticsLabel('表情'), findsOneWidget);
+  });
+
+  testWidgets("in the iPad's card it ends on the card without a keyboard, the emotes at the keyboard's height; the @ "
+      'picker too', (tester) async {
+    final card = Rect.fromLTRB(12, 300, screen.width - 12, screen.height - 12);
+    final rig = await pumpComposer(
+      tester,
+      FakeComposerModel(packages: const [faces]),
+      inset: keyboard,
+      top: 300,
+      column: card,
+    );
+    final top = sheet(tester).top;
+    expect((sheet(tester).left, sheet(tester).bottom), (card.left, screen.height));
+    await press(tester, '表情');
+    await tester.pumpWidget(app(rig, top: 300, column: card));
+    await tester.pump();
+    expect((sheet(tester).top, sheet(tester).bottom), (top, card.bottom), reason: 'the editor stays where it was');
+    await press(tester, '键盘');
+    rig.model.showingEmotes = false;
+    await tester.pump();
+    expect(sheet(tester).bottom, card.bottom, reason: 'a hardware keyboard');
+    expect(tester.getRect(find.byKey(const ValueKey('composer-keyboard'))).top, screen.height - safeBottom);
+    await press(tester, '提及好友');
+    expect(tester.getRect(find.byType(MentionPicker)).bottom, card.bottom);
   });
 
   testWidgets('键盘 pressed through accessibility refocuses the field, and the panel gives way to the keyboard', (

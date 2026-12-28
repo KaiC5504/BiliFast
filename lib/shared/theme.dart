@@ -1231,8 +1231,7 @@ abstract final class ActionTheme {
   static Color get count => BiliColors.secondaryText;
 
   /// From 03 (px / 3): the icons' ink starts 23.7 pt under the meta line's and spans 20 pt (a 24 pt icon), the counts'
-  /// digits are centred 22.7 pt under the icons'. [rowHeight] ends at the bottom of the count line; 简介 adds
-  /// [IntroListTheme.actionsBottom] under it.
+  /// digits are centred 22.7 pt under the icons'. 简介 adds [IntroListTheme.actionsBottom] under the count line.
   static const topGap = 19.0;
   static const iconSize = 24.0;
   static const countGap = 10 / 3;
@@ -1240,7 +1239,6 @@ abstract final class ActionTheme {
 
   /// The official app's 10 pt.
   static const countFont = 10.0;
-  static const rowHeight = topGap + iconSize + countGap + countLine;
   static const popScale = 1.24;
 
   /// The 三连 ring round 点赞, 投币 and 收藏, clear of the counts, and the burst of eight dots when it fires.

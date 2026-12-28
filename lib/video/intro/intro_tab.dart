@@ -5,7 +5,7 @@ import 'package:flutter/widgets.dart';
 import '../../app/form_factor.dart';
 import '../../shared/theme.dart';
 import '../collapsing_player.dart';
-import '../pad/pad_body.dart';
+import '../pad/pad_page_layout.dart' show padSideways;
 import '../page_details.dart';
 import '../player_session.dart';
 import '../queue/queue_sheet.dart' show QueueBarRoom;
@@ -23,6 +23,8 @@ final class IntroContent {
   const IntroContent({
     this.detail,
     this.related = const [],
+    this.relatedState = RelatedState.asking,
+    this.onRetryRelated,
     this.episodes = const [],
     this.episodesAreParts = false,
     this.detailFailed = false,
@@ -33,6 +35,8 @@ final class IntroContent {
     : this(
         detail: session.detail,
         related: session.related,
+        relatedState: session.relatedState,
+        onRetryRelated: session.retryRelated,
         episodes: session.episodes,
         episodesAreParts: session.episodesAreParts,
         detailFailed: session.detailFailed,
@@ -41,6 +45,10 @@ final class IntroContent {
 
   final VideoDetail? detail;
   final List<VideoCard> related;
+
+  /// The iPad's 推荐 card offers [onRetryRelated] when they failed and says so when there are none; 简介 shows no rows.
+  final RelatedState relatedState;
+  final VoidCallback? onRetryRelated;
   final List<Episode> episodes;
   final bool episodesAreParts;
 
@@ -53,6 +61,8 @@ final class IntroContent {
       other is IntroContent &&
       other.detail == detail &&
       identical(other.related, related) &&
+      other.relatedState == relatedState &&
+      other.onRetryRelated == onRetryRelated &&
       listEquals(other.episodes, episodes) &&
       other.episodesAreParts == episodesAreParts &&
       other.detailFailed == detailFailed &&
@@ -62,6 +72,8 @@ final class IntroContent {
   int get hashCode => Object.hash(
     detail,
     identityHashCode(related),
+    relatedState,
+    onRetryRelated,
     Object.hashAll(episodes),
     episodesAreParts,
     detailFailed,
@@ -69,12 +81,10 @@ final class IntroContent {
   );
 }
 
-/// 简介 (03, 18): the uploader, the title block, the action row once the actions exist, the parts or the 合集, the
-/// topic and BGM chips, and the related videos. Each section keeps its own gap above and its own gutters. Nothing
-/// shows, and nothing spins, until the video's detail arrives; then the column fades up into place. A detail that
-/// never came leaves 加载失败，点击重试 in the middle instead. Its list scrolls with the page's primary scroll
-/// controller and starts [PlayerReserve] below its top. Upright on the iPad the sections are
-/// [PadIntroHead]'s and the related videos stand two across.
+/// 简介 (03, 18): [IntroHead] and the related videos, two across upright on the iPad. Nothing shows, and nothing spins,
+/// until the video's detail arrives; then the column fades up into place. A detail that never came leaves
+/// 加载失败，点击重试 in the middle instead. Its list scrolls with the page's primary scroll controller and starts
+/// [PlayerReserve] below its top.
 class IntroTab extends StatelessWidget {
   const IntroTab({
     super.key,
@@ -105,70 +115,131 @@ class IntroTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final detail = content.detail;
     final bottom = MediaQuery.paddingOf(context).bottom + PageTheme.introBottom;
-    return ListenableBuilder(
-      listenable: details,
-      builder: (context, _) => CustomScrollView(
-        key: const PageStorageKey('intro-scroll'),
-        primary: true,
-        slivers: [
+    return CustomScrollView(
+      key: const PageStorageKey('intro-scroll'),
+      primary: true,
+      slivers: [
+        SliverToBoxAdapter(
+          child: Builder(builder: (context) => SizedBox(height: PlayerReserve.of(context))),
+        ),
+        if (detail != null) ...[
           SliverToBoxAdapter(
-            child: Builder(builder: (context) => SizedBox(height: PlayerReserve.of(context))),
-          ),
-          if (detail != null) ...[
-            SliverToBoxAdapter(
-              child: _Arrival(
-                key: ValueKey(detail.bvid),
-                child: FormFactor.of(context).isPad
-                    ? PadIntroHead(
-                        content: content,
-                        details: details,
-                        onSeek: onSeek,
-                        onOpenVideo: onOpenVideo,
-                        onPlayEpisode: onPlayEpisode,
-                        onOpenEpisodes: onOpenEpisodes,
-                      )
-                    : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: _sections(detail)),
+            child: _Arrival(
+              key: ValueKey(detail.bvid),
+              child: IntroHead(
+                content: content,
+                details: details,
+                onSeek: onSeek,
+                onOpenVideo: onOpenVideo,
+                onPlayEpisode: onPlayEpisode,
+                onOpenEpisodes: onOpenEpisodes,
               ),
             ),
-            RelatedSliver(cards: content.related, onOpen: onOpenRelated, onWatchLater: onWatchLater),
-          ] else if (content.detailFailed && content.onRetryDetail != null)
-            SliverFillRemaining(
-              hasScrollBody: false,
-              child: Center(child: IntroRetryLine(onRetry: content.onRetryDetail!)),
-            ),
-          SliverToBoxAdapter(
-            child: Builder(builder: (context) => SizedBox(height: QueueBarRoom.of(context))),
           ),
-          SliverToBoxAdapter(child: SizedBox(height: bottom)),
-          const ReserveRoom(),
-        ],
+          RelatedSliver(cards: content.related, onOpen: onOpenRelated, onWatchLater: onWatchLater),
+        ] else if (content.detailFailed && content.onRetryDetail != null)
+          SliverFillRemaining(
+            hasScrollBody: false,
+            child: Center(child: IntroRetryLine(onRetry: content.onRetryDetail!)),
+          ),
+        SliverToBoxAdapter(
+          child: Builder(builder: (context) => SizedBox(height: QueueBarRoom.of(context))),
+        ),
+        SliverToBoxAdapter(child: SizedBox(height: bottom)),
+        const ReserveRoom(),
+      ],
+    );
+  }
+}
+
+/// 简介 without the related videos: the uploader, the title block, the action row once the actions exist, the parts or
+/// the 合集, and the topic and BGM chips. Each section keeps its own gap above and its own gutters. On the iPad the title
+/// comes first, all at the card's sizes. Empty until the detail arrives.
+class IntroHead extends StatelessWidget {
+  const IntroHead({
+    super.key,
+    required this.content,
+    required this.details,
+    required this.onSeek,
+    required this.onOpenVideo,
+    required this.onPlayEpisode,
+    required this.onOpenEpisodes,
+    this.trailing,
+  });
+
+  final IntroContent content;
+  final PageDetails details;
+  final ValueChanged<double> onSeek;
+  final ValueChanged<String> onOpenVideo;
+  final ValueChanged<Episode> onPlayEpisode;
+  final VoidCallback onOpenEpisodes;
+
+  /// Ends the uploader's row: the iPad's 点我发弹幕 sideways.
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final detail = content.detail;
+    if (detail == null) return const SizedBox.shrink();
+    final pad = FormFactor.of(context).isPad;
+    final column = ListenableBuilder(
+      listenable: details,
+      builder: (context, _) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: _sections(detail, pad: pad),
       ),
+    );
+    if (!pad) return column;
+    return Padding(
+      padding: EdgeInsets.only(
+        top: padSideways(context) ? PadIslandTheme.infoTop : PadBodyTheme.uprightTop,
+        bottom: PadBodyTheme.bottom,
+      ),
+      child: column,
     );
   }
 
-  List<Widget> _sections(VideoDetail detail) {
+  List<Widget> _sections(VideoDetail detail, {required bool pad}) {
     final actions = details.actions;
     final season = detail.season;
+    final gutter = pad ? PadIslandTheme.infoInset : BiliMetrics.gutter;
+    final uploader = UploaderRow(
+      metrics: pad ? UploaderMetrics.pad : UploaderMetrics.phone,
+      detail: detail,
+      card: details.uploader,
+      actions: actions,
+      trailing: trailing,
+    );
+    final title = TitleBlock(
+      metrics: pad ? TitleMetrics.pad : TitleMetrics.phone,
+      detail: detail,
+      online: details.online,
+      tags: details.tags,
+      onSeek: onSeek,
+      onOpenVideo: onOpenVideo,
+    );
     return [
-      UploaderRow(detail: detail, card: details.uploader, actions: actions),
-      TitleBlock(detail: detail, online: details.online, tags: details.tags, onSeek: onSeek, onOpenVideo: onOpenVideo),
-      if (actions != null) ActionRow(actions: actions),
+      if (pad) ...[title, uploader] else ...[uploader, title],
+      if (actions != null) ActionRow(actions: actions, metrics: pad ? ActionRowMetrics.pad : ActionRowMetrics.phone),
       if (content.episodesAreParts && content.episodes.isNotEmpty)
-        PartStrip(parts: content.episodes, onChoose: onPlayEpisode, onOpenList: onOpenEpisodes)
+        PartStrip(parts: content.episodes, onChoose: onPlayEpisode, onOpenList: onOpenEpisodes, gutter: gutter)
       else if (season != null)
-        CollectionRow(title: season.title, episodes: content.episodes, onOpen: onOpenEpisodes),
-      TagChips(tags: details.tags),
+        CollectionRow(title: season.title, episodes: content.episodes, onOpen: onOpenEpisodes, gutter: gutter),
+      TagChips(tags: details.tags, gutter: gutter),
     ];
   }
 }
 
-/// 加载失败，点击重试 where 简介 would be, for a detail that never came; the 竖屏 sheet's 简介 shows it too.
+/// 加载失败，点击重试 where 简介 would be, for a detail that never came; the 竖屏 sheet's 简介 shows it too, and the iPad's
+/// 推荐 card for its videos.
 class IntroRetryLine extends StatelessWidget {
   const IntroRetryLine({super.key, required this.onRetry});
 
   final VoidCallback onRetry;
 
-  TextStyle _style(Color color) => TextStyle(
+  /// The line's words, in [color].
+  static TextStyle style(Color color) => TextStyle(
     fontFamily: BiliFonts.family,
     fontSize: CommentListTheme.footerText,
     color: color,
@@ -192,8 +263,8 @@ class IntroRetryLine extends StatelessWidget {
         child: Text.rich(
           TextSpan(
             children: [
-              TextSpan(text: '加载失败，', style: _style(CommentListTheme.retryInk)),
-              TextSpan(text: '点击重试', style: _style(CommentListTheme.retryAction)),
+              TextSpan(text: '加载失败，', style: style(CommentListTheme.retryInk)),
+              TextSpan(text: '点击重试', style: style(CommentListTheme.retryAction)),
             ],
           ),
           textAlign: TextAlign.center,

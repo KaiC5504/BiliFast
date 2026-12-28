@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import '../../app/form_factor.dart';
 import '../../device/orientation.dart';
 import '../../offline/download_sheet.dart';
+import '../../shared/pad_island.dart';
 import '../../shared/sheet_pull.dart';
 import '../../shared/theme.dart';
 import '../../shared/toast.dart';
@@ -181,6 +182,7 @@ final class PanelFrame {
         light: phone.light,
         points: PadPanelTheme.wideWidth,
         shade: PadPanelTheme.darkShade,
+        lead: PadPanelTheme.trailing,
         trailing: PadPanelTheme.trailing,
       ),
       PlayerPanel.chapters => PanelFrame(
@@ -232,26 +234,24 @@ final class PanelFrame {
   );
 }
 
-/// Where the iPad page's sheets and the danmaku send bar sit: [column] wide from [left], under [player], which alone
-/// stays undimmed. In the page's own coordinates.
+/// Where the iPad page's sheets sit: on [card], the one under [player], which alone stays undimmed. The danmaku send bar
+/// is as wide as the player. In the page's own coordinates.
 @immutable
 final class PadSheetFrame {
-  const PadSheetFrame({required this.player, required this.column, this.left = 0});
+  const PadSheetFrame({required this.player, required this.card});
 
   final Rect player;
-  final double column;
-  final double left;
+  final Rect card;
 
   @override
-  bool operator ==(Object other) =>
-      other is PadSheetFrame && other.player == player && other.column == column && other.left == left;
+  bool operator ==(Object other) => other is PadSheetFrame && other.player == player && other.card == card;
 
   @override
-  int get hashCode => Object.hash(player, column, left);
+  int get hashCode => Object.hash(player, card);
 }
 
-/// [child] everywhere in its box but [player], for painting and touches alike: what an open iPad sheet dims, the
-/// related column and the status band included, as the phone's dims everything below its player.
+/// [child] everywhere in its box but [player], for painting and touches alike: what an open iPad sheet dims, the cards
+/// and the grey page round them, as the phone's dims everything below its player.
 class PadSheetDim extends StatelessWidget {
   const PadSheetDim({super.key, required this.player, required this.child});
 
@@ -289,7 +289,7 @@ class PanelLayer extends StatefulWidget {
   /// takes the full 16:9 player under the status bar.
   final double? playerBottom;
 
-  /// The iPad page's, outside full screen: the sheets take its column and dim all but its player.
+  /// The iPad page's, outside full screen: the sheets sit on its card and dim all but its player.
   final PadSheetFrame? padFrame;
 
   @override
@@ -732,12 +732,11 @@ class _PanelLayerState extends State<PanelLayer> with TickerProviderStateMixin {
 
   double _sheetOffset(double hidden) => (1 - _slide.value) * hidden + _drag.value;
 
-  /// Across the screen, or [width] from its left edge.
+  /// At the bottom of the screen, or of [frame]'s card, which cuts it to its corners.
   Widget _slidingSheet({required double height, required double hidden, required Widget child, PadSheetFrame? frame}) {
-    return Positioned(
-      left: frame?.left ?? 0,
-      right: frame == null ? 0 : null,
-      width: frame?.column,
+    final sheet = Positioned(
+      left: 0,
+      right: 0,
       bottom: 0,
       height: height,
       child: AnimatedBuilder(
@@ -746,12 +745,24 @@ class _PanelLayerState extends State<PanelLayer> with TickerProviderStateMixin {
         child: child,
       ),
     );
+    if (frame == null) return sheet;
+    return Positioned.fromRect(
+      rect: frame.card,
+      child: PadCardSheet(
+        slot: PadCardSlot(frame.card),
+        child: Stack(children: [sheet]),
+      ),
+    );
   }
 
-  /// The iPad's page has no screenshot of an open sheet: it keeps the phone's height in points, never reaching over
-  /// the player, in the player's column.
-  double _padSheetHeight(Size size, EdgeInsets insets, double share) =>
-      math.max(0.0, math.min(share * PadPanelTheme.phoneHeight, size.height - (widget.playerBottom ?? insets.top)));
+  /// On the iPad's page a sheet keeps the phone's height in points, no taller than its card.
+  double _padSheetHeight(Size size, EdgeInsets insets, double share) => math.max(
+    0.0,
+    math.min(
+      share * PadPanelTheme.phoneHeight,
+      widget.padFrame?.card.height ?? size.height - (widget.playerBottom ?? insets.top),
+    ),
+  );
 
   PadSheetFrame? _padFrame({required bool pad}) => pad ? widget.padFrame : null;
 
@@ -800,6 +811,7 @@ class _PanelLayerState extends State<PanelLayer> with TickerProviderStateMixin {
     _sheetHeight = height;
     const reach = BiliMetrics.panelFadeHeight;
     final padFrame = _padFrame(pad: pad);
+    if (padFrame != null) insets = PadCardInsets.inside(insets);
     final hidden = height + reach + insets.bottom;
     return [
       if (padFrame != null) _padDim(padFrame, hidden),
@@ -870,12 +882,9 @@ class _PanelLayerState extends State<PanelLayer> with TickerProviderStateMixin {
   /// below the grabber. The page under it dims, the player above it doesn't.
   List<Widget> _lightSheet(Size size, EdgeInsets insets, PanelFrame frame, Widget content, {required bool pad}) {
     final padFrame = _padFrame(pad: pad);
-    final width = padFrame?.column;
     final height = widget.ui.presentation == Presentation.inline
-        ? math.max(
-            0.0,
-            size.height - (widget.playerBottom ?? insets.top + (width ?? size.width) / BiliMetrics.videoAspect),
-          )
+        ? padFrame?.card.height ??
+              math.max(0.0, size.height - (widget.playerBottom ?? insets.top + size.width / BiliMetrics.videoAspect))
         : pad
         ? _padSheetHeight(size, insets, frame.sheetHeight)
         : size.height * frame.sheetHeight;

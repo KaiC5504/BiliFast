@@ -147,7 +147,10 @@ void main() {
     const closing = VideoTag(id: 7, name: '发现《昔涟》', kind: VideoTagKind.bgm);
     await show(tester, const [closing, topic]);
     final painter = TextPainter(
-      text: TextSpan(text: closing.name, style: ChipName.style()),
+      text: TextSpan(
+        text: closing.name,
+        style: DefaultTextStyle.of(tester.element(find.byType(ChipName).first)).style.merge(ChipName.style()),
+      ),
       textDirection: TextDirection.ltr,
     )..layout();
     addTearDown(painter.dispose);
@@ -188,6 +191,34 @@ void main() {
 
     final style = tester.renderObject<RenderParagraph>(find.text('晴天')).text.style!;
     expect(style.fontFamilyFallback, ['PingFang SC']);
+  });
+
+  testWidgets("a name is measured in the style and the language it is drawn in, so its › stays clear of it", (
+    tester,
+  ) async {
+    const name = '《グランドエスケープ》';
+    const spacing = 2.0;
+    tester.view.physicalSize = const Size(440, 956);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Material(
+          child: DefaultTextStyle.merge(
+            style: const TextStyle(letterSpacing: spacing),
+            child: const Align(
+              alignment: Alignment.topCenter,
+              child: TagChips(
+                tags: [VideoTag(id: 8, name: name, kind: VideoTagKind.bgm)],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final drawn = tester.renderObject<RenderParagraph>(find.text(name)).getMaxIntrinsicWidth(double.infinity);
+    final trimmed = drawn - IntroListTheme.chipText / 2;
+    expect(tester.getSize(find.byType(ChipName)).width, moreOrLessEquals(trimmed, epsilon: 0.01));
   });
 
   testWidgets('a short name takes only its own width and never moves', (tester) async {

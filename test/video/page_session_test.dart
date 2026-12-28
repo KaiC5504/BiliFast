@@ -1542,6 +1542,43 @@ void main() {
     expect(opened, ['BV1EF411e9oF -']);
   });
 
+  test(
+    'related videos that failed say so and are asked for again only by a retry, their own or the detail\'s',
+    () async {
+      http.routes[relatedPath] = (500, 'down');
+      final session = makeSession();
+      expect(session.relatedState, RelatedState.asking);
+      await controller.openVideo(bv, cid: p1);
+      await settle();
+      expect(session.relatedState, RelatedState.failed);
+      var asked = http.to(relatedPath).length;
+      await controller.openVideo(bv, cid: p2);
+      await settle();
+      expect(http.to(relatedPath), hasLength(asked), reason: 'nothing the controller says asks again');
+
+      var told = 0;
+      session.addListener(() => told++);
+      session.retryRelated();
+      expect(session.relatedState, RelatedState.asking, reason: 'the line goes while the ask is out');
+      expect(told, greaterThan(0));
+      session.retryRelated();
+      await settle();
+      expect(session.relatedState, RelatedState.failed);
+      expect(http.to(relatedPath).length, asked + (asked), reason: 'one ask as the first was');
+
+      asked = http.to(relatedPath).length;
+      http.routes[relatedPath] = (200, related);
+      session.retryDetail();
+      await settle();
+      expect(session.relatedState, RelatedState.loaded);
+      expect(session.related.single.bvid, 'BV1EF411e9oF');
+      asked = http.to(relatedPath).length;
+      session.retryRelated();
+      await settle();
+      expect(http.to(relatedPath), hasLength(asked), reason: 'nothing failed');
+    },
+  );
+
   test('related videos are asked for as the open starts, not after its view answers', () async {
     final gate = http.gates[Canned.signedViewPath] = Completer<void>();
     final controller = makeController();

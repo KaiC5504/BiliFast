@@ -33,7 +33,7 @@ class DanmakuOverlays extends StatefulWidget {
   final double playerBottom;
   final ValueChanged<String> toast;
 
-  /// The iPad page's, outside full screen: the bar takes its column, and all but its player dims and closes.
+  /// The iPad page's, outside full screen: the bar is as wide as its player, and all but it dims and closes.
   final PadSheetFrame? padFrame;
 
   /// Forgets the keyboard heights the style panel takes; for tests.
@@ -245,9 +245,9 @@ class _DanmakuOverlaysState extends State<DanmakuOverlays> {
           else
             Positioned(left: 0, right: 0, top: inline ? widget.playerBottom : 0, bottom: 0, child: dim),
           Positioned(
-            left: padFrame?.left ?? 0,
+            left: padFrame?.player.left ?? 0,
             right: padFrame == null ? 0 : null,
-            width: padFrame?.column,
+            width: padFrame?.player.width,
             bottom: 0,
             child: Column(
               mainAxisSize: MainAxisSize.min,

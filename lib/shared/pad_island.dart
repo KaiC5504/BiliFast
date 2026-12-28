@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 
 import 'theme.dart';
@@ -20,12 +22,88 @@ class PadIsland extends StatelessWidget {
       decoration: BoxDecoration(color: PadIslandTheme.card, borderRadius: corners, boxShadow: PadIslandTheme.shadow),
       child: DecoratedBox(
         position: DecorationPosition.foreground,
-        decoration: BoxDecoration(
-          borderRadius: corners,
-          border: Border.all(color: PadIslandTheme.cardLine, width: PadIslandTheme.cardLineWidth),
-        ),
+        decoration: _cardLine(corners),
         child: overVideo ? PadCorners(radius: radius, child: child) : ClipRRect(borderRadius: corners, child: child),
       ),
+    );
+  }
+}
+
+BoxDecoration _cardLine(BorderRadius corners) => BoxDecoration(
+  borderRadius: corners,
+  border: Border.all(color: PadIslandTheme.cardLine, width: PadIslandTheme.cardLineWidth),
+);
+
+/// Where a sheet over one of the page's cards goes: [rect] in the page's layer, [corners] where the card is rounded. It
+/// stands [PadIslandTheme.margin] over the screen's bottom.
+@immutable
+final class PadCardSlot {
+  const PadCardSlot(this.rect, {this.corners = const BorderRadius.all(Radius.circular(PadIslandTheme.radius))});
+
+  final Rect rect;
+  final BorderRadius corners;
+
+  @override
+  bool operator ==(Object other) => other is PadCardSlot && other.rect == rect && other.corners == corners;
+
+  @override
+  int get hashCode => Object.hash(rect, corners);
+}
+
+/// [child], a sheet moving over the card at [slot]: cut to the card's corners, under the card's line, with the card's
+/// insets.
+class PadCardSheet extends StatelessWidget {
+  const PadCardSheet({super.key, required this.slot, required this.child});
+
+  final PadCardSlot slot;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    fit: StackFit.passthrough,
+    children: [
+      ClipRRect(
+        borderRadius: slot.corners,
+        child: PadCardInsets(child: child),
+      ),
+      // Over the sheet and deaf: beside the sheet, or once it is leaving, a touch goes on to what is under the card.
+      Positioned.fill(
+        child: IgnorePointer(child: DecoratedBox(decoration: _cardLine(slot.corners))),
+      ),
+    ],
+  );
+}
+
+/// The safe area inside a card, which ends [PadIslandTheme.margin] over the screen's bottom and starts under its top.
+/// Read in a build of its own, so a keyboard's slide rebuilds this and what depends on the insets, not the page around
+/// it.
+class PadCardInsets extends StatelessWidget {
+  const PadCardInsets({super.key, required this.child});
+
+  final Widget child;
+
+  /// What of the screen's [insets] is left inside a card.
+  static EdgeInsets inside(EdgeInsets insets) =>
+      insets.copyWith(top: 0, bottom: math.max(0, insets.bottom - PadIslandTheme.margin));
+
+  /// Where the card round [context] is on the screen; null outside one.
+  static Rect? cardOf(BuildContext context) {
+    Rect? card;
+    context.visitAncestorElements((element) {
+      if (element.widget is! PadCardInsets) return true;
+      final box = element.renderObject! as RenderBox;
+      card = box.localToGlobal(Offset.zero) & box.size;
+      return false;
+    });
+    return card;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final media = MediaQuery.of(context);
+    return MediaQuery(
+      data: media.copyWith(padding: inside(media.padding), viewPadding: inside(media.viewPadding)),
+      child: child,
     );
   }
 }
