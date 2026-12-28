@@ -6,9 +6,9 @@ import 'package:bili_core/logic.dart' show CountFormat;
 import 'package:flutter/material.dart';
 
 import '../shared/custom_icons.dart';
+import '../shared/pad_island.dart';
 import '../shared/sideways_pager.dart';
 import '../shared/theme.dart';
-import 'pad/pad_body.dart' show PadDanmakuCapsule;
 import 'page_details.dart';
 
 /// Which tab the page shows, the pager both tabs live in, and each tab's own scroll controller, which [PageTabs]
@@ -20,9 +20,11 @@ class PageTabsController extends ChangeNotifier {
   late final _commentsScroll = _TabScrollController(this, PageTab.comments);
   PageTab _selected = PageTab.intro;
 
-  /// Where each tab's next list starts, for a list rebuilt in another layout (the iPad turning); until it is built, the
-  /// tab's offset.
+  /// Where each tab's next list starts; until it is built, the tab's offset.
   final _carried = <PageTab, double>{};
+
+  /// The tabs whose carried place holds over the one the list itself stored.
+  final _placed = <PageTab>{};
 
   static const _slide = Duration(milliseconds: 300);
 
@@ -45,12 +47,24 @@ class PageTabsController extends ChangeNotifier {
     return position.hasPixels ? position.pixels : 0;
   }
 
-  /// The next list [tab]'s controller attaches starts at [offset]: the iPad's layouts each build their own.
+  /// The next list [tab]'s controller attaches starts at [offset].
   void carry(PageTab tab, double offset) => _carried[tab] = offset;
 
-  /// Back to the top of the shown tab, or of [tab]; [animate] false jumps.
-  void scrollToTop({bool animate = true, PageTab? tab}) {
-    final scroll = scrollOf(tab ?? _selected);
+  /// [tab] at [offset] from the layout under way on: the list it has, and the next one it gets where it has none yet
+  /// or is about to be [replaced].
+  void place(PageTab tab, double offset, {required bool replaced}) {
+    final positions = scrollOf(tab).positions;
+    for (final position in positions) {
+      if (position.hasPixels) position.correctBy(offset - position.pixels);
+    }
+    if (positions.isNotEmpty && !replaced) return;
+    _carried[tab] = offset;
+    _placed.add(tab);
+  }
+
+  /// Back to the top of the shown tab; [animate] false jumps.
+  void scrollToTop({bool animate = true}) {
+    final scroll = scrollOf(_selected);
     if (!scroll.hasClients) return;
     if (animate) {
       unawaited(scroll.animateTo(0, duration: CollapseTheme.resume, curve: Curves.easeOutCubic));
@@ -103,7 +117,7 @@ class _TabScrollController extends ScrollController {
         physics: physics,
         context: context,
         initialPixels: _tabs._carried.remove(_tab) ?? initialScrollOffset,
-        keepScrollOffset: keepScrollOffset,
+        keepScrollOffset: keepScrollOffset && !_tabs._placed.remove(_tab),
         oldPosition: oldPosition,
         debugLabel: debugLabel,
       );
@@ -579,99 +593,59 @@ class _TickClip extends CustomClipper<Path> {
   bool shouldReclip(_TickClip oldClipper) => oldClipper.tick != tick;
 }
 
-/// The iPad's upright tab row (06): 简介 and 评论 (N) in pink or grey with no underline, and 点我发弹幕 at the right.
-class PadPageTabRow extends StatelessWidget {
-  const PadPageTabRow({
+/// The top of the iPad's lists card: the switch between its two lists, [first] and 评论 N, across the card, or
+/// [PadIslandTheme.switchUprightWidth] wide with [capsule] (点我发弹幕) at the row's other end.
+class PadListsHeader extends StatelessWidget {
+  const PadListsHeader({
     super.key,
     required this.controller,
+    required this.first,
     required this.replyCount,
-    required this.danmakuOn,
-    required this.onToggleDanmaku,
-    required this.onSendDanmaku,
-    this.danmakuInputOpen = false,
-    this.danmakuClosed = false,
+    required this.onSelect,
+    this.capsule,
   });
 
   final PageTabsController controller;
-  final int? replyCount;
-  final bool danmakuOn;
-  final VoidCallback? onToggleDanmaku;
-  final VoidCallback onSendDanmaku;
-  final bool danmakuInputOpen;
-  final bool danmakuClosed;
+  final String first;
 
-  static const _fade = Duration(milliseconds: 250);
+  /// Null until the video's detail arrives.
+  final int? replyCount;
+  final ValueChanged<PageTab> onSelect;
+  final Widget? capsule;
+
+  static const height = PadIslandTheme.switchInset + PadIslandTheme.switchHeight + PadIslandTheme.switchBottom;
 
   @override
   Widget build(BuildContext context) {
-    final still = MediaQuery.disableAnimationsOf(context);
-    final count = replyCount == null ? null : CountFormat.short(replyCount!);
-    return SizedBox(
-      height: PadPageTheme.tabRowHeight,
-      child: ColoredBox(
-        color: BiliColors.card,
-        child: ListenableBuilder(
-          listenable: Listenable.merge([controller, controller.pager]),
-          builder: (context, _) {
-            final position = controller.position.clamp(0.0, 1.0);
-            return Row(
-              children: [
-                const SizedBox(width: PadPageTheme.tabFirstLabel - PadPageTheme.tabSpacing / 2),
-                _tab(PageTab.intro, '简介', 1 - position, still, const ValueKey('tab-intro')),
-                _tab(
-                  PageTab.comments,
-                  count == null ? '评论' : '评论 ($count)',
-                  position,
-                  still,
-                  const ValueKey('tab-comments'),
-                ),
-                const Spacer(),
-                PadDanmakuCapsule(
-                  on: danmakuOn,
-                  onToggle: onToggleDanmaku,
-                  onSend: danmakuClosed ? null : onSendDanmaku,
-                  text: danmakuClosed ? 'UP主已关闭弹幕' : (danmakuInputOpen ? '弹幕输入中' : '点我发弹幕'),
-                  duration: still ? Duration.zero : _fade,
-                ),
-                const SizedBox(width: PadPageTheme.capsuleRight),
-              ],
-            );
-          },
-        ),
-      ),
+    final count = replyCount == null ? '' : ' ${CountFormat.short(replyCount!)}';
+    final lists = PadSwitch(
+      sides: [
+        (key: const ValueKey('tab-intro'), label: first),
+        (key: const ValueKey('tab-comments'), label: '评论$count'),
+      ],
+      position: () => controller.position,
+      moves: Listenable.merge([controller, controller.pager]),
+      onSelect: (index) => onSelect(PageTab.values[index]),
     );
-  }
-
-  Widget _tab(PageTab tab, String label, double emphasis, bool still, Key key) {
-    final color = Color.lerp(PadPageTheme.tabInk, BiliColors.pink, emphasis.clamp(0.0, 1.0))!;
-    void select() => controller.select(tab, animate: !still);
-    return Semantics(
-      key: key,
-      button: true,
-      selected: controller.selected == tab,
-      label: label,
-      onTap: select,
-      excludeSemantics: true,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: select,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: PadPageTheme.tabSpacing / 2),
-          child: Center(
-            child: Text(
-              label,
-              maxLines: 1,
-              softWrap: false,
-              style: TextStyle(
-                fontFamily: BiliFonts.family,
-                fontSize: PadPageTheme.tabText,
-                color: color,
-                height: 1.2,
-                letterSpacing: 0,
-              ),
-            ),
-          ),
+    final capsule = this.capsule;
+    return ColoredBox(
+      color: PadIslandTheme.card,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          PadIslandTheme.switchInset,
+          PadIslandTheme.switchInset,
+          capsule == null ? PadIslandTheme.switchInset : PadPageTheme.capsuleRight,
+          PadIslandTheme.switchBottom,
         ),
+        child: capsule == null
+            ? lists
+            : Row(
+                children: [
+                  SizedBox(width: PadIslandTheme.switchUprightWidth, child: lists),
+                  const Spacer(),
+                  capsule,
+                ],
+              ),
       ),
     );
   }

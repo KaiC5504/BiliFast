@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 
 import '../shared/sheet_pull.dart';
 import '../shared/theme.dart';
+import '../video/pad/pad_page_layout.dart' show PadCardInsets;
 import 'comment_callbacks.dart';
 import 'comments_model.dart';
 import 'composer.dart';
@@ -53,9 +54,14 @@ class CommentOverlayController extends ValueNotifier<CommentOverlay?> {
   void close() => value = null;
 }
 
+/// The iPad page's card for 评论详情 and the composer: [rect] in the overlays' box, [corners] where the card is rounded.
+/// It stands [PadIslandTheme.margin] over the screen's bottom.
+typedef CommentColumn = ({Rect rect, BorderRadius corners});
+
 /// The comments' in-page overlays, in the page's Stack: 评论详情 rising from the bottom over the tab row and the list,
 /// up to [threadTop] (an edge swipe lowers it with the finger and closes it), and over the whole page the composer,
-/// the picture viewer and the delete confirm. Lets touches through when nothing is up.
+/// the picture viewer and the delete confirm. On the iPad 评论详情 and the composer's sheet keep to [column]. Lets touches
+/// through when nothing is up.
 class CommentOverlays extends StatefulWidget {
   const CommentOverlays({
     super.key,
@@ -63,6 +69,7 @@ class CommentOverlays extends StatefulWidget {
     required this.controller,
     required this.callbacks,
     required this.threadTop,
+    this.column,
   });
 
   /// Null until the video's aid is known.
@@ -72,6 +79,9 @@ class CommentOverlays extends StatefulWidget {
 
   /// The small player's bottom edge: the thread covers everything below it.
   final double threadTop;
+
+  /// Null on the iPhone, where they take the whole width.
+  final CommentColumn? column;
 
   @override
   State<CommentOverlays> createState() => _CommentOverlaysState();
@@ -222,7 +232,7 @@ class _CommentOverlaysState extends State<CommentOverlays> with TickerProviderSt
     if (_shownThread != null && !_away && widget.model?.thread != null) _swipe.addPointer(event);
   }
 
-  double get _threadHeight => math.max(0, (context.size?.height ?? 0) - widget.threadTop);
+  double get _threadHeight => widget.column?.rect.height ?? math.max(0, (context.size?.height ?? 0) - widget.threadTop);
 
   /// A finger takes the thread: the edge swipe, or its list pulled down from the list's top ([SheetPull]).
   void _take() {
@@ -342,9 +352,42 @@ class _CommentOverlaysState extends State<CommentOverlays> with TickerProviderSt
     if (identical(widget.controller.value, overlay)) widget.controller.close();
   }
 
+  Widget _inColumn(Widget child) => switch (widget.column) {
+    final column? => ClipRRect(borderRadius: column.corners, child: child),
+    null => child,
+  };
+
+  Widget _threadSheet(CommentsModel model, ThreadState thread) {
+    final sheet = MediaQuery.removePadding(
+      context: context,
+      removeTop: true,
+      child: SheetPull(
+        onStart: _take,
+        onUpdate: _lower,
+        onEnd: _pullEnded,
+        child: ThreadView(model: model, thread: thread, callbacks: widget.callbacks),
+      ),
+    );
+    final column = widget.column;
+    if (column == null) return ColoredBox(color: CommentOverlayTheme.threadFill, child: sheet);
+    return DecoratedBox(
+      decoration: BoxDecoration(color: CommentOverlayTheme.threadFill),
+      child: DecoratedBox(
+        // Over the card's own line, which the thread covers.
+        position: DecorationPosition.foreground,
+        decoration: BoxDecoration(
+          borderRadius: column.corners,
+          border: Border.all(color: PadIslandTheme.cardLine, width: PadIslandTheme.cardLineWidth),
+        ),
+        child: PadCardInsets(child: sheet),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final model = widget.model;
+    final column = widget.column?.rect;
     final thread = _shownThread;
     final front = _frontShown;
     final frontLayer = front == null ? null : _frontLayer(front);
@@ -353,31 +396,20 @@ class _CommentOverlaysState extends State<CommentOverlays> with TickerProviderSt
         if (model != null && thread != null) ...[
           Positioned(
             key: const ValueKey('comment-thread'),
-            left: 0,
-            right: 0,
-            top: widget.threadTop,
-            bottom: 0,
-            child: AnimatedBuilder(
-              animation: _thread,
-              builder: (context, child) =>
-                  FractionalTranslation(translation: Offset(0, 1 - _thread.value), child: child),
-              child: IgnorePointer(
-                ignoring: _away,
-                child: ExcludeSemantics(
-                  excluding: _away,
-                  child: ColoredBox(
-                    color: CommentOverlayTheme.threadFill,
-                    child: MediaQuery.removePadding(
-                      context: context,
-                      removeTop: true,
-                      child: SheetPull(
-                        onStart: _take,
-                        onUpdate: _lower,
-                        onEnd: _pullEnded,
-                        child: ThreadView(model: model, thread: thread, callbacks: widget.callbacks),
-                      ),
-                    ),
-                  ),
+            left: column?.left ?? 0,
+            right: column == null ? 0 : null,
+            width: column?.width,
+            top: column?.top ?? widget.threadTop,
+            bottom: column == null ? 0 : null,
+            height: column?.height,
+            child: _inColumn(
+              AnimatedBuilder(
+                animation: _thread,
+                builder: (context, child) =>
+                    FractionalTranslation(translation: Offset(0, 1 - _thread.value), child: child),
+                child: IgnorePointer(
+                  ignoring: _away,
+                  child: ExcludeSemantics(excluding: _away, child: _threadSheet(model, thread)),
                 ),
               ),
             ),
@@ -402,7 +434,13 @@ class _CommentOverlaysState extends State<CommentOverlays> with TickerProviderSt
     void close() => _closeIf(shown);
     final Widget? child = switch (shown) {
       ComposeOverlay() => switch (_composer) {
-        final composer? => Composer(key: ObjectKey(composer), model: composer, onClose: close, top: widget.threadTop),
+        final composer? => Composer(
+          key: ObjectKey(composer),
+          model: composer,
+          onClose: close,
+          top: widget.threadTop,
+          column: widget.column?.rect,
+        ),
         null => null,
       },
       PicturesOverlay(:final pictures, :final index) => FadeTransition(

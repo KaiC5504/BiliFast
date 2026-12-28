@@ -125,8 +125,8 @@ class CollapsingPlayer extends ChangeNotifier {
   /// With Reduce Motion the player grows back and changes shape at once.
   bool still = false;
 
-  /// How tall the bar it shrinks to is: the iPhone's, or the iPad's pink 立即播放 bar (05). Set as the page lays out,
-  /// like [width], it notifies nobody.
+  /// How tall the bar it shrinks to is: the iPhone's, or the iPad's pink 立即播放 bar. Set as the page lays out, like
+  /// [width], it notifies nobody.
   double get barHeight => _bar;
   double _bar = CollapseTheme.barHeight;
   set barHeight(double value) {
@@ -136,15 +136,24 @@ class CollapsingPlayer extends ChangeNotifier {
     _recompute();
   }
 
-  /// The one tab whose scrolling the height follows, whatever the pager shows: the iPad's sideways column scrolls
-  /// 简介's controller with no pager around it. Null follows the pager. Set as the page lays out; it notifies nobody.
-  PageTab? get only => _only;
-  PageTab? _only;
-  set only(PageTab? value) {
-    if (value == _only) return;
-    _only = value;
+  /// Off on the iPad sideways, where the lists stand beside the player: it keeps its full height and the lists leave no
+  /// reserve. Set as the page lays out; it notifies nobody.
+  bool get shrinks => _shrinks;
+  bool _shrinks = true;
+  set shrinks(bool value) {
+    if (value == _shrinks) return;
+    _shrinks = value;
+    _reserve.value = reserve;
     _recompute();
   }
+
+  double get _least => _shrinks ? _bar : _full;
+
+  /// How much the pause had taken off the player as the iPad was turned sideways, until it plays again.
+  double _turnedShrunk = 0;
+
+  /// Where the iPad's list in 简介's place that the way it is held doesn't show was left: 推荐 sideways, 简介 upright.
+  double _introAside = 0;
 
   /// An upright video's box is at most this tall for its width: the iPhone's 4:3 (17), the iPad's 16:9. Set as the
   /// page lays out, before [width]; it notifies nobody.
@@ -186,26 +195,27 @@ class CollapsingPlayer extends ChangeNotifier {
     _recompute();
   }
 
-  /// The iPad turned between its one column and two, its lists about to be rebuilt for a column [width] wide:
-  /// 简介's offset and pause point go with it (inside the reserve in proportion, past it one for one, so the head keeps
-  /// its place under the bar), and 评论 keeps its own, which the sideways column has no list for. Sideways the height
-  /// follows 简介 alone. It notifies nobody.
-  void turn(double width, {required bool sideways}) {
-    final was = reserve;
-    final intro = tabs.offsetOf(PageTab.intro);
-    final comments = tabs.offsetOf(PageTab.comments);
+  /// The iPad turned, its player [width] wide from now on and, held upright, one that [shrinks]. What each list had
+  /// scrolled out of sight stays out of sight: 评论 is one list both ways, while 简介 upright and 推荐 sideways are two,
+  /// each back where it was left. A player shrunk upright is as small again back upright, unless it played meanwhile. It
+  /// notifies nobody.
+  void turn(double width, {required bool shrinks}) {
+    final gone = _full - _height;
+    final places = {for (final tab in PageTab.values) tab: math.max(0.0, tabs.offsetOf(tab) - gone)};
+    if (_shrinks) _turnedShrunk = _paused ? gone : 0;
+    _shrinks = shrinks;
     _relayout(width, keepScrolled: false);
-    final now = reserve;
-    double carried(double offset) {
-      if (offset > was) return offset - was + now;
-      return was > 0 ? offset * now / was : offset;
+    final intro = _introAside;
+    _introAside = places[PageTab.intro]!;
+    places[PageTab.intro] = intro;
+    final back = shrinks && _paused ? math.min(_turnedShrunk, reserve) : 0.0;
+    _lead.clear();
+    _stepped.clear();
+    _seen.clear();
+    for (final MapEntry(key: tab, value: place) in places.entries) {
+      _from[tab] = place;
+      tabs.place(tab, place + back, replaced: tab == PageTab.intro);
     }
-
-    tabs
-      ..carry(PageTab.intro, carried(intro))
-      ..carry(PageTab.comments, comments);
-    if (_from[PageTab.intro] case final from?) _from[PageTab.intro] = carried(from);
-    _only = sideways ? PageTab.intro : null;
     _recompute();
   }
 
@@ -232,6 +242,7 @@ class CollapsingPlayer extends ChangeNotifier {
       _grow.value = 0;
     } else {
       _paused = false;
+      _turnedShrunk = 0;
       _grow.value = still ? 0 : 1;
       if (!still) unawaited(_grow.animateTo(0, duration: CollapseTheme.resume, curve: Curves.easeOutCubic));
     }
@@ -240,19 +251,12 @@ class CollapsingPlayer extends ChangeNotifier {
 
   double get height => _height;
 
-  /// The height the pause's shrink started from, which the iPad's video keeps as its box shrinks over it (20).
-  double get shrinkStart {
-    double of(PageTab tab) => playingHeight(full: _full, floor: _floor, offset: _from[tab] ?? 0);
-    if (_only case final tab?) return of(tab);
-    return lerpDouble(of(PageTab.intro), of(PageTab.comments), tabs.position.clamp(0.0, 1.0))!;
-  }
-
   /// 0 at the height the shrink started from, 1 once it is the bar. Only the pause shrinks it: a playing upright
   /// video's box going down to 16:9 stays at 0.
   double get progress => _progress;
 
   /// What each tab's scroll view leaves free above its content, so it starts under the full-height player.
-  double get reserve => math.max(0, _full - _bar);
+  double get reserve => math.max(0, _full - _least);
 
   /// [reserve] as it changes.
   ValueListenable<double> get reserveListenable => _reserve;
@@ -346,7 +350,6 @@ class CollapsingPlayer extends ChangeNotifier {
   /// allows; a tab at its top rides the box's bottom edge.
   void _keepScrolled(double change) {
     for (final tab in PageTab.values) {
-      if (_only != null && _only != tab) continue;
       final offset = tabs.offsetOf(tab);
       if (offset <= 0) continue;
       final moved = math.max(0.0, offset + change) - offset;
@@ -370,8 +373,6 @@ class CollapsingPlayer extends ChangeNotifier {
 
   void _scrolled() {
     for (final tab in PageTab.values) {
-      // A tab with no list in this layout keeps its pause point for when it has one again.
-      if (_only != null && _only != tab) continue;
       final offset = tabs.offsetOf(tab);
       final positions = tabs.scrollOf(tab).positions;
       final list = positions.isEmpty ? null : positions.last;
@@ -397,7 +398,7 @@ class CollapsingPlayer extends ChangeNotifier {
   /// doesn't shrink the box either (30): the box is one height whichever tab shows. A tab at the end of its list,
   /// which can scroll on no further, holds the smaller height the same way.
   void _keepInStep() {
-    if (_only != null || _steppingIn) return;
+    if (!_shrinks || _steppingIn) return;
     final position = tabs.position;
     if ((position - position.roundToDouble()).abs() > 1e-6) return;
     final shown = PageTab.values[position.round().clamp(0, PageTab.values.length - 1)];
@@ -477,7 +478,6 @@ class CollapsingPlayer extends ChangeNotifier {
   }
 
   (double, double) _compute() {
-    if (_only case final tab?) return _following(tab);
     final intro = _following(PageTab.intro);
     final comments = _following(PageTab.comments);
     // Through a sideways swipe the height passes from one tab's to the other's with the finger.
@@ -490,8 +490,8 @@ class CollapsingPlayer extends ChangeNotifier {
     final offset = _offset(tab);
     final from = _from[tab] ?? 0;
     final start = playingHeight(full: _full, floor: _floor, offset: from);
-    final paused = heightFor(full: _full, offset: offset, from: from, start: start, bar: _bar);
-    final shrink = progressOf(full: start, height: paused, bar: _bar);
+    final paused = heightFor(full: _full, offset: offset, from: from, start: start, bar: _least);
+    final shrink = progressOf(full: start, height: paused, bar: _least);
     if (_paused) return (paused, shrink);
     // Growing back from the paused height, never below it: a scroll back to the top raises it, and falling behind
     // would open a gap under the tab row.

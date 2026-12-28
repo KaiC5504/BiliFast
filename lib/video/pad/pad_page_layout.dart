@@ -1,22 +1,15 @@
-/// The iPad's video page frame (ipad/03, 05, 06, 20, 23): the player and the body in the left column with the related
-/// videos on the right while the screen is wide, one column with 简介 / 评论 while it is upright. `video_page.dart`
-/// chooses these pieces when [FormFactor.of] is the iPad and places them in its Stack.
+/// The iPad's video page frame in islands: sideways the player over the info card with 推荐 | 评论 in a card at the
+/// right, upright the player over one card of 简介 | 评论. `video_page.dart` chooses these pieces when [FormFactor.of]
+/// is the iPad and places them in its Stack.
 library;
 
 import 'dart:math' as math;
 
-import 'package:bili_core/api.dart' show VideoDetail;
-import 'package:flutter/rendering.dart';
-import 'package:flutter/scheduler.dart' show SchedulerBinding;
 import 'package:flutter/widgets.dart';
 
 import '../../app/form_factor.dart';
 import '../../player_ui/portrait_controls.dart' show BackGlyph, ChromeTap, MoreDots;
-import '../../shared/remote_image.dart';
 import '../../shared/theme.dart';
-import '../collapsing_player.dart';
-import '../intro/action_row.dart';
-import '../page_details.dart';
 
 /// The iPad's page laid out in two columns: the screen is wide. The iPhone is never sideways outside full screen, so it
 /// is false there.
@@ -26,14 +19,74 @@ bool padSideways(BuildContext context) {
   return size.width > size.height;
 }
 
-/// The player's column sideways: what the related column and its rule leave of [screenWidth] (03).
-double padPlayerColumnWidth(double screenWidth) =>
-    math.max(0, screenWidth - PadPageTheme.relatedWidth - PadPageTheme.rule);
+/// Where the islands sit on a [screen], [PadIslandTheme.margin] from its edges and from each other: [sideways] in two
+/// columns, else in one. The status bar doesn't move them, so a page back from full screen is in place whether or not
+/// the bar is there yet.
+@immutable
+final class PadPageFrame {
+  factory PadPageFrame(Size screen, {required bool sideways, required double playerHeight}) {
+    const margin = PadIslandTheme.margin;
+    final width = playerWidth(screen, sideways: sideways);
+    final right = screen.width - margin;
+    final bottom = screen.height - margin;
+    final player = Rect.fromLTWH(
+      sideways ? margin : (screen.width - width) / 2,
+      PadIslandTheme.top,
+      width,
+      playerHeight,
+    );
+    final under = Rect.fromLTRB(margin, player.bottom + margin, sideways ? player.right : right, bottom);
+    return sideways
+        ? PadPageFrame._(
+            player: player,
+            info: under,
+            lists: Rect.fromLTRB(player.right + margin, PadIslandTheme.top, right, bottom),
+          )
+        : PadPageFrame._(player: player, info: null, lists: under);
+  }
 
-/// The page's top on the iPad: below the status bar, and never above the official 32 pt band.
-double padPageTop(double inset) => math.max(inset, PadPageTheme.statusBand);
+  const PadPageFrame._({required this.player, required this.info, required this.lists});
 
-/// Over the shrinking player (20, 05): the pink deepens as the player goes, ▶ 立即播放 fading in where the bar will
+  final Rect player;
+
+  /// The info card under the player; null in one column, where 简介 has it.
+  final Rect? info;
+
+  /// The card with the switch and the two lists.
+  final Rect lists;
+
+  /// In one column on a wide screen (a cached video's page) the player leaves the list room under it.
+  static double playerWidth(Size screen, {required bool sideways}) {
+    const margin = PadIslandTheme.margin;
+    if (sideways) return math.max(0, screen.width - margin * 3 - PadIslandTheme.sideWidth);
+    return math.max(
+      0,
+      math.min(screen.width - margin * 2, screen.height * PadPageTheme.playerShare * BiliMetrics.videoAspect),
+    );
+  }
+}
+
+/// The safe area inside a card, which ends [PadIslandTheme.margin] over the screen's bottom and starts under its top.
+/// Read in a build of its own, so a keyboard's slide rebuilds this and what depends on the insets, not the page around
+/// it.
+class PadCardInsets extends StatelessWidget {
+  const PadCardInsets({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final media = MediaQuery.of(context);
+    EdgeInsets inside(EdgeInsets insets) =>
+        insets.copyWith(top: 0, bottom: math.max(0, insets.bottom - PadIslandTheme.margin));
+    return MediaQuery(
+      data: media.copyWith(padding: inside(media.padding), viewPadding: inside(media.viewPadding)),
+      child: child,
+    );
+  }
+}
+
+/// Over the shrinking player: the pink deepens as the player goes, ▶ 立即播放 fading in where the bar will
 /// be, ‹ and ⋮ joining it once it is the bar. Any other tap on it brings the player back and plays.
 class PadPlayerBar extends StatelessWidget {
   const PadPlayerBar({
@@ -185,164 +238,6 @@ class _Corner extends StatelessWidget {
       child: IgnorePointer(
         ignoring: !shown,
         child: ExcludeSemantics(excluding: !shown, child: child),
-      ),
-    ),
-  );
-}
-
-/// The player's column sideways (03, 05): the player's reserve, [head] (简介 without the related videos, 点我发弹幕 on
-/// its uploader row), then [comments], all in one scroll view on [controller], which the shrinking player follows.
-/// [headKey] finds the head and [headHeight] is told its height, for the pinned strip.
-class PadPlayerColumn extends StatelessWidget {
-  const PadPlayerColumn({
-    super.key,
-    required this.controller,
-    required this.headKey,
-    required this.headHeight,
-    required this.head,
-    required this.comments,
-    required this.bottom,
-  });
-
-  final ScrollController controller;
-  final GlobalKey headKey;
-  final ValueNotifier<double?> headHeight;
-  final Widget? head;
-  final Widget? comments;
-
-  /// Below the last row: room for the 发条评论 bar and the home indicator.
-  final double bottom;
-
-  @override
-  Widget build(BuildContext context) => ColoredBox(
-    color: BiliColors.card,
-    child: CustomScrollView(
-      key: const ValueKey('pad-player-column'),
-      controller: controller,
-      slivers: [
-        SliverToBoxAdapter(
-          child: Builder(
-            builder: (context) => SizedBox(key: const ValueKey('pad-reserve'), height: PlayerReserve.of(context)),
-          ),
-        ),
-        if (head case final head?)
-          SliverToBoxAdapter(
-            child: _HeightReport(key: headKey, height: headHeight, child: head),
-          ),
-        ?comments,
-        SliverToBoxAdapter(child: SizedBox(height: bottom)),
-      ],
-    ),
-  );
-}
-
-/// Tells [height] its child's height after a frame that laid it out at a new one.
-class _HeightReport extends SingleChildRenderObjectWidget {
-  const _HeightReport({super.key, required this.height, super.child});
-
-  final ValueNotifier<double?> height;
-
-  @override
-  RenderObject createRenderObject(BuildContext context) => _RenderHeightReport(height);
-
-  @override
-  void updateRenderObject(BuildContext context, _RenderHeightReport renderObject) => renderObject.height = height;
-}
-
-class _RenderHeightReport extends RenderProxyBox {
-  _RenderHeightReport(this.height);
-
-  ValueNotifier<double?> height;
-
-  @override
-  void performLayout() {
-    super.performLayout();
-    if (size.height == height.value) return;
-    // Layout can't notify the builders that read it.
-    SchedulerBinding.instance.addPostFrameCallback((_) {
-      if (attached && hasSize) height.value = size.height;
-    });
-  }
-}
-
-/// Pinned under the bar once 简介's actions have scrolled under it (05): the uploader's face, the actions, and
-/// 点我发弹幕, over a rule.
-class PadPinnedStrip extends StatelessWidget {
-  const PadPinnedStrip({super.key, required this.detail, required this.details, required this.capsule, this.onFace});
-
-  final VideoDetail detail;
-  final PageDetails details;
-  final Widget capsule;
-  final VoidCallback? onFace;
-
-  /// The iPhone's cells at the strip's own pitch, with the iPad page's counts (05).
-  static ActionRowMetrics get _stripActions => ActionRowMetrics(
-    gutter: 0,
-    topGap: ActionTheme.topGap,
-    icon: ActionTheme.iconSize,
-    countGap: ActionTheme.countGap,
-    countLine: ActionTheme.countLine,
-    countFont: PadBodyTheme.actionCountText,
-    bottom: IntroListTheme.actionsBottom,
-    ring: ActionTheme.ring,
-    countColor: PadBodyTheme.actionCount,
-    cell: PadPageTheme.stripActionPitch,
-  );
-
-  @override
-  Widget build(BuildContext context) => DecoratedBox(
-    key: const ValueKey('pad-pinned-strip'),
-    decoration: BoxDecoration(
-      color: BiliColors.card,
-      border: Border(
-        bottom: BorderSide(color: PadPageTheme.ruleColour, width: PadPageTheme.rule),
-      ),
-    ),
-    child: SizedBox(
-      height: PadPageTheme.stripHeight,
-      child: Stack(
-        children: [
-          Positioned(
-            left: PadPageTheme.stripFaceLeft,
-            top: (PadPageTheme.stripHeight - PadPageTheme.stripFace) / 2,
-            child: Semantics(
-              button: onFace != null,
-              label: detail.owner.name,
-              onTap: onFace,
-              excludeSemantics: true,
-              child: GestureDetector(
-                onTap: onFace,
-                child: SizedBox.square(
-                  dimension: PadPageTheme.stripFace,
-                  child: ClipOval(child: RemoteImage.avatar(detail.owner.face)),
-                ),
-              ),
-            ),
-          ),
-          if (details.actions case final actions?)
-            Positioned(
-              left: PadPageTheme.stripActionsLeft,
-              width: PadPageTheme.stripActionPitch * 5,
-              top: 0,
-              bottom: 0,
-              child: ClipRect(
-                child: OverflowBox(
-                  alignment: Alignment.topCenter,
-                  maxHeight: ActionTheme.rowHeight + IntroListTheme.actionsBottom,
-                  child: Transform.translate(
-                    offset: const Offset(0, PadPageTheme.stripIconTop - ActionTheme.topGap),
-                    child: ActionRow(actions: actions, metrics: _stripActions),
-                  ),
-                ),
-              ),
-            ),
-          Positioned(
-            right: PadPageTheme.capsuleRight,
-            top: 0,
-            bottom: 0,
-            child: Center(child: capsule),
-          ),
-        ],
       ),
     ),
   );

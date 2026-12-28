@@ -19,7 +19,14 @@ import 'picture_attach.dart';
 /// The composer (14): a white sheet over the dimmed page that rides on the keyboard, with the field, ⤢ to make it
 /// tall, 转到动态, the keyboard / emote switch, @, ⊕ and 发布, and the emote panel in the keyboard's place.
 class Composer extends StatefulWidget {
-  const Composer({super.key, required this.model, required this.onClose, this.pick = pickPictures, this.top});
+  const Composer({
+    super.key,
+    required this.model,
+    required this.onClose,
+    this.pick = pickPictures,
+    this.top,
+    this.column,
+  });
 
   final ComposerModel model;
 
@@ -28,6 +35,10 @@ class Composer extends StatefulWidget {
 
   /// The small player's live bottom edge, where the @ picker's box starts; the full 16:9 player's when null.
   final double? top;
+
+  /// The card on the iPad's page the sheet and the @ picker are as wide as, over the screen's bottom as every sheet
+  /// there; null takes the whole width.
+  final Rect? column;
 
   /// ⊕'s picker; tests stand in for the photo library.
   final Future<PicturePick> Function({required int limit}) pick;
@@ -280,6 +291,7 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
     final panel = _panelHeight(safeBottom);
     _trackKeyboard(inset, panel);
     final pictures = model.pictures;
+    final column = widget.column;
     return BlockSemantics(
       child: Stack(
         children: [
@@ -301,8 +313,9 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
             ),
           ),
           Positioned(
-            left: 0,
-            right: 0,
+            left: column?.left ?? 0,
+            right: column == null ? 0 : null,
+            width: column?.width,
             bottom: 0,
             child: SlideTransition(
               position: _motion.drive(Tween(begin: const Offset(0, 1), end: Offset.zero)),
@@ -340,8 +353,9 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
           ),
           if (_mentioning)
             Positioned(
-              left: 0,
-              right: 0,
+              left: column?.left ?? 0,
+              right: column == null ? 0 : null,
+              width: column?.width,
               top: math.min(_playerBottom(context), MediaQuery.sizeOf(context).height - inset),
               bottom: inset,
               child: BlockSemantics(
