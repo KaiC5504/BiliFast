@@ -13,6 +13,7 @@ import '../../shared/menu.dart';
 import '../../shared/remote_image.dart';
 import '../../shared/theme.dart';
 import '../../space/uploader_tap.dart';
+import '../pad/pad_page_layout.dart' show PadCardInsets;
 import '../video_route.dart';
 
 /// The related videos under 简介 (03, 18), as a sliver: cover with duration, title, UP and counts, and ⋮ 稍后再看.
@@ -553,6 +554,7 @@ class _More extends StatelessWidget {
       Navigator.of(context).push(
         _RelatedMenuRoute(
           anchor: anchor,
+          card: PadCardInsets.cardOf(context),
           reduceMotion: MediaQuery.disableAnimationsOf(context),
           onWatchLater: onWatchLater,
         ),
@@ -602,9 +604,12 @@ class _DotsPainter extends CustomPainter {
 
 /// ⋮'s menu, as the feed card's: frosted glass growing out of the dots, below them or, near the bottom, above.
 class _RelatedMenuRoute extends PopupRoute<void> {
-  _RelatedMenuRoute({required this.anchor, required this.reduceMotion, required this.onWatchLater});
+  _RelatedMenuRoute({required this.anchor, required this.card, required this.reduceMotion, required this.onWatchLater});
 
   final Rect anchor;
+
+  /// The iPad's card the row is in, whose sides the menu keeps clear of; null for the screen's.
+  final Rect? card;
   final bool reduceMotion;
   final VoidCallback onWatchLater;
 
@@ -631,10 +636,11 @@ class _RelatedMenuRoute extends PopupRoute<void> {
     final padding = MediaQuery.paddingOf(context);
     final below =
         anchor.bottom + BiliMetrics.cardMenuGap + _height <= screen.height - padding.bottom - BiliMetrics.gutter;
+    final room = card ?? Offset.zero & screen;
     final left = clampDouble(
       anchor.right - BiliMetrics.cardMenuWidth,
-      BiliMetrics.gutter,
-      screen.width - BiliMetrics.gutter - BiliMetrics.cardMenuWidth,
+      room.left + BiliMetrics.gutter,
+      room.right - BiliMetrics.gutter - BiliMetrics.cardMenuWidth,
     );
     return Stack(
       children: [

@@ -319,6 +319,8 @@ class _FavouriteSheetState extends State<FavouriteSheet> with SingleTickerProvid
     final keyboard = media.viewInsets.bottom;
     final width = size.width * BiliMetrics.panelWidth;
     final reach = size.width * BiliMetrics.panelFadeFraction;
+    // The iPad's shade runs a point past the screen: ending on it, the ramp's last column let the picture through.
+    final past = FormFactor.of(context).isPad ? 1.0 : 0.0;
     return Stack(
       children: [
         Positioned.fill(child: _outside()),
@@ -326,8 +328,8 @@ class _FavouriteSheetState extends State<FavouriteSheet> with SingleTickerProvid
           key: const ValueKey('favourite-panel'),
           top: 0,
           bottom: 0,
-          right: 0,
-          width: width + reach,
+          right: -past,
+          width: width + reach + past,
           child: AnimatedBuilder(
             animation: widget.motion,
             builder: (context, child) =>
@@ -338,7 +340,7 @@ class _FavouriteSheetState extends State<FavouriteSheet> with SingleTickerProvid
                   child: IgnorePointer(
                     child: DecoratedBox(
                       decoration: BoxDecoration(
-                        gradient: panelBackdrop(reach: reach, length: width + reach),
+                        gradient: panelBackdrop(reach: reach, length: width + reach + past),
                       ),
                     ),
                   ),
@@ -346,7 +348,7 @@ class _FavouriteSheetState extends State<FavouriteSheet> with SingleTickerProvid
                 Positioned(
                   top: 0,
                   bottom: 0,
-                  right: 0,
+                  right: past,
                   width: width,
                   child: _frame(
                     child: Padding(

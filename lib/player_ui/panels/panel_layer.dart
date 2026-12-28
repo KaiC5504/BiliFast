@@ -181,6 +181,7 @@ final class PanelFrame {
         light: phone.light,
         points: PadPanelTheme.wideWidth,
         shade: PadPanelTheme.darkShade,
+        lead: PadPanelTheme.trailing,
         trailing: PadPanelTheme.trailing,
       ),
       PlayerPanel.blockWords || PlayerPanel.chapters => phone,

@@ -30,6 +30,7 @@ import '../offline/page/offline_row_sheet.dart';
 import '../playback/playback_controller.dart';
 import '../player/bili_player.dart' show FitMode, PlayerStatus;
 import '../player_ui/chrome_state.dart';
+import '../player_ui/pad/held_top_inset.dart';
 import '../player_ui/panels/panel_controller.dart';
 import '../player_ui/panels/panel_layer.dart';
 import '../player_ui/player_gestures.dart' show PlayerGestureLayer;
@@ -1342,6 +1343,11 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
     _applySystemUi();
     _standAside();
     _syncStory();
+    // The iPad's full screen left the controls alone while the player shrank or grew behind it.
+    if (_pad && !_presentation.fullScreen) {
+      _collapseChanged();
+      if (_shrunk) _chrome.hide();
+    }
   }
 
   /// 竖屏's feed is up from 竖屏 until the page leaves it for the small player, kept through a wide video's turn to
@@ -1390,10 +1396,10 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
   }
 
   /// Full screen keeps the status bar, light on black as in 04 and 09, and hides the home indicator. The iPad's status
-  /// bar comes and goes with the controls there, and stays with the end screen.
+  /// bar comes and goes with the controls there, which an open panel puts away too, and stays with the end screen.
   void _applySystemUi() {
     final full = _presentation.fullScreen && !_heldUnder;
-    final bare = full && _pad && !_chrome.visible && !(_session?.ended ?? false);
+    final bare = full && _pad && (!_chrome.visible || _panels.value != null) && !(_session?.ended ?? false);
     final bars = (full: full, bare: bare);
     if (bars == (_bars ?? (full: false, bare: false))) return;
     _bars = bars;
@@ -1436,8 +1442,9 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
   }
 
   /// The controls go as the player starts to shrink, leaving the thin line as on 11, and come back as they were once
-  /// it is full again.
+  /// it is full again. The iPad's full screen, which turns with its controls up, takes no part.
   void _collapseChanged() {
+    if (_pad && _presentation.fullScreen) return;
     final progress = _collapse.progress;
     final shrunk = progress > 0;
     final barred = progress >= 1;
@@ -1471,6 +1478,7 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
     // A panel closed, by a pick, a tap outside or back, goes back to the bare video, as the official app does; in
     // 竖屏, where the controls stay up, back to them.
     if (_openPanel == null && closed != null && !_feedLaidOut) _chrome.hide();
+    _applySystemUi();
     if (mounted) setState(() {});
   }
 
@@ -2089,7 +2097,9 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
         }
       },
       child: AnnotatedRegion<SystemUiOverlayStyle>(
-        value: pad && !fullScreen && !BiliTheme.dark ? SystemUiOverlayStyle.dark : SystemUiOverlayStyle.light,
+        value: pad && !fullScreen && !BiliTheme.dark && _commentOverlays.value is! PicturesOverlay
+            ? SystemUiOverlayStyle.dark
+            : SystemUiOverlayStyle.light,
         // A tap on the status bar scrolls the Scaffold's primary controller to the top: the shown tab's. Each tab hands
         // its list its own, and nothing else in the body takes one, so the composer's lists and the panels stay off it.
         child: ListenableBuilder(
@@ -2750,9 +2760,15 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
         if (ui != null)
           Positioned.fill(
             key: const ValueKey('video-panels'),
-            child: PanelLayer(ui: ui, playerBottom: fullScreen ? null : player.bottom, padFrame: sheets),
+            child: HeldTopInset(
+              child: PanelLayer(ui: ui, playerBottom: fullScreen ? null : player.bottom, padFrame: sheets),
+            ),
           ),
-        if (overlays != null) Positioned.fill(key: const ValueKey('video-overlays'), child: overlays),
+        if (overlays != null)
+          Positioned.fill(
+            key: const ValueKey('video-overlays'),
+            child: HeldTopInset(child: overlays),
+          ),
         if (ui != null && _danmaku != null)
           Positioned.fill(
             key: const ValueKey('danmaku-overlays'),
@@ -2788,6 +2804,8 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
             : sideways
             ? PadRelatedColumn(
                 cards: _intro.related,
+                state: _intro.relatedState,
+                onRetry: _intro.onRetryRelated,
                 onOpen: _openRelated,
                 onWatchLater: (card) => unawaited(_watchLater(card)),
               )

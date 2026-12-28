@@ -1,6 +1,7 @@
 import 'dart:ui' show CheckedState;
 
 import 'package:bili_core/api.dart' show FavFolder;
+import 'package:bilifast/app/form_factor.dart';
 import 'package:bilifast/player_ui/panels/panel_layer.dart' show PadSheetDim, PadSheetFrame;
 import 'package:bilifast/video/actions/favourite_sheet.dart';
 import 'package:flutter/cupertino.dart';
@@ -363,6 +364,18 @@ void main() {
       expect(find.byKey(const ValueKey('sheet-close')), findsNothing);
       expect(find.byKey(const ValueKey('favourite-sheet')), findsNothing);
       expect(tester.getRect(find.text('二乃')).left, greaterThan(landscape.width * 0.5));
+    });
+
+    testWidgets("on the iPad its shade runs past the screen's edge, its rows where they were", (tester) async {
+      FormFactor.device = FormFactor.pad;
+      addTearDown(() => FormFactor.device = FormFactor.phone);
+      const screen = Size(1194, 834);
+      await pumpSheet(tester, dark: true, screen: screen);
+      expect(tester.getRect(find.byKey(const ValueKey('favourite-panel'))).right, screen.width + 1);
+      expect(
+        tester.getRect(find.byKey(const ValueKey('favourite-frame'))).right,
+        moreOrLessEquals(screen.width, epsilon: 0.01),
+      );
     });
 
     testWidgets('ticks, creates and commits as in portrait; a tap left of it closes it', (tester) async {

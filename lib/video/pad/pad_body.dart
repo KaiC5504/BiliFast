@@ -96,11 +96,21 @@ class PadIntroHead extends StatelessWidget {
   }
 }
 
-/// 推荐 in the iPad's right card sideways: one column on the primary scroll controller.
+/// 推荐 in the iPad's right card sideways: one column on the primary scroll controller, or in the card's middle
+/// 加载失败，点击重试, or that there is nothing.
 class PadRelatedColumn extends StatelessWidget {
-  const PadRelatedColumn({super.key, required this.cards, required this.onOpen, required this.onWatchLater});
+  const PadRelatedColumn({
+    super.key,
+    required this.cards,
+    required this.onOpen,
+    required this.onWatchLater,
+    this.state = RelatedState.loaded,
+    this.onRetry,
+  });
 
   final List<VideoCard> cards;
+  final RelatedState state;
+  final VoidCallback? onRetry;
   final ValueChanged<VideoCard> onOpen;
   final ValueChanged<VideoCard> onWatchLater;
 
@@ -109,10 +119,23 @@ class PadRelatedColumn extends StatelessWidget {
     key: const PageStorageKey('pad-related'),
     primary: true,
     slivers: [
-      RelatedSliver(cards: cards, onOpen: onOpen, onWatchLater: onWatchLater, column: true),
-      SliverToBoxAdapter(child: SizedBox(height: MediaQuery.paddingOf(context).bottom + PageTheme.introBottom)),
+      if (cards.isNotEmpty) ...[
+        RelatedSliver(cards: cards, onOpen: onOpen, onWatchLater: onWatchLater, column: true),
+        SliverToBoxAdapter(child: SizedBox(height: MediaQuery.paddingOf(context).bottom + PageTheme.introBottom)),
+      ] else if (_note case final note?)
+        SliverFillRemaining(hasScrollBody: false, child: Center(child: note)),
     ],
   );
+
+  Widget? get _note => switch ((state, onRetry)) {
+    (RelatedState.failed, final retry?) => IntroRetryLine(onRetry: retry),
+    (RelatedState.loaded, _) => Text(
+      '这里还什么都没有呢～',
+      key: const ValueKey('related-empty'),
+      style: IntroRetryLine.style(CommentListTheme.footerInk),
+    ),
+    _ => null,
+  };
 }
 
 /// The page's 点我发弹幕 and 弹 toggle, following the session's switch and the send bar.

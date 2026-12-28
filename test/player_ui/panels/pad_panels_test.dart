@@ -12,9 +12,11 @@ import 'package:bilifast/playback/danmaku_feed.dart';
 import 'package:bilifast/player_ui/chrome_state.dart';
 import 'package:bilifast/player_ui/panels/panel_controller.dart';
 import 'package:bilifast/player_ui/panels/panel_layer.dart';
+import 'package:bilifast/player_ui/panels/panel_parts.dart';
 import 'package:bilifast/player_ui/player_ui.dart';
 import 'package:bilifast/shared/theme.dart';
 import 'package:bilifast/video/fake_page_api.dart';
+import 'package:bilifast/video/player_session.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -314,6 +316,16 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('danmaku-toggle-重复弹幕隐藏')));
       await tester.pumpAndSettle();
       expect(rig.ui.danmaku!.settings.value.filter.dedupe, isTrue);
+    });
+
+    testWidgets("选集: its title and cards sit in the strip as 弹幕设置's do, 16 from either edge", (tester) async {
+      final rig = await pumpPad(tester);
+      rig.session.episodes = const [Episode(bvid: 'BV1', cid: 1, title: '东边果园篇', current: true, duration: 255)];
+      await openPanel(tester, rig, PlayerPanel.episodes);
+      final strip = rig.size.width - PadPanelTheme.wideWidth;
+      expect(tester.getRect(find.text('选集')).left, strip + 16);
+      final card = tester.getRect(find.byType(PanelCardRow));
+      expect((card.left, card.right), (strip + 16, rig.size.width - 16));
     });
 
     testWidgets('a tap outside closes every strip; a tap inside does not', (tester) async {

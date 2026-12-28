@@ -16,6 +16,7 @@ import '../shared/theme.dart';
 import '../shared/toast.dart';
 import '../space/space_route.dart';
 import '../space/uploader_tap.dart';
+import '../video/pad/pad_page_layout.dart' show PadCardInsets;
 import 'comment_badges.dart';
 import 'comment_callbacks.dart';
 import 'comments_model.dart';
@@ -68,6 +69,7 @@ class CommentRow extends StatelessWidget {
       Navigator.of(context).push(
         _CommentMenuRoute(
           anchor: rect,
+          card: PadCardInsets.cardOf(context),
           reduceMotion: MediaQuery.disableAnimationsOf(context),
           onCopy: () async {
             await Clipboard.setData(ClipboardData(text: comment.message));
@@ -1059,9 +1061,18 @@ class _PictureCell extends StatelessWidget {
 
 /// ⋮'s menu, frosted glass as the feed card's: 复制, and 删除 on the viewer's own comment.
 class _CommentMenuRoute extends PopupRoute<void> {
-  _CommentMenuRoute({required this.anchor, required this.reduceMotion, required this.onCopy, required this.onDelete});
+  _CommentMenuRoute({
+    required this.anchor,
+    required this.card,
+    required this.reduceMotion,
+    required this.onCopy,
+    required this.onDelete,
+  });
 
   final Rect anchor;
+
+  /// The iPad's card the comment is in, whose sides the menu keeps clear of; null for the screen's.
+  final Rect? card;
   final bool reduceMotion;
   final VoidCallback onCopy;
   final VoidCallback? onDelete;
@@ -1094,10 +1105,11 @@ class _CommentMenuRoute extends PopupRoute<void> {
       padding.top + BiliMetrics.gutter,
       math.max(padding.top + BiliMetrics.gutter, lowest),
     );
+    final room = card ?? Offset.zero & screen;
     final left = clampDouble(
       anchor.right - BiliMetrics.cardMenuWidth,
-      BiliMetrics.gutter,
-      screen.width - BiliMetrics.gutter - BiliMetrics.cardMenuWidth,
+      room.left + BiliMetrics.gutter,
+      room.right - BiliMetrics.gutter - BiliMetrics.cardMenuWidth,
     );
     void choose(VoidCallback action) {
       Navigator.of(context).pop();

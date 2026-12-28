@@ -23,6 +23,8 @@ final class IntroContent {
   const IntroContent({
     this.detail,
     this.related = const [],
+    this.relatedState = RelatedState.asking,
+    this.onRetryRelated,
     this.episodes = const [],
     this.episodesAreParts = false,
     this.detailFailed = false,
@@ -33,6 +35,8 @@ final class IntroContent {
     : this(
         detail: session.detail,
         related: session.related,
+        relatedState: session.relatedState,
+        onRetryRelated: session.retryRelated,
         episodes: session.episodes,
         episodesAreParts: session.episodesAreParts,
         detailFailed: session.detailFailed,
@@ -41,6 +45,10 @@ final class IntroContent {
 
   final VideoDetail? detail;
   final List<VideoCard> related;
+
+  /// The iPad's 推荐 card offers [onRetryRelated] when they failed and says so when there are none; 简介 shows no rows.
+  final RelatedState relatedState;
+  final VoidCallback? onRetryRelated;
   final List<Episode> episodes;
   final bool episodesAreParts;
 
@@ -53,6 +61,8 @@ final class IntroContent {
       other is IntroContent &&
       other.detail == detail &&
       identical(other.related, related) &&
+      other.relatedState == relatedState &&
+      other.onRetryRelated == onRetryRelated &&
       listEquals(other.episodes, episodes) &&
       other.episodesAreParts == episodesAreParts &&
       other.detailFailed == detailFailed &&
@@ -62,6 +72,8 @@ final class IntroContent {
   int get hashCode => Object.hash(
     detail,
     identityHashCode(related),
+    relatedState,
+    onRetryRelated,
     Object.hashAll(episodes),
     episodesAreParts,
     detailFailed,
@@ -162,13 +174,15 @@ class IntroTab extends StatelessWidget {
   }
 }
 
-/// 加载失败，点击重试 where 简介 would be, for a detail that never came; the 竖屏 sheet's 简介 shows it too.
+/// 加载失败，点击重试 where 简介 would be, for a detail that never came; the 竖屏 sheet's 简介 shows it too, and the iPad's
+/// 推荐 card for its videos.
 class IntroRetryLine extends StatelessWidget {
   const IntroRetryLine({super.key, required this.onRetry});
 
   final VoidCallback onRetry;
 
-  TextStyle _style(Color color) => TextStyle(
+  /// The line's words, in [color].
+  static TextStyle style(Color color) => TextStyle(
     fontFamily: BiliFonts.family,
     fontSize: CommentListTheme.footerText,
     color: color,
@@ -192,8 +206,8 @@ class IntroRetryLine extends StatelessWidget {
         child: Text.rich(
           TextSpan(
             children: [
-              TextSpan(text: '加载失败，', style: _style(CommentListTheme.retryInk)),
-              TextSpan(text: '点击重试', style: _style(CommentListTheme.retryAction)),
+              TextSpan(text: '加载失败，', style: style(CommentListTheme.retryInk)),
+              TextSpan(text: '点击重试', style: style(CommentListTheme.retryAction)),
             ],
           ),
           textAlign: TextAlign.center,

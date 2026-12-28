@@ -82,6 +82,18 @@ class PadCardInsets extends StatelessWidget {
 
   final Widget child;
 
+  /// Where the card round [context] is on the screen; null outside one.
+  static Rect? cardOf(BuildContext context) {
+    Rect? card;
+    context.visitAncestorElements((element) {
+      if (element.widget is! PadCardInsets) return true;
+      final box = element.renderObject! as RenderBox;
+      card = box.localToGlobal(Offset.zero) & box.size;
+      return false;
+    });
+    return card;
+  }
+
   @override
   Widget build(BuildContext context) {
     final media = MediaQuery.of(context);

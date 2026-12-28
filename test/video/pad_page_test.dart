@@ -29,8 +29,9 @@ import 'package:bilifast/player/bili_player.dart';
 import 'package:bilifast/player_ui/panels/panel_controller.dart';
 import 'package:bilifast/player_ui/panels/panel_layer.dart';
 import 'package:bilifast/player_ui/player_ui.dart';
-import 'package:bilifast/shared/theme.dart';
+import 'package:bilifast/shared/menu.dart';
 import 'package:bilifast/shared/pad_island.dart';
+import 'package:bilifast/shared/theme.dart';
 import 'package:bilifast/space/uploader_sheet.dart';
 import 'package:bilifast/space/uploader_tap.dart';
 import 'package:bilifast/video/actions/action_overlays.dart';
@@ -313,6 +314,62 @@ void main() {
     });
   });
 
+  group('sideways, 推荐', () {
+    Finder inLists(Finder finder) => find.descendant(of: find.byKey(const ValueKey('pad-lists')), matching: finder);
+    final retry = inLists(find.byKey(const ValueKey('intro-retry')));
+    final empty = inLists(find.text('这里还什么都没有呢～'));
+
+    testWidgets('that failed offers the retry; that has none says so', (tester) async {
+      await host(tester);
+      await opened(tester);
+      final session = sessions.single;
+      session
+        ..related = const []
+        ..relatedState = RelatedState.asking
+        ..changed();
+      await frames(tester, 2);
+      expect(retry, findsNothing);
+      expect(empty, findsNothing);
+      session
+        ..relatedState = RelatedState.failed
+        ..changed();
+      await frames(tester, 2);
+      expect(tester.getCenter(retry).dx, closeTo(wideLists.center.dx, 0.5));
+      await tester.tap(retry);
+      expect(session.relatedRetries, 1);
+      session
+        ..relatedState = RelatedState.loaded
+        ..changed();
+      await frames(tester, 2);
+      expect(retry, findsNothing);
+      expect(empty.hitTestable(), findsOneWidget);
+      session
+        ..related = [quietCard('BV1late')]
+        ..changed();
+      await frames(tester, 10);
+      expect(empty, findsNothing);
+      expect(find.byType(RelatedSliver), findsOneWidget);
+      await back(tester);
+    });
+
+    testWidgets('⋮ and a comment\'s ⋮ open their menus the usual margin inside the card', (tester) async {
+      await host(tester);
+      await opened(tester);
+      await tester.tap(find.byKey(const ValueKey('related-more')).first);
+      await frames(tester, 10);
+      expect(tester.getRect(find.byType(GlassPanel)).right, wideLists.right - BiliMetrics.gutter);
+      Navigator.of(tester.element(find.byType(GlassPanel))).pop();
+      await frames(tester, 10);
+      await showComments(tester);
+      await tester.tap(find.byKey(const ValueKey('comment-more')).first);
+      await frames(tester, 10);
+      expect(tester.getRect(find.byType(GlassPanel)).right, wideLists.right - BiliMetrics.gutter);
+      Navigator.of(tester.element(find.byType(GlassPanel))).pop();
+      await frames(tester, 10);
+      await back(tester);
+    });
+  });
+
   group('upright', () {
     testWidgets('the player over one card of 简介 | 评论 with 点我发弹幕 in the switch\'s row', (tester) async {
       await host(tester, landscape: false);
@@ -515,16 +572,27 @@ void main() {
       await back(tester);
     });
 
-    testWidgets('remounts none of the page\'s layers', (tester) async {
+    testWidgets('remounts none of the page\'s layers, nor does full screen', (tester) async {
       await host(tester);
       await opened(tester);
       final layers = [CommentOverlays, PanelLayer, ActionOverlays, UploaderSheetLayer, DanmakuOverlays, PageTabs];
-      final before = [for (final type in layers) tester.element(find.byType(type))];
+      Element of(Type type) => tester.element(find.byType(type, skipOffstage: false));
+      final before = [for (final type in layers) of(type)];
+      void kept(String when) {
+        for (final (i, type) in layers.indexed) {
+          expect(identical(of(type), before[i]), isTrue, reason: '$type $when');
+        }
+      }
+
       for (final size in [tall, wide]) {
         await turn(tester, size);
-        for (final (i, type) in layers.indexed) {
-          expect(identical(tester.element(find.byType(type)), before[i]), isTrue, reason: '$type at $size');
-        }
+        kept('at $size');
+        orientation.enterLandscape();
+        await frames(tester);
+        kept('in full screen at $size');
+        orientation.exitToInline();
+        await frames(tester);
+        kept('back from it at $size');
       }
       await back(tester);
     });
@@ -679,6 +747,102 @@ void main() {
       await back(tester);
     });
 
+    testWidgets('an open panel takes the status bar with the controls, and neither it nor 收藏 moves as the bar\'s '
+        'inset goes', (tester) async {
+      final calls = <Object?>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'SystemChrome.setEnabledSystemUIOverlays') calls.add(call.arguments);
+        return null;
+      });
+      addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+      withActions = true;
+      addTearDown(() => withActions = false);
+      await host(tester);
+      await opened(tester);
+      void inset(double top) => tester.view
+        ..padding = FakeViewPadding(top: top * 2, bottom: 40)
+        ..viewPadding = FakeViewPadding(top: top * 2, bottom: 40);
+      double topIn(String key) =>
+          tester.getRect(find.descendant(of: find.byKey(ValueKey(key)), matching: find.byType(Text)).first).top;
+      orientation.enterLandscape();
+      ui(tester).chrome.show();
+      await frames(tester, 4);
+      expect(calls.last, ['SystemUiOverlay.top']);
+
+      final panels = ui(tester).panels..open(PlayerPanel.more);
+      await tester.pump();
+      expect(calls.last, isEmpty, reason: 'the controls are away under it');
+      await frames(tester, 10);
+      final top = topIn('panel-frame');
+      inset(0);
+      await tester.pump();
+      expect(topIn('panel-frame'), top);
+      panels.close();
+      await tester.pump();
+      expect(topIn('panel-frame'), top, reason: 'the first frame of closing');
+      await frames(tester, 10);
+      expect(calls.last, isEmpty, reason: 'closed to the bare video');
+
+      inset(24);
+      ui(tester).chrome.show();
+      await frames(tester, 4);
+      final overlays = tester.widget<ActionOverlays>(find.byType(ActionOverlays)).controller;
+      overlays.value = ActionPrompt.favourites;
+      await frames(tester, 10);
+      final side = topIn('favourite-panel');
+      inset(0);
+      await tester.pump();
+      expect(topIn('favourite-panel'), side);
+      overlays.close();
+      await frames(tester, 10);
+      orientation.exitToInline();
+      inset(24);
+      await frames(tester);
+      await back(tester);
+    });
+
+    testWidgets('turning it there leaves the controls as they are; the page settles them on the way back', (
+      tester,
+    ) async {
+      await host(tester, landscape: false);
+      await opened(tester);
+      await showComments(tester);
+      player.emit(const StatusChanged(PlayerStatus.paused));
+      ui(tester).chrome.show();
+      await frames(tester, 2);
+      listOf(tester, CommentsTab).jumpTo(1000);
+      await frames(tester, 4);
+      expect(ui(tester).chrome.visible, isFalse, reason: 'shrunk');
+      await turn(tester, wide);
+      expect(ui(tester).chrome.visible, isTrue, reason: 'whole again beside the list');
+      orientation.enterLandscape();
+      await frames(tester);
+      await turn(tester, tall);
+      expect(ui(tester).chrome.visible, isTrue, reason: 'in full screen nothing shrinks');
+      orientation.exitToInline();
+      await frames(tester);
+      expect(at(tester, 'collapse-bar').height, PadPageTheme.barHeight);
+      expect(ui(tester).chrome.visible, isFalse, reason: 'the bar again');
+
+      // Up over the bar in full screen, they are away on it again, and back once it is whole.
+      orientation.enterLandscape();
+      await frames(tester);
+      ui(tester).chrome.show();
+      orientation.exitToInline();
+      await frames(tester);
+      expect(ui(tester).chrome.visible, isFalse);
+      orientation.enterLandscape();
+      await frames(tester);
+      player.emit(const StatusChanged(PlayerStatus.playing));
+      await frames(tester);
+      expect(ui(tester).chrome.visible, isFalse, reason: 'played there, they stay as they were');
+      orientation.exitToInline();
+      await tester.pump();
+      expect(ui(tester).chrome.visible, isTrue);
+      await frames(tester);
+      await back(tester);
+    });
+
     testWidgets('its status bar is given back as the page goes', (tester) async {
       final calls = <Object?>[];
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
@@ -717,6 +881,13 @@ void main() {
                 .first,
           )
           .value;
+      expect(style(), SystemUiOverlayStyle.dark);
+      final comments = tester.widget<CommentOverlays>(find.byType(CommentOverlays)).controller;
+      comments.viewPictures(const [CommentPicture(url: '', width: 1080, height: 1080)], 0);
+      await frames(tester);
+      expect(style(), SystemUiOverlayStyle.light, reason: 'over the black picture viewer');
+      comments.close();
+      await frames(tester);
       expect(style(), SystemUiOverlayStyle.dark);
       orientation.enterLandscape();
       await tester.pump();
