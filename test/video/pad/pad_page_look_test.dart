@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:bili_core/api.dart' show Chapter;
 import 'package:bili_core/devlog.dart';
 import 'package:bili_core/shared.dart' show ManualClock;
 import 'package:bilifast/account/keychain_store.dart';
@@ -53,6 +54,12 @@ class _NoLogin implements LoginGate {
   Future<bool> request(BuildContext context) async => false;
 }
 
+const _chapters = [
+  Chapter(from: 0, to: 20, title: '开场'),
+  Chapter(from: 20, to: 92, title: '寻找好位置'),
+  Chapter(from: 92, to: 150, title: '小猫们在午后的屋顶上找到了一个晒太阳的好地方然后睡着了'),
+  Chapter(from: 150, to: 254, title: '再见'),
+];
 const _wide = Size(1194, 834);
 const _tall = Size(834, 1194);
 
@@ -322,10 +329,15 @@ void main() {
       await close(tester);
 
       final ui = tester.widget<PanelLayer>(find.byType(PanelLayer)).ui;
+      session
+        ..duration.value = 254
+        ..scrubbing.value = 24
+        ..chapters = _chapters
+        ..changed();
       ui.chrome.show();
       await frames(tester);
       await shot(tester, '$name-chrome');
-      for (final panel in [PlayerPanel.more, PlayerPanel.speed, PlayerPanel.danmakuSettings]) {
+      for (final panel in [PlayerPanel.more, PlayerPanel.speed, PlayerPanel.danmakuSettings, PlayerPanel.chapters]) {
         ui.panels.open(panel);
         await frames(tester);
         await shot(tester, '$name-${panel.name}');

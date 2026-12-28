@@ -563,6 +563,38 @@ void main() {
       await tester.pump();
     });
 
+    for (final (name, x) in [('brightness', 200.0), ('volume', 600.0)]) {
+      testWidgets('a pinch on the iPad puts back the $name its first finger had moved', (tester) async {
+        tester.view
+          ..physicalSize = const Size(1194, 834)
+          ..devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(MediaQuery.fromView(view: tester.view, child: const SizedBox()));
+        await tester.pumpWidget(
+          MediaQuery.fromView(
+            view: tester.view,
+            child: Directionality(
+              textDirection: TextDirection.ltr,
+              child: Center(child: SizedBox(width: 800, child: rig.player(height: 450))),
+            ),
+          ),
+        );
+        final first = await tester.startGesture(Offset(197 + x, 420));
+        for (var i = 1; i <= 4; i++) {
+          await first.moveBy(const Offset(0, -20), timeStamp: Duration(milliseconds: 30 * i));
+          await tester.pump(const Duration(milliseconds: 30));
+        }
+        expect(rig.device.sets, isNotEmpty, reason: 'it had begun');
+        final second = await tester.createGesture();
+        await second.down(Offset(237 + x, 420), timeStamp: const Duration(milliseconds: 150));
+        await tester.pump();
+        expect(rig.device.sets.last, '$name 0.5');
+        await first.up();
+        await second.up();
+        await tester.pump(_tapSettles);
+      });
+    }
+
     testWidgets('full screen keeps up and down for brightness and volume', (tester) async {
       await rig.mountFullScreen(tester);
       await tester.timedDragFrom(const Offset(200, 300), const Offset(0, -150), thumb(150));

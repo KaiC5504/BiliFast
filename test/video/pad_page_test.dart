@@ -2,10 +2,11 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:bili_core/api.dart'
-    show Comment, CommentMember, CommentPicture, TextRun, VideoCard, VideoDetail, VideoOwner, VideoStat;
+    show Chapter, Comment, CommentMember, CommentPicture, TextRun, VideoCard, VideoDetail, VideoOwner, VideoStat;
 import 'package:bili_core/devlog.dart';
 import 'package:bili_core/shared.dart' show ManualClock;
 import 'package:bilifast/account/keychain_store.dart';
+import 'package:bilifast/account/login_gate.dart';
 import 'package:bilifast/app/app_environment.dart';
 import 'package:bilifast/app/app_scope.dart';
 import 'package:bilifast/app/form_factor.dart';
@@ -31,6 +32,7 @@ import 'package:bilifast/player_ui/pad/pad_end_inline.dart';
 import 'package:bilifast/player_ui/panels/panel_controller.dart';
 import 'package:bilifast/player_ui/panels/panel_layer.dart';
 import 'package:bilifast/player_ui/player_ui.dart';
+import 'package:bilifast/player_ui/seek_bar.dart';
 import 'package:bilifast/shared/menu.dart';
 import 'package:bilifast/shared/pad_island.dart';
 import 'package:bilifast/shared/theme.dart';
@@ -90,6 +92,8 @@ void main() {
   late List<PlaybackController> controllers;
   var withActions = false;
 
+  late VoidCallback askLogin;
+
   setUp(() {
     sessions = [];
     controllers = [];
@@ -103,6 +107,7 @@ void main() {
     required VoidCallback requestLogin,
     required VoidCallback willPlay,
   }) {
+    askLogin = requestLogin;
     final session = FakePlayerSession(player: controller.player as FakePlayer);
     sessions.add(session);
     return session;
@@ -117,7 +122,13 @@ void main() {
   }) => FakePageDetails(actions: withActions ? FakeVideoActions() : null);
 
   /// [systemFont] renders under the stand-ins for the iPad's system font, set once the app's font store has loaded.
-  Future<void> host(WidgetTester tester, {bool landscape = true, bool phone = false, bool systemFont = false}) async {
+  Future<void> host(
+    WidgetTester tester, {
+    bool landscape = true,
+    bool phone = false,
+    bool systemFont = false,
+    LoginGate? loginGate,
+  }) async {
     if (phone) {
       showAsPhone(tester);
     } else {
@@ -160,6 +171,7 @@ void main() {
       recents: await RecentStore.load(null, logger: logger),
       device: PlayerDevice(orientation: orientation, controls: NoDeviceControls()),
       pageApi: api,
+      loginGate: loginGate,
     );
     nav = services.navigator;
     if (systemFont) {
@@ -801,6 +813,97 @@ void main() {
       await back(tester);
     });
 
+    /// The grip held and 80 pt to the left of where it was.
+    Future<TestGesture> widened(WidgetTester tester) async {
+      await host(tester);
+      await opened(tester);
+      final finger = await tester.startGesture(tester.getCenter(grip));
+      await finger.moveBy(const Offset(-40, 0));
+      await finger.moveBy(const Offset(-40, 0));
+      await tester.pump();
+      return finger;
+    }
+
+    Size danmaku(WidgetTester tester) => tester.renderObject<RenderBox>(find.byType(DanmakuLayer)).size;
+
+    /// To the nearest pixel the box ends on.
+    void expectUnstretched(WidgetTester tester) {
+      final (laid, box) = (danmaku(tester), area(tester).size);
+      expect(laid.width, box.width);
+      expect(laid.height, closeTo(box.height, 0.26));
+    }
+
+    testWidgets('the danmaku are laid out anew only once it is let go', (tester) async {
+      await host(tester);
+      await opened(tester);
+      final before = danmaku(tester);
+      final finger = await tester.startGesture(tester.getCenter(grip));
+      for (var i = 0; i < 4; i++) {
+        await finger.moveBy(const Offset(-20, 0));
+        await tester.pump();
+        expect(area(tester).width, lessThan(before.width));
+        expect(danmaku(tester), before);
+      }
+      await finger.up();
+      await frames(tester);
+      expectUnstretched(tester);
+      await back(tester);
+    });
+
+    testWidgets('turned upright mid-drag, the drag ends: its width is kept and nothing stays stretched', (
+      tester,
+    ) async {
+      final finger = await widened(tester);
+      final width = at(tester, 'pad-lists').width;
+      expect(width, greaterThan(PadIslandTheme.sideWidth));
+      await turn(tester, tall);
+      await finger.up();
+      await frames(tester);
+      expect(PlayerPrefs.shared.padSideWidth, width);
+      expectUnstretched(tester);
+      orientation.enterLandscape();
+      await frames(tester, 20);
+      expect(danmaku(tester), tall);
+      orientation.exitToInline();
+      await frames(tester, 20);
+      await turn(tester, wide);
+      expect(at(tester, 'pad-lists').width, width);
+      expectUnstretched(tester);
+      await back(tester);
+    });
+
+    testWidgets('full screen mid-drag ends it too, and the finger still down moves nothing', (tester) async {
+      final finger = await widened(tester);
+      final width = at(tester, 'pad-lists').width;
+      orientation.enterLandscape();
+      await frames(tester, 20);
+      expect((area(tester).size, danmaku(tester)), (wide, wide));
+      await finger.moveBy(const Offset(-40, 0));
+      await frames(tester);
+      expect((area(tester).size, danmaku(tester)), (wide, wide));
+      await finger.up();
+      orientation.exitToInline();
+      await frames(tester, 20);
+      expect(PlayerPrefs.shared.padSideWidth, width);
+      expect(at(tester, 'pad-lists').width, width);
+      await back(tester);
+    });
+
+    testWidgets('its touch ends where 全屏 starts', (tester) async {
+      await host(tester);
+      await opened(tester);
+      ui(tester).chrome.show();
+      await frames(tester);
+      final button = at(tester, 'portrait-fullscreen');
+      expect(tester.getRect(grip).overlaps(button), isFalse);
+      await tester.tapAt(button.centerRight - const Offset(1, 0));
+      await frames(tester, 20);
+      expect(area(tester), Offset.zero & wide);
+      orientation.exitToInline();
+      await frames(tester);
+      await back(tester);
+    });
+
     testWidgets('it is there sideways alone, and not in full screen', (tester) async {
       await host(tester);
       await opened(tester);
@@ -991,6 +1094,33 @@ void main() {
       }
     }
 
+    testWidgets('on the iPhone too a tap on the status bar in landscape leaves the comments where they are', (
+      tester,
+    ) async {
+      await host(tester, phone: true);
+      final (size, padding) = (tester.view.physicalSize, tester.view.padding);
+      await opened(tester);
+      await showComments(tester);
+      listOf(tester, CommentsTab).jumpTo(400);
+      await frames(tester);
+      orientation.enterLandscape();
+      tester.view.physicalSize = size.flipped;
+      await frames(tester, 20);
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        SystemChannels.statusBar.name,
+        SystemChannels.statusBar.codec.encodeMethodCall(const MethodCall('handleScrollToTop')),
+        (_) {},
+      );
+      await frames(tester, 30);
+      orientation.exitToInline();
+      tester.view
+        ..physicalSize = size
+        ..padding = padding as FakeViewPadding;
+      await frames(tester, 30);
+      expect(listOf(tester, CommentsTab).pixels, 400);
+      await back(tester);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
     testWidgets(
       'iOS telling of a tap on the status bar in full screen, or just after, leaves the comments where they are',
       (tester) async {
@@ -1081,6 +1211,97 @@ void main() {
       await back(tester);
     });
 
+    for (final (name, putBack) in [('a third finger', false), ('a finger put back', true)]) {
+      testWidgets('$name during a pinch seeks nowhere', (tester) async {
+        await host(tester);
+        await opened(tester);
+        sessions.single.duration.value = 200;
+        final middle = area(tester).center;
+        final a = await tester.startGesture(middle - const Offset(30, 0));
+        final b = await tester.startGesture(middle + const Offset(30, 0));
+        await b.moveBy(const Offset(10, 0));
+        await tester.pump(const Duration(milliseconds: 16));
+        if (putBack) await a.up();
+        final joined = await tester.startGesture(middle + const Offset(-60, 40));
+        for (var i = 1; i <= 6; i++) {
+          await joined.moveBy(const Offset(-12, 0), timeStamp: Duration(milliseconds: 60 * i));
+          await tester.pump(const Duration(milliseconds: 60));
+        }
+        if (!putBack) await a.up();
+        await b.up();
+        await joined.up();
+        await frames(tester);
+        final calls = sessions.single.calls;
+        expect(calls.where((call) => call.startsWith('scrub') || call.startsWith('commitSeek')), isEmpty);
+        orientation.exitToInline();
+        await frames(tester);
+        await back(tester);
+      });
+    }
+
+    testWidgets('a pinch of three counts them all, the thumb landing last', (tester) async {
+      await host(tester);
+      await opened(tester);
+      final middle = area(tester).center;
+      final index = await tester.startGesture(middle + const Offset(-20, -40));
+      final second = await tester.startGesture(middle + const Offset(20, -40));
+      final thumb = await tester.startGesture(middle + const Offset(0, 40));
+      for (var i = 0; i < 5; i++) {
+        await index.moveBy(const Offset(0, -14));
+        await second.moveBy(const Offset(0, -14));
+        await thumb.moveBy(const Offset(0, 14));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      for (final finger in [index, second, thumb]) {
+        await finger.up();
+      }
+      await frames(tester);
+      expect(area(tester), Offset.zero & wide);
+      orientation.exitToInline();
+      await frames(tester);
+      await back(tester);
+    });
+
+    testWidgets('the next video turning out upright leaves an open panel and the send bar alone', (tester) async {
+      await host(tester);
+      await opened(tester);
+      orientation.enterLandscape();
+      await frames(tester, 20);
+      final danmaku = ui(tester).danmaku!..openSend();
+      ui(tester).panels.open(PlayerPanel.speed);
+      await frames(tester);
+      sessions.single
+        ..isVertical = true
+        ..changed();
+      await frames(tester);
+      expect((ui(tester).panels.value, danmaku.sendOpen.value), (PlayerPanel.speed, true));
+      ui(tester).panels.close();
+      danmaku.closeSend();
+      orientation.exitToInline();
+      await frames(tester, 20);
+      await back(tester);
+    });
+
+    testWidgets('upright, the danmaku keep their shape as the video grows', (tester) async {
+      await host(tester, landscape: false);
+      await opened(tester);
+      final layer = find.byType(DanmakuLayer);
+      for (final go in [orientation.enterLandscape, orientation.exitToInline]) {
+        go();
+        var seen = 0;
+        for (var i = 0; i < 24; i++) {
+          await tester.pump(i == 0 ? Duration.zero : const Duration(milliseconds: 16));
+          final size = tester.renderObject<RenderBox>(layer).size;
+          final drawn = tester.getRect(layer);
+          expect(drawn.width / size.width, closeTo(drawn.height / size.height, 0.001), reason: 'frame $i');
+          if (area(tester) != Offset.zero & tall && area(tester) != tallPlayer) seen++;
+        }
+        expect(seen, greaterThan(5), reason: 'it was seen between the two');
+      }
+      await frames(tester);
+      await back(tester);
+    });
+
     testWidgets('a finger landing late, or two that hardly move, is no pinch', (tester) async {
       await host(tester);
       await opened(tester);
@@ -1091,6 +1312,45 @@ void main() {
       await pinch(tester, 100, 120);
       await frames(tester);
       expect(area(tester), box);
+      await back(tester);
+    });
+
+    testWidgets('the login page comes only once the player is back in its place', (tester) async {
+      final asked = <Rect>[];
+      Rect player() {
+        final box = find.byType(VideoPlayerArea).evaluate().single.renderObject! as RenderBox;
+        return box.localToGlobal(Offset.zero) & box.size;
+      }
+
+      await host(tester, loginGate: _Asked(() => asked.add(player())));
+      await opened(tester);
+      final box = area(tester);
+      orientation.enterLandscape();
+      await frames(tester, 20);
+      askLogin();
+      for (var i = 0; i < 40; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(asked, hasLength(1));
+      expect(asked.single, rectMoreOrLessEquals(box, epsilon: 2), reason: 'to its last frame');
+      await back(tester);
+    });
+
+    testWidgets('left again before it began, 详情页直接全屏播放 still lets the page come to rest', (tester) async {
+      PlayerPrefs.shared.detailFullScreen = true;
+      addTearDown(() => PlayerPrefs.shared.detailFullScreen = false);
+      await host(tester);
+      var undone = false;
+      orientation.addListener(() {
+        if (undone || !orientation.presentation.fullScreen) return;
+        undone = true;
+        scheduleMicrotask(orientation.exitToInline);
+      });
+      await opened(tester);
+      await frames(tester, 20);
+      expect(undone, isTrue);
+      expect(area(tester), widePlayer);
+      expect(sessions.single.settles, greaterThan(0));
       await back(tester);
     });
 
@@ -1640,6 +1900,141 @@ void main() {
     }
   });
 
+  group("the small player's chapters", () {
+    const chapters = [
+      Chapter(from: 0, to: 60, title: '开场'),
+      Chapter(from: 60, to: 200, title: '寻找好位置'),
+      Chapter(from: 200, to: 300, title: '再见'),
+    ];
+    final line = find.byKey(const ValueKey('portrait-chapters'));
+    final sheet = find.byKey(const ValueKey('panel-frame'));
+
+    /// A video of five minutes playing at 1:40, its controls up.
+    Future<FakePlayerSession> withChapters(
+      WidgetTester tester,
+      Size size, {
+      List<Chapter> list = chapters,
+      bool phone = false,
+    }) async {
+      await host(tester, landscape: size == wide, phone: phone);
+      await opened(tester);
+      final session = sessions.single
+        ..duration.value = 300
+        ..scrubbing.value = 100
+        ..chapters = list
+        ..changed();
+      ui(tester).chrome.show();
+      await frames(tester);
+      return session;
+    }
+
+    for (final (name, size, card) in [('sideways', wide, wideInfo), ('upright', tall, tallLists)]) {
+      testWidgets('$name: the one playing is named over the bar, and opens the list with their times on the card', (
+        tester,
+      ) async {
+        final session = await withChapters(tester, size);
+        expect(find.text('章节 · 寻找好位置').hitTestable(), findsOneWidget);
+        final words = tester.getRect(line);
+        expect(words.bottom, lessThanOrEqualTo(at(tester, 'portrait-play').top), reason: 'on the row, not over it');
+        expect(words.height, BiliMetrics.chromeButton);
+        session.scrubbing.value = 250;
+        await tester.pump();
+        expect(find.text('章节 · 再见'), findsOneWidget, reason: 'a drag names where it is');
+        session.scrubbing.value = 100;
+        await tester.pump();
+
+        await tester.tap(line);
+        await frames(tester);
+        expect(ui(tester).panels.value, PlayerPanel.chapters);
+        expectRect(tester.getRect(sheet), card);
+        for (final chapter in chapters) {
+          expect(find.descendant(of: sheet, matching: find.text(chapter.title)), findsOneWidget);
+        }
+        for (final range in ['00:00 - 01:00', '01:00 - 03:20', '03:20 - 05:00']) {
+          expect(find.descendant(of: sheet, matching: find.text(range)), findsOneWidget);
+        }
+        Color? ink(String title) =>
+            tester.widget<Text>(find.descendant(of: sheet, matching: find.text(title))).style?.color;
+        expect((ink('开场'), ink('寻找好位置')), (BiliColors.text, BiliColors.pink));
+        final toggle = tester.getRect(find.byKey(const ValueKey('chapter-bar-switch')));
+        expect(toggle.right, card.right - BiliMetrics.gutter);
+
+        await tester.tap(find.text('再见'));
+        await frames(tester);
+        expect(session.calls, contains('commitSeek 200.0 precise'));
+        expect(ui(tester).panels.value, isNull);
+        await back(tester);
+      });
+    }
+
+    testWidgets('a turn keeps the list open on the other card, and full screen closes it both ways', (tester) async {
+      await withChapters(tester, wide);
+      await tester.tap(line);
+      await frames(tester);
+      await turn(tester, tall);
+      await frames(tester);
+      expectRect(tester.getRect(sheet), tallLists);
+      orientation.enterLandscape();
+      await frames(tester, 20);
+      expect(ui(tester).panels.value, isNull);
+      ui(tester).panels.open(PlayerPanel.chapters);
+      await frames(tester);
+      orientation.exitToInline();
+      await frames(tester, 20);
+      expect(ui(tester).panels.value, isNull);
+      expect(sheet, findsNothing);
+      await back(tester);
+    });
+
+    testWidgets('a long name ends inside the player, and the held bar names nothing over the TV', (tester) async {
+      final long = '很长的章节名' * 30;
+      final session = await withChapters(tester, wide, list: [Chapter(from: 0, to: 300, title: long)]);
+      expect(tester.getRect(line).right, lessThanOrEqualTo(area(tester).right - PadInlineControlsTheme.chapterRight));
+      final bar = tester.getRect(find.byKey(const ValueKey('portrait-bar')));
+      final finger = await tester.startGesture(bar.center);
+      await finger.moveBy(const Offset(40, 0));
+      await frames(tester);
+      expect(session.calls.where((call) => call.startsWith('scrub')), isNotEmpty, reason: 'the bar is held');
+      expect(find.descendant(of: find.byType(SeekBar), matching: find.text(long)), findsNothing);
+      await finger.up();
+      await frames(tester);
+      await back(tester);
+    });
+
+    testWidgets('a note stands over the line', (tester) async {
+      final session = await withChapters(tester, wide);
+      final id = session.notes.add('已开启弹幕', stay: true);
+      await frames(tester);
+      final words = tester.getRect(find.byKey(const ValueKey('pad-chapter')));
+      final note = find.ancestor(of: find.text('已开启弹幕'), matching: find.byType(DecoratedBox)).first;
+      expect(tester.getRect(note).bottom, lessThan(words.top));
+      session.notes.remove(id);
+      await back(tester);
+    });
+
+    testWidgets('no line without chapters, and it hides with the controls', (tester) async {
+      final session = await withChapters(tester, wide);
+      ui(tester).chrome.hide();
+      await frames(tester);
+      expect(line.hitTestable(), findsNothing);
+      ui(tester).chrome.show();
+      await frames(tester);
+      expect(line.hitTestable(), findsOneWidget);
+      session
+        ..chapters = const []
+        ..changed();
+      await frames(tester);
+      expect(line, findsNothing);
+      await back(tester);
+    });
+
+    testWidgets('the iPhone has none', (tester) async {
+      await withChapters(tester, tall, phone: true);
+      expect(line, findsNothing);
+      await back(tester);
+    });
+  });
+
   group('the page\'s sheets and the send bar', () {
     Finder dimIn(Type layer) => find.descendant(of: find.byType(layer), matching: find.byType(PadSheetDim));
     Finder relatedCard(String bvid) => find.byWidgetPredicate(
@@ -1925,3 +2320,16 @@ Comment comment(int rpid) => Comment(
   runs: [TextRun('第$rpid条评论')],
   previewReplies: const [],
 );
+
+/// Answers no login, telling when it was asked.
+class _Asked implements LoginGate {
+  _Asked(this.told);
+
+  final VoidCallback told;
+
+  @override
+  Future<bool> request(BuildContext context) async {
+    told();
+    return false;
+  }
+}

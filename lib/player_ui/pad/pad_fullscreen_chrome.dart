@@ -17,10 +17,10 @@ import '../panels/panel_controller.dart';
 import '../player_notes_view.dart';
 import '../player_ui.dart';
 import '../portrait_controls.dart';
-import '../seek_bar.dart';
 import '../seek_preview.dart';
 import '../uploader_source.dart';
 import 'held_top_inset.dart';
+import 'pad_chapter_line.dart';
 import 'pad_inline_controls.dart' show FloatWindowPainter;
 
 /// The iPad's full-screen controls (ipad/08, 14, 18, recording 24), in either orientation, over the whole screen with
@@ -324,7 +324,16 @@ class PadFullScreenChrome extends StatelessWidget {
           if (session.chapters.isEmpty)
             const SizedBox(height: PadFullScreenTheme.chapterBox + PadFullScreenTheme.barToChapter)
           else
-            _ChapterLine(session: session, repaint: bar, onTap: _touch(() => ui.panels.open(PlayerPanel.chapters))),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: PadFullScreenTheme.chapterLeft),
+              child: PadChapterLine(
+                key: const ValueKey('pad-chapters'),
+                session: session,
+                repaint: bar,
+                onTap: _touch(() => ui.panels.open(PlayerPanel.chapters)),
+                drop: PadFullScreenTheme.barToChapter,
+              ),
+            ),
           SizedBox(
             height: BiliMetrics.barTouchHeight,
             child: Stack(
@@ -914,71 +923,6 @@ class _Follow extends StatelessWidget {
   );
 }
 
-/// 章节 · the chapter playing ›, above the bar's left end (08), opening 章节's panel. Its target is as wide as the words,
-/// and reaches down to the bar and up to a button's height.
-class _ChapterLine extends StatelessWidget {
-  const _ChapterLine({required this.session, required this.repaint, required this.onTap});
-
-  final PlayerSession session;
-  final Listenable repaint;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    const style = TextStyle(color: BiliColors.onVideo, fontSize: PadFullScreenTheme.chapterText, height: 1);
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: PadFullScreenTheme.chapterLeft),
-      child: ChromeTap(
-        key: const ValueKey('pad-chapters'),
-        label: '章节',
-        square: false,
-        onTap: onTap,
-        child: Container(
-          height: BiliMetrics.chromeButton,
-          padding: const EdgeInsets.only(bottom: PadFullScreenTheme.barToChapter),
-          child: Align(
-            alignment: Alignment.bottomLeft,
-            widthFactor: 1,
-            child: SizedBox(
-              height: PadFullScreenTheme.chapterBox,
-              child: ListenableBuilder(
-                listenable: repaint,
-                builder: (context, _) {
-                  final title = SeekBar.chapterTitle(session.chapters, session.position);
-                  return Transform.translate(
-                    offset: const Offset(0, PadFullScreenTheme.chapterDrop),
-                    child: Row(
-                      key: const ValueKey('pad-chapter'),
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Flexible(
-                          child: Text(
-                            [ChapterPanelTheme.title, ?title].join(' · '),
-                            maxLines: 1,
-                            softWrap: false,
-                            overflow: TextOverflow.ellipsis,
-                            style: style,
-                            strutStyle: fullScreenStrut(style),
-                          ),
-                        ),
-                        const SizedBox(width: PadFullScreenTheme.chapterChevronGap),
-                        const CustomPaint(
-                          size: Size(PadFullScreenTheme.chapterChevronWidth, PadFullScreenTheme.chapterChevronHeight),
-                          painter: _ChevronPainter(),
-                        ),
-                      ],
-                    ),
-                  );
-                },
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 /// A dark tick where each chapter starts, at the bar's own places (the bar's own ticks are off on the iPad, with its
 /// title over the thumb).
 class _TickPainter extends CustomPainter {
@@ -1004,26 +948,6 @@ class _TickPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_TickPainter oldDelegate) => oldDelegate.chapters != chapters || oldDelegate.duration != duration;
-}
-
-/// The chapter line's ›.
-class _ChevronPainter extends CustomPainter {
-  const _ChevronPainter();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    const inset = PadFullScreenTheme.chapterChevronStroke / 2;
-    canvas.drawPath(
-      Path()
-        ..moveTo(inset, inset)
-        ..lineTo(size.width - inset, size.height / 2)
-        ..lineTo(inset, size.height - inset),
-      chromeLine(BiliColors.onVideo, PadFullScreenTheme.chapterChevronStroke),
-    );
-  }
-
-  @override
-  bool shouldRepaint(_ChevronPainter oldDelegate) => false;
 }
 
 /// 08's 退出全屏: a bracket at the top left with its elbow pointing in, and one at the bottom right.

@@ -54,6 +54,7 @@ class SeekBar extends StatefulWidget {
     this.onRest,
     this.onHold,
     this.chapters = const [],
+    this.namesChapters = true,
     this.marks,
     this.style = SeekBarStyle.tv,
     this.enabled = true,
@@ -140,6 +141,9 @@ class SeekBar extends StatefulWidget {
 
   /// 章节: a dot (the iPad: a tick) at each start but the first; empty, nothing is drawn or ticked.
   final List<Chapter> chapters;
+
+  /// Off where something beside the iPad's bar already names the chapter held.
+  final bool namesChapters;
 
   /// 空降助手's segments in their colours; null or empty, nothing is drawn.
   final ValueListenable<List<BarMark>>? marks;
@@ -500,7 +504,7 @@ class SeekBarState extends State<SeekBar> with TickerProviderStateMixin {
                       ),
                     ),
                     // The phone's bar names no chapter while held (272); the iPad's does.
-                    if (pad && widget.chapters.isNotEmpty)
+                    if (pad && widget.namesChapters && widget.chapters.isNotEmpty)
                       Positioned(
                         left: 0,
                         right: 0,

@@ -293,7 +293,10 @@ class PlayerPrefs {
     _cellularAutoplay = pick<bool>('cellularAutoplay') ?? _cellularAutoplay;
     _detailAutoplay = pick<bool>('detailAutoplay') ?? _detailAutoplay;
     _detailFullScreen = pick<bool>('detailFullScreen') ?? _detailFullScreen;
-    _padSideWidth = pick<num>('padSideWidth')?.toDouble();
+    _padSideWidth = switch (pick<num>('padSideWidth')) {
+      final width? when width.isFinite => width.toDouble(),
+      _ => null,
+    };
     _homeAutoplay = named('homeAutoplay', AutoplayChoice.values) ?? _homeAutoplay;
     _listAutoplay = named('listAutoplay', AutoplayChoice.values) ?? _listAutoplay;
     _bigCardSound = pick<bool>('bigCardSound') ?? _bigCardSound;

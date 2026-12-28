@@ -7498,11 +7498,12 @@ abstract final class PadIslandTheme {
   static const sideLeast = 336.0;
   static const sideShare = 0.45;
 
-  /// The grip: a small bar in the gap between the two columns, touched [gripTouch] round it.
+  /// The grip: a small bar in the gap between the two columns, touched [gripTouch] round it, which ends where 全屏's
+  /// touch in the player's corner starts.
   static const gripWidth = 4.0;
   static const gripHeight = 40.0;
   static const gripHeldHeight = 56.0;
-  static const gripTouch = Size(28, 104);
+  static const gripTouch = Size(24, 104);
   static const gripGrow = Duration(milliseconds: 150);
   static Color get grip => tone(0xFFC3C8CF, 0xFF3A3D42);
   static Color get gripHeld => tone(0xFF8E959E, 0xFF7A8088);
@@ -7721,6 +7722,11 @@ abstract final class PadInlineControlsTheme {
   static const timeLeading = 12.0;
   static const timeTrailing = 6.0;
   static const timeFont = 13.0;
+
+  /// The chapter line stands on the bottom row, its words starting under ▶'s left edge.
+  static const chapterLeft = 19.5;
+  static const chapterRight = 19.5;
+  static const chapterText = 14.0;
 
   /// The end screen (17), its block placed from the player's middle; back and ⋮ stand where the controls have them.
   static const endCaptionLeft = 51.0;
@@ -10789,6 +10795,9 @@ abstract final class CentredNoteTheme {
 
   /// The iPad page player's notes stay clear of its bottom row.
   static const padInlineRows = PadInlineControlsTheme.edge + BiliMetrics.chromeButton + 8;
+
+  /// And of the chapter line on it, for a video with chapters.
+  static const padInlineChapterRows = padInlineRows + PadFullScreenTheme.chapterBox;
 }
 
 /// 空降助手's marks on the seek bar, drawn over the video in the colours its browser plugin gives each category, and
@@ -10905,6 +10914,14 @@ abstract final class ChapterPanelTheme {
   static const barsCentre = 27.0;
   static const barsLead = 1.77;
   static const barsGap = 8.2;
+
+  /// On the iPad page's card the same list is a light sheet, in 选集's colours and ⋮'s switch, inside the gutters.
+  static const lightTitleText = BiliMetrics.sheetTitleText;
+  static Color get lightText => BiliColors.text;
+  static Color get lightSecondary => BiliColors.secondaryText;
+  static Color get lightHairline => BiliColors.divider;
+  static Color get lightPlaying => BiliColors.pink;
+  static Color get lightSwitchOff => DanmakuPanelTheme.lightSwitchOff;
 }
 
 /// The play queue's sheet, its folded bar and landscape's 选集 rows (296-298), measured in px / 3.

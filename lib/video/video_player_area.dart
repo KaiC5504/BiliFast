@@ -224,11 +224,12 @@ class VideoPlayerArea extends StatelessWidget {
                             builder: (picture, area, shareOf) => ClipRect(
                               // A playing upright box held at 16:9 by the scroll isn't shrunk, but its danmaku still
                               // run the full height.
-                              clipBehavior: shrunk || danmakuHeight != null || pin?.value != null
+                              clipBehavior: shrunk || danmakuHeight != null || (pad && pin?.value != null)
                                   ? Clip.hardEdge
                                   : Clip.none,
                               child: _Pinned(
                                 size: pin?.value,
+                                even: pad,
                                 child: OverflowBox(
                                   alignment: Alignment.topCenter,
                                   minHeight: danmakuHeight,
@@ -244,7 +245,7 @@ class VideoPlayerArea extends StatelessWidget {
                                     presentation: presentation,
                                     formFactor: pad ? FormFactor.pad : FormFactor.phone,
                                     mask: ui?.danmaku?.mask,
-                                    picture: _Pinned.unscale(picture, area: area, pinned: pin?.value),
+                                    picture: _Pinned.unscale(picture, area: area, pinned: pin?.value, even: pad),
                                     mirrored: session.mirrored,
                                     shareOf: shareOf,
                                   ),
@@ -795,29 +796,42 @@ class _MoveTargets extends StatelessWidget {
 
 /// Lays its child out at [size] and scales it to its own size; with no [size] it is just its child.
 class _Pinned extends SingleChildRenderObjectWidget {
-  const _Pinned({super.key, required this.size, required super.child});
+  const _Pinned({super.key, required this.size, this.even = false, required super.child});
 
   final Size? size;
 
+  /// Scaled by its width alone, from the top: the iPad's upright box and screen differ in shape, and text pulled onto
+  /// the one in between would be squashed.
+  final bool even;
+
   /// [rect] in a box of [area] as the child sees it, laid out at [pinned] and scaled onto the box.
-  static Rect? unscale(Rect? rect, {required Size area, required Size? pinned}) {
+  static Rect? unscale(Rect? rect, {required Size area, required Size? pinned, required bool even}) {
     if (rect == null || pinned == null || pinned.isEmpty || area.isEmpty) return rect;
     final x = pinned.width / area.width;
-    final y = pinned.height / area.height;
+    final y = even ? x : pinned.height / area.height;
     return Rect.fromLTRB(rect.left * x, rect.top * y, rect.right * x, rect.bottom * y);
   }
 
   @override
-  RenderObject createRenderObject(BuildContext context) => _RenderPinned(size);
+  RenderObject createRenderObject(BuildContext context) => _RenderPinned(size, even: even);
 
   @override
-  void updateRenderObject(BuildContext context, _RenderPinned renderObject) => renderObject.pinned = size;
+  void updateRenderObject(BuildContext context, _RenderPinned renderObject) => renderObject
+    ..pinned = size
+    ..even = even;
 }
 
 class _RenderPinned extends RenderProxyBox {
-  _RenderPinned(this._pinned);
+  _RenderPinned(this._pinned, {required this._even});
 
   Size? _pinned;
+  bool _even;
+
+  set even(bool value) {
+    if (value == _even) return;
+    _even = value;
+    markNeedsPaint();
+  }
 
   set pinned(Size? value) {
     if (value == _pinned) return;
@@ -830,7 +844,10 @@ class _RenderPinned extends RenderProxyBox {
     return pinned == null || pinned.isEmpty || child == null ? null : pinned;
   }
 
-  Matrix4 _scale(Size pinned) => Matrix4.diagonal3Values(size.width / pinned.width, size.height / pinned.height, 1);
+  Matrix4 _scale(Size pinned) {
+    final x = size.width / pinned.width;
+    return Matrix4.diagonal3Values(x, _even ? x : size.height / pinned.height, 1);
+  }
 
   Size _sizeFor(BoxConstraints constraints, Size pinned) =>
       constraints.biggest.isFinite ? constraints.biggest : constraints.constrain(pinned);

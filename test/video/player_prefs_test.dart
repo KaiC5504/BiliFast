@@ -201,6 +201,15 @@ void main() {
     expect(ignored.map((event) => event.f.keys.toList()), everyElement(['key']), reason: 'never the value');
   });
 
+  test('a side column wider than any number is the app\'s own, and later settings still save', () async {
+    File(path).writeAsStringSync('{"padSideWidth":1e999}');
+    final prefs = await PlayerPrefs.load(path, logger: logger);
+    expect(prefs.padSideWidth, isNull);
+    prefs.autoPip = false;
+    await prefs.settle();
+    expect((await PlayerPrefs.load(path, logger: logger)).autoPip, isFalse);
+  });
+
   test('a file from before 后台听视频 reads it and its 自动连播 on', () async {
     File(path).writeAsStringSync('{"autoplay":true,"loop":"off","fit":"fit","btr":true,"autoPip":false}');
     final prefs = await PlayerPrefs.load(path, logger: logger);

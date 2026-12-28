@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 
 import '../shared/theme.dart';
 import '../video/player_session.dart';
+import 'pad/pad_chapter_line.dart';
 import 'panels/panel_controller.dart';
 import 'player_notes_view.dart';
 import 'player_ui.dart';
@@ -17,7 +18,8 @@ import 'seek_bar.dart';
 /// way, centred as 竖屏's (307).
 ///
 /// On the iPad's page ([pad]) the same rows are larger and set in from the player's rounded corners, which cut whatever
-/// is drawn under them, and there is no 竖屏: the iPad hasn't one.
+/// is drawn under them, and there is no 竖屏: the iPad hasn't one. A video with chapters names the one playing over the
+/// bar, and the name opens their list.
 class PortraitControls extends StatefulWidget {
   const PortraitControls({super.key, required this.ui, this.pad = false});
 
@@ -97,6 +99,7 @@ class _PortraitControlsState extends State<PortraitControls> {
       builder: (context, _) {
         final visible = _ui.chrome.visible && !_session.ended;
         final sizes = _sizes;
+        final chapters = widget.pad && _session.chapters.isNotEmpty;
         return Stack(
           fit: StackFit.expand,
           children: [
@@ -136,16 +139,38 @@ class _PortraitControlsState extends State<PortraitControls> {
                       bottom: sizes.edge,
                       child: _Rise(visible: visible, from: BiliMetrics.chromeRise, child: _bottomRow()),
                     ),
+                    if (chapters)
+                      Positioned(
+                        left: PadInlineControlsTheme.chapterLeft,
+                        right: PadInlineControlsTheme.chapterRight,
+                        bottom: sizes.edge + BiliMetrics.chromeButton,
+                        child: _Rise(
+                          visible: visible,
+                          from: BiliMetrics.chromeRise,
+                          child: Align(alignment: Alignment.centerLeft, heightFactor: 1, child: _chapterLine()),
+                        ),
+                      ),
                   ],
                 ),
               ),
             ),
-            OverVideoNotes(session: _session, floor: sizes.notesFloor),
+            OverVideoNotes(
+              session: _session,
+              floor: chapters ? CentredNoteTheme.padInlineChapterRows : sizes.notesFloor,
+            ),
           ],
         );
       },
     );
   }
+
+  Widget _chapterLine() => PadChapterLine(
+    key: const ValueKey('portrait-chapters'),
+    session: _session,
+    repaint: _bar,
+    onTap: _tap(() => _ui.panels.open(PlayerPanel.chapters)),
+    text: PadInlineControlsTheme.chapterText,
+  );
 
   Widget _topRow() {
     final scale = _sizes.glyphs;
@@ -195,6 +220,7 @@ class _PortraitControlsState extends State<PortraitControls> {
               buffered: () => _session.readout.bufferedEnd(_session.position),
               repaint: _bar,
               chapters: _session.chapterBar ? _session.chapters : const [],
+              namesChapters: false,
               marks: _session.barMarks,
               onScrub: _scrub,
               onCommit: _commit,

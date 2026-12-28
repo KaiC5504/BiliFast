@@ -13,14 +13,15 @@ import '../../video/player_session.dart';
 import 'panel_parts.dart';
 
 /// 章节 (273): 章节进度条's switch over a row per chapter, its frame, title and range, the one playing pink after the
-/// moving bars. A tap seeks exactly to the chapter's start and closes. Full screen only, in the iPhone's landscape and
-/// either way on the iPad. On the iPhone it fills the strip to the screen's edge ([PanelFrame.edge]), its rows ending
-/// at the safe area; they scroll under the header, which stays ([PanelFrame.ownScroll]).
+/// moving bars. A tap seeks exactly to the chapter's start and closes. On the iPhone in landscape only, where it fills the strip to the screen's edge ([PanelFrame.edge]), its rows ending
+/// at the safe area; they scroll under the header, which stays ([PanelFrame.ownScroll]). On the iPad's page it is the
+/// [light] sheet on the card under the player.
 class ChaptersPanel extends StatefulWidget {
-  const ChaptersPanel({super.key, required this.session, required this.close});
+  const ChaptersPanel({super.key, required this.session, required this.close, this.light = false});
 
   final PlayerSession session;
   final VoidCallback close;
+  final bool light;
 
   /// The chapter holding [seconds]: the last one starting at or before it, so the last holds the end too.
   static int? playingIndex(List<Chapter> chapters, double seconds) {
@@ -108,10 +109,11 @@ class _ChaptersPanelState extends State<ChaptersPanel> {
     final chapters = session.chapters;
     final playing = _shownPlaying = _playing;
     final insets = MediaQuery.paddingOf(context);
+    final light = widget.light;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _Header(on: session.chapterBar, toggle: () => session.setChapterBar(!session.chapterBar)),
+        _Header(on: session.chapterBar, light: light, toggle: () => session.setChapterBar(!session.chapterBar)),
         Expanded(
           child: SingleChildScrollView(
             controller: _list,
@@ -127,7 +129,8 @@ class _ChaptersPanelState extends State<ChaptersPanel> {
                       chapter: chapter,
                       playing: index == playing,
                       divider: index > 0,
-                      trailing: insets.right,
+                      trailing: light ? BiliMetrics.gutter : insets.right,
+                      light: light,
                       onTap: () => _choose(chapter),
                     ),
                   ),
@@ -142,9 +145,10 @@ class _ChaptersPanelState extends State<ChaptersPanel> {
 
 /// 章节 at the left; 章节进度条 and its switch at the right, the two one control.
 class _Header extends StatelessWidget {
-  const _Header({required this.on, required this.toggle});
+  const _Header({required this.on, required this.light, required this.toggle});
 
   final bool on;
+  final bool light;
   final VoidCallback toggle;
 
   static Widget _label(String text, double size, Color color) => SizedBox(
@@ -168,12 +172,14 @@ class _Header extends StatelessWidget {
         Positioned(
           left: ChapterPanelTheme.lead,
           top: ChapterPanelTheme.headerCentre - ChapterPanelTheme.labelBox / 2,
-          child: _label(ChapterPanelTheme.title, ChapterPanelTheme.titleText, BiliColors.panelText),
+          child: light
+              ? _label(ChapterPanelTheme.title, ChapterPanelTheme.lightTitleText, ChapterPanelTheme.lightText)
+              : _label(ChapterPanelTheme.title, ChapterPanelTheme.titleText, BiliColors.panelText),
         ),
         Positioned(
           top: 0,
           bottom: 0,
-          right: ChapterPanelTheme.switchRight,
+          right: light ? BiliMetrics.gutter : ChapterPanelTheme.switchRight,
           child: Semantics(
             toggled: on,
             label: '章节进度条',
@@ -191,14 +197,18 @@ class _Header extends StatelessWidget {
                     padding: const EdgeInsets.only(
                       top: ChapterPanelTheme.headerCentre - ChapterPanelTheme.labelBox / 2,
                     ),
-                    child: _label('章节进度条', ChapterPanelTheme.barLabelText, BiliColors.panelSecondary),
+                    child: _label(
+                      '章节进度条',
+                      ChapterPanelTheme.barLabelText,
+                      light ? ChapterPanelTheme.lightSecondary : BiliColors.panelSecondary,
+                    ),
                   ),
                   const SizedBox(width: ChapterPanelTheme.switchGap),
                   Padding(
                     padding: const EdgeInsets.only(
                       top: ChapterPanelTheme.switchCentre - ChapterPanelTheme.switchHeight / 2,
                     ),
-                    child: _ChapterSwitch(on: on),
+                    child: _ChapterSwitch(on: on, light: light),
                   ),
                 ],
               ),
@@ -212,9 +222,10 @@ class _Header extends StatelessWidget {
 
 /// 273's switch: larger than ⋮'s [PanelSwitch], its knob a pill.
 class _ChapterSwitch extends StatelessWidget {
-  const _ChapterSwitch({required this.on});
+  const _ChapterSwitch({required this.on, required this.light});
 
   final bool on;
+  final bool light;
 
   @override
   Widget build(BuildContext context) {
@@ -227,7 +238,10 @@ class _ChapterSwitch extends StatelessWidget {
       height: ChapterPanelTheme.switchHeight,
       padding: const EdgeInsets.all(ChapterPanelTheme.switchInset),
       decoration: BoxDecoration(
-        color: on ? ChapterPanelTheme.switchOn : ChapterPanelTheme.switchOff,
+        color: switch (light) {
+          true => on ? ChapterPanelTheme.lightPlaying : ChapterPanelTheme.lightSwitchOff,
+          false => on ? ChapterPanelTheme.switchOn : ChapterPanelTheme.switchOff,
+        },
         borderRadius: BorderRadius.circular(ChapterPanelTheme.switchHeight / 2),
       ),
       child: AnimatedAlign(
@@ -253,6 +267,7 @@ class _ChapterRow extends StatelessWidget {
     required this.playing,
     required this.divider,
     required this.trailing,
+    required this.light,
     required this.onTap,
   });
 
@@ -260,8 +275,9 @@ class _ChapterRow extends StatelessWidget {
   final bool playing;
   final bool divider;
 
-  /// The safe area the row ends at.
+  /// The room the row leaves at its right: the safe area's, or the light sheet's gutter.
   final double trailing;
+  final bool light;
   final VoidCallback onTap;
 
   static Widget _line(double centre, Widget child) => Positioned(
@@ -275,14 +291,13 @@ class _ChapterRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final range = ChaptersPanel.range(chapter);
+    final pink = light ? ChapterPanelTheme.lightPlaying : ChapterPanelTheme.playing;
+    final ink = light ? ChapterPanelTheme.lightText : BiliColors.panelText;
     final title = Text(
       chapter.title,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
-      style: TextStyle(
-        fontSize: ChapterPanelTheme.rowTitleText,
-        color: playing ? ChapterPanelTheme.playing : BiliColors.panelText,
-      ),
+      style: TextStyle(fontSize: ChapterPanelTheme.rowTitleText, color: playing ? pink : ink),
     );
     return Semantics(
       button: true,
@@ -298,9 +313,12 @@ class _ChapterRow extends StatelessWidget {
           margin: EdgeInsets.only(left: ChapterPanelTheme.lead, right: trailing),
           padding: const EdgeInsets.only(top: ChapterPanelTheme.rowTop, bottom: ChapterPanelTheme.rowBottom),
           decoration: divider
-              ? const BoxDecoration(
+              ? BoxDecoration(
                   border: Border(
-                    top: BorderSide(color: BiliColors.panelHairline, width: BiliMetrics.panelHairline),
+                    top: BorderSide(
+                      color: light ? ChapterPanelTheme.lightHairline : BiliColors.panelHairline,
+                      width: BiliMetrics.panelHairline,
+                    ),
                   ),
                 )
               : null,
@@ -339,8 +357,8 @@ class _ChapterRow extends StatelessWidget {
                                         0,
                                         ChapterPanelTheme.barsCentre - ChapterPanelTheme.rowTitleCentre,
                                       ),
-                                      child: const PlayingBars(
-                                        color: ChapterPanelTheme.barsInk,
+                                      child: PlayingBars(
+                                        color: light ? pink : ChapterPanelTheme.barsInk,
                                         height: ChapterPanelTheme.barsHeight,
                                       ),
                                     ),
@@ -356,9 +374,9 @@ class _ChapterRow extends StatelessWidget {
                         Text(
                           range,
                           maxLines: 1,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: ChapterPanelTheme.rangeText,
-                            color: BiliColors.panelSecondary,
+                            color: light ? ChapterPanelTheme.lightSecondary : BiliColors.panelSecondary,
                           ),
                         ),
                       ),

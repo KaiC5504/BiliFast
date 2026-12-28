@@ -23,10 +23,11 @@ import 'speed_lock.dart';
 
 /// The touch layer over the video, filling the player: tap, double tap, hold for 2×, a sideways drag to seek, and up
 /// and down for brightness (left half) and volume (right half), the small player's too; full screen leaves the screen
-/// edges to the system. On the iPad two fingers apart go into full screen, and together out of it. In 竖屏 the controls stay up, as in the official app: a tap plays or pauses at once and a
-/// double tap is two taps, a swipe right from the left edge is its ‹, up and down move the feed's page (no brightness
-/// or volume), and a hold dragged down onto the hint's band locks the 2× (182, 183, 186). Under 锁屏 a tap only shows
-/// or hides the padlocks, at once, and nothing else answers.
+/// edges to the system. On the iPad two fingers apart go into full screen, and together out of it. In 竖屏 the controls
+/// stay up, as in the official app: a tap plays or pauses at once and a double tap is two taps, a swipe right from the
+/// left edge is its ‹, up and down move the feed's page (no brightness or volume), and a hold dragged down onto the
+/// hint's band locks the 2× (182, 183, 186). Under 锁屏 a tap only shows or hides the padlocks, at once, and nothing
+/// else answers.
 class PlayerGestureLayer extends StatefulWidget {
   const PlayerGestureLayer({super.key, required this.ui});
 
@@ -170,8 +171,8 @@ class _PlayerGestureLayerState extends State<PlayerGestureLayer> {
     super.dispose();
   }
 
-  /// Ends whatever a finger is doing, as if it had been cancelled.
-  void _abandon(PlayerUi ui) {
+  /// Ends whatever a finger is doing, as if it had been cancelled. [undo] also puts a level it moved back.
+  void _abandon(PlayerUi ui, {bool undo = false}) {
     final seek = _seek;
     if (seek != null) {
       _seek = null;
@@ -187,6 +188,7 @@ class _PlayerGestureLayerState extends State<PlayerGestureLayer> {
     }
     if (_level case final level?) {
       _level = null;
+      if (undo && level.start != null && level.value != null) _setLevel(level, level.start!);
       _releaseVolumeView(level, ui.device);
       _clearHud<LevelHud>(ui.chrome);
     }
@@ -541,7 +543,10 @@ class _PlayerGestureLayerState extends State<PlayerGestureLayer> {
     if (start == null || level.failed) return;
     final value = GestureMath.level(start: start, dy: level.dy, height: level.height);
     _ui.chrome.showHud(LevelHud(level.kind, value));
-    if (value == level.value) return;
+    if (value != level.value) _setLevel(level, value);
+  }
+
+  void _setLevel(_Level level, double value) {
     level.value = value;
     final device = _ui.device;
     unawaited(
@@ -637,7 +642,7 @@ class _PlayerGestureLayerState extends State<PlayerGestureLayer> {
             owner: this,
             onStart: () {
               _cancelTap();
-              _abandon(_ui);
+              _abandon(_ui, undo: true);
             },
           ),
       },

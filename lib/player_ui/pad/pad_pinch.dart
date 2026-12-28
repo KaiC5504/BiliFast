@@ -6,8 +6,8 @@ import 'package:flutter/widgets.dart';
 import '../../device/orientation.dart';
 import '../../shared/theme.dart';
 
-/// Two fingers moving apart or together on the iPad's player, told once per pinch as soon as it is clear which. A lone
-/// finger stays the other recognisers'; the second one landing takes both away from them.
+/// Fingers moving apart or together on the iPad's player, told once per pinch as soon as it is clear which. A lone
+/// finger stays the other recognisers'; the second one landing takes both away from them, and any that joins later.
 class PadPinchRecognizer extends OneSequenceGestureRecognizer {
   PadPinchRecognizer({super.debugOwner});
 
@@ -30,16 +30,22 @@ class PadPinchRecognizer extends OneSequenceGestureRecognizer {
     super.addAllowedPointer(event);
     if (_at.isEmpty) _firstDown = event.timeStamp;
     _at[event.pointer] = event.position;
+    if (_from != null || _told) {
+      resolvePointer(event.pointer, GestureDisposition.accepted);
+      if (_from != null) _from = _spread;
+      return;
+    }
     // A finger long at work keeps what it is doing, such as a seek, when another touches the screen.
-    if (_at.length != 2 || _told || event.timeStamp - _firstDown > PadPinchTheme.together) return;
-    _from = _distance;
+    if (_at.length != 2 || event.timeStamp - _firstDown > PadPinchTheme.together) return;
+    _from = _spread;
     onStart?.call();
     resolve(GestureDisposition.accepted);
   }
 
-  double get _distance {
-    final [a, b, ...] = _at.values.toList();
-    return (a - b).distance;
+  /// How far apart the fingers are: twice their mean distance from their middle, for two the distance between them.
+  double get _spread {
+    final middle = _at.values.reduce((a, b) => a + b) / _at.length.toDouble();
+    return 2 * _at.values.fold(0.0, (sum, at) => sum + (at - middle).distance) / _at.length;
   }
 
   @override
@@ -49,7 +55,7 @@ class PadPinchRecognizer extends OneSequenceGestureRecognizer {
         _at[event.pointer] = event.position;
         final from = _from;
         if (from == null || _told) return;
-        final moved = _distance - from;
+        final moved = _spread - from;
         if (moved.abs() < math.max(PadPinchTheme.least, from * PadPinchTheme.share)) return;
         _told = true;
         onPinch?.call(apart: moved > 0);
@@ -57,6 +63,8 @@ class PadPinchRecognizer extends OneSequenceGestureRecognizer {
         _at.remove(event.pointer);
         if (_from == null) {
           resolvePointer(event.pointer, GestureDisposition.rejected);
+        } else if (_at.length > 1) {
+          _from = _spread;
         } else {
           _from = null;
           _told = true;

@@ -2,6 +2,7 @@ import 'package:bili_core/api.dart' show Chapter;
 import 'package:bilifast/app/form_factor.dart';
 import 'package:bilifast/device/device_controls.dart';
 import 'package:bilifast/device/orientation.dart';
+import 'package:bilifast/player_ui/chapter_strip.dart';
 import 'package:bilifast/player_ui/chrome_state.dart';
 import 'package:bilifast/player_ui/panels/panel_controller.dart';
 import 'package:bilifast/player_ui/player_ui.dart';
@@ -176,26 +177,29 @@ void main() {
     expect(rig.backs, 0);
   });
 
-  testWidgets('章节进度条 off, the bar marks no chapters, as on the iPhone; no chapter line or strip either way', (
-    tester,
-  ) async {
-    final rig = PadRig()
-      ..session.duration.value = 254
-      ..session.chapters = _chapters;
-    await rig.mount(tester);
-    SeekBar bar() => tester.widget(find.byKey(const ValueKey('portrait-bar')));
-    expect(bar().chapters, _chapters);
-    expect(find.textContaining('开场'), findsNothing);
+  testWidgets(
+    '章节进度条 off, the bar marks no chapters, as on the iPhone; the chapter line stays either way, with no strip',
+    (tester) async {
+      final rig = PadRig()
+        ..session.duration.value = 254
+        ..session.chapters = _chapters;
+      await rig.mount(tester);
+      SeekBar bar() => tester.widget(find.byKey(const ValueKey('portrait-bar')));
+      expect(bar().chapters, _chapters);
+      expect(find.text('章节 · 开场'), findsOneWidget);
 
-    rig.session
-      ..chapterBar = false
-      ..changed();
-    await tester.pump();
-    expect(bar().chapters, isEmpty);
-    rig.chrome.hide();
-    await tester.pumpAndSettle();
-    expect(find.textContaining('开场'), findsNothing);
-  });
+      rig.session
+        ..chapterBar = false
+        ..changed();
+      await tester.pump();
+      expect(bar().chapters, isEmpty);
+      expect(find.text('章节 · 开场').hitTestable(), findsOneWidget);
+      rig.chrome.hide();
+      await tester.pumpAndSettle();
+      expect(find.textContaining('开场').hitTestable(), findsNothing);
+      expect(find.byType(ChapterStrip), findsNothing);
+    },
+  );
 
   testWidgets('a tap on a control starts the hide timer again', (tester) async {
     final rig = PadRig();

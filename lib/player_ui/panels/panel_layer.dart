@@ -83,8 +83,12 @@ final class PanelFrame {
   final bool ownScroll;
 
   /// [queue]: the phone's 选集 is 298's strip ([EpisodesPanel.queueStrip]), on a queue or an offline page's line.
-  static PanelFrame of(PlayerPanel panel, {bool pad = false, bool queue = false}) =>
-      pad ? _pad(panel) : _phone(panel, queue: queue);
+  /// [card]: the iPad's page, its sheets on a card.
+  static PanelFrame of(PlayerPanel panel, {bool pad = false, bool card = false, bool queue = false}) => switch (panel) {
+    PlayerPanel.chapters when card => PanelFrame(width: 1, sheetHeight: 1, light: true, ownScroll: true),
+    _ when pad => _pad(panel),
+    _ => _phone(panel, queue: queue),
+  };
 
   static PanelFrame _phone(PlayerPanel panel, {bool queue = false}) => switch (panel) {
     PlayerPanel.quality ||
@@ -328,6 +332,9 @@ class _PanelLayerState extends State<PanelLayer> with TickerProviderStateMixin {
   /// Whether the last build was the iPad's full screen, for comparing frames outside a build.
   bool _padStrip = false;
 
+  /// Likewise whether it was the iPad's page.
+  bool _padCard = false;
+
   /// Likewise whether the phone's 选集 was 298's strip, which [EpisodesPanel] draws as framed.
   bool _queueStrip = false;
 
@@ -393,7 +400,8 @@ class _PanelLayerState extends State<PanelLayer> with TickerProviderStateMixin {
   }
 
   /// 添加屏蔽词 and 当前弹幕列表 are laid out for landscape only; turned upright they give way to 弹幕设置's sheet.
-  /// 缓存 is portrait only, as landscape's ⋮ (20, 21) has no way to it; 章节 landscape only, as only its bar opens it.
+  /// 缓存 is portrait only, as landscape's ⋮ (20, 21) has no way to it; 章节 closes with full screen, as the iPhone's small
+  /// player has no way to it.
   void _presentationChanged() {
     final panels = widget.ui.panels;
     final landscape = widget.ui.presentation == Presentation.landscape;
@@ -439,10 +447,7 @@ class _PanelLayerState extends State<PanelLayer> with TickerProviderStateMixin {
     }
     _readyFastIfShown();
     final previous = _shown;
-    final slideIn =
-        previous == null ||
-        PanelFrame.of(previous, pad: _padStrip, queue: _queueStrip) !=
-            PanelFrame.of(next, pad: _padStrip, queue: _queueStrip);
+    final slideIn = previous == null || _frameOf(previous) != _frameOf(next);
     setState(() => _shown = next);
     if (slideIn) {
       _dragBack.stop();
@@ -455,6 +460,8 @@ class _PanelLayerState extends State<PanelLayer> with TickerProviderStateMixin {
       _motion.forward();
     }
   }
+
+  PanelFrame _frameOf(PlayerPanel panel) => PanelFrame.of(panel, pad: _padStrip, card: _padCard, queue: _queueStrip);
 
   void _close() => widget.ui.panels.close();
 
@@ -474,8 +481,9 @@ class _PanelLayerState extends State<PanelLayer> with TickerProviderStateMixin {
     final landscape = widget.ui.presentation == Presentation.landscape;
     final pad = FormFactor.of(context).isPad;
     _padStrip = pad && landscape;
+    _padCard = pad && !landscape;
     _queueStrip = !pad && EpisodesPanel.queueStrip(widget.ui.session);
-    final frame = PanelFrame.of(shown, pad: _padStrip, queue: _queueStrip);
+    final frame = _frameOf(shown);
     final light = frame.light && !landscape;
     return IgnorePointer(
       ignoring: widget.ui.panels.value == null,
@@ -626,7 +634,7 @@ class _PanelLayerState extends State<PanelLayer> with TickerProviderStateMixin {
               close: _close,
               cover: (layer) => _cover.value = layer,
             ),
-            PlayerPanel.chapters => ChaptersPanel(session: session, close: _close),
+            PlayerPanel.chapters => ChaptersPanel(session: session, close: _close, light: light),
           },
         ),
       ),

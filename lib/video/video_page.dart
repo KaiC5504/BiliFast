@@ -277,7 +277,7 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
 
   /// The width the iPad's lists are being dragged to, and the player's size as the drag began; null while the kept
   /// width stands.
-  ({double? width, Size from})? _padSideDrag;
+  ({double? width, Size from, double danmaku})? _padSideDrag;
   double? get _padSideWidth => _padSideDrag == null ? PlayerPrefs.shared.padSideWidth : _padSideDrag!.width;
 
   /// Whether the iPad's page was last laid out in two columns; null before its first layout.
@@ -310,7 +310,7 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
   ({Size size, double top})? _uprightFrame;
 
   /// What the player area lays out at while its box grows or shrinks: its size at rest in the current layout, below
-  /// the box's top inset.
+  /// the box's top inset; and while the iPad's grip moves it, the size it had before.
   final _pin = ValueNotifier<Size?>(null);
 
   /// [_collapse]'s progress when the controls last followed it.
@@ -547,11 +547,22 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
     }
   }
 
-  void _keepPadSide(Size screen) {
+  /// Past its limits the width stands at them. Under full screen the finger still on the grip moves nothing.
+  void _dragPadSide(double? width, PadPageFrame frame, Size screen) {
+    if (_presentation.fullScreen) return;
+    setState(
+      () => _padSideDrag = (
+        width: width == null ? null : PadPageFrame.sideWidthOn(screen, width),
+        from: _padSideDrag?.from ?? frame.player.size,
+        danmaku: _padSideDrag?.danmaku ?? _collapse.shape.value,
+      ),
+    );
+  }
+
+  void _keepPadSide() {
     final drag = _padSideDrag;
     if (drag == null) return;
-    // Past its limits it stands at them, so that is what is kept.
-    PlayerPrefs.shared.padSideWidth = drag.width == null ? null : PadPageFrame.sideWidthOn(screen, drag.width);
+    PlayerPrefs.shared.padSideWidth = drag.width;
     setState(() => _padSideDrag = null);
   }
 
@@ -1372,7 +1383,11 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
     if (_uploaderSheet.isOpen && _presentation != _sheetIn) _uploaderSheet.close();
     if (_presentation != Presentation.vertical && !_left) _closeStorySheet();
     if (_presentation.fullScreen) _offlineSheet.value = null;
-    if (_pad && _presentation.fullScreen) _closePadSheets();
+    // Told of more than its start, such as the next video's shape.
+    if (_pad && _presentation.fullScreen && !_padFullTarget) {
+      _closePadSheets();
+      _keepPadSide();
+    }
     // A finger on 竖屏's page as it turns to landscape moves nothing: the page is back where it was.
     if (_presentation != Presentation.vertical && _storyDrag.moving) _storyDrag.land();
     _session?.loopsAtEnd = _inFeed;
@@ -2195,7 +2210,10 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
                       _collapse.turn(columnWidth, shrinks: !sideways);
                       // The controls go and come back with the shrink; the turn itself tells nobody.
                       SchedulerBinding.instance.addPostFrameCallback((_) {
-                        if (mounted) _collapseChanged();
+                        if (!mounted) return;
+                        _collapseChanged();
+                        // The grip went with the sideways page, and so tells of no end to a drag.
+                        _keepPadSide();
                       });
                     }
                     _padSidewaysLaidOut = sideways;
@@ -2282,7 +2300,7 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
                             endScreenAside: _overlayAside,
                             shrunk: shrink > 0,
                             barred: shrink >= 1,
-                            danmakuHeight: fullScreen || _padSideDrag != null ? null : shape,
+                            danmakuHeight: fullScreen ? null : _padSideDrag?.danmaku ?? shape,
                             pin: _pin,
                             turning: _turningPlayer,
                             verticalTurn: _verticalTurn,
@@ -2810,9 +2828,8 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
             child: hideable(
               PadSideGrip(
                 width: frame.lists.width,
-                onWidth: (width) =>
-                    setState(() => _padSideDrag = (width: width, from: _padSideDrag?.from ?? frame.player.size)),
-                onDone: () => _keepPadSide(screen),
+                onWidth: (width) => _dragPadSide(width, frame, screen),
+                onDone: _keepPadSide,
               ),
             ),
           ),
