@@ -44,7 +44,7 @@ const padScreen = ValueKey('pad-screen');
 
 /// The shell's sheet on a screen [size] big.
 Rect padSheet(Size size) => Rect.fromLTRB(
-  PadIslandTheme.railWidth,
+  PadRailTheme.width,
   PadIslandTheme.top,
   size.width - PadIslandTheme.margin,
   size.height - PadIslandTheme.margin,
@@ -100,8 +100,6 @@ Future<AppServices> showPadHome(
       home: Builder(
         builder: (context) {
           final sheet = padSheet(size);
-          // The smallest iPad's sheet upright is narrower than FormFactor's cut: the screen's size stands in there.
-          final given = sheet.size.shortestSide < FormFactor.padShortestSide ? size : sheet.size;
           return ColoredBox(
             color: PadIslandTheme.page,
             child: Padding(
@@ -110,7 +108,7 @@ Future<AppServices> showPadHome(
                 overVideo: true,
                 radius: PadIslandTheme.sheetRadius,
                 child: MediaQuery(
-                  data: MediaQuery.of(context).copyWith(size: given),
+                  data: MediaQuery.of(context).copyWith(size: sheet.size),
                   child: HomePage(skin: skin, reloads: reloads, avatarTaps: avatarTaps),
                 ),
               ),

@@ -7404,7 +7404,7 @@ abstract final class PadHomeTheme {
   static const headTop = 16.0;
   static const tabsLeft = PadIslandTheme.feedInset - (HomeTabRowTheme.pitch - BiliMetrics.tabText * 2) / 2;
 
-  /// The search entry: a grey stadium, narrower where the sheet is upright.
+  /// The search entry: a grey stadium, narrower in a [row] under 800 pt.
   static double fieldWidth(double row) => row >= 800 ? 300 : 230;
   static const fieldHeight = 40.0;
 
@@ -7516,23 +7516,10 @@ abstract final class PadIslandTheme {
   static Color get switchInk => tone(0xFF676D75, 0xFF9AA0A8);
   static Color get switchChosenInk => BiliColors.text;
 
-  /// 首页's rail: [railWidth] of the page left of the sheet, its places [railPlace] wide.
-  static const railWidth = 84.0;
-  static const railLeft = 10.0;
-  static const railPlace = 64.0;
-  static const railPlaceRadius = 16.0;
-  static const railPlacePadding = 11.0;
-  static const railPlaceGap = 6.0;
-  static const railTop = 40.0;
-  static const railAvatar = 42.0;
-  static const railAvatarGap = 20.0;
-  static const railIcon = 25.0;
-  static const railIconGap = 5.0;
-  static const railLabel = 11.0;
-  static const railPost = 40.0;
+  /// 首页's sheet, beside its rail.
   static const sheetRadius = 20.0;
 
-  /// 推荐 in the sheet: four cards across sideways, three upright.
+  /// 推荐 in the sheet: four cards across from 900 pt wide, three in a narrower one.
   static const feedInset = 22.0;
   static const feedGutter = 16.0;
   static const feedRowGap = 24.0;
@@ -7540,16 +7527,31 @@ abstract final class PadIslandTheme {
   static int feedColumns(double width) => width >= 900 ? 4 : 3;
 }
 
-/// 首页's rail in what [PadIslandTheme] doesn't hold: a place's insides, and its look under a 装扮.
+/// 首页's rail: [width] of the page left of the sheet, its places [place] wide; a place's insides, and its look under a
+/// 装扮.
 abstract final class PadRailTheme {
+  static const width = 84.0;
+  static const left = 10.0;
+  static const place = 64.0;
+  static const placeRadius = 16.0;
+  static const placePadding = 11.0;
+  static const placeGap = 6.0;
+  static const top = 40.0;
+  static const avatar = 42.0;
+  static const avatarGap = 20.0;
+  static const icon = 25.0;
+  static const iconGap = 5.0;
+  static const label = 11.0;
+  static const post = 40.0;
+
   /// A place, its icon over its label, the same dressed or not; the + alone is [postHeight] tall.
-  static const labelTop = PadIslandTheme.railPlacePadding + PadIslandTheme.railIcon + PadIslandTheme.railIconGap;
+  static const labelTop = placePadding + icon + iconGap;
   static const labelLine = 14.0;
-  static const placeHeight = labelTop + labelLine + PadIslandTheme.railPlacePadding;
-  static const postHeight = PadIslandTheme.railPost + 14;
+  static const placeHeight = labelTop + labelLine + placePadding;
+  static const postHeight = post + 14;
 
   /// A red count's middle, as far right of the icon's as on the bar for the icon's size.
-  static const countRight = MessageTabTheme.countRight * PadIslandTheme.railIcon / TabIconTheme.size;
+  static const countRight = MessageTabTheme.countRight * icon / TabIconTheme.size;
 
   /// A 装扮's icon: the bar's box at four fifths, whole inside the chosen place's round corners.
   static const skinScale = 0.8;

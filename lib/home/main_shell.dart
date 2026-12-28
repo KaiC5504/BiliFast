@@ -165,6 +165,9 @@ class _MainShellState extends State<MainShell> with SingleTickerProviderStateMix
     }
   }
 
+  /// 关注's count as the bar and the rail draw it: none while 关注 shows.
+  int get _followCount => _tab == HomeTab.follow ? 0 : _followBadge!.count;
+
   /// The rail's avatar opens its page over 首页, which holds it.
   void _avatarTapped() {
     if (_tab != HomeTab.home) {
@@ -221,12 +224,12 @@ class _MainShellState extends State<MainShell> with SingleTickerProviderStateMix
     final environment = AppScope.of(context).environment;
     final media = MediaQuery.of(context);
     final size = Size(
-      media.size.width - PadIslandTheme.railWidth - PadIslandTheme.margin,
+      media.size.width - PadRailTheme.width - PadIslandTheme.margin,
       media.size.height - PadIslandTheme.top - PadIslandTheme.margin,
     );
     return [
       Positioned(
-        left: PadIslandTheme.railWidth,
+        left: PadRailTheme.width,
         top: PadIslandTheme.top,
         right: PadIslandTheme.margin,
         bottom: PadIslandTheme.margin,
@@ -245,8 +248,8 @@ class _MainShellState extends State<MainShell> with SingleTickerProviderStateMix
         ),
       ),
       Positioned(
-        left: PadIslandTheme.railLeft,
-        top: PadIslandTheme.railTop,
+        left: PadRailTheme.left,
+        top: PadRailTheme.top,
         child: ListenableBuilder(
           listenable: Listenable.merge([_counts, environment]),
           builder: (context, _) => PadRail(
@@ -256,7 +259,7 @@ class _MainShellState extends State<MainShell> with SingleTickerProviderStateMix
             face: environment.face,
             skin: skin,
             messageBadge: _messages!.badge,
-            followBadge: _tab == HomeTab.follow ? 0 : _followBadge!.count,
+            followBadge: _followCount,
           ),
         ),
       ),
@@ -265,7 +268,6 @@ class _MainShellState extends State<MainShell> with SingleTickerProviderStateMix
 
   List<Widget> _phoneShell(BuildContext context, Skin? skin, {required bool glass}) {
     final media = MediaQuery.of(context);
-    final follow = _tab == HomeTab.follow;
     final dressed = !glass && HomeTabBar.dresses(skin);
     final bar = glass ? GlassBarTheme.extent(media.padding.bottom) : HomeTabBarTheme.height + media.padding.bottom;
     // Under a dressed bar the pages run to the screen's bottom, inset by the stock bar, so lists end above its row
@@ -299,7 +301,7 @@ class _MainShellState extends State<MainShell> with SingleTickerProviderStateMix
               selected: _tab,
               onTap: _tapped,
               messageBadge: _messages!.badge,
-              followBadge: follow ? 0 : _followBadge!.count,
+              followBadge: _followCount,
               onNative: () => _nativeBar.value = true,
             ),
           ),
@@ -319,7 +321,7 @@ class _MainShellState extends State<MainShell> with SingleTickerProviderStateMix
               skin: skin,
               glass: glass,
               messageBadge: _messages!.badge,
-              followBadge: follow ? 0 : _followBadge!.count,
+              followBadge: _followCount,
             ),
           ),
         ),

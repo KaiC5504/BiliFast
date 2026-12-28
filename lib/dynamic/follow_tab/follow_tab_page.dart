@@ -410,7 +410,7 @@ class _FollowTabPageState extends State<FollowTabPage> with SkinRefreshRoom, Tic
 
   void _openFace(DynamicUp up) {
     final box = _facesKey.currentContext?.findRenderObject();
-    final origin = box is RenderBox && box.attached ? box.localToGlobal(Offset.zero) : null;
+    final origin = box is RenderBox && box.attached ? box.localToGlobal(Offset.zero) & box.size : null;
     widget.faceSheet.open(up, model: _model!, rowOffset: _faces.hasClients ? _faces.offset : 0, origin: origin);
   }
 

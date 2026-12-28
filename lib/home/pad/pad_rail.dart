@@ -42,9 +42,9 @@ class PadRail extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           _avatar(),
-          const SizedBox(height: PadIslandTheme.railAvatarGap),
+          const SizedBox(height: PadRailTheme.avatarGap),
           for (final tab in HomeTab.values) ...[
-            if (tab != HomeTab.values.first) const SizedBox(height: PadIslandTheme.railPlaceGap),
+            if (tab != HomeTab.values.first) const SizedBox(height: PadRailTheme.placeGap),
             _RailPlace(
               tab: tab,
               selected: tab == selected,
@@ -72,21 +72,17 @@ class PadRail extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         onTap: onAvatar,
         child: SizedBox(
-          width: PadIslandTheme.railPlace,
-          height: PadIslandTheme.railAvatar,
+          width: PadRailTheme.place,
+          height: PadRailTheme.avatar,
           child: Center(
             child: ClipOval(
               child: SizedBox.square(
-                dimension: PadIslandTheme.railAvatar,
+                dimension: PadRailTheme.avatar,
                 child: url != null && url.isNotEmpty
                     ? RemoteImage.avatar(url)
                     : ColoredBox(
                         color: PadIslandTheme.card,
-                        child: Icon(
-                          Icons.person,
-                          size: PadIslandTheme.railAvatar * 0.55,
-                          color: BiliColors.secondaryText,
-                        ),
+                        child: Icon(Icons.person, size: PadRailTheme.avatar * 0.55, color: BiliColors.secondaryText),
                       ),
               ),
             ),
@@ -127,7 +123,7 @@ class _RailPlace extends StatelessWidget {
       onTap: onTap,
       child: ExcludeSemantics(
         child: SizedBox(
-          width: PadIslandTheme.railPlace,
+          width: PadRailTheme.place,
           height: _post ? PadRailTheme.postHeight : PadRailTheme.placeHeight,
           child: _post ? Center(child: _postButton()) : _place(),
         ),
@@ -138,7 +134,7 @@ class _RailPlace extends StatelessWidget {
   Widget _postButton() {
     final pub = skin?.pubButton;
     return SizedBox.square(
-      dimension: PadIslandTheme.railPost,
+      dimension: PadRailTheme.post,
       child: pub == null
           ? const HomeTabIcon(HomeTab.post)
           : KeyedSubtree(key: const ValueKey('home-tab-post-skin'), child: SkinPicture(pub)),
@@ -156,13 +152,13 @@ class _RailPlace extends StatelessWidget {
               key: const ValueKey('home-tab-pill'),
               decoration: BoxDecoration(
                 color: PadIslandTheme.card,
-                borderRadius: BorderRadius.circular(PadIslandTheme.railPlaceRadius),
+                borderRadius: BorderRadius.circular(PadRailTheme.placeRadius),
                 boxShadow: PadIslandTheme.shadow,
               ),
             ),
           ),
         Positioned(
-          top: skin == null ? PadIslandTheme.railPlacePadding : PadRailTheme.skinIconTop,
+          top: skin == null ? PadRailTheme.placePadding : PadRailTheme.skinIconTop,
           left: 0,
           right: 0,
           child: Center(child: skin == null ? _icon() : _skinIcon(skin)),
@@ -179,9 +175,9 @@ class _RailPlace extends StatelessWidget {
             softWrap: false,
             style: TextStyle(
               fontFamily: BiliFonts.family,
-              fontSize: PadIslandTheme.railLabel,
+              fontSize: PadRailTheme.label,
               fontWeight: FontWeight.w500,
-              height: PadRailTheme.labelLine / PadIslandTheme.railLabel,
+              height: PadRailTheme.labelLine / PadRailTheme.label,
               leadingDistribution: TextLeadingDistribution.even,
               letterSpacing: 0,
               color: _labelColour(),
@@ -190,7 +186,7 @@ class _RailPlace extends StatelessWidget {
         ),
         if (count > 0)
           Positioned(
-            top: skin == null ? PadIslandTheme.railPlacePadding : PadRailTheme.skinCountTop,
+            top: skin == null ? PadRailTheme.placePadding : PadRailTheme.skinCountTop,
             left: 0,
             right: 0,
             child: Center(
@@ -208,7 +204,7 @@ class _RailPlace extends StatelessWidget {
   }
 
   Widget _icon() => SizedBox.square(
-    dimension: PadIslandTheme.railIcon,
+    dimension: PadRailTheme.icon,
     child: HomeTabIcon(tab, selected: selected),
   );
 

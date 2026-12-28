@@ -13,6 +13,7 @@ import '../shared/remote_image.dart';
 import '../shared/theme.dart';
 import '../space/uploader_tap.dart';
 import '../video/video_route.dart';
+import 'cover_card.dart';
 import 'feed_dislike.dart';
 import 'feed_model.dart' show CardDislike;
 import 'feed_more_sheet.dart';
@@ -154,9 +155,10 @@ final class _CardLook {
   TextStyle get owner => TextStyle(fontSize: footerText, color: BiliColors.secondaryText, height: 1);
 }
 
-/// One 推荐 card (01): the cover with counts and duration, a two-line title, and the tag,
-/// uploader and ⋮ footer; on the iPad with no white of its own, only the cover's corners round. It gives a little under the finger. [onOpen] gets the card's [ZoomSource], for the swipe
-/// back into it. ⋮ opens its sheet (90); after 不感兴趣 ([dislike] set) the card shows [FeedDislikedCard] (91) instead.
+/// One 推荐 card (01): the cover with counts and duration, a two-line title, and the tag, uploader and ⋮ footer; on the
+/// iPad with no white of its own, only the cover's corners round. It gives a little under the finger. [onOpen] gets the
+/// card's [ZoomSource], for the swipe back into it. ⋮ opens its sheet (90); after 不感兴趣 ([dislike] set) the card shows
+/// [FeedDislikedCard] (91) instead.
 class FeedCardView extends StatefulWidget {
   const FeedCardView({
     super.key,
@@ -312,12 +314,12 @@ class _FeedCardViewState extends State<FeedCardView> {
   Widget _body(BuildContext context, FeedCard card, bool pad, ZoomSource source, VoidCallback? openUploader) {
     final look = _CardLook.of(pad);
     final title = look.title;
-    final cover = _Cover(card: card, look: look);
-    final face = Column(
+    final face = CoverCard(
+      cover: _Cover(card: card, look: look),
+      corners: BorderRadius.circular(BiliMetrics.cardRadius),
+      fill: BiliColors.card,
       mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (pad) ClipRRect(borderRadius: BorderRadius.circular(PadIslandTheme.coverRadius), child: cover) else cover,
+      below: [
         Padding(
           padding: EdgeInsets.only(left: look.inset, right: look.inset, top: look.titleTop),
           child: SizedBox(
@@ -382,12 +384,7 @@ class _FeedCardViewState extends State<FeedCardView> {
           scale: _pressed ? BiliMetrics.pressedScale : 1,
           duration: const Duration(milliseconds: 120),
           curve: Curves.easeOut,
-          child: pad
-              ? face
-              : ClipRRect(
-                  borderRadius: BorderRadius.circular(BiliMetrics.cardRadius),
-                  child: ColoredBox(color: BiliColors.card, child: face),
-                ),
+          child: face,
         ),
       ),
     );

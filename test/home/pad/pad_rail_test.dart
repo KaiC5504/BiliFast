@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:bili_core/api.dart';
+import 'package:bilifast/dynamic/fake_dynamic_api.dart';
 import 'package:bilifast/home/home_page.dart';
 import 'package:bilifast/home/home_tab_bar.dart';
 import 'package:bilifast/home/pad/pad_rail.dart';
@@ -114,16 +115,13 @@ void main() {
       tester.getSize(find.descendant(of: find.byKey(const ValueKey('rail-avatar')), matching: find.byType(ClipOval))),
       const Size(42, 42),
     );
-    var top = rail.top + PadIslandTheme.railAvatar + PadIslandTheme.railAvatarGap;
+    var top = rail.top + PadRailTheme.avatar + PadRailTheme.avatarGap;
     for (final tab in HomeTab.values) {
       final box = tester.getRect(place(tab));
       expect(box.topLeft, Offset(rail.left, top), reason: tab.label);
-      expect(box.width, PadIslandTheme.railPlace);
-      top = box.bottom + PadIslandTheme.railPlaceGap;
-      expect(
-        tester.getSize(icon(tab)),
-        Size.square(tab == HomeTab.post ? PadIslandTheme.railPost : PadIslandTheme.railIcon),
-      );
+      expect(box.width, PadRailTheme.place);
+      top = box.bottom + PadRailTheme.placeGap;
+      expect(tester.getSize(icon(tab)), Size.square(tab == HomeTab.post ? PadRailTheme.post : PadRailTheme.icon));
       expect(tester.getCenter(icon(tab)).dx, box.center.dx);
       expect(find.text(tab.label), tab == HomeTab.post ? findsNothing : findsOneWidget);
     }
@@ -274,7 +272,7 @@ void main() {
         );
         final corners = RRect.fromRectAndRadius(
           tester.getRect(place(selected)),
-          const Radius.circular(PadIslandTheme.railPlaceRadius),
+          const Radius.circular(PadRailTheme.placeRadius),
         );
         for (final tab in HomeTab.values) {
           final skinIcon = tester.getRect(find.byKey(ValueKey('home-tab-${tab.name}-skin')));
@@ -356,7 +354,7 @@ void main() {
       await tapPlace(tester, HomeTab.follow);
       final face = find.byKey(const ValueKey('follow-face-101'));
       final from = tester.getTopLeft(face);
-      expect(from.dx, greaterThan(PadIslandTheme.railWidth));
+      expect(from.dx, greaterThan(PadRailTheme.width));
       await tester.tap(face);
       await tester.pump();
       await tester.pump(const Duration(microseconds: 1));
@@ -368,6 +366,59 @@ void main() {
       expect(tester.getRect(layer).left, 0);
       expect(tester.getRect(layer).width, _pad.width);
       expect(tester.getRect(find.byKey(const ValueKey('face-sheet'))).width, _pad.width);
+    });
+
+    testWidgets("关注's faces scrolled to their end open where they were, and close back there", (tester) async {
+      const live = [
+        DynamicLiveUp(mid: 301, name: '晚星直播', face: '', roomId: 30001),
+        DynamicLiveUp(mid: 302, name: '月下直播', face: '', roomId: 30002),
+      ];
+      final many = [for (var i = 0; i < 24; i++) DynamicUp(mid: 101 + i, name: '测试$i', face: '')];
+      await showShell(
+        tester,
+        pad: _pad,
+        api: FakeDynamicApi(posts: posts(3), upList: many, liveUps: live),
+      );
+      await settle(tester);
+      await tapPlace(tester, HomeTab.follow);
+      await settle(tester);
+      final face = find.byKey(const ValueKey('follow-face-122'));
+      await tester.drag(find.byKey(const ValueKey('follow-face-105')), const Offset(-3000, 0));
+      await settle(tester, 60);
+      final from = tester.getTopLeft(face).dx;
+      await tester.tap(face);
+      await tester.pump();
+      await tester.pump(const Duration(microseconds: 1));
+      final layer = find.byKey(const ValueKey('face-sheet-faces'));
+      final moving = find.descendant(of: layer, matching: face);
+      expect(tester.getTopLeft(moving).dx, moreOrLessEquals(from, epsilon: 1));
+      expect(
+        tester.getRect(find.descendant(of: layer, matching: find.byType(ClipRect)).first).left,
+        moreOrLessEquals(PadRailTheme.width, epsilon: 1),
+        reason: 'no face over the rail',
+      );
+
+      var at = from;
+      for (var i = 0; i < 40; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        final to = tester.getTopLeft(moving).dx;
+        expect((to - at).abs(), lessThan(12), reason: 'frame $i');
+        at = to;
+      }
+      expect(tester.getRect(layer), isA<Rect>().having((rect) => (rect.left, rect.right), 'across', (0, _pad.width)));
+
+      await tester.tap(find.byKey(const ValueKey('face-sheet-close')));
+      var frames = 0;
+      while (moving.evaluate().isNotEmpty) {
+        final to = tester.getTopLeft(moving).dx;
+        expect((to - at).abs(), lessThan(12), reason: 'closing frame $frames');
+        at = to;
+        frames++;
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(frames, greaterThan(5));
+      expect(at, moreOrLessEquals(from, epsilon: 1.5));
+      expect(tester.getTopLeft(face).dx, from);
     });
 
     testWidgets("the sheet's corners are painted, never clipped, so a playing video keeps its own view", (
