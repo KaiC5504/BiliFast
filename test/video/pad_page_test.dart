@@ -1115,7 +1115,7 @@ void main() {
       orientation.exitToInline();
       tester.view
         ..physicalSize = size
-        ..padding = padding as FakeViewPadding;
+        ..padding = padding;
       await frames(tester, 30);
       expect(listOf(tester, CommentsTab).pixels, 400);
       await back(tester);
