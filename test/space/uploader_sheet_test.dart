@@ -247,8 +247,7 @@ void main() {
     expect(tester.getRect(text('uploader-sheet')), rect);
     final line = tester
         .widgetList<DecoratedBox>(find.descendant(of: find.byType(PadCardSheet), matching: find.byType(DecoratedBox)))
-        .first;
-    expect(line.position, DecorationPosition.foreground);
+        .last;
     expect(
       (line.decoration as BoxDecoration).border,
       Border.all(color: PadIslandTheme.cardLine, width: PadIslandTheme.cardLineWidth),

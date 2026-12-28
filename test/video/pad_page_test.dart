@@ -462,8 +462,8 @@ void main() {
 
   group('the comment layers', () {
     for (final (name, size, card) in [('sideways', wide, wideLists), ('upright', tall, tallLists)]) {
-      testWidgets('$name: a picture and the delete alert take the whole screen, the composer\'s sheet the card\'s '
-          'width', (tester) async {
+      testWidgets('$name: a picture and the delete alert take the whole screen, the composer\'s sheet ends '
+          'on the card', (tester) async {
         await host(tester, landscape: size == wide);
         await opened(tester);
         await showComments(tester);
@@ -484,8 +484,19 @@ void main() {
         overlays.compose(const ReplyToVideo());
         await frames(tester);
         final sheet = at(tester, 'composer-sheet');
-        expect((sheet.left, sheet.right, sheet.bottom), (card.left, card.right, size.height));
+        expect((sheet.left, sheet.right, sheet.bottom), (card.left, card.right, card.bottom));
         expect(at(tester, 'composer-dim'), Offset.zero & size);
+        final corners = tester.widget<ClipRRect>(
+          find.ancestor(of: find.byKey(const ValueKey('composer-sheet')), matching: find.byType(ClipRRect)).first,
+        );
+        expect(corners.borderRadius, const BorderRadius.vertical(bottom: Radius.circular(PadIslandTheme.radius)));
+        final editor = at(tester, 'composer-field').bottom;
+        tester.view.viewInsets = const FakeViewPadding(bottom: 800);
+        await frames(tester);
+        expect(at(tester, 'composer-sheet').bottom, size.height, reason: 'on behind the keyboard');
+        expect(at(tester, 'composer-field').bottom, closeTo(editor - (400 - 20), 0.01));
+        tester.view.viewInsets = FakeViewPadding.zero;
+        await frames(tester);
         overlays.close();
         await frames(tester);
         await back(tester);
@@ -1028,14 +1039,19 @@ void main() {
       });
 
       for (final panel in [PlayerPanel.more, PlayerPanel.speed, PlayerPanel.danmakuSettings, PlayerPanel.episodes]) {
-        testWidgets('$name: ${panel.name} is the player\'s width under the player, all but the player dims, and a tap '
+        testWidgets('$name: ${panel.name} sits on the card under the player, all but the player dims, and a tap '
             'there closes it', (tester) async {
           await openWithActions(tester, size);
           final panels = ui(tester).panels..open(panel);
           await frames(tester, 10);
           final sheet = tester.getRect(find.byKey(const ValueKey('panel-frame')));
-          expect((sheet.left, sheet.width, sheet.bottom), (12.0, width, size.height));
-          expect(sheet.top, greaterThanOrEqualTo(area(tester).bottom - 0.01));
+          final card = size == wide ? wideInfo : tallLists;
+          expect((sheet.left, sheet.width, sheet.bottom), (12.0, width, card.bottom));
+          if (panel == PlayerPanel.speed) {
+            expect(sheet.top, greaterThan(card.top));
+          } else {
+            expectRect(sheet, card);
+          }
           expect(tester.widget<PadSheetDim>(dimIn(PanelLayer)).player, area(tester));
           expect(tester.getRect(dimIn(PanelLayer)), Offset.zero & size);
           await tapClosesOnly(tester, outside(tester), () => panels.value != null, panel.name);
@@ -1043,16 +1059,48 @@ void main() {
         });
       }
 
-      testWidgets('$name: 收藏 is the player\'s width from the player down, all but the player dims, and a tap there '
+      testWidgets('$name: 收藏 covers the card under the player, all but the player dims, and a tap there '
           'closes it', (tester) async {
         await openWithActions(tester, size);
         final controller = actionOverlays(tester)..value = ActionPrompt.favourites;
         await frames(tester, 10);
         final sheet = tester.getRect(find.byKey(const ValueKey('favourite-sheet')));
-        expect(sheet, Rect.fromLTRB(12, area(tester).bottom, 12 + width, size.height));
+        expectRect(sheet, size == wide ? wideInfo : tallLists);
         expect(tester.widget<PadSheetDim>(dimIn(ActionOverlays)).player, area(tester));
         expect(tester.getRect(dimIn(ActionOverlays)), Offset.zero & size);
         await tapClosesOnly(tester, outside(tester), () => controller.value != null, '收藏');
+        await back(tester);
+      });
+    }
+
+    for (final (size, card) in [
+      (wide, wideInfo),
+      (tall, tallLists),
+      (const Size(744, 1133), const Rect.fromLTRB(12, 449, 732, 1121)),
+    ]) {
+      testWidgets('${size.width.round()} × ${size.height.round()}: ⋮ covers the card with its round corners, and '
+          'scrolls to its end over the home indicator', (tester) async {
+        await openWithActions(tester, size);
+        await turn(tester, size);
+        ui(tester).panels.open(PlayerPanel.more);
+        await frames(tester, 10);
+        final sheet = find.byKey(const ValueKey('panel-frame'));
+        expectRect(tester.getRect(sheet), card);
+        final clip = find.ancestor(of: sheet, matching: find.byType(ClipRRect)).first;
+        expectRect(tester.getRect(clip), card);
+        expect(tester.widget<ClipRRect>(clip).borderRadius, BorderRadius.circular(PadIslandTheme.radius));
+        final list = tester
+            .stateList<ScrollableState>(find.descendant(of: sheet, matching: find.byType(Scrollable)))
+            .firstWhere((list) => list.position.axis == Axis.vertical);
+        list.position.jumpTo(list.position.maxScrollExtent);
+        await frames(tester, 2);
+        final last = tester
+            .widgetList(find.descendant(of: sheet, matching: find.byType(Text)))
+            .map((text) => tester.getRect(find.byWidget(text)).bottom)
+            .reduce(math.max);
+        expect(last, lessThanOrEqualTo(card.bottom - (20 - PadIslandTheme.margin)));
+        ui(tester).panels.close();
+        await frames(tester, 10);
         await back(tester);
       });
     }

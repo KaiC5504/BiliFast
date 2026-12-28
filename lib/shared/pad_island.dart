@@ -59,13 +59,18 @@ class PadCardSheet extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => DecoratedBox(
-    position: DecorationPosition.foreground,
-    decoration: _cardLine(slot.corners),
-    child: ClipRRect(
-      borderRadius: slot.corners,
-      child: PadCardInsets(child: child),
-    ),
+  Widget build(BuildContext context) => Stack(
+    fit: StackFit.passthrough,
+    children: [
+      ClipRRect(
+        borderRadius: slot.corners,
+        child: PadCardInsets(child: child),
+      ),
+      // Over the sheet and deaf: beside the sheet, or once it is leaving, a touch goes on to what is under the card.
+      Positioned.fill(
+        child: IgnorePointer(child: DecoratedBox(decoration: _cardLine(slot.corners))),
+      ),
+    ],
   );
 }
 
@@ -76,6 +81,10 @@ class PadCardInsets extends StatelessWidget {
   const PadCardInsets({super.key, required this.child});
 
   final Widget child;
+
+  /// What of the screen's [insets] is left inside a card.
+  static EdgeInsets inside(EdgeInsets insets) =>
+      insets.copyWith(top: 0, bottom: math.max(0, insets.bottom - PadIslandTheme.margin));
 
   /// Where the card round [context] is on the screen; null outside one.
   static Rect? cardOf(BuildContext context) {
@@ -92,8 +101,6 @@ class PadCardInsets extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final media = MediaQuery.of(context);
-    EdgeInsets inside(EdgeInsets insets) =>
-        insets.copyWith(top: 0, bottom: math.max(0, insets.bottom - PadIslandTheme.margin));
     return MediaQuery(
       data: media.copyWith(padding: inside(media.padding), viewPadding: inside(media.viewPadding)),
       child: child,

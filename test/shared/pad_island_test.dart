@@ -124,4 +124,27 @@ void main() {
     expect(chosen, [1]);
     semantics.dispose();
   });
+
+  testWidgets("a card's sheet lets a touch beside it, or one it ignores, through", (tester) async {
+    var under = 0;
+    Widget page(Widget sheet) => host(
+      Stack(
+        children: [
+          Positioned.fill(
+            child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => under++),
+          ),
+          Positioned.fromRect(
+            rect: const Rect.fromLTWH(50, 20, 100, 60),
+            child: PadCardSheet(slot: const PadCardSlot(Rect.fromLTWH(50, 20, 100, 60)), child: sheet),
+          ),
+        ],
+      ),
+    );
+    await tester.pumpWidget(page(const IgnorePointer(child: ColoredBox(color: BiliColors.sheetDim))));
+    await tester.tapAt(const Offset(400, 300));
+    expect(under, 1);
+    await tester.pumpWidget(page(const ColoredBox(color: BiliColors.sheetDim)));
+    await tester.tapAt(const Offset(400, 300));
+    expect(under, 1);
+  });
 }
