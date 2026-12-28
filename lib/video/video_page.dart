@@ -116,12 +116,12 @@ typedef RelatedStoryFeedFactory = StoryFeed Function(PagePlayback playback, Rela
 
 /// The video page: the player at 16:9 under a black status bar with the tab row and 简介 | 评论 below it (on the iPad
 /// in islands, [PadPageFrame]), or the player alone over the whole screen in full screen, which is this page laid out
-/// again rather than a route of its own. It plays on a controller of its own ([PagePlayback]) and hands it to the [PipKeeper] when popped or replaced,
-/// which frees it unless the small window plays it. Covered by another page it pauses, and shown again it resumes
-/// where it was, without a reload. An offline route's page (158) plays a 离线缓存 part from the phone with the cached
-/// videos in place of the tabs, and has no details or comments. A video opened from the page replaces it
-/// ([replaceVideoPage]), except a related video in 竖屏's 简介/评论 sheet (264-271), pushed over it in 竖屏 of its own
-/// ([VideoRoute.relatedStory]); this page is back in 竖屏 under it when that one pops (270).
+/// again rather than a route of its own. It plays on a controller of its own ([PagePlayback]) and hands it to the
+/// [PipKeeper] when popped or replaced, which frees it unless the small window plays it. Covered by another page it
+/// pauses, and shown again it resumes where it was, without a reload. An offline route's page (158) plays a 离线缓存
+/// part from the phone with the cached videos in place of the tabs, and has no details or comments. A video opened from
+/// the page replaces it ([replaceVideoPage]), except a related video in 竖屏's 简介/评论 sheet (264-271), pushed over it
+/// in 竖屏 of its own ([VideoRoute.relatedStory]); this page is back in 竖屏 under it when that one pops (270).
 class VideoPage extends StatefulWidget {
   const VideoPage({
     super.key,

@@ -225,8 +225,8 @@ final class PanelFrame {
   );
 }
 
-/// Where the iPad page's sheets and the danmaku send bar sit: under [player] and as wide, which alone stays undimmed. In
-/// the page's own coordinates.
+/// Where the iPad page's sheets and the danmaku send bar sit: under [player] and as wide, which alone stays undimmed.
+/// In the page's own coordinates.
 @immutable
 final class PadSheetFrame {
   const PadSheetFrame({required this.player});
@@ -240,8 +240,8 @@ final class PadSheetFrame {
   int get hashCode => player.hashCode;
 }
 
-/// [child] everywhere in its box but [player], for painting and touches alike: what an open iPad sheet dims, the
-/// related column and the status band included, as the phone's dims everything below its player.
+/// [child] everywhere in its box but [player], for painting and touches alike: what an open iPad sheet dims, the cards
+/// and the grey page round them, as the phone's dims everything below its player.
 class PadSheetDim extends StatelessWidget {
   const PadSheetDim({super.key, required this.player, required this.child});
 

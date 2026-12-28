@@ -33,7 +33,8 @@ class Composer extends StatefulWidget {
   /// A tap on the dimmed page, or a successful post.
   final VoidCallback onClose;
 
-  /// The small player's live bottom edge, where the @ picker's box starts; the full 16:9 player's when null.
+  /// Where the @ picker's box starts: the small player's live bottom edge, on the iPad the top of the card's list. Null
+  /// takes the full 16:9 player's bottom edge.
   final double? top;
 
   /// The card on the iPad's page the sheet and the @ picker are as wide as, over the screen's bottom as every sheet
@@ -171,8 +172,8 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
     _lastInset = inset;
   }
 
-  /// The small player's bottom edge: the @ picker sits below it, as the page's sheets do.
-  double _playerBottom(BuildContext context) =>
+  /// The @ picker sits below it, as the page's sheets do.
+  double _pickerTop(BuildContext context) =>
       widget.top ?? MediaQuery.viewPaddingOf(context).top + MediaQuery.sizeOf(context).width / BiliMetrics.videoAspect;
 
   double _panelHeight(double safeBottom) {
@@ -356,7 +357,7 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
               left: column?.left ?? 0,
               right: column == null ? 0 : null,
               width: column?.width,
-              top: math.min(_playerBottom(context), MediaQuery.sizeOf(context).height - inset),
+              top: math.min(_pickerTop(context), MediaQuery.sizeOf(context).height - inset),
               bottom: inset,
               child: BlockSemantics(
                 child: MediaQuery(

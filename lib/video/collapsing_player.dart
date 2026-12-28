@@ -197,8 +197,8 @@ class CollapsingPlayer extends ChangeNotifier {
 
   /// The iPad turned, its player [width] wide from now on and, held upright, one that [shrinks]. What each list had
   /// scrolled out of sight stays out of sight: 评论 is one list both ways, while 简介 upright and 推荐 sideways are two,
-  /// each back where it was left. A player shrunk upright is as small again back upright, unless it played meanwhile. It
-  /// notifies nobody.
+  /// each back where it was left. A player shrunk upright is as small again back upright, unless it played meanwhile.
+  /// It notifies nobody.
   void turn(double width, {required bool shrinks}) {
     final gone = _full - _height;
     final places = {for (final tab in PageTab.values) tab: math.max(0.0, tabs.offsetOf(tab) - gone)};

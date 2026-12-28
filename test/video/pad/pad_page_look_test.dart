@@ -202,9 +202,9 @@ void main() {
     _ => false,
   };
 
-  /// Every icon under [within] is drawn, lies whole in [corners] and in each clip over it, and draws nothing past its own box: the
-  /// ring just outside the box is all one colour but for a neighbour's. Icons a list has only half scrolled in are
-  /// left out.
+  /// Every icon under [within] is drawn, lies whole in [corners] and in each clip over it, and draws nothing past its
+  /// own box: the ring just outside the box is all one colour but for a neighbour's. Icons a list has only half
+  /// scrolled in are left out.
   Future<int> expectWholeIcons(WidgetTester tester, Finder within, RRect corners) async {
     final at = await pixels(tester);
     var checked = 0;

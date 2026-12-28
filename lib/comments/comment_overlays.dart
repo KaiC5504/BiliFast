@@ -73,7 +73,7 @@ class CommentOverlays extends StatefulWidget {
   final CommentOverlayController controller;
   final CommentCallbacks callbacks;
 
-  /// The small player's bottom edge: the thread covers everything below it.
+  /// The small player's bottom edge, or the top of [card]'s list: the thread covers everything below it.
   final double threadTop;
 
   /// The iPad page's card they are in; null on the iPhone, where they take the whole width.
