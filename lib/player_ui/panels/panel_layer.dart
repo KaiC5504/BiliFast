@@ -263,7 +263,7 @@ class _OutsideClip extends CustomClipper<Path> {
   Path getClip(Size size) => Path()
     ..fillType = PathFillType.evenOdd
     ..addRect(Offset.zero & size)
-    ..addRect(hole);
+    ..addRRect(RRect.fromRectAndRadius(hole, const Radius.circular(PadIslandTheme.playerRadius)));
 
   @override
   bool shouldReclip(_OutsideClip oldClipper) => oldClipper.hole != hole;

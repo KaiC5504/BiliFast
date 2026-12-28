@@ -7566,10 +7566,6 @@ abstract final class PadRailTheme {
 
 /// The iPad's video page frame: the paused player's shrink to the pink 立即播放 bar, and what the islands leave it.
 abstract final class PadPageTheme {
-  static const statusBand = 32.0;
-  static const relatedWidth = 437.0;
-  static const rule = 0.5;
-
   /// The most of the screen's height the player takes in one column.
   static const playerShare = 0.6;
 

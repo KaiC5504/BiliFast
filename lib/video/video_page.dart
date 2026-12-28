@@ -1788,9 +1788,6 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
     _sheetEdge.addPointer(event);
   }
 
-  /// The iPad's uploader sheet stands away from the screen's edge the swipe back starts at.
-  void _padSheetEdgeDown(PointerDownEvent event) => _sheetEdge.addPointer(event);
-
   /// Judged as 竖屏's own edge swipe is: let go past half the screen's width, or flung rightward.
   void _sheetEdgeEnded(DragEndDetails details) {
     if (!mounted) return;
@@ -2734,36 +2731,22 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
             ),
           ),
         ),
-        Positioned.fromRect(
+        Positioned.fill(
           key: const ValueKey('uploader-sheet-layer'),
-          rect: frame.lists,
           child: hideable(
             ticking: true,
-            ClipRRect(
-              borderRadius: const BorderRadius.all(cardRadius),
-              child: PadCardInsets(
-                child: UploaderSheetLayer(
-                  controller: _uploaderSheet,
-                  top: 0,
-                  playingBvid: (_attached ? controller?.video?.bvid : null) ?? _playback?.bvid,
-                  followingOf: _followingOf,
-                  requestLogin: _askLogin,
-                  logins: _services!.environment.logins,
-                  openPage: widget.openPage,
-                ),
-              ),
+            UploaderSheetLayer(
+              controller: _uploaderSheet,
+              top: frame.lists.top,
+              card: (rect: frame.lists, corners: const BorderRadius.all(cardRadius)),
+              playingBvid: (_attached ? controller?.video?.bvid : null) ?? _playback?.bvid,
+              followingOf: _followingOf,
+              requestLogin: _askLogin,
+              logins: _services!.environment.logins,
+              openPage: widget.openPage,
             ),
           ),
         ),
-        if (_uploaderSheet.isOpen && !fullScreen)
-          Positioned(
-            key: const ValueKey('pad-sheet-edge'),
-            left: 0,
-            top: 0,
-            bottom: 0,
-            width: BiliMetrics.swipeBackEdge,
-            child: Listener(behavior: HitTestBehavior.translucent, onPointerDown: _padSheetEdgeDown),
-          ),
         if (ui != null)
           Positioned.fill(
             key: const ValueKey('video-panels'),

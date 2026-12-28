@@ -14,6 +14,7 @@ import '../shared/sheet_pull.dart';
 import '../shared/theme.dart';
 import '../shared/toast.dart';
 import '../video/actions/unfollow_confirm.dart';
+import '../video/pad/pad_page_layout.dart';
 import '../video/video_route.dart';
 import 'space_follow.dart';
 import 'space_route.dart';
@@ -78,13 +79,14 @@ class UploaderSheetController extends ChangeNotifier {
 /// The video page's uploader sheet in its Stack (62, 68, 76): it rises from the bottom to [top], the player box's
 /// bottom, leaving the player above it playing and usable, and the unfollow confirm goes over the whole page. An edge
 /// swipe lowers it with the finger and closes it, since the page's held PopScope turns the route's own swipe off.
-/// Lets touches through where nothing is up.
+/// On the iPad the sheet rises inside [card] instead. Lets touches through where nothing is up.
 class UploaderSheetLayer extends StatefulWidget {
   const UploaderSheetLayer({
     super.key,
     required this.controller,
     required this.top,
     required this.playingBvid,
+    this.card,
     this.followingOf,
     this.requestLogin,
     this.logins,
@@ -93,6 +95,7 @@ class UploaderSheetLayer extends StatefulWidget {
 
   final UploaderSheetController controller;
   final double top;
+  final ({Rect rect, BorderRadius corners})? card;
   final String? playingBvid;
 
   /// The page's own 关注 for its uploader, so the sheet starts from it instead of asking; null for anyone else, and
@@ -277,7 +280,15 @@ class _UploaderSheetLayerState extends State<UploaderSheetLayer> with TickerProv
     if (_edgeFrom > 0) unawaited(_edgeBack.forward(from: 0));
   }
 
-  double get _sheetHeight => math.max(0, (context.size?.height ?? 0) - widget.top);
+  double get _sheetHeight => widget.card?.rect.height ?? math.max(0, (context.size?.height ?? 0) - widget.top);
+
+  Widget _inCard(Widget sheet) => switch (widget.card) {
+    final card? => ClipRRect(
+      borderRadius: card.corners,
+      child: PadCardInsets(child: sheet),
+    ),
+    null => sheet,
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -285,34 +296,38 @@ class _UploaderSheetLayerState extends State<UploaderSheetLayer> with TickerProv
     final open = widget.controller.isOpen;
     return LayoutBuilder(
       builder: (context, constraints) {
-        final height = math.max(0.0, constraints.maxHeight - widget.top);
+        final card = widget.card;
+        final height = card?.rect.height ?? math.max(0.0, constraints.maxHeight - widget.top);
         return Stack(
           children: [
             if (shown != null) ...[
               Positioned(
                 key: const ValueKey('uploader-sheet'),
-                left: 0,
-                right: 0,
-                top: widget.top,
+                left: card?.rect.left ?? 0,
+                right: card == null ? 0 : null,
+                width: card?.rect.width,
+                top: card?.rect.top ?? widget.top,
                 height: height,
-                child: AnimatedBuilder(
-                  animation: Listenable.merge([_slide, _edge]),
-                  builder: (context, child) =>
-                      Transform.translate(offset: Offset(0, (1 - _slide.value) * height + _edge.value), child: child),
-                  child: IgnorePointer(
-                    ignoring: !open,
-                    child: ExcludeSemantics(
-                      excluding: !open,
-                      child: UploaderSheet(
-                        key: ValueKey(_shownOpening),
-                        uploader: shown,
-                        playingBvid: widget.playingBvid,
-                        onClose: widget.controller.close,
-                        confirmUnfollow: _askUnfollow,
-                        following: widget.followingOf?.call(shown.mid),
-                        requestLogin: widget.requestLogin,
-                        logins: widget.logins,
-                        openPage: widget.openPage,
+                child: _inCard(
+                  AnimatedBuilder(
+                    animation: Listenable.merge([_slide, _edge]),
+                    builder: (context, child) =>
+                        Transform.translate(offset: Offset(0, (1 - _slide.value) * height + _edge.value), child: child),
+                    child: IgnorePointer(
+                      ignoring: !open,
+                      child: ExcludeSemantics(
+                        excluding: !open,
+                        child: UploaderSheet(
+                          key: ValueKey(_shownOpening),
+                          uploader: shown,
+                          playingBvid: widget.playingBvid,
+                          onClose: widget.controller.close,
+                          confirmUnfollow: _askUnfollow,
+                          following: widget.followingOf?.call(shown.mid),
+                          requestLogin: widget.requestLogin,
+                          logins: widget.logins,
+                          openPage: widget.openPage,
+                        ),
                       ),
                     ),
                   ),

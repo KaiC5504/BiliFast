@@ -368,7 +368,7 @@ void main() {
   });
 
   group('on the iPad page', () {
-    const band = PadPageTheme.statusBand;
+    const band = PadIslandTheme.top;
     PadSheetFrame frameOf(double column, double playerBottom) =>
         PadSheetFrame(player: Rect.fromLTRB(0, band, column, playerBottom), column: column);
     Finder dim() => find.byType(PadSheetDim);
@@ -380,7 +380,7 @@ void main() {
     testWidgets(
       'sideways, the dark sheet keeps the phone height under the player in its column; all but the player dims',
       (tester) async {
-        const column = 1194 - PadPageTheme.relatedWidth - PadPageTheme.rule;
+        const column = 822.0;
         const playerBottom = 449.0;
         final rig = await pumpPad(
           tester,
@@ -397,6 +397,7 @@ void main() {
         expect(dims(tester, const Offset(column + 100, 200)), isTrue, reason: 'the related column beside the player');
         expect(dims(tester, const Offset(400, band / 2)), isTrue, reason: 'the band');
         expect(dims(tester, const Offset(400, 200)), isFalse, reason: 'the player');
+        expect(dims(tester, const Offset(1, band + 1)), isTrue, reason: 'outside its round corner');
         expect(
           tester.widget<ColoredBox>(find.descendant(of: dim(), matching: find.byType(ColoredBox))).color,
           BiliColors.sheetDim,

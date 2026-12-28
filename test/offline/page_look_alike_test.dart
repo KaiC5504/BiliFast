@@ -246,13 +246,13 @@ void main() {
     expect(find.text('19:00'), findsOneWidget);
   });
 
-  testWidgets('296 on a sideways iPad: too short to pin the name and 选集, the list opens on the part playing', (
+  testWidgets('296 on a sideways iPad: the name and 选集 stay pinned, the list opens on the part playing', (
     tester,
   ) async {
     await render(tester, sheet: false, line: true, pad: true);
     final list = rectOf(tester, 'offline-line-list');
-    expect(list.height, lessThan(QueueTheme.linePinnedRoom));
-    expect(rectOf(tester, 'offline-line-row-7102').top, closeTo(list.top, 0.01));
-    expect(find.text('Test').hitTestable(), findsNothing, reason: 'scrolled away with 选集 over the row');
+    expect(rectOf(tester, 'offline-line-row-7102').top, closeTo(list.top + QueueTheme.sectionHeight, 0.01));
+    expect(find.text('Test').hitTestable(), findsOneWidget);
+    expect(find.text('选集').hitTestable(), findsOneWidget);
   });
 }
