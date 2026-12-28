@@ -216,6 +216,7 @@ void main() {
   /// own box: the ring just outside the box is all one colour but for a neighbour's. Icons a list has only half
   /// scrolled in are left out.
   Future<int> expectWholeIcons(WidgetTester tester, Finder within, RRect corners) async {
+    await drawAssets(tester);
     final at = await pixels(tester);
     var checked = 0;
     final icons = find.descendant(of: within, matching: find.byElementPredicate(isIcon)).evaluate().toList();

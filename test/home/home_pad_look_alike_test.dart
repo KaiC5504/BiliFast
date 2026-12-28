@@ -85,6 +85,7 @@ void main() {
       final shape = RRect.fromRectAndRadius(sheet, const Radius.circular(20));
       for (final tab in [HomeTab.follow, HomeTab.messages, HomeTab.mine]) {
         await tapPlace(tester, tab);
+        await drawAssets(tester);
         final drawn = find.descendant(
           of: find.byType(_pages[tab]!),
           matching: find.byWidgetPredicate(
