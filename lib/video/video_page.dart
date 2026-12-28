@@ -2630,7 +2630,7 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
     final listsTop = headerHeight + (_offline ? 0 : _collapse.full - _collapse.reserve - frame.player.height);
     final sheets = fullScreen ? null : PadSheetFrame(player: frame.player);
     final overlays = actionOverlays(sheets);
-    const cardRadius = Radius.circular(PadIslandTheme.radius);
+    final card = PadCardSlot(frame.lists);
     // [ticking] keeps what is on its way out moving out of sight, so it isn't still leaving when the page is back.
     Widget hideable(Widget child, {bool ticking = false}) => Offstage(
       offstage: fullScreen,
@@ -2711,17 +2711,17 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
                 controller: _commentOverlays,
                 callbacks: _commentCallbacks,
                 threadTop: frame.lists.top + (sideways ? headerHeight : 0),
-                column: sideways
-                    ? (
-                        rect: Rect.fromLTRB(
+                card: sideways
+                    ? PadCardSlot(
+                        Rect.fromLTRB(
                           frame.lists.left,
                           frame.lists.top + headerHeight,
                           frame.lists.right,
                           frame.lists.bottom,
                         ),
-                        corners: const BorderRadius.vertical(bottom: cardRadius),
+                        corners: const BorderRadius.vertical(bottom: Radius.circular(PadIslandTheme.radius)),
                       )
-                    : (rect: frame.lists, corners: const BorderRadius.all(cardRadius)),
+                    : card,
               ),
             ),
           ),
@@ -2733,7 +2733,7 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
             UploaderSheetLayer(
               controller: _uploaderSheet,
               top: frame.lists.top,
-              card: (rect: frame.lists, corners: const BorderRadius.all(cardRadius)),
+              card: card,
               playingBvid: (_attached ? controller?.video?.bvid : null) ?? _playback?.bvid,
               followingOf: _followingOf,
               requestLogin: _askLogin,

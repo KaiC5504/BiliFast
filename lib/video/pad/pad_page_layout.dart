@@ -74,38 +74,6 @@ final class PadPageFrame {
   }
 }
 
-/// The safe area inside a card, which ends [PadIslandTheme.margin] over the screen's bottom and starts under its top.
-/// Read in a build of its own, so a keyboard's slide rebuilds this and what depends on the insets, not the page around
-/// it.
-class PadCardInsets extends StatelessWidget {
-  const PadCardInsets({super.key, required this.child});
-
-  final Widget child;
-
-  /// Where the card round [context] is on the screen; null outside one.
-  static Rect? cardOf(BuildContext context) {
-    Rect? card;
-    context.visitAncestorElements((element) {
-      if (element.widget is! PadCardInsets) return true;
-      final box = element.renderObject! as RenderBox;
-      card = box.localToGlobal(Offset.zero) & box.size;
-      return false;
-    });
-    return card;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final media = MediaQuery.of(context);
-    EdgeInsets inside(EdgeInsets insets) =>
-        insets.copyWith(top: 0, bottom: math.max(0, insets.bottom - PadIslandTheme.margin));
-    return MediaQuery(
-      data: media.copyWith(padding: inside(media.padding), viewPadding: inside(media.viewPadding)),
-      child: child,
-    );
-  }
-}
-
 /// Over the shrinking player: the pink deepens as the player goes, ▶ 立即播放 fading in where the bar will
 /// be, ‹ and ⋮ joining it once it is the bar. Any other tap on it brings the player back and plays.
 class PadPlayerBar extends StatelessWidget {

@@ -8,13 +8,13 @@ import 'package:flutter/widgets.dart';
 
 import '../app/app_environment.dart' show LoggedIn;
 import '../app/app_scope.dart';
+import '../shared/pad_island.dart';
 import '../shared/paging/near_end.dart';
 import '../shared/remote_image.dart';
 import '../shared/sheet_pull.dart';
 import '../shared/theme.dart';
 import '../shared/toast.dart';
 import '../video/actions/unfollow_confirm.dart';
-import '../video/pad/pad_page_layout.dart';
 import '../video/video_route.dart';
 import 'space_follow.dart';
 import 'space_route.dart';
@@ -95,7 +95,9 @@ class UploaderSheetLayer extends StatefulWidget {
 
   final UploaderSheetController controller;
   final double top;
-  final ({Rect rect, BorderRadius corners})? card;
+
+  /// The iPad page's card the sheet covers; null on the iPhone.
+  final PadCardSlot? card;
   final String? playingBvid;
 
   /// The page's own 关注 for its uploader, so the sheet starts from it instead of asking; null for anyone else, and
@@ -283,10 +285,7 @@ class _UploaderSheetLayerState extends State<UploaderSheetLayer> with TickerProv
   double get _sheetHeight => widget.card?.rect.height ?? math.max(0, (context.size?.height ?? 0) - widget.top);
 
   Widget _inCard(Widget sheet) => switch (widget.card) {
-    final card? => ClipRRect(
-      borderRadius: card.corners,
-      child: PadCardInsets(child: sheet),
-    ),
+    final card? => PadCardSheet(slot: card, child: sheet),
     null => sheet,
   };
 
@@ -296,17 +295,17 @@ class _UploaderSheetLayerState extends State<UploaderSheetLayer> with TickerProv
     final open = widget.controller.isOpen;
     return LayoutBuilder(
       builder: (context, constraints) {
-        final card = widget.card;
-        final height = card?.rect.height ?? math.max(0.0, constraints.maxHeight - widget.top);
+        final card = widget.card?.rect;
+        final height = card?.height ?? math.max(0.0, constraints.maxHeight - widget.top);
         return Stack(
           children: [
             if (shown != null) ...[
               Positioned(
                 key: const ValueKey('uploader-sheet'),
-                left: card?.rect.left ?? 0,
+                left: card?.left ?? 0,
                 right: card == null ? 0 : null,
-                width: card?.rect.width,
-                top: card?.rect.top ?? widget.top,
+                width: card?.width,
+                top: card?.top ?? widget.top,
                 height: height,
                 child: _inCard(
                   AnimatedBuilder(

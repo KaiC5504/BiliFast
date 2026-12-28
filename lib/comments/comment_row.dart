@@ -11,12 +11,12 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
 import '../shared/menu.dart';
+import '../shared/pad_island.dart' show PadCardInsets;
 import '../shared/remote_image.dart';
 import '../shared/theme.dart';
 import '../shared/toast.dart';
 import '../space/space_route.dart';
 import '../space/uploader_tap.dart';
-import '../video/pad/pad_page_layout.dart' show PadCardInsets;
 import 'comment_badges.dart';
 import 'comment_callbacks.dart';
 import 'comments_model.dart';

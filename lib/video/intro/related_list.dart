@@ -10,10 +10,10 @@ import '../../app/form_factor.dart';
 import '../../player_ui/end_screen_portrait.dart' show CountGlyph, CountPainter;
 import '../../shared/cover_preset.dart';
 import '../../shared/menu.dart';
+import '../../shared/pad_island.dart' show PadCardInsets;
 import '../../shared/remote_image.dart';
 import '../../shared/theme.dart';
 import '../../space/uploader_tap.dart';
-import '../pad/pad_page_layout.dart' show PadCardInsets;
 import '../video_route.dart';
 
 /// The related videos under 简介 (03, 18), as a sliver: cover with duration, title, UP and counts, and ⋮ 稍后再看.
