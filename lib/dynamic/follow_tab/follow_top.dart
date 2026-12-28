@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:bili_core/api.dart';
 import 'package:flutter/widgets.dart';
 
+import '../../app/form_factor.dart';
 import '../../live/live_entry.dart';
 import '../../live/live_routes.dart';
 import '../../shared/in_sight.dart';
@@ -388,8 +389,11 @@ class FollowFacesRow extends StatefulWidget {
     required this.onOpen,
     this.onNearEnd,
     this.controller,
+    this.physics = scrolling,
     this.below,
   });
+
+  static const scrolling = BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics());
 
   final List<DynamicUp> ups;
 
@@ -399,6 +403,7 @@ class FollowFacesRow extends StatefulWidget {
   final ValueChanged<DynamicUp> onOpen;
   final VoidCallback? onNearEnd;
   final ScrollController? controller;
+  final ScrollPhysics physics;
 
   /// Drawn under the faces, inside the scrolled content: the face sheet's pointer. Its origin is the row's first face,
   /// live or not; [centreOf] places a face there.
@@ -482,19 +487,32 @@ class _FollowFacesRowState extends State<FollowFacesRow> {
           ),
       ],
     );
-    return NotificationListener<ScrollNotification>(
+    final row = NotificationListener<ScrollNotification>(
       onNotification: _scrolled,
       child: SingleChildScrollView(
         controller: widget.controller,
         scrollDirection: Axis.horizontal,
-        physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
+        physics: widget.physics,
         padding: const EdgeInsets.symmetric(horizontal: DynamicFeedTheme.facesInset),
-        // The live ring stands 2 pt above the row's box; the row spans the screen, so sideways nothing shows past it.
+        // The live ring stands 2 pt above the row's box. Sideways nothing shows past it: the row spans the screen, or
+        // on the iPad is clipped below.
         clipBehavior: live.isEmpty ? Clip.hardEdge : Clip.none,
         child: below == null ? faces : Stack(clipBehavior: Clip.none, children: [faces, below(context)]),
       ),
     );
+    return FormFactor.of(context).isPad ? ClipRect(clipper: const _SidewaysClip(), child: row) : row;
   }
+}
+
+/// Clips at the sides alone.
+class _SidewaysClip extends CustomClipper<Rect> {
+  const _SidewaysClip();
+
+  @override
+  Rect getClip(Size size) => Rect.fromLTRB(0, -size.height, size.width, size.height * 2);
+
+  @override
+  bool shouldReclip(_SidewaysClip oldClipper) => false;
 }
 
 /// The white top under the header (127, 128): 全部 / 视频, then 最常访问 with its faces once they have come.

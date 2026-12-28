@@ -21,7 +21,8 @@ import 'hot_model.dart';
 import 'hot_row.dart';
 import 'hot_share_sheet.dart';
 
-/// 首页's 热门 (204): the website's popular list, two rows across on the iPad, pulled to refresh and loaded on as it nears the end.
+/// 首页's 热门 (204): the website's popular list, two rows across on the iPad, pulled to refresh and loaded on as it
+/// nears the end.
 class HotList extends StatefulWidget {
   const HotList({
     super.key,

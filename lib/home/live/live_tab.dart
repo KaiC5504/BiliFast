@@ -24,9 +24,9 @@ import 'live_cards.dart';
 import 'live_carousel.dart';
 import 'live_tab_model.dart';
 
-/// 首页's 直播 page (205), in more columns on the iPad's white sheet: the carousel, 我的关注's strip, the area tabs and their cards. [active] while it holds the
-/// screen and 首页 is shown (the carousel plays only then); [scrollOffset] folds the header as 推荐's does; [reloads]
-/// fires on 首页's tap.
+/// 首页's 直播 page (205), in more columns on the iPad's white sheet: the carousel, 我的关注's strip, the area tabs and
+/// their cards. [active] while it holds the screen and 首页 is shown (the carousel plays only then); [scrollOffset]
+/// folds the header as 推荐's does; [reloads] fires on 首页's tap.
 class LiveTab extends StatefulWidget {
   const LiveTab({super.key, required this.active, required this.scrollOffset, this.reloads, this.api});
 
@@ -366,33 +366,30 @@ class _LiveTabState extends State<LiveTab> with SkinRefreshRoom, AutomaticKeepAl
     final left = pad ? PadIslandTheme.feedInset : LiveTabTheme.gridSide;
     final right = pad ? PadIslandTheme.feedInset : LiveTabTheme.gridSideRight;
     final gutter = pad ? PadIslandTheme.feedGutter : LiveTabTheme.gridGap;
+    // A SliverLayoutBuilder would know the width too, but it builds the cards again on every scrolled frame.
+    final width = MediaQuery.sizeOf(context).width;
+    final columns = pad ? PadIslandTheme.feedColumns(width) : 2;
+    final column = (width - left - right - gutter * (columns - 1)) / columns;
     return [
-      SliverLayoutBuilder(
-        builder: (context, constraints) {
-          final width = constraints.crossAxisExtent;
-          final columns = pad ? PadIslandTheme.feedColumns(width) : 2;
-          final column = (width - left - right - gutter * (columns - 1)) / columns;
-          return SliverPadding(
-            padding: EdgeInsets.only(left: left, right: right),
-            sliver: SliverGrid(
-              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: columns,
-                mainAxisSpacing: pad ? PadIslandTheme.feedRowGap - LiveGridCard.padBandSlack : LiveTabTheme.gridGap,
-                crossAxisSpacing: gutter,
-                mainAxisExtent: LiveGridCard.height(column),
-              ),
-              delegate: SliverChildBuilderDelegate((context, index) {
-                final card = cards[index];
-                return LiveGridCard(
-                  key: ValueKey('live-grid-${card.roomId}'),
-                  card: card,
-                  onOpen: (source) => _open(card, source),
-                  onMore: _soon,
-                );
-              }, childCount: cards.length),
-            ),
-          );
-        },
+      SliverPadding(
+        padding: EdgeInsets.only(left: left, right: right),
+        sliver: SliverGrid(
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: columns,
+            mainAxisSpacing: pad ? PadIslandTheme.feedRowGap - LiveGridCard.padBandSlack : LiveTabTheme.gridGap,
+            crossAxisSpacing: gutter,
+            mainAxisExtent: LiveGridCard.height(column),
+          ),
+          delegate: SliverChildBuilderDelegate((context, index) {
+            final card = cards[index];
+            return LiveGridCard(
+              key: ValueKey('live-grid-${card.roomId}'),
+              card: card,
+              onOpen: (source) => _open(card, source),
+              onMore: _soon,
+            );
+          }, childCount: cards.length),
+        ),
       ),
       SliverToBoxAdapter(child: _footer(model)),
     ];

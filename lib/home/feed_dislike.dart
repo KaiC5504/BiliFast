@@ -8,6 +8,7 @@ import '../shared/cover_preset.dart';
 import '../shared/menu.dart' show PressHighlight;
 import '../shared/remote_image.dart';
 import '../shared/theme.dart';
+import 'cover_card.dart';
 import 'feed_dislike_glyphs.dart';
 import 'feed_more_sheet.dart';
 
@@ -239,10 +240,11 @@ class FeedDislikedCard extends StatelessWidget {
         },
       ),
     );
-    final face = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (pad) ClipRRect(borderRadius: BorderRadius.circular(PadIslandTheme.coverRadius), child: cover) else cover,
+    return CoverCard(
+      cover: cover,
+      corners: const BorderRadius.vertical(top: Radius.circular(BiliMetrics.cardRadius)),
+      fill: BiliColors.card,
+      below: [
         Expanded(
           child: onReasons == null
               ? const SizedBox.shrink()
@@ -288,11 +290,6 @@ class FeedDislikedCard extends StatelessWidget {
                 ),
         ),
       ],
-    );
-    if (pad) return face;
-    return ClipRRect(
-      borderRadius: const BorderRadius.vertical(top: Radius.circular(BiliMetrics.cardRadius)),
-      child: ColoredBox(color: BiliColors.card, child: face),
     );
   }
 }

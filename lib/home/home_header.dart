@@ -225,7 +225,7 @@ class _HomeHeaderState extends State<HomeHeader> with SingleTickerProviderStateM
                     _SearchField(
                       word: widget.searchWord,
                       filled: head != null,
-                      padWidth: PadHomeTheme.fieldWidth(box.maxWidth),
+                      look: _FieldLook.pad(PadHomeTheme.fieldWidth(box.maxWidth)),
                       onTap: widget.onSearch,
                     ),
                   ],
@@ -546,15 +546,56 @@ class _TopRow extends StatelessWidget {
   }
 }
 
+/// The search entry's sizes, and the fill it has without a 装扮: the iPhone's is a rim with none.
+final class _FieldLook {
+  const _FieldLook._({
+    required this.width,
+    required this.height,
+    required this.text,
+    required this.glyph,
+    required this.glyphCentre,
+    required this.textStart,
+    this.fill,
+  });
+
+  static const phone = _FieldLook._(
+    width: HomeTabBarTheme.fieldWidth,
+    height: BiliMetrics.linkFieldHeight,
+    text: HomeTabBarTheme.fieldText,
+    glyph: HomeTabBarTheme.fieldGlyph,
+    glyphCentre: HomeTabBarTheme.fieldGlyphCentre,
+    textStart: HomeTabBarTheme.fieldTextStart,
+  );
+
+  factory _FieldLook.pad(double width) => _FieldLook._(
+    width: width,
+    height: PadHomeTheme.fieldHeight,
+    text: PadHomeTheme.fieldText,
+    glyph: PadHomeTheme.fieldGlyph,
+    glyphCentre: PadHomeTheme.fieldGlyphCentre,
+    textStart: PadHomeTheme.fieldTextStart,
+    fill: PadHomeTheme.fieldFill,
+  );
+
+  final double width;
+  final double height;
+  final double text;
+  final double glyph;
+
+  /// The magnifier's middle and the word's start, from the field's left.
+  final double glyphCentre;
+  final double textStart;
+  final Color? fill;
+}
+
 /// The search entry: the magnifier and the grey word in a stadium, greyed while pressed.
 class _SearchField extends StatefulWidget {
-  const _SearchField({required this.word, required this.filled, required this.onTap, this.padWidth});
+  const _SearchField({required this.word, required this.filled, required this.onTap, this.look = _FieldLook.phone});
 
   final String? word;
   final bool filled;
 
-  /// The iPad's, a taller grey field with no rim, this wide.
-  final double? padWidth;
+  final _FieldLook look;
   final VoidCallback onTap;
 
   @override
@@ -571,17 +612,10 @@ class _SearchFieldState extends State<_SearchField> {
   @override
   Widget build(BuildContext context) {
     final ink = widget.filled ? HomeTabBarTheme.headFieldInk : HomeTabBarTheme.fieldInk;
-    final padWidth = widget.padWidth;
-    final pad = padWidth != null;
-    final word = TextStyle(fontSize: pad ? PadHomeTheme.fieldText : HomeTabBarTheme.fieldText, color: ink);
-    final glyph = pad ? PadHomeTheme.fieldGlyph : HomeTabBarTheme.fieldGlyph;
-    final glyphLead = (pad ? PadHomeTheme.fieldGlyphCentre : HomeTabBarTheme.fieldGlyphCentre) - glyph / 2;
-    final textStart = pad ? PadHomeTheme.fieldTextStart : HomeTabBarTheme.fieldTextStart;
-    final fill = widget.filled
-        ? HomeTabBarTheme.headField
-        : pad
-        ? PadHomeTheme.fieldFill
-        : null;
+    final look = widget.look;
+    final word = TextStyle(fontSize: look.text, color: ink);
+    final glyphLead = look.glyphCentre - look.glyph / 2;
+    final fill = widget.filled ? HomeTabBarTheme.headField : look.fill;
     return Semantics(
       button: true,
       label: '搜索',
@@ -598,8 +632,8 @@ class _SearchFieldState extends State<_SearchField> {
           // rim's outer edge).
           child: Container(
             key: const ValueKey('home-search-field'),
-            width: padWidth ?? HomeTabBarTheme.fieldWidth,
-            height: pad ? PadHomeTheme.fieldHeight : BiliMetrics.linkFieldHeight,
+            width: look.width,
+            height: look.height,
             decoration: fill != null ? ShapeDecoration(color: fill, shape: const StadiumBorder()) : null,
             foregroundDecoration: ShapeDecoration(
               color: _pressed ? (widget.filled ? HomeTabBarTheme.headFieldPressed : BiliColors.pressedFill) : null,
@@ -614,9 +648,9 @@ class _SearchFieldState extends State<_SearchField> {
                 SizedBox(width: glyphLead),
                 Transform.translate(
                   offset: const Offset(0, -HomeTabBarTheme.fieldGlyphRise),
-                  child: SearchGlyphIcon(SearchGlyph.magnifier, size: glyph, color: ink),
+                  child: SearchGlyphIcon(SearchGlyph.magnifier, size: look.glyph, color: ink),
                 ),
-                SizedBox(width: textStart - glyphLead - glyph),
+                SizedBox(width: look.textStart - glyphLead - look.glyph),
                 Expanded(
                   child: Text(
                     widget.word ?? '',

@@ -7,6 +7,7 @@ import '../../dynamic/post/post_glyphs.dart' show VerifyBadgePainter;
 import '../../shared/cover_placeholder.dart';
 import '../../shared/remote_image.dart';
 import '../../shared/theme.dart';
+import '../cover_card.dart';
 
 /// 直播's text: the font, size and colour, no tracking.
 TextStyle liveStyle(double size, Color color, {FontWeight weight = FontWeight.w400}) => TextStyle(
@@ -299,21 +300,12 @@ class LiveGridCard extends StatelessWidget {
     ),
   );
 
-  Widget _face(bool pad) {
-    final cover = AspectRatio(aspectRatio: LiveTabTheme.gridCoverAspect, child: _cover(pad));
-    final face = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (pad) ClipRRect(borderRadius: BorderRadius.circular(PadIslandTheme.coverRadius), child: cover) else cover,
-        SizedBox(height: LiveTabTheme.gridBand, child: _band(pad)),
-      ],
-    );
-    if (pad) return face;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(LiveTabTheme.radius),
-      child: ColoredBox(color: LiveTabTheme.card, child: face),
-    );
-  }
+  Widget _face(bool pad) => CoverCard(
+    cover: AspectRatio(aspectRatio: LiveTabTheme.gridCoverAspect, child: _cover(pad)),
+    corners: BorderRadius.circular(LiveTabTheme.radius),
+    fill: LiveTabTheme.card,
+    below: [SizedBox(height: LiveTabTheme.gridBand, child: _band(pad))],
+  );
 
   Widget _cover(bool pad) {
     final style = liveStyle(LiveTabTheme.statText, LiveTabTheme.onCover);
