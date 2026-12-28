@@ -163,7 +163,7 @@ void main() {
   });
 
   testWidgets(
-    '17: the cover, the caption, the title and the actions sit where 17 has them; back and ⋮ where the controls had them',
+    '17: the cover, the caption, the title and the actions sit where 17 has them, back and ⋮ where the controls had',
     (tester) async {
       final rig = EndRig()..session.related = const [_card];
       await rig.mount(tester);

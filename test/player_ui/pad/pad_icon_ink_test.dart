@@ -2,7 +2,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:bili_core/api.dart' show VideoCard;
+import 'package:bili_core/api.dart' show Chapter, VideoCard;
 import 'package:bilifast/player/bili_player.dart' show PlayerStatus, PositionChanged, StatusChanged;
 import 'package:bilifast/player_ui/landscape_chrome.dart';
 import 'package:bilifast/player_ui/pad/pad_end_fullscreen.dart';
@@ -84,8 +84,8 @@ final class _Ink {
   }
 }
 
-/// Every icon of the iPad's player drawn whole: its ink clear of its button's edges and of the player's rounded corners,
-/// and as large as the iPhone's own against the scale it takes, so no part of it is missing.
+/// Every icon of the iPad's player drawn whole: its ink clear of its button's edges and of the player's rounded
+/// corners, and as large as the iPhone's own against the scale it takes, so no part of it is missing.
 void main() {
   Future<void> fonts(WidgetTester tester) async {
     final saved = BiliFonts.family;
@@ -214,6 +214,101 @@ void main() {
       }
     });
   }
+
+  /// [name]'s ink reaches every side of its box and none past it.
+  void whole(_Ink ink, Rect box, String name) {
+    final drawn = ink.within(box.inflate(1.5))!;
+    for (final (side, at, edge) in [
+      ('left', drawn.left, box.left),
+      ('top', drawn.top, box.top),
+      ('right', drawn.right, box.right),
+      ('bottom', drawn.bottom, box.bottom),
+    ]) {
+      expect(at, closeTo(edge, 0.8), reason: '$name $side: $drawn in $box');
+    }
+  }
+
+  testWidgets("full screen at 744 upright, everything showing: the row's icons, both tags and the chapter line's › "
+      'whole', (tester) async {
+    await fonts(tester);
+    showAsPad(tester, landscape: false);
+    final rig = rigWithParts();
+    rig.session
+      ..hiResOffered = true
+      ..quality = 112
+      ..rate = 1.25
+      ..chapters = const [Chapter(from: 0, to: 254, title: '开场')];
+    await mount(tester, PadFullScreenChrome(ui: rig.ui));
+    tester.view.physicalSize = const Size(744, 1133) * 2;
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    await inkOf(tester, const [
+      'pad-prev',
+      'pad-play',
+      'landscape-next',
+      'pad-danmaku',
+      'pad-danmaku-settings',
+      'pad-pip',
+      'pad-exit',
+    ]);
+    final ink = await _Ink.of(tester);
+    for (final tag in ['landscape-hi-res-tag', 'pad-quality-tag']) {
+      whole(ink, tester.getRect(find.byKey(ValueKey(tag))), tag);
+    }
+    final chevron = find.descendant(of: find.byKey(const ValueKey('pad-chapters')), matching: find.byType(CustomPaint));
+    whole(ink, tester.getRect(chevron), '›');
+  });
+
+  testWidgets("full screen: Hi-Res无损's words and tag are the iPhone's, the words at the row's size", (tester) async {
+    await fonts(tester);
+    Future<(Size, Size)> shown({required bool pad}) async {
+      pad ? showAsPad(tester, landscape: true) : showAsPhone(tester, landscape: true);
+      final rig = rigWithParts();
+      rig.session.hiResOffered = true;
+      await mount(tester, pad ? PadFullScreenChrome(ui: rig.ui) : LandscapeChrome(ui: rig.ui));
+      await tester.pumpAndSettle();
+      final button = find.byKey(ValueKey(pad ? 'pad-hi-res' : 'landscape-hi-res'));
+      final words = tester.getRect(find.descendant(of: button, matching: find.text(HiResButtonTheme.label)));
+      final tag = tester.getRect(find.byKey(const ValueKey('landscape-hi-res-tag')));
+      final ink = await _Ink.of(tester);
+      whole(ink, tag, 'the tag');
+      final lettering = Rect.fromLTRB(words.left, tag.bottom, words.right, words.bottom);
+      return (ink.within(lettering)!.size, ink.within(tag)!.size);
+    }
+
+    final (padWords, padTag) = await shown(pad: true);
+    await tester.pumpWidget(const SizedBox());
+    final (phoneWords, phoneTag) = await shown(pad: false);
+    const scale = PadFullScreenTheme.labelText / BiliMetrics.chromeLabelText;
+    expect(padWords.width, closeTo(phoneWords.width * scale, 0.8));
+    expect(padTag.width, closeTo(phoneTag.width, 0.5));
+    expect(padTag.height, closeTo(phoneTag.height, 0.5));
+  });
+
+  testWidgets("full screen, hidden: the corner's viewers mark and count whole, as large as the iPhone's", (
+    tester,
+  ) async {
+    await fonts(tester);
+    Future<Size> shown({required bool pad}) async {
+      pad ? showAsPad(tester, landscape: true) : showAsPhone(tester, landscape: true);
+      final rig = rig08();
+      addTearDown(rig.dispose);
+      await mount(tester, pad ? PadFullScreenChrome(ui: rig.ui) : LandscapeChrome(ui: rig.ui));
+      rig.chrome.hide();
+      await tester.pumpAndSettle();
+      final corner = find.byKey(const ValueKey('landscape-corner-online'));
+      final ink = await _Ink.of(tester);
+      final mark = tester.getRect(find.descendant(of: corner, matching: find.byType(CustomPaint)));
+      expect(ink.within(mark.inflate(2)), isNotNull);
+      return ink.within(tester.getRect(corner).inflate(3))!.size;
+    }
+
+    final onPad = await shown(pad: true);
+    await tester.pumpWidget(const SizedBox());
+    final onPhone = await shown(pad: false);
+    expect(onPad.width, closeTo(onPhone.width, 0.5));
+    expect(onPad.height, closeTo(onPhone.height, 0.5));
+  });
 
   const page = Size(822, 822 * 9 / 16);
   final player = Offset.zero & page;

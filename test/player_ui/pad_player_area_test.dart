@@ -18,8 +18,8 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../support/fake_player_session.dart';
 
-/// The page's player area picks the iPad's full screen, end screens and sizes of the page's controls on the iPad, by the
-/// screen's size, and the iPhone's everywhere else.
+/// The page's player area picks the iPad's full screen, end screens and sizes of the page's controls on the iPad, by
+/// the screen's size, and the iPhone's everywhere else.
 void main() {
   late FakePlayerSession session;
   late PlayerUi ui;

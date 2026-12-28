@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:bili_core/api.dart' show Chapter;
 import 'package:bili_core/logic.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
 
 import '../../shared/remote_image.dart';
@@ -24,11 +25,13 @@ import 'pad_inline_controls.dart' show FloatWindowPainter;
 
 /// The iPad's full-screen controls (ipad/08, 14, 18, recording 24), in either orientation, over the whole screen with
 /// iOS's own status bar above: ‹, the title with N人正在看 and the uploader's chip under it, the iPhone's 点赞 评论 收藏
-/// 投币 充电 分享 and ⋮; 截图 and the lock in tiles on the right edge; the chapter line, the times either side of the bar,
-/// and the bottom row. Every icon the iPhone has too is the iPhone's, [PadFullScreenTheme.glyphScale] larger. They slide
-/// in from their edges as the controls show and stand aside while a panel is open. Holding the bar keeps them up (24)
-/// and shows the preview over the TV. Upright (no screenshot) the same bars are laid out at the screen's width. The
-/// player's notes stand over the chapter line as the phone's full screen has them (274), the controls up or not.
+/// 投币 充电 分享 and ⋮; 截图 and the lock in tiles on the right edge; the chapter line, which opens 章节's panel, the
+/// times either side of the bar, and the bottom row. Every icon the iPhone has too is the iPhone's,
+/// [PadFullScreenTheme.glyphScale] larger. They slide in from their edges as the controls show and stand aside while a
+/// panel is open. Holding the bar keeps them up (24) and shows the preview over the TV. Upright (no screenshot) the
+/// same bars are laid out at the screen's width. As on the phone, the player's notes stand over the chapter line, the
+/// controls up or not (274), the corner has N人正在看 while they are hidden (25), and the chapters run along the bottom
+/// under their panel (273).
 class PadFullScreenChrome extends StatelessWidget {
   const PadFullScreenChrome({super.key, required this.ui});
 
@@ -44,16 +47,24 @@ class PadFullScreenChrome extends StatelessWidget {
           ui.session,
           ui.orientation,
           ui.details,
+          ui.overlay,
           ui.danmaku,
           ui.replyCount,
         ]),
         builder: (context, _) {
           final shown = ui.chrome.visible && ui.panels.value == null;
+          final strip = OpenChapterStrip.showing(ui);
           final media = MediaQuery.of(context);
           final bar = _barRect(media.size, media.padding);
           return Stack(
             fit: StackFit.expand,
             children: [
+              LandscapeCornerOnline(
+                ui: ui,
+                shown: (strip || !ui.chrome.visible && ui.panels.value == null) && ui.overlay?.value == null,
+                lifted: strip,
+              ),
+              OpenChapterStrip(session: ui.session, open: strip),
               _controls(context, media.padding, shown),
               CornerNotes(
                 notes: ui.session.notes,
@@ -310,11 +321,10 @@ class PadFullScreenChrome extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SizedBox(
-            height: PadFullScreenTheme.chapterBox,
-            child: session.chapters.isEmpty ? null : _ChapterLine(session: session, repaint: bar),
-          ),
-          const SizedBox(height: PadFullScreenTheme.barToChapter),
+          if (session.chapters.isEmpty)
+            const SizedBox(height: PadFullScreenTheme.chapterBox + PadFullScreenTheme.barToChapter)
+          else
+            _ChapterLine(session: session, repaint: bar, onTap: _touch(() => ui.panels.open(PlayerPanel.chapters))),
           SizedBox(
             height: BiliMetrics.barTouchHeight,
             child: Stack(
@@ -352,8 +362,9 @@ class PadFullScreenChrome extends StatelessWidget {
                         preview: true,
                         chapters: false,
                       ),
-                      if (session.chapters.isNotEmpty)
+                      if (session.chapterBar && session.chapters.isNotEmpty)
                         Positioned.fill(
+                          key: const ValueKey('pad-chapter-ticks'),
                           child: IgnorePointer(
                             child: CustomPaint(
                               painter: _TickPainter(
@@ -400,101 +411,201 @@ class PadFullScreenChrome extends StatelessWidget {
     final previous = _previousEpisode(session);
     final next = ChromeNextButton.of(ui, _touch, scale: PadFullScreenTheme.glyphScale);
     final danmaku = ui.danmaku;
-    return Row(
+    return _BottomRow(
       children: [
-        const SizedBox(width: PadFullScreenTheme.prevLeft),
-        _GlyphButton(
-          key: const ValueKey('pad-prev'),
-          label: '上一个',
-          onTap: previous == null ? null : _touch(() => session.playEpisode(previous)),
-          keepUp: ui.chrome.show,
-          // The iPhone's ⏭, pointing back.
-          child: Transform.flip(flipX: true, child: const _Larger(ChromeNextGlyph())),
+        _Spaced(
+          0,
+          _GlyphButton(
+            key: const ValueKey('pad-prev'),
+            label: '上一个',
+            onTap: previous == null ? null : _touch(() => session.playEpisode(previous)),
+            keepUp: ui.chrome.show,
+            // The iPhone's ⏭, pointing back.
+            child: Transform.flip(flipX: true, child: const _Larger(ChromeNextGlyph())),
+          ),
         ),
-        const SizedBox(width: PadFullScreenTheme.prevToPlay),
-        PlayPauseButton(
-          key: const ValueKey('pad-play'),
-          session: session,
-          onTap: _touch(session.togglePlay),
-          glyphSize: const Size(PadFullScreenTheme.playWidth, PadFullScreenTheme.playHeight),
-          glyphShift: PadFullScreenTheme.playShift,
-          cornerRadius: PadFullScreenTheme.playCorner,
-          pauseBar: PadFullScreenTheme.pauseBar,
-          pauseGap: PadFullScreenTheme.pauseGap,
-          pauseHeight: BiliMetrics.chromePauseShare,
+        _Spaced(
+          PadFullScreenTheme.prevToPlay,
+          PlayPauseButton(
+            key: const ValueKey('pad-play'),
+            session: session,
+            onTap: _touch(session.togglePlay),
+            glyphSize: const Size(PadFullScreenTheme.playWidth, PadFullScreenTheme.playHeight),
+            glyphShift: PadFullScreenTheme.playShift,
+            cornerRadius: PadFullScreenTheme.playCorner,
+            pauseBar: PadFullScreenTheme.pauseBar,
+            pauseGap: PadFullScreenTheme.pauseGap,
+            pauseHeight: BiliMetrics.chromePauseShare,
+          ),
         ),
-        if (next != null) ...[const SizedBox(width: PadFullScreenTheme.playToNext), next],
-        const SizedBox(width: PadFullScreenTheme.playToDanmaku),
-        ChromeTap(
-          key: const ValueKey('pad-danmaku'),
-          label: session.danmakuOn ? '关闭弹幕' : '开启弹幕',
-          onTap: _touch(() => session.setDanmakuOn(!session.danmakuOn)),
-          child: _Larger(DanmakuGlyph(on: session.danmakuOn)),
+        if (next != null)
+          _Spaced(PadFullScreenTheme.playToNext, KeyedSubtree(key: const ValueKey('next'), child: next)),
+        _Spaced(
+          PadFullScreenTheme.playToDanmaku,
+          ChromeTap(
+            key: const ValueKey('pad-danmaku'),
+            label: session.danmakuOn ? '关闭弹幕' : '开启弹幕',
+            onTap: _touch(() => session.setDanmakuOn(!session.danmakuOn)),
+            child: _Larger(DanmakuGlyph(on: session.danmakuOn)),
+          ),
         ),
         // As on the phone (34), danmaku off closes the row up behind the toggle.
         if (danmaku != null && session.danmakuOn) ...[
-          const SizedBox(width: PadFullScreenTheme.danmakuToSettings),
-          ChromeTap(
-            key: const ValueKey('pad-danmaku-settings'),
-            label: '弹幕设置',
-            onTap: _touch(() => ui.panels.open(PlayerPanel.danmakuSettings)),
-            child: const _Larger(DanmakuSettingsGlyph()),
+          _Spaced(
+            PadFullScreenTheme.danmakuToSettings,
+            ChromeTap(
+              key: const ValueKey('pad-danmaku-settings'),
+              label: '弹幕设置',
+              onTap: _touch(() => ui.panels.open(PlayerPanel.danmakuSettings)),
+              child: const _Larger(DanmakuSettingsGlyph()),
+            ),
           ),
-          const SizedBox(width: PadFullScreenTheme.settingsToField),
-          Expanded(
-            child: _DanmakuField(
+          _Spaced.stretching(
+            PadFullScreenTheme.settingsToField,
+            _DanmakuField(
+              key: const ValueKey('field'),
               closed: danmaku.closed,
               onTap: danmaku.closed ? ui.chrome.show : _touch(danmaku.openSend),
             ),
+            least: PadFullScreenTheme.fieldLeast,
           ),
         ] else
-          const Spacer(),
-        const SizedBox(width: PadFullScreenTheme.fieldToSpeed),
-        if (session.episodes.isNotEmpty) ...[
+          const _Spaced.stretching(0, SizedBox(key: ValueKey('space'))),
+        if (session.episodes.isNotEmpty)
+          _Spaced(
+            PadFullScreenTheme.fieldToSpeed,
+            _TextButton(
+              key: const ValueKey('pad-episodes'),
+              label: '选集',
+              text: '选集',
+              onTap: _touch(() => ui.panels.open(PlayerPanel.episodes)),
+            ),
+          ),
+        _Spaced(
+          session.episodes.isEmpty ? PadFullScreenTheme.fieldToSpeed : PadFullScreenTheme.speedToQuality,
           _TextButton(
-            key: const ValueKey('pad-episodes'),
-            label: '选集',
-            text: '选集',
-            onTap: _touch(() => ui.panels.open(PlayerPanel.episodes)),
-          ),
-          const SizedBox(width: PadFullScreenTheme.speedToQuality),
-        ],
-        _TextButton(
-          key: const ValueKey('pad-speed'),
-          label: '倍速',
-          text: speedLabel(session.rate),
-          onTap: _touch(() => ui.panels.open(PlayerPanel.speed)),
-        ),
-        const SizedBox(width: PadFullScreenTheme.speedToQuality),
-        _TextButton(
-          key: const ValueKey('pad-quality'),
-          label: '清晰度',
-          text: QualityNames.short(qn: session.playingQuality, serverText: session.qualityName(session.playingQuality)),
-          tag: QualityNames.tag(session.playingQuality),
-          onTap: _touch(() => ui.panels.open(PlayerPanel.quality)),
-        ),
-        const SizedBox(width: PadFullScreenTheme.qualityToPip),
-        _GlyphButton(
-          key: const ValueKey('pad-pip'),
-          label: '小窗播放',
-          onTap: session.pictureInPictureSupported ? _touch(() => unawaited(_pictureInPicture(context))) : null,
-          keepUp: ui.chrome.show,
-          child: const CustomPaint(
-            size: Size(PadFullScreenTheme.pipWidth, PadFullScreenTheme.pipHeight),
-            painter: FloatWindowPainter(),
+            key: const ValueKey('pad-speed'),
+            label: '倍速',
+            text: speedLabel(session.rate),
+            onTap: _touch(() => ui.panels.open(PlayerPanel.speed)),
           ),
         ),
-        const SizedBox(width: PadFullScreenTheme.pipToExit),
-        ChromeTap(
-          key: const ValueKey('pad-exit'),
-          label: '退出全屏',
-          onTap: ui.onBack,
-          child: const CustomPaint(size: Size.square(PadFullScreenTheme.exitBox), painter: _ExitPainter()),
+        if (session.hiResOffered)
+          _Spaced(
+            PadFullScreenTheme.speedToQuality,
+            ChromeHiResButton(
+              key: const ValueKey('pad-hi-res'),
+              session: session,
+              touch: _touch,
+              fontSize: PadFullScreenTheme.labelText,
+              tagTop: BiliMetrics.chromeButton / 2 - PadFullScreenTheme.tagRise - BiliMetrics.chromeTagHeight / 2,
+              tagOverhang: PadFullScreenTheme.tagOverhang - BiliMetrics.chromeTaggedPad,
+            ),
+          ),
+        _Spaced(
+          PadFullScreenTheme.speedToQuality,
+          _TextButton(
+            key: const ValueKey('pad-quality'),
+            label: '清晰度',
+            text: QualityNames.short(
+              qn: session.playingQuality,
+              serverText: session.qualityName(session.playingQuality),
+            ),
+            tag: QualityNames.tag(session.playingQuality),
+            onTap: _touch(() => ui.panels.open(PlayerPanel.quality)),
+          ),
         ),
-        const SizedBox(width: PadFullScreenTheme.exitRight),
+        _Spaced(
+          PadFullScreenTheme.qualityToPip,
+          _GlyphButton(
+            key: const ValueKey('pad-pip'),
+            label: '小窗播放',
+            onTap: session.pictureInPictureSupported ? _touch(() => unawaited(_pictureInPicture(context))) : null,
+            keepUp: ui.chrome.show,
+            child: const CustomPaint(
+              size: Size(PadFullScreenTheme.pipWidth, PadFullScreenTheme.pipHeight),
+              painter: FloatWindowPainter(),
+            ),
+          ),
+        ),
+        _Spaced(
+          PadFullScreenTheme.pipToExit,
+          ChromeTap(
+            key: const ValueKey('pad-exit'),
+            label: '退出全屏',
+            onTap: ui.onBack,
+            child: const CustomPaint(size: Size.square(PadFullScreenTheme.exitBox), painter: _ExitPainter()),
+          ),
+        ),
       ],
     );
   }
+}
+
+/// A control of the [_BottomRow], [gap] after the one before it. Its key names it there.
+class _Spaced {
+  const _Spaced(this.gap, this.child) : stretches = false, least = 0;
+
+  /// Takes the row's spare width, the other gaps giving way before it gets less than [least].
+  const _Spaced.stretching(this.gap, this.child, {this.least = 0}) : stretches = true;
+
+  final double gap;
+  final Widget child;
+  final bool stretches;
+  final double least;
+}
+
+/// The bottom row between [PadFullScreenTheme.prevLeft] and [PadFullScreenTheme.exitRight], its gaps as measured while
+/// they fit; where they don't (744 pt upright with everything showing), all of them are the same share smaller.
+class _BottomRow extends StatelessWidget {
+  const _BottomRow({required this.children});
+
+  final List<_Spaced> children;
+
+  @override
+  Widget build(BuildContext context) => CustomMultiChildLayout(
+    delegate: _RowLayout([
+      for (final spaced in children)
+        (id: spaced.child.key!, gap: spaced.gap, stretches: spaced.stretches, least: spaced.least),
+    ]),
+    children: [for (final spaced in children) LayoutId(id: spaced.child.key!, child: spaced.child)],
+  );
+}
+
+typedef _Place = ({Key id, double gap, bool stretches, double least});
+
+class _RowLayout extends MultiChildLayoutDelegate {
+  _RowLayout(this.places);
+
+  final List<_Place> places;
+
+  @override
+  void performLayout(Size size) {
+    var room = size.width - PadFullScreenTheme.prevLeft - PadFullScreenTheme.exitRight;
+    var gaps = 0.0, least = 0.0;
+    final sizes = <Key, Size>{};
+    for (final place in places) {
+      gaps += place.gap;
+      least += place.least;
+      if (place.stretches) continue;
+      final child = sizes[place.id] = layoutChild(place.id, BoxConstraints.loose(size));
+      room -= child.width;
+    }
+    final share = gaps == 0 ? 0.0 : ((room - least) / gaps).clamp(0.0, 1.0);
+    final spare = math.max(room - gaps * share, 0.0);
+    var x = PadFullScreenTheme.prevLeft;
+    for (final place in places) {
+      x += place.gap * share;
+      final child =
+          sizes[place.id] ??
+          layoutChild(place.id, BoxConstraints.tightFor(width: spare).enforce(BoxConstraints.loose(size)));
+      positionChild(place.id, Offset(x, (size.height - child.height) / 2));
+      x += child.width;
+    }
+  }
+
+  @override
+  bool shouldRelayout(_RowLayout oldDelegate) => !listEquals(oldDelegate.places, places);
 }
 
 /// The part or 合集 episode before the one playing, for ⏮; null at the first or without any.
@@ -576,7 +687,7 @@ class _GlyphButton extends StatelessWidget {
 
 /// 08's dark field, opening the send bar; with the uploader's danmaku closed it reads UP主已关闭弹幕 and opens nothing.
 class _DanmakuField extends StatelessWidget {
-  const _DanmakuField({required this.closed, required this.onTap});
+  const _DanmakuField({super.key, required this.closed, required this.onTap});
 
   final bool closed;
   final VoidCallback onTap;
@@ -599,7 +710,7 @@ class _DanmakuField extends StatelessWidget {
           child: Center(
             child: Container(
               height: PadFullScreenTheme.fieldHeight,
-              padding: const EdgeInsets.only(left: PadFullScreenTheme.fieldInset),
+              padding: const EdgeInsets.symmetric(horizontal: PadFullScreenTheme.fieldInset),
               alignment: Alignment.centerLeft,
               decoration: BoxDecoration(
                 color: PadFullScreenTheme.fieldFill,
@@ -796,46 +907,63 @@ class _Follow extends StatelessWidget {
   );
 }
 
-/// 章节 · the chapter playing ›, above the bar's left end (08).
+/// 章节 · the chapter playing ›, above the bar's left end (08), opening 章节's panel. Its target reaches down to the bar
+/// and up to a button's height.
 class _ChapterLine extends StatelessWidget {
-  const _ChapterLine({required this.session, required this.repaint});
+  const _ChapterLine({required this.session, required this.repaint, required this.onTap});
 
   final PlayerSession session;
   final Listenable repaint;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     const style = TextStyle(color: BiliColors.onVideo, fontSize: PadFullScreenTheme.chapterText, height: 1);
     return Padding(
-      padding: const EdgeInsets.only(left: PadFullScreenTheme.chapterLeft),
-      child: ListenableBuilder(
-        listenable: repaint,
-        builder: (context, _) {
-          final title = SeekBar.chapterTitle(session.chapters, session.position);
-          if (title == null) return const SizedBox.shrink();
-          final line = Row(
-            key: const ValueKey('pad-chapter'),
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Flexible(
-                child: Text(
-                  '章节 · $title',
-                  maxLines: 1,
-                  softWrap: false,
-                  overflow: TextOverflow.ellipsis,
-                  style: style,
-                  strutStyle: fullScreenStrut(style),
-                ),
-              ),
-              const SizedBox(width: PadFullScreenTheme.chapterChevronGap),
-              const CustomPaint(
-                size: Size(PadFullScreenTheme.chapterChevronWidth, PadFullScreenTheme.chapterChevronHeight),
-                painter: _ChevronPainter(),
-              ),
-            ],
-          );
-          return Transform.translate(offset: const Offset(0, PadFullScreenTheme.chapterDrop), child: line);
-        },
+      padding: const EdgeInsets.symmetric(horizontal: PadFullScreenTheme.chapterLeft),
+      child: ChromeTap(
+        key: const ValueKey('pad-chapters'),
+        label: '章节',
+        square: false,
+        onTap: onTap,
+        child: Container(
+          height: BiliMetrics.chromeButton,
+          alignment: Alignment.bottomLeft,
+          padding: const EdgeInsets.only(bottom: PadFullScreenTheme.barToChapter),
+          child: SizedBox(
+            height: PadFullScreenTheme.chapterBox,
+            child: ListenableBuilder(
+              listenable: repaint,
+              builder: (context, _) {
+                final title = SeekBar.chapterTitle(session.chapters, session.position);
+                return Transform.translate(
+                  offset: const Offset(0, PadFullScreenTheme.chapterDrop),
+                  child: Row(
+                    key: const ValueKey('pad-chapter'),
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          [ChapterPanelTheme.title, ?title].join(' · '),
+                          maxLines: 1,
+                          softWrap: false,
+                          overflow: TextOverflow.ellipsis,
+                          style: style,
+                          strutStyle: fullScreenStrut(style),
+                        ),
+                      ),
+                      const SizedBox(width: PadFullScreenTheme.chapterChevronGap),
+                      const CustomPaint(
+                        size: Size(PadFullScreenTheme.chapterChevronWidth, PadFullScreenTheme.chapterChevronHeight),
+                        painter: _ChevronPainter(),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
       ),
     );
   }

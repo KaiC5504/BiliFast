@@ -13,9 +13,9 @@ import '../../video/player_session.dart';
 import 'panel_parts.dart';
 
 /// 章节 (273): 章节进度条's switch over a row per chapter, its frame, title and range, the one playing pink after the
-/// moving bars. A tap seeks exactly to the chapter's start and closes. Landscape only; it fills the strip to the
-/// screen's edge ([PanelFrame.edge]), its rows ending at the safe area and scrolling under the header, which stays
-/// ([PanelFrame.ownScroll]).
+/// moving bars. A tap seeks exactly to the chapter's start and closes. Full screen only, in the iPhone's landscape and
+/// either way on the iPad. On the iPhone it fills the strip to the screen's edge ([PanelFrame.edge]), its rows ending
+/// at the safe area; they scroll under the header, which stays ([PanelFrame.ownScroll]).
 class ChaptersPanel extends StatefulWidget {
   const ChaptersPanel({super.key, required this.session, required this.close});
 
