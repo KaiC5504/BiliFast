@@ -574,37 +574,38 @@ void main() {
       expect(rig.closes, 1);
     });
 
-    testWidgets('in a box smaller than the screen (issue 35) a long picture takes the box\'s width, not the screen\'s', (
-      tester,
-    ) async {
-      tester.view
-        ..physicalSize = const Size(1194, 834)
-        ..devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
-      const box = Rect.fromLTWH(0, 32, 757, 802);
-      await tester.pumpWidget(
-        MediaQuery(
-          data: const MediaQueryData(size: Size(1194, 834)),
-          child: Directionality(
-            textDirection: TextDirection.ltr,
-            child: Stack(
-              children: [
-                Positioned.fromRect(
-                  rect: box,
-                  child: PictureViewer(pictures: const [_long], initialIndex: 0, onClose: () {}),
-                ),
-              ],
+    testWidgets(
+      'in a box smaller than the screen (issue 35) a long picture takes the box\'s width, not the screen\'s',
+      (tester) async {
+        tester.view
+          ..physicalSize = const Size(1194, 834)
+          ..devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        const box = Rect.fromLTWH(0, 32, 757, 802);
+        await tester.pumpWidget(
+          MediaQuery(
+            data: const MediaQueryData(size: Size(1194, 834)),
+            child: Directionality(
+              textDirection: TextDirection.ltr,
+              child: Stack(
+                children: [
+                  Positioned.fromRect(
+                    rect: box,
+                    child: PictureViewer(pictures: const [_long], initialIndex: 0, onClose: () {}),
+                  ),
+                ],
+              ),
             ),
           ),
-        ),
-      );
-      await tester.pump();
-      final picture = tester.getRect(
-        find.descendant(of: find.byType(InteractiveViewer), matching: find.byType(SizedBox)).first,
-      );
-      expect(picture, Rect.fromLTWH(box.left, box.top, box.width, box.width * _long.height / _long.width));
-      expect(_urls(tester).single, 'https://i1.hdslb.com/bfs/new_dyn/long.jpg@757w.webp');
-    });
+        );
+        await tester.pump();
+        final picture = tester.getRect(
+          find.descendant(of: find.byType(InteractiveViewer), matching: find.byType(SizedBox)).first,
+        );
+        expect(picture, Rect.fromLTWH(box.left, box.top, box.width, box.width * _long.height / _long.width));
+        expect(_urls(tester).single, 'https://i1.hdslb.com/bfs/new_dyn/long.jpg@757w.webp');
+      },
+    );
 
     testWidgets("a long picture's spinner and failure glyph sit in the middle of the screen, not of the picture", (
       tester,
