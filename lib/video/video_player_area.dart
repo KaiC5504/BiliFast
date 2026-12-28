@@ -15,10 +15,10 @@ import '../player/bili_player.dart' show FitMode;
 import '../player_ui/end_screen_landscape.dart';
 import '../player_ui/end_screen_portrait.dart';
 import '../player_ui/landscape_chrome.dart';
+import '../player_ui/pad/held_top_inset.dart';
 import '../player_ui/pad/pad_end_fullscreen.dart';
 import '../player_ui/pad/pad_end_inline.dart';
 import '../player_ui/pad/pad_fullscreen_chrome.dart';
-import '../player_ui/pad/pad_inline_controls.dart';
 import '../player_ui/player_gestures.dart';
 import '../player_ui/player_hud.dart';
 import '../player_ui/player_loading.dart';
@@ -265,8 +265,9 @@ class VideoPlayerArea extends StatelessWidget {
               StoryNeighbours(key: key, pager: story, danmakuOn: session?.danmakuOn ?? true, slide: slid ?? room),
         ),
       if (session != null && session.showStats)
-        SafeArea(
+        _inset(
           key: const ValueKey('video-stats'),
+          pad: pad,
           child: Align(
             alignment: Alignment.topLeft,
             child: ValueListenableBuilder(
@@ -363,8 +364,9 @@ class VideoPlayerArea extends StatelessWidget {
           ),
         ),
       if (ui == null || failed)
-        SafeArea(
+        _inset(
           key: const ValueKey('video-back-layer'),
+          pad: pad,
           child: Align(
             alignment: Alignment.topLeft,
             child: IconButton(
@@ -383,6 +385,14 @@ class VideoPlayerArea extends StatelessWidget {
         ),
     ];
   }
+
+  /// [child] inside the safe area, whose top the iPad's full screen holds while the status bar goes with the controls.
+  Widget _inset({required Key key, required bool pad, required Widget child}) => pad && presentation.fullScreen
+      ? HeldTopInset(
+          key: key,
+          child: SafeArea(child: child),
+        )
+      : SafeArea(key: key, child: child);
 
   double _loadingBand(PlayerUi? ui) => presentation == Presentation.vertical ? _verticalBand(ui) : 1;
 
@@ -417,7 +427,7 @@ class VideoPlayerArea extends StatelessWidget {
 
   // The iPad has no 竖屏 (its full screen takes upright videos too), so only a stray one falls to full screen's.
   Widget _padChrome(PlayerUi ui) => switch (presentation) {
-    Presentation.inline => PadInlineControls(key: const ValueKey('chrome-pad-inline'), ui: ui),
+    Presentation.inline => PortraitControls(key: const ValueKey('chrome-pad-inline'), ui: ui, pad: true),
     Presentation.landscape ||
     Presentation.vertical => PadFullScreenChrome(key: const ValueKey('chrome-pad-fullscreen'), ui: ui),
   };

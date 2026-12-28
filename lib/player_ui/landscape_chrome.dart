@@ -237,7 +237,7 @@ class LandscapeChrome extends StatelessWidget {
             ),
             SizedBox(
               width: BiliMetrics.chromeActionsRoom,
-              child: _TopActions(ui: ui, touch: _touch),
+              child: ChromeTopActions(ui: ui, touch: _touch),
             ),
             ChromeTap(
               key: const ValueKey('landscape-more'),
@@ -782,10 +782,10 @@ class QualityTag extends StatelessWidget {
 /// ⏭ after ▶ (05), playing the next part or 合集 episode; with episodes but nothing next it stays, greyed, as on 34,
 /// and a tap on it only keeps the controls up.
 class ChromeNextButton extends StatelessWidget {
-  const ChromeNextButton({super.key, required this.onTap, required this.keepUp});
+  const ChromeNextButton({super.key, required this.onTap, required this.keepUp, this.scale = 1});
 
   /// Null for a video on its own, which has no ⏭.
-  static ChromeNextButton? of(PlayerUi ui, ChromeTouch touch) {
+  static ChromeNextButton? of(PlayerUi ui, ChromeTouch touch, {double scale = 1}) {
     final session = ui.session;
     final next = session.next;
     if (next == null && session.episodes.isEmpty && session.queue == null) return null;
@@ -796,22 +796,20 @@ class ChromeNextButton extends StatelessWidget {
           ? touch(session.playNextQueued)
           : null,
       keepUp: ui.chrome.show,
+      scale: scale,
     );
   }
 
   final VoidCallback? onTap;
   final VoidCallback keepUp;
 
+  /// The glyph's; the button stays 44 pt.
+  final double scale;
+
   @override
   Widget build(BuildContext context) {
     final onTap = this.onTap;
-    final glyph = Transform.translate(
-      offset: const Offset(LandscapeActionTheme.nextShift, 0),
-      child: const CustomPaint(
-        size: Size(LandscapeActionTheme.nextWidth, LandscapeActionTheme.nextHeight),
-        painter: _NextPainter(),
-      ),
-    );
+    final glyph = scale == 1 ? const ChromeNextGlyph() : Transform.scale(scale: scale, child: const ChromeNextGlyph());
     if (onTap == null) {
       return Semantics(
         key: const ValueKey('landscape-next'),
@@ -833,6 +831,20 @@ class ChromeNextButton extends StatelessWidget {
     }
     return ChromeTap(key: const ValueKey('landscape-next'), label: '下一集', onTap: onTap, child: glyph);
   }
+}
+
+/// ⏭ where it sits in its button, a little right of the centre.
+class ChromeNextGlyph extends StatelessWidget {
+  const ChromeNextGlyph({super.key});
+
+  @override
+  Widget build(BuildContext context) => Transform.translate(
+    offset: const Offset(LandscapeActionTheme.nextShift, 0),
+    child: const CustomPaint(
+      size: Size(LandscapeActionTheme.nextWidth, LandscapeActionTheme.nextHeight),
+      painter: _NextPainter(),
+    ),
+  );
 }
 
 /// 05's ⏭: a play triangle with rounded corners whose tip runs into a bar with round ends.
@@ -929,11 +941,27 @@ class ChromeDanmakuField extends StatelessWidget {
 typedef ChromeTouch = VoidCallback Function(VoidCallback action);
 
 /// 点赞 评论 收藏 投币 充电 分享 at the right of the room kept before ⋮; nothing until the video's actions arrive.
-class _TopActions extends StatelessWidget {
-  const _TopActions({required this.ui, required this.touch});
+class ChromeTopActions extends StatelessWidget {
+  const ChromeTopActions({
+    super.key,
+    required this.ui,
+    required this.touch,
+    this.id = 'landscape',
+    this.scale = 1,
+    this.gap = LandscapeActionTheme.buttonGap,
+  });
 
   final PlayerUi ui;
   final ChromeTouch touch;
+
+  /// What the buttons' keys start with.
+  final String id;
+
+  /// [ChromeTopAction.scale].
+  final double scale;
+
+  /// After each button, the last one's before ⋮.
+  final double gap;
 
   @override
   Widget build(BuildContext context) {
@@ -951,7 +979,8 @@ class _TopActions extends StatelessWidget {
                 children: [
                   for (final action in [
                     ChromeTopAction(
-                      key: const ValueKey('landscape-like'),
+                      key: ValueKey('$id-like'),
+                      scale: scale,
                       label: actions.liked ? '取消点赞' : '点赞',
                       glyph: ActionGlyph.like,
                       active: actions.liked,
@@ -959,14 +988,16 @@ class _TopActions extends StatelessWidget {
                       onTap: touch(() => unawaited(actions.toggleLike())),
                     ),
                     ChromeTopAction(
-                      key: const ValueKey('landscape-comments'),
+                      key: ValueKey('$id-comments'),
+                      scale: scale,
                       label: '评论',
                       glyph: ActionGlyph.comment,
                       count: ui.replies,
                       onTap: touch(() => ui.onComments?.call()),
                     ),
                     ChromeTopAction(
-                      key: const ValueKey('landscape-favourite'),
+                      key: ValueKey('$id-favourite'),
+                      scale: scale,
                       label: actions.favorited ? '已收藏' : '收藏',
                       glyph: ActionGlyph.favourite,
                       active: actions.favorited,
@@ -974,25 +1005,28 @@ class _TopActions extends StatelessWidget {
                       onTap: touch(() => actions.ask(ActionPrompt.favourites)),
                     ),
                     ChromeTopAction(
-                      key: const ValueKey('landscape-coin'),
+                      key: ValueKey('$id-coin'),
+                      scale: scale,
                       label: actions.coins > 0 ? '已投币' : '投币',
                       glyph: ActionGlyph.coin,
                       active: actions.coins > 0,
                       onTap: touch(() => actions.ask(ActionPrompt.coin)),
                     ),
                     ChromeTopAction(
-                      key: const ValueKey('landscape-charge'),
+                      key: ValueKey('$id-charge'),
+                      scale: scale,
                       label: '充电',
                       glyph: ActionGlyph.charge,
                       onTap: touch(() => showToast(context, '暂不支持充电')),
                     ),
                     ChromeTopAction(
-                      key: const ValueKey('landscape-share'),
+                      key: ValueKey('$id-share'),
+                      scale: scale,
                       label: '分享',
                       glyph: ActionGlyph.share,
                       onTap: touch(() => actions.ask(ActionPrompt.share)),
                     ),
-                  ]) ...[action, const SizedBox(width: LandscapeActionTheme.buttonGap)],
+                  ]) ...[action, SizedBox(width: gap)],
                 ],
               ),
             ),
@@ -1009,6 +1043,7 @@ class ChromeTopAction extends StatelessWidget {
     required this.onTap,
     this.active = false,
     this.count,
+    this.scale = 1,
   });
 
   final String label;
@@ -1017,41 +1052,42 @@ class ChromeTopAction extends StatelessWidget {
   final bool active;
   final int? count;
 
+  /// How much larger the glyph and its count draw, about the button's centre; the button stays 44 pt.
+  final double scale;
+
   @override
   Widget build(BuildContext context) => ChromeTap(
     label: label,
     square: false,
     onTap: onTap,
-    child: SizedBox.square(
-      dimension: BiliMetrics.chromeButton,
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          Center(
-            child: _fitted(glyph, ActionPop(glyph, active: active, stroke: LandscapeActionTheme.outline)),
-          ),
-          if (count case final count? when count > 0)
-            Positioned(
-              left: BiliMetrics.chromeButton / 2 + LandscapeActionTheme.countLead,
-              top: 0,
-              child: Baseline(
-                baseline: LandscapeActionTheme.countBaseline,
-                baselineType: TextBaseline.alphabetic,
-                child: Text(
-                  CountFormat.short(count),
-                  maxLines: 1,
-                  softWrap: false,
-                  textScaler: TextScaler.noScaling,
-                  style: const TextStyle(
-                    color: BiliColors.onVideo,
-                    fontSize: LandscapeActionTheme.countText,
-                    height: 1,
-                  ),
-                ),
+    child: scale == 1 ? _face() : Transform.scale(scale: scale, child: _face()),
+  );
+
+  Widget _face() => SizedBox.square(
+    dimension: BiliMetrics.chromeButton,
+    child: Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Center(
+          child: _fitted(glyph, ActionPop(glyph, active: active, stroke: LandscapeActionTheme.outline)),
+        ),
+        if (count case final count? when count > 0)
+          Positioned(
+            left: BiliMetrics.chromeButton / 2 + LandscapeActionTheme.countLead,
+            top: 0,
+            child: Baseline(
+              baseline: LandscapeActionTheme.countBaseline,
+              baselineType: TextBaseline.alphabetic,
+              child: Text(
+                CountFormat.short(count),
+                maxLines: 1,
+                softWrap: false,
+                textScaler: TextScaler.noScaling,
+                style: const TextStyle(color: BiliColors.onVideo, fontSize: LandscapeActionTheme.countText, height: 1),
               ),
             ),
-        ],
-      ),
+          ),
+      ],
     ),
   );
 }

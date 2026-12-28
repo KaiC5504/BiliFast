@@ -5,12 +5,12 @@ import 'package:bili_core/api.dart' show Chapter;
 import 'package:bili_core/logic.dart';
 import 'package:flutter/widgets.dart';
 
-import '../../shared/action_glyphs.dart';
 import '../../shared/remote_image.dart';
 import '../../shared/theme.dart';
 import '../../shared/toast.dart';
 import '../../video/actions/video_actions.dart';
 import '../../video/player_session.dart';
+import '../chrome_drawing.dart';
 import '../landscape_chrome.dart';
 import '../panels/panel_controller.dart';
 import '../player_notes_view.dart';
@@ -19,15 +19,16 @@ import '../portrait_controls.dart';
 import '../seek_bar.dart';
 import '../seek_preview.dart';
 import '../uploader_source.dart';
-import 'pad_inline_controls.dart' show FloatWindowPainter, PadChapterStrip;
+import 'held_top_inset.dart';
+import 'pad_inline_controls.dart' show FloatWindowPainter;
 
 /// The iPad's full-screen controls (ipad/08, 14, 18, recording 24), in either orientation, over the whole screen with
-/// iOS's own status bar above: ‹, the title with N人正在看 and the uploader's chip under it, 点赞 不喜欢 投币 收藏 充电
-/// 分享 and ⋮; 截图 and the lock in tiles on the right edge; the chapter line, the times either side of the bar, and the
-/// bottom row. They slide in from their edges as the controls show and stand aside while a panel is open. Holding the
-/// bar keeps them up (24) and shows the preview over the TV. Hidden, a video with chapters shows 09's strip under it.
-/// Upright (no screenshot) the same bars are laid out at 834 wide. The player's notes stand over the chapter line as
-/// the phone's full screen has them (274), the controls up or not.
+/// iOS's own status bar above: ‹, the title with N人正在看 and the uploader's chip under it, the iPhone's 点赞 评论 收藏
+/// 投币 充电 分享 and ⋮; 截图 and the lock in tiles on the right edge; the chapter line, the times either side of the bar,
+/// and the bottom row. Every icon the iPhone has too is the iPhone's, [PadFullScreenTheme.glyphScale] larger. They slide
+/// in from their edges as the controls show and stand aside while a panel is open. Holding the bar keeps them up (24)
+/// and shows the preview over the TV. Upright (no screenshot) the same bars are laid out at the screen's width. The
+/// player's notes stand over the chapter line as the phone's full screen has them (274), the controls up or not.
 class PadFullScreenChrome extends StatelessWidget {
   const PadFullScreenChrome({super.key, required this.ui});
 
@@ -35,35 +36,36 @@ class PadFullScreenChrome extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: Listenable.merge([
-        ui.chrome,
-        ui.panels,
-        ui.session,
-        ui.orientation,
-        ui.details,
-        ui.overlay,
-        ui.danmaku,
-      ]),
-      builder: (context, _) {
-        final shown = ui.chrome.visible && ui.panels.value == null;
-        final media = MediaQuery.of(context);
-        final bar = _barRect(media.size, media.padding);
-        return Stack(
-          fit: StackFit.expand,
-          children: [
-            _ChapterStrip(ui: ui, shown: !ui.chrome.visible && ui.panels.value == null && ui.overlay?.value == null),
-            _controls(context, media.padding, shown),
-            CornerNotes(
-              notes: ui.session.notes,
-              place:
-                  PlayerNotesTheme.padFullScreen +
-                  EdgeInsets.only(left: media.padding.left, right: media.padding.right, bottom: media.padding.bottom),
-            ),
-            SeekPreview(session: ui.session, shown: shown && ui.chrome.barHeld, padBar: bar),
-          ],
-        );
-      },
+    return HeldTopInset(
+      child: ListenableBuilder(
+        listenable: Listenable.merge([
+          ui.chrome,
+          ui.panels,
+          ui.session,
+          ui.orientation,
+          ui.details,
+          ui.danmaku,
+          ui.replyCount,
+        ]),
+        builder: (context, _) {
+          final shown = ui.chrome.visible && ui.panels.value == null;
+          final media = MediaQuery.of(context);
+          final bar = _barRect(media.size, media.padding);
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              _controls(context, media.padding, shown),
+              CornerNotes(
+                notes: ui.session.notes,
+                place:
+                    PlayerNotesTheme.padFullScreen +
+                    EdgeInsets.only(left: media.padding.left, right: media.padding.right, bottom: media.padding.bottom),
+              ),
+              SeekPreview(session: ui.session, shown: shown && ui.chrome.barHeld, padBar: bar),
+            ],
+          );
+        },
+      ),
     );
   }
 
@@ -196,11 +198,7 @@ class PadFullScreenChrome extends StatelessWidget {
               key: const ValueKey('pad-back'),
               label: '返回',
               onTap: ui.onBack,
-              child: const BackGlyph(
-                width: PadFullScreenTheme.backWidth,
-                height: PadFullScreenTheme.backHeight,
-                shadow: false,
-              ),
+              child: const _Larger(BackGlyph()),
             ),
             const SizedBox(
               width: PadFullScreenTheme.titleLeft - PadFullScreenTheme.backLeft - BiliMetrics.chromeButton,
@@ -221,15 +219,20 @@ class PadFullScreenChrome extends StatelessWidget {
             ),
             const SizedBox(width: PadFullScreenTheme.titleGap),
             SizedBox(
-              width: PadFullScreenTheme.actionSlot * 6,
-              child: _TopActions(ui: ui, touch: _touch),
+              width: (BiliMetrics.chromeButton + PadFullScreenTheme.actionGap) * 6,
+              child: ChromeTopActions(
+                ui: ui,
+                touch: _touch,
+                id: 'pad',
+                scale: PadFullScreenTheme.glyphScale,
+                gap: PadFullScreenTheme.actionGap,
+              ),
             ),
-            const SizedBox(width: PadFullScreenTheme.actionsToMore),
             ChromeTap(
               key: const ValueKey('pad-more'),
               label: '更多',
               onTap: _touch(() => ui.panels.open(PlayerPanel.more)),
-              child: const MoreDots(shadow: false),
+              child: const _Larger(MoreDots()),
             ),
           ],
         ),
@@ -247,9 +250,11 @@ class PadFullScreenChrome extends StatelessWidget {
             key: const ValueKey('pad-capture'),
             label: '截图',
             onTap: _touch(() => unawaited(_capture(context))),
-            child: const CustomPaint(
-              size: Size(PadFullScreenTheme.cameraWidth, PadFullScreenTheme.cameraHeight),
-              painter: CameraPainter(),
+            child: const _Larger(
+              CustomPaint(
+                size: Size(BiliMetrics.chromeCameraWidth, BiliMetrics.chromeCameraHeight),
+                painter: CameraPainter(),
+              ),
             ),
           ),
           const SizedBox(height: PadFullScreenTheme.tileGap),
@@ -259,12 +264,14 @@ class PadFullScreenChrome extends StatelessWidget {
           label: locked ? '解锁屏幕方向' : '锁定屏幕方向',
           onTap: _touch(ui.orientation.toggleLock),
           child: AnimatedSwitcher(
-            duration: _motion(context),
+            duration: chromeMotion(context),
             transitionBuilder: (child, animation) => ScaleTransition(scale: animation, child: child),
-            child: CustomPaint(
+            child: _Larger(
               key: ValueKey(locked),
-              size: const Size(PadFullScreenTheme.lockWidth, PadFullScreenTheme.lockHeight),
-              painter: LockPainter(locked: locked),
+              CustomPaint(
+                size: const Size(BiliMetrics.chromeLockWidth, BiliMetrics.chromeLockHeight),
+                painter: LockPainter(locked: locked),
+              ),
             ),
           ),
         ),
@@ -390,7 +397,8 @@ class PadFullScreenChrome extends StatelessWidget {
 
   Widget _bottomRow(BuildContext context) {
     final session = ui.session;
-    final previous = previousEpisode(session);
+    final previous = _previousEpisode(session);
+    final next = ChromeNextButton.of(ui, _touch, scale: PadFullScreenTheme.glyphScale);
     final danmaku = ui.danmaku;
     return Row(
       children: [
@@ -400,10 +408,8 @@ class PadFullScreenChrome extends StatelessWidget {
           label: '上一个',
           onTap: previous == null ? null : _touch(() => session.playEpisode(previous)),
           keepUp: ui.chrome.show,
-          child: const CustomPaint(
-            size: Size(PadFullScreenTheme.prevWidth, PadFullScreenTheme.prevHeight),
-            painter: _PreviousPainter(),
-          ),
+          // The iPhone's ⏭, pointing back.
+          child: Transform.flip(flipX: true, child: const _Larger(ChromeNextGlyph())),
         ),
         const SizedBox(width: PadFullScreenTheme.prevToPlay),
         PlayPauseButton(
@@ -417,12 +423,13 @@ class PadFullScreenChrome extends StatelessWidget {
           pauseGap: PadFullScreenTheme.pauseGap,
           pauseHeight: BiliMetrics.chromePauseShare,
         ),
+        if (next != null) ...[const SizedBox(width: PadFullScreenTheme.playToNext), next],
         const SizedBox(width: PadFullScreenTheme.playToDanmaku),
         ChromeTap(
           key: const ValueKey('pad-danmaku'),
           label: session.danmakuOn ? '关闭弹幕' : '开启弹幕',
           onTap: _touch(() => session.setDanmakuOn(!session.danmakuOn)),
-          child: _Fitted(child: DanmakuGlyph(on: session.danmakuOn)),
+          child: _Larger(DanmakuGlyph(on: session.danmakuOn)),
         ),
         // As on the phone (34), danmaku off closes the row up behind the toggle.
         if (danmaku != null && session.danmakuOn) ...[
@@ -431,7 +438,7 @@ class PadFullScreenChrome extends StatelessWidget {
             key: const ValueKey('pad-danmaku-settings'),
             label: '弹幕设置',
             onTap: _touch(() => ui.panels.open(PlayerPanel.danmakuSettings)),
-            child: const _Fitted(child: DanmakuSettingsGlyph()),
+            child: const _Larger(DanmakuSettingsGlyph()),
           ),
           const SizedBox(width: PadFullScreenTheme.settingsToField),
           Expanded(
@@ -472,7 +479,6 @@ class PadFullScreenChrome extends StatelessWidget {
           label: '小窗播放',
           onTap: session.pictureInPictureSupported ? _touch(() => unawaited(_pictureInPicture(context))) : null,
           keepUp: ui.chrome.show,
-          offInk: false,
           child: const CustomPaint(
             size: Size(PadFullScreenTheme.pipWidth, PadFullScreenTheme.pipHeight),
             painter: FloatWindowPainter(),
@@ -492,16 +498,11 @@ class PadFullScreenChrome extends StatelessWidget {
 }
 
 /// The part or 合集 episode before the one playing, for ⏮; null at the first or without any.
-Episode? previousEpisode(PlayerSession session) {
+Episode? _previousEpisode(PlayerSession session) {
   final episodes = session.episodes;
   final index = episodes.indexWhere((episode) => episode.current);
   return index > 0 ? episodes[index - 1] : null;
 }
-
-typedef _Touch = VoidCallback Function(VoidCallback action);
-
-Duration _motion(BuildContext context) =>
-    MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 220);
 
 /// Black at the safe area's edge, clearing to nothing over [height].
 class _Shade extends StatelessWidget {
@@ -530,37 +531,24 @@ class _Shade extends StatelessWidget {
   );
 }
 
-/// The phone's 弹 TVs at the iPad's size.
-class _Fitted extends StatelessWidget {
-  const _Fitted({required this.child});
+/// One of the iPhone's glyphs at the iPad's size, its lines with it.
+class _Larger extends StatelessWidget {
+  const _Larger(this.glyph, {super.key});
 
-  final Widget child;
+  final Widget glyph;
 
   @override
-  Widget build(BuildContext context) => SizedBox(
-    width: PadFullScreenTheme.danmakuWidth,
-    height: PadFullScreenTheme.danmakuHeight,
-    child: FittedBox(fit: BoxFit.fill, child: child),
-  );
+  Widget build(BuildContext context) => Transform.scale(scale: PadFullScreenTheme.glyphScale, child: glyph);
 }
 
-/// A glyph button that may have nothing to do: then it stays, half white unless [offInk] is off and it only fades,
-/// and a tap on it only keeps the controls up.
+/// A glyph button that may have nothing to do: then it stays, faded, and a tap on it only keeps the controls up.
 class _GlyphButton extends StatelessWidget {
-  const _GlyphButton({
-    super.key,
-    required this.label,
-    required this.onTap,
-    required this.keepUp,
-    required this.child,
-    this.offInk = true,
-  });
+  const _GlyphButton({super.key, required this.label, required this.onTap, required this.keepUp, required this.child});
 
   final String label;
   final VoidCallback? onTap;
   final VoidCallback keepUp;
   final Widget child;
-  final bool offInk;
 
   @override
   Widget build(BuildContext context) {
@@ -578,12 +566,7 @@ class _GlyphButton extends StatelessWidget {
         child: SizedBox.square(
           dimension: BiliMetrics.chromeButton,
           child: Center(
-            child: offInk
-                ? ColorFiltered(
-                    colorFilter: const ColorFilter.mode(PadFullScreenTheme.prevOff, BlendMode.srcIn),
-                    child: child,
-                  )
-                : Opacity(opacity: PadFullScreenTheme.offOpacity, child: child),
+            child: Opacity(opacity: PadFullScreenTheme.offOpacity, child: child),
           ),
         ),
       ),
@@ -712,152 +695,12 @@ class _Tile extends StatelessWidget {
   );
 }
 
-/// 点赞 不喜欢 投币 收藏 充电 分享 in their 70 pt slots; nothing until the video's actions arrive.
-class _TopActions extends StatelessWidget {
-  const _TopActions({required this.ui, required this.touch});
-
-  final PlayerUi ui;
-  final _Touch touch;
-
-  @override
-  Widget build(BuildContext context) {
-    final actions = ui.details?.actions;
-    return AnimatedSwitcher(
-      duration: _motion(context),
-      layoutBuilder: (current, previous) => Stack(alignment: Alignment.centerRight, children: [...previous, ?current]),
-      child: actions == null
-          ? const SizedBox.shrink()
-          : ListenableBuilder(
-              key: ObjectKey(actions),
-              listenable: actions,
-              builder: (context, _) => Row(
-                children: [
-                  _TopAction(
-                    key: const ValueKey('pad-like'),
-                    label: actions.liked ? '取消点赞' : '点赞',
-                    glyph: ActionGlyph.like,
-                    active: actions.liked,
-                    count: actions.likeCount,
-                    onTap: touch(() => unawaited(actions.toggleLike())),
-                  ),
-                  _TopAction(
-                    key: const ValueKey('pad-dislike'),
-                    label: actions.disliked ? '取消不喜欢' : '不喜欢',
-                    glyph: ActionGlyph.dislike,
-                    active: actions.disliked,
-                    lift: PadFullScreenTheme.dislikeLift,
-                    onTap: touch(() => unawaited(actions.toggleDislike())),
-                  ),
-                  _TopAction(
-                    key: const ValueKey('pad-coin'),
-                    label: actions.coins > 0 ? '已投币' : '投币',
-                    glyph: ActionGlyph.coin,
-                    active: actions.coins > 0,
-                    onTap: touch(() => actions.ask(ActionPrompt.coin)),
-                  ),
-                  _TopAction(
-                    key: const ValueKey('pad-favourite'),
-                    label: actions.favorited ? '已收藏' : '收藏',
-                    glyph: ActionGlyph.favourite,
-                    active: actions.favorited,
-                    onTap: touch(() => actions.ask(ActionPrompt.favourites)),
-                  ),
-                  _TopAction(
-                    key: const ValueKey('pad-charge'),
-                    label: '充电',
-                    glyph: ActionGlyph.charge,
-                    onTap: touch(() => showToast(context, '暂不支持充电')),
-                  ),
-                  _TopAction(
-                    key: const ValueKey('pad-share'),
-                    label: '分享',
-                    glyph: ActionGlyph.share,
-                    onTap: touch(() => actions.ask(ActionPrompt.share)),
-                  ),
-                ],
-              ),
-            ),
-    );
-  }
-}
-
-/// A 44 pt action centred in its slot, with its count, when it has one, as a superscript at its top right (08).
-class _TopAction extends StatelessWidget {
-  const _TopAction({
-    super.key,
-    required this.label,
-    required this.glyph,
-    required this.onTap,
-    this.active = false,
-    this.count,
-    this.lift = 0,
-  });
-
-  final String label;
-  final ActionGlyph glyph;
-  final VoidCallback onTap;
-  final bool active;
-  final int? count;
-  final double lift;
-
-  @override
-  Widget build(BuildContext context) => SizedBox(
-    width: PadFullScreenTheme.actionSlot,
-    child: Center(
-      child: ChromeTap(
-        label: label,
-        square: false,
-        onTap: onTap,
-        child: SizedBox.square(
-          dimension: BiliMetrics.chromeButton,
-          child: Stack(
-            clipBehavior: Clip.none,
-            children: [
-              Center(
-                child: Transform.translate(
-                  offset: Offset(0, -lift),
-                  child: ActionPop(
-                    glyph,
-                    active: active,
-                    size: PadFullScreenTheme.actionIcon,
-                    stroke: PadFullScreenTheme.actionStroke,
-                  ),
-                ),
-              ),
-              if (count case final count? when count > 0)
-                Positioned(
-                  left: BiliMetrics.chromeButton / 2 + PadFullScreenTheme.countLead,
-                  top: 0,
-                  child: Baseline(
-                    baseline: PadFullScreenTheme.countBaseline,
-                    baselineType: TextBaseline.alphabetic,
-                    child: Text(
-                      CountFormat.short(count),
-                      maxLines: 1,
-                      softWrap: false,
-                      textScaler: TextScaler.noScaling,
-                      style: const TextStyle(
-                        color: BiliColors.onVideo,
-                        fontSize: PadFullScreenTheme.countText,
-                        height: 1,
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ),
-    ),
-  );
-}
-
 /// The avatar and + 关注 in their capsule (18, 24); 已关注 is grey in the same place. Nothing until the face arrives.
 class _UploaderChip extends StatelessWidget {
   const _UploaderChip({required this.ui, required this.touch});
 
   final PlayerUi ui;
-  final _Touch touch;
+  final ChromeTouch touch;
 
   @override
   Widget build(BuildContext context) {
@@ -897,7 +740,7 @@ class _Follow extends StatelessWidget {
   const _Follow({required this.actions, required this.touch});
 
   final VideoActions actions;
-  final _Touch touch;
+  final ChromeTouch touch;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -919,7 +762,7 @@ class _Follow extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.only(left: PadFullScreenTheme.plusLead, right: PadFullScreenTheme.followTrailing),
             child: AnimatedSwitcher(
-              duration: _motion(context),
+              duration: chromeMotion(context),
               layoutBuilder: (current, previous) =>
                   Stack(alignment: Alignment.centerLeft, children: [...previous, ?current]),
               child: Row(
@@ -998,87 +841,6 @@ class _ChapterLine extends StatelessWidget {
   }
 }
 
-/// 09's strip under the video while the controls are hidden, for a video with chapters: the played part, then each
-/// chapter's title centred in its stretch with a rule where it begins. It takes no touches.
-class _ChapterStrip extends StatelessWidget {
-  const _ChapterStrip({required this.ui, required this.shown});
-
-  final PlayerUi ui;
-  final bool shown;
-
-  @override
-  Widget build(BuildContext context) {
-    final session = ui.session;
-    if (session.chapters.isEmpty) return const SizedBox.shrink();
-    final media = MediaQuery.of(context);
-    final screen = media.size;
-    final shape = session.videoShape;
-    final aspect = shape == null || shape.width <= 0 || shape.height <= 0
-        ? BiliMetrics.videoAspect
-        : shape.width / shape.height;
-    final video = math.min(screen.height, screen.width / aspect);
-    final top = math.min(
-      (screen.height + video) / 2,
-      screen.height - media.padding.bottom - PadFullScreenTheme.stripBox,
-    );
-    return IgnorePointer(
-      child: ExcludeSemantics(
-        child: AnimatedOpacity(
-          opacity: shown ? 1 : 0,
-          duration: _motion(context),
-          child: Stack(
-            children: [
-              Positioned(
-                key: const ValueKey('pad-strip'),
-                left: 0,
-                right: 0,
-                top: top,
-                height: PadFullScreenTheme.stripBox,
-                child: ListenableBuilder(
-                  listenable: FullScreenSeekBar.repaintOf(ui),
-                  builder: (context, _) => _stripBody(session),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// The played part as 09 greys it, under the inline player's strip of titles and rules.
-  Widget _stripBody(PlayerSession session) {
-    final duration = session.duration.value;
-    final played = duration > 0 ? (session.position / duration).clamp(0.0, 1.0) : 0.0;
-    return Stack(
-      children: [
-        Positioned(
-          left: 0,
-          top: 0,
-          height: PadFullScreenTheme.stripHeight,
-          child: LayoutBuilder(
-            builder: (context, _) => SizedBox(
-              width: MediaQuery.sizeOf(context).width * played,
-              child: const DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [PadFullScreenTheme.stripPlayed, BiliColors.chromeShadeClear],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-        Positioned.fill(
-          child: PadChapterStrip(chapters: session.chapters, duration: session.duration),
-        ),
-      ],
-    );
-  }
-}
-
 /// A dark tick where each chapter starts, at the bar's own places (the bar's own ticks are off on the iPad, with its
 /// title over the thumb).
 class _TickPainter extends CustomPainter {
@@ -1106,13 +868,6 @@ class _TickPainter extends CustomPainter {
   bool shouldRepaint(_TickPainter oldDelegate) => oldDelegate.chapters != chapters || oldDelegate.duration != duration;
 }
 
-Paint _stroke(double width) => Paint()
-  ..style = PaintingStyle.stroke
-  ..strokeWidth = width
-  ..strokeCap = StrokeCap.round
-  ..strokeJoin = StrokeJoin.round
-  ..color = BiliColors.onVideo;
-
 /// The chapter line's ›.
 class _ChevronPainter extends CustomPainter {
   const _ChevronPainter();
@@ -1125,52 +880,12 @@ class _ChevronPainter extends CustomPainter {
         ..moveTo(inset, inset)
         ..lineTo(size.width - inset, size.height / 2)
         ..lineTo(inset, size.height - inset),
-      _stroke(PadFullScreenTheme.chapterChevronStroke),
+      chromeLine(BiliColors.onVideo, PadFullScreenTheme.chapterChevronStroke),
     );
   }
 
   @override
   bool shouldRepaint(_ChevronPainter oldDelegate) => false;
-}
-
-/// The APK's `bili_player_ctrl_play_previous`: a bar with round ends and a rounded triangle pointing left, its ink
-/// (3.5-20.5 on a 24 grid) stretched to the box.
-class _PreviousPainter extends CustomPainter {
-  const _PreviousPainter();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final sx = size.width / 17, sy = size.height / 17;
-    Offset p(double x, double y) => Offset((x - 3.5) * sx, (y - 3.5) * sy);
-    void cubic(Path path, double x1, double y1, double x2, double y2, double x3, double y3) {
-      final a = p(x1, y1), b = p(x2, y2), c = p(x3, y3);
-      path.cubicTo(a.dx, a.dy, b.dx, b.dy, c.dx, c.dy);
-    }
-
-    void line(Path path, double x, double y) {
-      final to = p(x, y);
-      path.lineTo(to.dx, to.dy);
-    }
-
-    final start = p(7.5, 18.5);
-    final path = Path()..moveTo(start.dx, start.dy);
-    cubic(path, 7.5, 19.605, 6.605, 20.5, 5.5, 20.5);
-    cubic(path, 4.395, 20.5, 3.5, 19.605, 3.5, 18.5);
-    line(path, 3.5, 5.5);
-    cubic(path, 3.5, 4.395, 4.395, 3.5, 5.5, 3.5);
-    cubic(path, 6.605, 3.5, 7.5, 4.395, 7.5, 5.5);
-    line(path, 7.5, 9.979);
-    line(path, 17.5, 4.206);
-    cubic(path, 18.833, 3.436, 20.5, 4.398, 20.5, 5.938);
-    line(path, 20.5, 18.062);
-    cubic(path, 20.5, 19.602, 18.833, 20.564, 17.5, 19.794);
-    line(path, 7.5, 14.021);
-    path.close();
-    canvas.drawPath(path, Paint()..color = BiliColors.onVideo);
-  }
-
-  @override
-  bool shouldRepaint(_PreviousPainter oldDelegate) => false;
 }
 
 /// 08's 退出全屏: a bracket at the top left with its elbow pointing in, and one at the bottom right.
@@ -1189,7 +904,7 @@ class _ExitPainter extends CustomPainter {
         ..moveTo(w - e, h)
         ..lineTo(w - e, h - e)
         ..lineTo(w, h - e),
-      _stroke(PadFullScreenTheme.glyphStroke),
+      chromeLine(BiliColors.onVideo, PadFullScreenTheme.glyphStroke),
     );
   }
 
