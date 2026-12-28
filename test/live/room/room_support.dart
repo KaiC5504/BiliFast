@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:bili_core/api.dart';
 import 'package:bili_core/devlog.dart';
 import 'package:bilifast/account/keychain_store.dart';
+import 'package:bilifast/account/login_gate.dart';
 import 'package:bilifast/app/app_environment.dart';
 import 'package:bilifast/app/app_scope.dart';
 import 'package:bilifast/app/form_factor.dart';
@@ -192,7 +193,7 @@ Future<AppServices> roomServices({
   bool loggedIn = true,
   bool checkAccount = true,
   CannedHttp? http,
-  FakeLoginGate? gate,
+  LoginGate? gate,
   FakeLiveApi? liveApi,
 }) async {
   final logger = Logger(session: 'test');

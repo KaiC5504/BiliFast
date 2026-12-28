@@ -2,8 +2,10 @@ import 'dart:async';
 
 import 'package:bili_core/logic.dart' show CountFormat;
 import 'package:flutter/rendering.dart' show OverflowBoxFit;
+import 'package:flutter/services.dart' show SystemChrome, SystemUiMode, SystemUiOverlay;
 import 'package:flutter/widgets.dart';
 
+import '../../app/form_factor.dart';
 import '../../player_ui/chrome_state.dart';
 import '../../player_ui/landscape_chrome.dart' show LockPainter, fullScreenStrut, fullScreenText;
 import '../../player_ui/player_notes.dart';
@@ -38,7 +40,8 @@ Rect livePictureRect(Size screen, {required bool side}) {
 }
 
 /// 209: the picture over the whole screen, the danmaku over it, and the controls. A tap shows or hides them; they
-/// hide 5 s after the last touch while it plays. Locked (🔓), only the lock shows. A double tap is 点赞.
+/// hide 5 s after the last touch while it plays. Locked (🔓), only the lock shows. A double tap is 点赞. On the iPad the
+/// status bar goes and comes with the controls.
 class LiveFullScreen extends StatefulWidget {
   const LiveFullScreen({
     super.key,
@@ -60,11 +63,50 @@ class LiveFullScreen extends StatefulWidget {
 class _LiveFullScreenState extends State<LiveFullScreen> {
   final _chrome = ChromeState(hideDelay: LivePlayerTheme.chromeHide);
 
+  bool _pad = false;
+  ModalRoute<Object?>? _route;
+
+  /// Whether the status bar was last asked away; null while it isn't this player's.
+  bool? _bare;
+
   @override
   void initState() {
     super.initState();
+    _chrome.addListener(_applySystemUi);
     _listen();
     _follow();
+  }
+
+  /// Runs again when a page, the login page too, covers the room or leaves it.
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _pad = FormFactor.of(context).isPad;
+    final route = _pad ? ModalRoute.of(context) : null;
+    if (!identical(route, _route)) {
+      _route = route;
+      unawaited(route?.popped.then((_) => mounted ? _applySystemUi() : null));
+    }
+    if (_holdsSystemUi) {
+      // After the frame, so a room this one covers or replaces has let the bar go first.
+      WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? _applySystemUi() : null);
+    } else {
+      _applySystemUi();
+    }
+  }
+
+  bool get _holdsSystemUi => _pad && (_route?.isCurrent ?? true);
+
+  void _applySystemUi() => _askSystemUi(_holdsSystemUi ? !_chrome.visible : null);
+
+  void _askSystemUi(bool? bare) {
+    if (bare == _bare) return;
+    _bare = bare;
+    unawaited(
+      bare == null
+          ? SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge)
+          : SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual, overlays: [if (!bare) SystemUiOverlay.top]),
+    );
   }
 
   @override
@@ -94,6 +136,7 @@ class _LiveFullScreenState extends State<LiveFullScreen> {
     widget.controller.removeListener(_follow);
     widget.room.removeListener(_follow);
     widget.overlays.removeListener(_overlayChanged);
+    _askSystemUi(null);
     _chrome.dispose();
     super.dispose();
   }
