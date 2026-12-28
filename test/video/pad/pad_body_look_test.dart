@@ -1,53 +1,57 @@
 import 'dart:io';
 
+import 'package:bili_core/api.dart' show UploaderCard, OfficialKind;
 import 'package:bilifast/shared/theme.dart';
+import 'package:bilifast/video/intro/collection_row.dart';
 import 'package:bilifast/video/intro/intro_tab.dart';
-import 'package:bilifast/video/intro/related_list.dart';
-import 'package:bilifast/video/pad/pad_body.dart';
-import 'package:bilifast/video/player_session.dart';
+import 'package:bilifast/video/intro/title_block.dart';
+import 'package:bilifast/video/intro/uploader_row.dart';
+import 'package:bilifast/video/page_tabs.dart' show DanmakuMark;
+import 'package:bilifast/player_ui/end_screen_portrait.dart' show CountGlyph, CountPainter;
+import 'package:bilifast/shared/action_glyphs.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/fake_video_actions.dart';
 import '../../support/look_alike.dart';
-import '../../support/stand_in_fonts.dart';
 import '../mixed_lines.dart' show appTheme;
 import 'pad_body_fixtures.dart';
+import 'pad_body_ink.dart';
 
-/// 简介's head and the related column as ipad/03, 04 and 06 place them, under the system font. Sideways the head is
-/// the left column's 756.5 pt under the player (which ends 457.5 down) and the related column the right 437 pt; the
-/// column is shown from 136 down so its first row lands on 03's first row after the ad. Upright the head starts 561
-/// down (06's avatar 10 below that). With BILIFAST_SHOTS naming a folder outside the repo, the 2× shots are saved
-/// there for tools/screen_diff.py.
-const _playerBottom = 457.5;
-const _leftColumn = 756.5;
-const _rightColumn = 1194 - 757.0;
-const _columnTop = 136.0;
-const _uprightTop = 561.0;
-
+/// The info card and 推荐 under the system font, by day and by night. With BILIFAST_SHOTS naming a folder outside the
+/// repo, 2× shots are saved there.
 void main() {
-  Future<FakeVideoActions> render(WidgetTester tester, {required bool landscape, required String shot}) async {
-    final saved = BiliFonts.family;
-    addTearDown(() => BiliFonts.family = saved);
-    await tester.runAsync(loadSystemFontStandIns);
+  Future<void> render(
+    WidgetTester tester, {
+    required bool landscape,
+    bool dark = false,
+    bool on = false,
+    String? shot,
+  }) async {
+    BiliTheme.dark = dark;
+    await tester.runAsync(loadIconFonts);
     showAsPad(tester, landscape: landscape);
-    BiliFonts.family = BiliFonts.system;
     final actions = padActions();
-    final details = FakePageDetails(actions: actions, uploader: padUploader, tags: padTags, online: '4000+');
+    if (on) {
+      actions
+        ..liked = true
+        ..disliked = true
+        ..coins = 1
+        ..favorited = true;
+    }
+    const card = UploaderCard(
+      mid: 7,
+      name: '山顶小松鼠',
+      face: '',
+      fans: 21000,
+      videos: 519,
+      isVip: false,
+      following: false,
+      official: OfficialKind.person,
+    );
+    final details = FakePageDetails(actions: actions, uploader: card, tags: padTags, online: '4000+');
     addTearDown(actions.dispose);
     addTearDown(details.dispose);
-    final content = IntroContent(
-      detail: padDetail(pubdate: DateTime(2026, 10, 27, 15, 40).millisecondsSinceEpoch ~/ 1000),
-      related: padRelated,
-    );
-    final head = PadIntroHead(
-      content: content,
-      details: details,
-      onSeek: (_) {},
-      onOpenVideo: (_) {},
-      onPlayEpisode: (Episode _) {},
-      onOpenEpisodes: () {},
-    );
     await tester.pumpWidget(
       MaterialApp(
         theme: appTheme(),
@@ -56,69 +60,138 @@ void main() {
           child: MediaQuery(data: MediaQuery.of(context).copyWith(disableAnimations: true), child: child!),
         ),
         home: Material(
-          color: BiliColors.card,
-          child: Stack(
-            children: landscape
-                ? [
-                    Positioned(left: 0, width: _leftColumn, top: _playerBottom, child: head),
-                    Positioned(
-                      left: 757,
-                      width: _rightColumn,
-                      top: _columnTop,
-                      bottom: 0,
-                      child: PadRelatedColumn(cards: padRelated, onOpen: (_) {}, onWatchLater: (_) {}),
-                    ),
-                  ]
-                : [
-                    Positioned(
-                      left: 0,
-                      right: 0,
-                      top: _uprightTop,
-                      bottom: 0,
-                      child: CustomScrollView(
-                        slivers: [
-                          SliverToBoxAdapter(child: head),
-                          RelatedSliver(cards: padRelated, onOpen: (_) {}, onWatchLater: (_) {}),
-                        ],
-                      ),
-                    ),
-                  ],
+          child: padCards(
+            screen: tester.view.physicalSize / 2,
+            content: IntroContent(
+              detail: padDetail(
+                pubdate: DateTime(2026, 10, 27, 15, 40).millisecondsSinceEpoch ~/ 1000,
+                season: padSeason,
+                notice: '个人观点，仅供参考',
+              ),
+              related: padRelated,
+              episodes: padEpisodes,
+            ),
+            details: details,
           ),
         ),
       ),
     );
     await tester.pumpAndSettle();
-    final shots = Platform.environment['BILIFAST_SHOTS'];
-    if (shots != null) {
-      await saveShot(tester, find.byKey(const ValueKey('screen')), '$shots/$shot.png', pixelRatio: 2);
-    }
-    return actions;
+    await _save(tester, shot);
   }
 
-  testWidgets('03: sideways, collapsed, the head under the player and the related column', (tester) async {
-    await render(tester, landscape: true, shot: 'pad-03');
-    expect(tester.getTopLeft(find.byKey(const ValueKey('uploader-open'))), const Offset(20, _playerBottom + 10));
-    expect(find.text('点我发弹幕'), findsOneWidget);
-    expect(find.text('查看简介'), findsOneWidget);
-    expect(find.text('qwnrt?'), findsNothing);
+  for (final dark in [false, true]) {
+    final night = dark ? '-night' : '';
+    testWidgets('sideways, closed then opened$night', (tester) async {
+      await render(tester, landscape: true, dark: dark, shot: 'sideways$night');
+      await tester.tap(find.text(padDetail().title));
+      await tester.pumpAndSettle();
+      await _save(tester, 'sideways-opened$night');
+      expect(find.text('qwnrt?'), findsOneWidget);
+    });
+
+    testWidgets('upright, closed then opened$night', (tester) async {
+      await render(tester, landscape: false, dark: dark, on: true, shot: 'upright$night');
+      await tester.tap(find.text(padDetail().title));
+      await tester.pumpAndSettle();
+      await _save(tester, 'upright-opened$night');
+      expect(find.text('qwnrt?'), findsOneWidget);
+    });
+  }
+
+  Finder glyph(CountGlyph glyph, {int at = 0}) => find
+      .byWidgetPredicate(
+        (widget) =>
+            widget is CustomPaint && widget.painter is CountPainter && (widget.painter! as CountPainter).glyph == glyph,
+      )
+      .at(at);
+
+  Finder painted(String painter) =>
+      find.byWidgetPredicate((widget) => widget is CustomPaint && '${widget.painter.runtimeType}' == painter);
+
+  Finder named(String type) => find.byWidgetPredicate((widget) => '${widget.runtimeType}' == type);
+
+  testWidgets('the check finds an icon a round corner or a narrow box cuts', (tester) async {
+    Widget chevron(Key key) => Chevron(key: key, size: const Size(10, 10), stroke: 2, color: BiliColors.pink);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Stack(
+          children: [
+            Positioned(
+              left: 0,
+              top: 0,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(18),
+                child: SizedBox.square(
+                  dimension: 60,
+                  child: Stack(
+                    children: [
+                      Positioned(left: 1, top: 1, child: chevron(const ValueKey('corner'))),
+                      Positioned(left: 25, top: 25, child: chevron(const ValueKey('middle'))),
+                      Positioned(left: 55, top: 25, child: chevron(const ValueKey('edge'))),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    final wrong = await cutParts(
+      tester,
+      placedIcons(tester, {
+        for (final name in ['corner', 'middle', 'edge']) name: find.byKey(ValueKey(name)),
+      }),
+    );
+    expect([for (final line in wrong) line.split(':').first], ['corner', 'edge']);
   });
 
-  testWidgets('04: sideways, 查看简介 opened', (tester) async {
-    await render(tester, landscape: true, shot: 'pad-03-closed');
-    await tester.tap(find.byKey(const ValueKey('pad-intro-toggle')));
-    await tester.pumpAndSettle();
-    final shots = Platform.environment['BILIFAST_SHOTS'];
-    if (shots != null) await saveShot(tester, find.byKey(const ValueKey('screen')), '$shots/pad-04.png', pixelRatio: 2);
-    expect(find.text('qwnrt?'), findsOneWidget);
-    expect(find.text('AI游戏全世界'), findsOneWidget);
-  });
+  for (final landscape in [true, false]) {
+    for (final on in [false, true]) {
+      testWidgets('every icon shows whole ${landscape ? 'sideways' : 'upright'}, the actions ${on ? 'on' : 'off'}', (
+        tester,
+      ) async {
+        await render(tester, landscape: landscape, on: on);
+        final icons = placedIcons(tester, {
+          'the ⌄': painted('_ChevronPainter').first,
+          'the ▶': glyph(CountGlyph.views),
+          'the 弹幕 count': glyph(CountGlyph.danmaku),
+          'the viewers': find.byWidgetPredicate((widget) => widget is CustomPaint && widget.painter is OnlinePainter),
+          'the notice\'s ⓘ': painted('_NoticePainter'),
+          'the badge': find.byType(VerifiedBadge),
+          '+ 关注\'s +': painted('_PlusPainter'),
+          if (landscape) 'the 弹 toggle': find.byType(DanmakuMark),
+          for (final action in ActionGlyph.values)
+            if (find.byWidgetPredicate((w) => w is ActionIcon && w.glyph == action) case final icon
+                when icon.evaluate().isNotEmpty)
+              '$action': icon,
+          'the 合集 bars': find.byType(PlayingBars),
+          'the 合集 ›': find.byType(Chevron).first,
+          'the topic': painted('_TopicPainter'),
+          'the topic\'s ›': find.byType(Chevron).at(1),
+          'the BGM note': painted('_MusicPainter'),
+          'the BGM\'s ›': find.byType(Chevron).at(2),
+          'a row\'s UP': named('_UpBadge').first,
+          'a row\'s ▶': glyph(CountGlyph.views, at: 1),
+          'a row\'s 弹幕': glyph(CountGlyph.danmaku, at: 1),
+          'a row\'s ⋮': painted('_DotsPainter').first,
+        });
+        expect(icons.where((icon) => icon.name.startsWith('ActionGlyph')), hasLength(5));
+        await tester.tap(find.text(padDetail().title));
+        await tester.pumpAndSettle();
+        final opened = placedIcons(tester, {
+          'the ⌄ turned': painted('_ChevronPainter').first,
+          'the reprint ⊘': painted('_ForbiddenPainter'),
+        });
+        expect(await cutParts(tester, [...icons, ...opened]), isEmpty);
+      });
+    }
+  }
+}
 
-  testWidgets('06: upright, opened, the related rows at the full width', (tester) async {
-    await render(tester, landscape: false, shot: 'pad-06-closed');
-    expect(find.text('点我发弹幕'), findsNothing, reason: "upright the field is the tab row's");
-    await tester.tap(find.byKey(const ValueKey('pad-intro-toggle')));
-    await tester.pumpAndSettle();
-    final shots = Platform.environment['BILIFAST_SHOTS'];
-    if (shots != null) await saveShot(tester, find.byKey(const ValueKey('screen')), '$shots/pad-06.png', pixelRatio: 2);
-  });
+Future<void> _save(WidgetTester tester, String? name) async {
+  final shots = Platform.environment['BILIFAST_SHOTS'];
+  if (shots == null || name == null) return;
+  await saveShot(tester, find.byKey(const ValueKey('screen')), '$shots/$name.png', pixelRatio: 2);
 }

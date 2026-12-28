@@ -1,5 +1,6 @@
 import 'package:bili_core/api.dart' show OfficialKind, StaffMember, UploaderCard, VideoDetail;
 import 'package:bili_core/logic.dart';
+import 'package:flutter/rendering.dart' show OverflowBoxFit;
 import 'package:flutter/widgets.dart';
 
 import '../../shared/remote_image.dart';
@@ -7,10 +8,67 @@ import '../../shared/theme.dart';
 import '../../space/uploader_tap.dart';
 import '../actions/video_actions.dart';
 
+/// The uploader row's sizes, the iPhone's (03) or the iPad's info card's.
+enum UploaderMetrics {
+  phone(
+    gutter: BiliMetrics.gutter,
+    top: IntroTheme.uploaderTop,
+    avatar: IntroTheme.avatar,
+    badge: IntroTheme.badge,
+    nameText: IntroTheme.nameText,
+    nameLine: IntroTheme.nameLine,
+    fansText: IntroTheme.fansText,
+    fansLine: IntroTheme.fansLine,
+    followHeight: IntroTheme.followHeight,
+  ),
+
+  /// + 关注 follows the name here, where the iPhone's ends the row.
+  pad(
+    gutter: PadIslandTheme.infoInset,
+    top: PadBodyTheme.uploaderTop,
+    avatar: PadBodyTheme.avatar,
+    badge: PadBodyTheme.badge,
+    nameText: PadBodyTheme.nameText,
+    nameLine: PadBodyTheme.nameLine,
+    fansText: PadBodyTheme.fansText,
+    fansLine: PadBodyTheme.fansLine,
+    followHeight: PadBodyTheme.followHeight,
+  );
+
+  const UploaderMetrics({
+    required this.gutter,
+    required this.top,
+    required this.avatar,
+    required this.badge,
+    required this.nameText,
+    required this.nameLine,
+    required this.fansText,
+    required this.fansLine,
+    required this.followHeight,
+  });
+
+  final double gutter;
+  final double top;
+  final double avatar;
+  final double badge;
+  final double nameText;
+  final double nameLine;
+  final double fansText;
+  final double fansLine;
+  final double followHeight;
+}
+
 /// The uploader (03): avatar with its verification badge, the name (pink for 大会员), 粉丝 and 视频, and the 关注 pill;
 /// a 联合投稿 shows its staff instead. The face and the name are one tap, [openUploader]'s.
 class UploaderRow extends StatelessWidget {
-  const UploaderRow({super.key, required this.detail, this.card, this.actions});
+  const UploaderRow({
+    super.key,
+    required this.detail,
+    this.card,
+    this.actions,
+    this.metrics = UploaderMetrics.phone,
+    this.trailing,
+  });
 
   final VideoDetail detail;
 
@@ -19,20 +77,26 @@ class UploaderRow extends StatelessWidget {
 
   /// 关注 belongs to the actions; before they exist the pill shows the card's state.
   final VideoActions? actions;
+  final UploaderMetrics metrics;
+
+  /// At the row's end, after 关注: the iPad's 点我发弹幕.
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
-    final follow = _FollowListener(actions: actions, cardFollowing: card?.following ?? false);
+    final follow = _FollowListener(
+      actions: actions,
+      cardFollowing: card?.following ?? false,
+      height: metrics.followHeight,
+    );
     // A lone staff member is just the uploader.
-    final body = detail.staff.length > 1 ? _StaffRow(staff: detail.staff, follow: follow) : _single(follow);
+    final body = detail.staff.length > 1
+        ? _StaffRow(staff: detail.staff, follow: follow, trailing: trailing)
+        : _single(follow);
     return MediaQuery.withClampedTextScaling(
       maxScaleFactor: 1,
       child: Padding(
-        padding: const EdgeInsets.only(
-          left: BiliMetrics.gutter,
-          right: BiliMetrics.gutter,
-          top: IntroTheme.uploaderTop,
-        ),
+        padding: EdgeInsets.only(left: metrics.gutter, right: metrics.gutter, top: metrics.top),
         child: body,
       ),
     );
@@ -42,28 +106,42 @@ class UploaderRow extends StatelessWidget {
     final card = this.card;
     final name = _or(card?.name, detail.owner.name);
     final face = _or(card?.face, detail.owner.face);
+    final names = _NameAndCounts(name: name, card: card, metrics: metrics);
+    final pad = metrics == UploaderMetrics.pad;
+    const gap = SizedBox(width: IntroTheme.avatarGap);
+    final target = _UploaderTarget(
+      key: const ValueKey('uploader-open'),
+      uploader: UploaderRef(mid: detail.owner.mid, name: name, face: face),
+      value: card == null ? null : _counts(card),
+      child: Row(
+        mainAxisSize: pad ? MainAxisSize.min : MainAxisSize.max,
+        children: [
+          _Avatar(face: face, official: card?.official ?? OfficialKind.none, metrics: metrics),
+          gap,
+          pad ? Flexible(child: names) : Expanded(child: names),
+        ],
+      ),
+    );
     return SizedBox(
-      height: IntroTheme.avatar,
+      height: metrics.avatar,
       child: Row(
         children: [
-          Expanded(
-            child: _UploaderTarget(
-              key: const ValueKey('uploader-open'),
-              uploader: UploaderRef(mid: detail.owner.mid, name: name, face: face),
-              value: card == null ? null : _counts(card),
+          if (pad)
+            Expanded(
               child: Row(
                 children: [
-                  _Avatar(face: face, official: card?.official ?? OfficialKind.none),
-                  const SizedBox(width: IntroTheme.avatarGap),
-                  Expanded(
-                    child: _NameAndCounts(name: name, card: card),
-                  ),
+                  Flexible(child: target),
+                  gap,
+                  follow,
                 ],
               ),
-            ),
-          ),
-          const SizedBox(width: IntroTheme.avatarGap),
-          follow,
+            )
+          else ...[
+            Expanded(child: target),
+            gap,
+            follow,
+          ],
+          if (trailing case final trailing?) ...[gap, trailing],
         ],
       ),
     );
@@ -99,10 +177,11 @@ class _UploaderTarget extends StatelessWidget {
 }
 
 class _Avatar extends StatelessWidget {
-  const _Avatar({required this.face, required this.official});
+  const _Avatar({required this.face, required this.official, required this.metrics});
 
   final String face;
   final OfficialKind official;
+  final UploaderMetrics metrics;
 
   @override
   Widget build(BuildContext context) {
@@ -112,7 +191,7 @@ class _Avatar extends StatelessWidget {
       OfficialKind.none => null,
     };
     return SizedBox.square(
-      dimension: IntroTheme.avatar,
+      dimension: metrics.avatar,
       child: Stack(
         clipBehavior: Clip.none,
         children: [
@@ -121,7 +200,9 @@ class _Avatar extends StatelessWidget {
             Positioned(
               right: -IntroTheme.badgeRing,
               bottom: -IntroTheme.badgeRing,
-              child: ExcludeSemantics(child: VerifiedBadge(color: badge)),
+              child: ExcludeSemantics(
+                child: VerifiedBadge(color: badge, size: metrics.badge),
+              ),
             ),
         ],
       ),
@@ -131,14 +212,15 @@ class _Avatar extends StatelessWidget {
 
 /// The bolt disc on a verified uploader's avatar, ringed in the page's white so it reads over any face.
 class VerifiedBadge extends StatelessWidget {
-  const VerifiedBadge({super.key, required this.color});
+  const VerifiedBadge({super.key, required this.color, this.size = IntroTheme.badge});
 
   final Color color;
+  final double size;
 
   @override
   Widget build(BuildContext context) => Container(
-    width: IntroTheme.badge + IntroTheme.badgeRing * 2,
-    height: IntroTheme.badge + IntroTheme.badgeRing * 2,
+    width: size + IntroTheme.badgeRing * 2,
+    height: size + IntroTheme.badgeRing * 2,
     padding: const EdgeInsets.all(IntroTheme.badgeRing),
     decoration: BoxDecoration(color: BiliColors.card, shape: BoxShape.circle),
     child: CustomPaint(painter: _BoltPainter(color)),
@@ -167,31 +249,61 @@ class _BoltPainter extends CustomPainter {
 
 /// The name and the counts sit on fixed lines, so the counts arriving later fade in without moving the name.
 class _NameAndCounts extends StatelessWidget {
-  const _NameAndCounts({required this.name, required this.card});
+  const _NameAndCounts({required this.name, required this.card, required this.metrics});
 
   final String name;
   final UploaderCard? card;
+  final UploaderMetrics metrics;
 
   @override
   Widget build(BuildContext context) {
     final card = this.card;
     final animate = !MediaQuery.disableAnimationsOf(context);
-    final counts = card == null ? '' : _counts(card);
+    final pad = metrics == UploaderMetrics.pad;
     final nameStyle = TextStyle(
       fontFamily: BiliFonts.family,
       fontFamilyFallback: BiliFonts.fallback,
-      fontSize: IntroTheme.nameText,
-      height: IntroTheme.nameLine / IntroTheme.nameText,
+      fontSize: metrics.nameText,
+      height: metrics.nameLine / metrics.nameText,
       leadingDistribution: TextLeadingDistribution.even,
-      color: card?.isVip == true ? BiliColors.pink : IntroTheme.name,
+      fontWeight: pad ? FontWeight.w600 : null,
+      color: card?.isVip == true ? BiliColors.pink : (pad ? BiliColors.text : IntroTheme.name),
     );
     final countsStyle = TextStyle(
       fontFamily: BiliFonts.family,
-      fontSize: IntroTheme.fansText,
-      height: IntroTheme.fansLine / IntroTheme.fansText,
+      fontSize: metrics.fansText,
+      height: metrics.fansLine / metrics.fansText,
       leadingDistribution: TextLeadingDistribution.even,
       color: BiliColors.secondaryText,
     );
+    final nameText = AnimatedDefaultTextStyle(
+      duration: animate ? const Duration(milliseconds: 200) : Duration.zero,
+      // It replaces the page's style rather than merging with it, so it carries the fallback itself.
+      style: nameStyle,
+      child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, strutStyle: BiliFonts.strut(nameStyle)),
+    );
+    final counts = AnimatedOpacity(
+      opacity: card == null ? 0 : 1,
+      duration: animate ? const Duration(milliseconds: 220) : Duration.zero,
+      curve: Curves.easeOut,
+      child: Text.rich(
+        apartFromHan(card == null ? '' : _counts(card), IntroTheme.fansHanGap),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: countsStyle,
+        strutStyle: BiliFonts.strut(countsStyle),
+      ),
+    );
+    if (pad) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(height: metrics.nameLine, child: nameText),
+          SizedBox(height: metrics.fansLine, child: counts),
+        ],
+      );
+    }
     return Stack(
       clipBehavior: Clip.none,
       children: [
@@ -200,30 +312,14 @@ class _NameAndCounts extends StatelessWidget {
           right: 0,
           top: IntroTheme.nameCentre - IntroTheme.nameLine / 2,
           height: IntroTheme.nameLine,
-          child: AnimatedDefaultTextStyle(
-            duration: animate ? const Duration(milliseconds: 200) : Duration.zero,
-            // It replaces the page's style rather than merging with it, so it carries the fallback itself.
-            style: nameStyle,
-            child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, strutStyle: BiliFonts.strut(nameStyle)),
-          ),
+          child: nameText,
         ),
         Positioned(
           left: 0,
           right: 0,
           top: IntroTheme.fansCentre - IntroTheme.fansLine / 2,
           height: IntroTheme.fansLine,
-          child: AnimatedOpacity(
-            opacity: card == null ? 0 : 1,
-            duration: animate ? const Duration(milliseconds: 220) : Duration.zero,
-            curve: Curves.easeOut,
-            child: Text.rich(
-              apartFromHan(counts, IntroTheme.fansHanGap),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: countsStyle,
-              strutStyle: BiliFonts.strut(countsStyle),
-            ),
-          ),
+          child: counts,
         ),
       ],
     );
@@ -232,10 +328,11 @@ class _NameAndCounts extends StatelessWidget {
 
 /// 联合投稿: the members side by side, each avatar over the name and the role, scrolling when they don't fit.
 class _StaffRow extends StatelessWidget {
-  const _StaffRow({required this.staff, required this.follow});
+  const _StaffRow({required this.staff, required this.follow, this.trailing});
 
   final List<StaffMember> staff;
   final Widget follow;
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
@@ -256,7 +353,7 @@ class _StaffRow extends StatelessWidget {
         Expanded(
           child: SingleChildScrollView(
             scrollDirection: Axis.horizontal,
-            clipBehavior: Clip.none,
+            clipBehavior: trailing == null ? Clip.none : Clip.hardEdge,
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               spacing: IntroTheme.staffSpacing,
@@ -304,35 +401,47 @@ class _StaffRow extends StatelessWidget {
           height: IntroTheme.staffAvatar,
           child: Center(child: follow),
         ),
+        if (trailing case final trailing?) ...[
+          const SizedBox(width: IntroTheme.avatarGap),
+          SizedBox(
+            height: IntroTheme.staffAvatar,
+            child: OverflowBox(
+              minHeight: 0,
+              maxHeight: double.infinity,
+              fit: OverflowBoxFit.deferToChild,
+              child: trailing,
+            ),
+          ),
+        ],
       ],
     );
   }
 }
 
 class _FollowListener extends StatelessWidget {
-  const _FollowListener({required this.actions, required this.cardFollowing});
+  const _FollowListener({required this.actions, required this.cardFollowing, required this.height});
 
   final VideoActions? actions;
   final bool cardFollowing;
+  final double height;
 
   @override
   Widget build(BuildContext context) {
     final actions = this.actions;
-    if (actions == null) return FollowPill(following: cardFollowing, onTap: null);
+    if (actions == null) return FollowPill(following: cardFollowing, onTap: null, height: height);
     return ListenableBuilder(
       listenable: actions,
-      builder: (context, _) => FollowPill(following: actions.following, onTap: actions.tapFollow),
+      builder: (context, _) => FollowPill(following: actions.following, onTap: actions.tapFollow, height: height),
     );
   }
 }
 
-/// 03's pink "+ 关注", or the grey 已关注; the change cross-fades. The iPad's ([pad]) is a larger card with small
-/// corners (ipad/03).
+/// 03's pink "+ 关注", or the grey 已关注; the change cross-fades.
 class FollowPill extends StatefulWidget {
-  const FollowPill({super.key, required this.following, required this.onTap, this.pad = false});
+  const FollowPill({super.key, required this.following, required this.onTap, this.height = IntroTheme.followHeight});
 
   final bool following;
-  final bool pad;
+  final double height;
 
   /// Null before the actions exist: the pill shows, but a tap does nothing.
   final VoidCallback? onTap;
@@ -354,17 +463,9 @@ class _FollowPillState extends State<FollowPill> {
     final animate = !MediaQuery.disableAnimationsOf(context);
     final duration = animate ? const Duration(milliseconds: 220) : Duration.zero;
     final ink = following ? IntroTheme.followedText : BiliColors.onPink;
-    final pad = widget.pad;
-    final height = pad ? PadBodyTheme.followHeight : IntroTheme.followHeight;
-    final plus = pad ? PadBodyTheme.followPlus : IntroTheme.followPlus;
     final label = Text(
       following ? '已关注' : '关注',
-      style: TextStyle(
-        fontFamily: BiliFonts.family,
-        fontSize: pad ? PadBodyTheme.followText : IntroTheme.followText,
-        height: 1,
-        color: ink,
-      ),
+      style: TextStyle(fontFamily: BiliFonts.family, fontSize: IntroTheme.followText, height: 1, color: ink),
     );
     return Semantics(
       button: true,
@@ -384,11 +485,11 @@ class _FollowPillState extends State<FollowPill> {
           child: AnimatedContainer(
             duration: duration,
             curve: Curves.easeOut,
-            width: pad ? PadBodyTheme.followWidth : IntroTheme.followWidth,
-            height: height,
+            width: IntroTheme.followWidth,
+            height: widget.height,
             decoration: BoxDecoration(
               color: following ? IntroTheme.followedFill : BiliColors.pink,
-              borderRadius: BorderRadius.circular(pad ? PadBodyTheme.followRadius : height / 2),
+              borderRadius: BorderRadius.circular(widget.height / 2),
             ),
             alignment: Alignment.center,
             child: AnimatedSwitcher(
@@ -402,15 +503,9 @@ class _FollowPillState extends State<FollowPill> {
                   : Row(
                       key: const ValueKey('follow'),
                       mainAxisSize: MainAxisSize.min,
-                      spacing: pad ? PadBodyTheme.followPlusGap : IntroTheme.followPlusGap,
+                      spacing: IntroTheme.followPlusGap,
                       children: [
-                        CustomPaint(
-                          size: Size.square(plus),
-                          painter: _PlusPainter(
-                            ink,
-                            stroke: pad ? PadBodyTheme.followPlusStroke : IntroTheme.followPlusStroke,
-                          ),
-                        ),
+                        CustomPaint(size: const Size.square(IntroTheme.followPlus), painter: _PlusPainter(ink)),
                         label,
                       ],
                     ),
@@ -423,16 +518,15 @@ class _FollowPillState extends State<FollowPill> {
 }
 
 class _PlusPainter extends CustomPainter {
-  const _PlusPainter(this.color, {required this.stroke});
+  const _PlusPainter(this.color);
 
   final Color color;
-  final double stroke;
 
   @override
   void paint(Canvas canvas, Size size) {
     final line = Paint()
       ..color = color
-      ..strokeWidth = stroke;
+      ..strokeWidth = IntroTheme.followPlusStroke;
     final centre = size.center(Offset.zero);
     canvas
       ..drawLine(Offset(0, centre.dy), Offset(size.width, centre.dy), line)
@@ -440,7 +534,7 @@ class _PlusPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_PlusPainter oldDelegate) => oldDelegate.color != color || oldDelegate.stroke != stroke;
+  bool shouldRepaint(_PlusPainter oldDelegate) => oldDelegate.color != color;
 }
 
 /// A card can come back with an empty name or face; the view's owner then stands in.

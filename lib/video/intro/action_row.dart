@@ -11,7 +11,7 @@ import '../../shared/theme.dart';
 import '../actions/video_actions.dart';
 import 'triple_ring.dart';
 
-/// The action row's sizes: the iPhone's cells share the width, the iPad's are [cell] wide from the gutter.
+/// The action row's sizes: the iPhone's cells share the width, the iPad's are [cell] wide and spread over it.
 @immutable
 final class ActionRowMetrics {
   const ActionRowMetrics({
@@ -39,16 +39,16 @@ final class ActionRowMetrics {
     countColor: ActionTheme.count,
   );
 
-  /// ipad/03.
+  /// The iPad's info card: the iPhone's icons.
   static ActionRowMetrics get pad => ActionRowMetrics(
-    gutter: PadBodyTheme.gutter,
+    gutter: PadIslandTheme.infoInset,
     topGap: PadBodyTheme.actionTopGap,
-    icon: PadBodyTheme.actionIcon,
+    icon: ActionTheme.iconSize,
     countGap: PadBodyTheme.actionCountGap,
     countLine: PadBodyTheme.actionCountLine,
     countFont: PadBodyTheme.actionCountText,
-    bottom: PadBodyTheme.actionsBottom,
-    ring: PadBodyTheme.actionRing,
+    bottom: IntroListTheme.actionsBottom,
+    ring: ActionTheme.ring,
     countColor: PadBodyTheme.actionCount,
     cell: PadBodyTheme.actionCell,
   );
@@ -159,6 +159,7 @@ class _ActionRowState extends State<ActionRow> with TickerProviderStateMixin {
         return Padding(
           padding: EdgeInsets.only(left: metrics.gutter, right: metrics.gutter, bottom: metrics.bottom),
           child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               slot(
