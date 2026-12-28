@@ -223,7 +223,7 @@ class _FavouriteSheetState extends State<FavouriteSheet> with SingleTickerProvid
         ),
         Positioned(
           key: const ValueKey('favourite-sheet'),
-          left: 0,
+          left: pad?.left ?? 0,
           right: pad == null ? 0 : null,
           width: pad?.column,
           bottom: keyboard,

@@ -224,20 +224,22 @@ final class PanelFrame {
   );
 }
 
-/// Where the iPad page's sheets and the danmaku send bar sit (no screenshot, a guess): [column] wide from the page's
-/// left edge, under [player], which alone stays undimmed. In the page's own coordinates.
+/// Where the iPad page's sheets and the danmaku send bar sit: [column] wide from [left], under [player], which alone
+/// stays undimmed. In the page's own coordinates.
 @immutable
 final class PadSheetFrame {
-  const PadSheetFrame({required this.player, required this.column});
+  const PadSheetFrame({required this.player, required this.column, this.left = 0});
 
   final Rect player;
   final double column;
+  final double left;
 
   @override
-  bool operator ==(Object other) => other is PadSheetFrame && other.player == player && other.column == column;
+  bool operator ==(Object other) =>
+      other is PadSheetFrame && other.player == player && other.column == column && other.left == left;
 
   @override
-  int get hashCode => Object.hash(player, column);
+  int get hashCode => Object.hash(player, column, left);
 }
 
 /// [child] everywhere in its box but [player], for painting and touches alike: what an open iPad sheet dims, the
@@ -723,11 +725,11 @@ class _PanelLayerState extends State<PanelLayer> with TickerProviderStateMixin {
   double _sheetOffset(double hidden) => (1 - _slide.value) * hidden + _drag.value;
 
   /// Across the screen, or [width] from its left edge.
-  Widget _slidingSheet({required double height, required double hidden, required Widget child, double? width}) {
+  Widget _slidingSheet({required double height, required double hidden, required Widget child, PadSheetFrame? frame}) {
     return Positioned(
-      left: 0,
-      right: width == null ? 0 : null,
-      width: width,
+      left: frame?.left ?? 0,
+      right: frame == null ? 0 : null,
+      width: frame?.column,
       bottom: 0,
       height: height,
       child: AnimatedBuilder(
@@ -796,7 +798,7 @@ class _PanelLayerState extends State<PanelLayer> with TickerProviderStateMixin {
       _slidingSheet(
         height: height + reach,
         hidden: hidden,
-        width: padFrame?.column,
+        frame: padFrame,
         child: Stack(
           children: [
             Positioned.fill(
@@ -893,7 +895,7 @@ class _PanelLayerState extends State<PanelLayer> with TickerProviderStateMixin {
       _slidingSheet(
         height: height,
         hidden: hidden,
-        width: width,
+        frame: padFrame,
         child: _body(
           child: DecoratedBox(
             decoration: BoxDecoration(

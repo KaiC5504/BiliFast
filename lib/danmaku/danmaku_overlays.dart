@@ -245,7 +245,7 @@ class _DanmakuOverlaysState extends State<DanmakuOverlays> {
           else
             Positioned(left: 0, right: 0, top: inline ? widget.playerBottom : 0, bottom: 0, child: dim),
           Positioned(
-            left: 0,
+            left: padFrame?.left ?? 0,
             right: padFrame == null ? 0 : null,
             width: padFrame?.column,
             bottom: 0,

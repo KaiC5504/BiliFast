@@ -49,7 +49,7 @@ import '../shared/request_failure.dart';
 /// holds. The iPad has 推荐 alone under its one row. The entry opens 搜索 with the default word; the avatar opens its
 /// page (49), with 设置, the shortcuts and the last videos watched.
 class HomePage extends StatefulWidget {
-  const HomePage({super.key, this.developerPage, this.initialLink, this.reloads, this.skin});
+  const HomePage({super.key, this.developerPage, this.initialLink, this.reloads, this.avatarTaps, this.skin});
 
   /// Builds the developer page (dev builds), passed on to 设置 through the avatar's page; null leaves 开发者 out.
   final WidgetBuilder? developerPage;
@@ -60,6 +60,9 @@ class HomePage extends StatefulWidget {
   /// Notifies for each tap on the bar's 首页 while 首页 shows: the page on screen reloads, 推荐 going back to the top
   /// and refreshing.
   final Listenable? reloads;
+
+  /// Notifies for each tap on the avatar outside this page, on the iPad's rail: its page opens as from the header's.
+  final Listenable? avatarTaps;
 
   /// The equipped 装扮: with a `head_bg` it dresses the top (110).
   final Skin? skin;

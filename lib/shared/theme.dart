@@ -7515,6 +7515,76 @@ abstract final class PadHomeTheme {
   static double rightMargin(double width) => width - margin - cardWidth(width) * columns - gutter * (columns - 1);
 }
 
+/// The iPad's own look: white rounded cards ("islands") on a soft grey page, 首页 beside a rail and the video page's
+/// player, info card and lists.
+abstract final class PadIslandTheme {
+  /// Under everything, the status bar too: iOS draws the whole bar in one colour, so one tone runs behind it.
+  static Color get page => tone(0xFFECEEF1, 0xFF0C0D0E);
+  static Color get card => BiliColors.card;
+  static Color get cardLine => tone(0x00FFFFFF, 0x0DFFFFFF);
+  static const cardLineWidth = 1.0;
+  static List<BoxShadow> get shadow => BiliTheme.dark
+      ? const []
+      : const [
+          BoxShadow(color: Color(0x0A1C2028), offset: Offset(0, 1), blurRadius: 2),
+          BoxShadow(color: Color(0x331C2028), offset: Offset(0, 10), blurRadius: 24, spreadRadius: -14),
+        ];
+
+  /// The islands start [top] under the screen's top, [margin] from its other edges and from each other.
+  static const top = 32.0;
+  static const margin = 12.0;
+  static const radius = 18.0;
+  static const playerRadius = 16.0;
+
+  /// The video page sideways: 推荐 | 评论 in a card this wide at the right, the player's column taking the rest.
+  static const sideWidth = 336.0;
+
+  /// The info card's insides, and a list card's rows.
+  static const infoInset = 20.0;
+  static const infoTop = 18.0;
+  static const listInset = 14.0;
+
+  /// The switch at a card's top: a track with a sliding pill.
+  static const switchInset = 12.0;
+  static const switchHeight = 40.0;
+  static const switchPad = 3.0;
+  static const switchRadius = 12.0;
+  static const switchPillRadius = 9.0;
+  static const switchText = 14.0;
+  static const switchBottom = 6.0;
+
+  /// The switch's width upright, where 点我发弹幕 shares its row.
+  static const switchUprightWidth = 300.0;
+  static Color get switchTrack => tone(0xFFF1F2F4, 0x12FFFFFF);
+  static Color get switchPill => tone(0xFFFFFFFF, 0xFF3A3C41);
+  static const switchPillShadow = BoxShadow(color: Color(0x2E000000), offset: Offset(0, 1), blurRadius: 4);
+  static Color get switchInk => tone(0xFF676D75, 0xFF9AA0A8);
+  static Color get switchChosenInk => BiliColors.text;
+
+  /// 首页's rail: [railWidth] of the page left of the sheet, its places [railPlace] wide.
+  static const railWidth = 84.0;
+  static const railLeft = 10.0;
+  static const railPlace = 64.0;
+  static const railPlaceRadius = 16.0;
+  static const railPlacePadding = 11.0;
+  static const railPlaceGap = 6.0;
+  static const railTop = 40.0;
+  static const railAvatar = 42.0;
+  static const railAvatarGap = 20.0;
+  static const railIcon = 25.0;
+  static const railIconGap = 5.0;
+  static const railLabel = 11.0;
+  static const railPost = 40.0;
+  static const sheetRadius = 20.0;
+
+  /// 推荐 in the sheet: four cards across sideways, three upright.
+  static const feedInset = 22.0;
+  static const feedGutter = 16.0;
+  static const feedRowGap = 24.0;
+  static const coverRadius = 14.0;
+  static int feedColumns(double width) => width >= 900 ? 4 : 3;
+}
+
 /// The iPad's video page frame: the two columns sideways (ipad/03, 05), one upright (06), the player's shrink to the
 /// pink 立即播放 bar (05, 20).
 abstract final class PadPageTheme {
