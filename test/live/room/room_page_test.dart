@@ -1056,17 +1056,14 @@ void main() {
       expect(find.byType(LiveRoomPage), findsNothing);
     });
 
-    testWidgets('put in full screen upright and turned sideways, back undoes full screen, then leaves', (tester) async {
+    testWidgets('put in full screen upright and turned sideways, back leaves at once', (tester) async {
       final harness = await pumpRoom(tester, await roomServices(gate: gate), pad: true);
       await tester.tap(key('live-box-full-screen'));
       await settle(tester);
       holdPad(tester, landscape: true);
       await settle(tester);
       final player = harness.controller!;
-      await tester.binding.handlePopRoute();
-      await settle(tester);
-      expect(player.fullScreenAsks, [true, false]);
-      expect(find.byType(LiveRoomPage), findsOneWidget);
+      expect(player.fullScreen, isTrue);
       await tester.binding.handlePopRoute();
       await settle(tester);
       expect(find.byType(LiveRoomPage), findsNothing);

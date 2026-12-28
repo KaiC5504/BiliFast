@@ -335,6 +335,7 @@ void main() {
     }
     final target = find.byKey(const ValueKey('pad-chapters'));
     expect(tester.getSize(target).height, greaterThanOrEqualTo(BiliMetrics.chromeButton));
+    expect(tester.getRect(target).right, line.right, reason: 'the rest of the row stays the gestures\'');
     expect(
       tester.getRect(target).bottom,
       lessThanOrEqualTo(tester.getRect(find.byKey(const ValueKey('pad-bar'))).top + 0.01),

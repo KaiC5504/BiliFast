@@ -303,6 +303,11 @@ class _LiveRoomPageState extends State<LiveRoomPage> with RouteAware {
   /// A wide screen is an iPhone turned for full screen, which back turns upright. The iPad is only held that way.
   bool _turned(BuildContext context) => _wide(context) && !FormFactor.of(context).isPad;
 
+  /// Back has a full screen to undo. A sideways iPad shows the full-screen player whatever was asked upright, so there
+  /// back leaves the room.
+  bool _backUndoesFull(BuildContext context) =>
+      _turned(context) || (_controller.fullScreen && !(FormFactor.of(context).isPad && _wide(context)));
+
   void _popInvoked(bool didPop, Object? _) {
     if (didPop) return;
     if (_superChatMenu.value) {
@@ -388,11 +393,7 @@ class _LiveRoomPageState extends State<LiveRoomPage> with RouteAware {
       builder: (context, _) {
         final full = _laidOutFull(context);
         return PopScope<Object?>(
-          canPop:
-              _overlays.value == LiveOverlay.none &&
-              !_superChatMenu.value &&
-              !_controller.fullScreen &&
-              !_turned(context),
+          canPop: _overlays.value == LiveOverlay.none && !_superChatMenu.value && !_backUndoesFull(context),
           onPopInvokedWithResult: _popInvoked,
           child: AnnotatedRegion<SystemUiOverlayStyle>(
             value: SystemUiOverlayStyle.light,

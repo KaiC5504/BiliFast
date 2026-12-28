@@ -914,8 +914,8 @@ class _Follow extends StatelessWidget {
   );
 }
 
-/// 章节 · the chapter playing ›, above the bar's left end (08), opening 章节's panel. Its target reaches down to the bar
-/// and up to a button's height.
+/// 章节 · the chapter playing ›, above the bar's left end (08), opening 章节's panel. Its target is as wide as the words,
+/// and reaches down to the bar and up to a button's height.
 class _ChapterLine extends StatelessWidget {
   const _ChapterLine({required this.session, required this.repaint, required this.onTap});
 
@@ -935,39 +935,42 @@ class _ChapterLine extends StatelessWidget {
         onTap: onTap,
         child: Container(
           height: BiliMetrics.chromeButton,
-          alignment: Alignment.bottomLeft,
           padding: const EdgeInsets.only(bottom: PadFullScreenTheme.barToChapter),
-          child: SizedBox(
-            height: PadFullScreenTheme.chapterBox,
-            child: ListenableBuilder(
-              listenable: repaint,
-              builder: (context, _) {
-                final title = SeekBar.chapterTitle(session.chapters, session.position);
-                return Transform.translate(
-                  offset: const Offset(0, PadFullScreenTheme.chapterDrop),
-                  child: Row(
-                    key: const ValueKey('pad-chapter'),
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Flexible(
-                        child: Text(
-                          [ChapterPanelTheme.title, ?title].join(' · '),
-                          maxLines: 1,
-                          softWrap: false,
-                          overflow: TextOverflow.ellipsis,
-                          style: style,
-                          strutStyle: fullScreenStrut(style),
+          child: Align(
+            alignment: Alignment.bottomLeft,
+            widthFactor: 1,
+            child: SizedBox(
+              height: PadFullScreenTheme.chapterBox,
+              child: ListenableBuilder(
+                listenable: repaint,
+                builder: (context, _) {
+                  final title = SeekBar.chapterTitle(session.chapters, session.position);
+                  return Transform.translate(
+                    offset: const Offset(0, PadFullScreenTheme.chapterDrop),
+                    child: Row(
+                      key: const ValueKey('pad-chapter'),
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            [ChapterPanelTheme.title, ?title].join(' · '),
+                            maxLines: 1,
+                            softWrap: false,
+                            overflow: TextOverflow.ellipsis,
+                            style: style,
+                            strutStyle: fullScreenStrut(style),
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: PadFullScreenTheme.chapterChevronGap),
-                      const CustomPaint(
-                        size: Size(PadFullScreenTheme.chapterChevronWidth, PadFullScreenTheme.chapterChevronHeight),
-                        painter: _ChevronPainter(),
-                      ),
-                    ],
-                  ),
-                );
-              },
+                        const SizedBox(width: PadFullScreenTheme.chapterChevronGap),
+                        const CustomPaint(
+                          size: Size(PadFullScreenTheme.chapterChevronWidth, PadFullScreenTheme.chapterChevronHeight),
+                          painter: _ChevronPainter(),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
             ),
           ),
         ),
