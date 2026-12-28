@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
 
 import '../../app/app_scope.dart';
+import '../../app/form_factor.dart';
 import '../../app/zoom_back_route.dart';
 import '../../live/danmaku/live_danmaku_layer.dart';
 import '../../live/live_api.dart';
@@ -43,8 +44,9 @@ class LiveCarousel extends StatefulWidget {
   final ValueListenable<bool>? Function() scrolling;
   final void Function(LiveCard card, ZoomSource source) onOpen;
 
-  /// The card's width on a [screen] this wide.
-  static double cardWidth(double screen) => screen - LiveTabTheme.carouselSide * 2;
+  /// The card's width on a [screen] this wide; on the iPad's sheet it stops growing and its neighbours show more.
+  static double cardWidth(double screen) =>
+      math.min(screen - LiveTabTheme.carouselSide * 2, PadHomeTheme.liveCardWidth);
 
   static double height(double screen) => cardWidth(screen) * 9 / 16 + LiveTabTheme.carouselBand;
 
@@ -264,11 +266,12 @@ class _CarouselCardState extends State<_CarouselCard> implements FeedInlineCard 
   @override
   Widget build(BuildContext context) {
     final big = widget.big;
+    final pad = FormFactor.of(context).isPad;
     return ZoomSourceBox(
       builder: (context, source) => ClipRRect(
-        borderRadius: BorderRadius.circular(LiveTabTheme.radius),
+        borderRadius: BorderRadius.circular(pad ? PadIslandTheme.coverRadius : LiveTabTheme.radius),
         child: ColoredBox(
-          color: LiveTabTheme.card,
+          color: pad ? PadHomeTheme.liveCardFill : LiveTabTheme.card,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [

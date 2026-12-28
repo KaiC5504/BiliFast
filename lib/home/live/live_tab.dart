@@ -9,6 +9,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../app/app_environment.dart';
 import '../../app/app_scope.dart';
+import '../../app/form_factor.dart';
 import '../../app/zoom_back_route.dart';
 import '../../live/live_api.dart';
 import '../../live/live_entry.dart';
@@ -23,7 +24,7 @@ import 'live_cards.dart';
 import 'live_carousel.dart';
 import 'live_tab_model.dart';
 
-/// 首页's 直播 page (205): the carousel, 我的关注's strip, the area tabs and their cards. [active] while it holds the
+/// 首页's 直播 page (205), in more columns on the iPad's white sheet: the carousel, 我的关注's strip, the area tabs and their cards. [active] while it holds the
 /// screen and 首页 is shown (the carousel plays only then); [scrollOffset] folds the header as 推荐's does; [reloads]
 /// fires on 首页's tap.
 class LiveTab extends StatefulWidget {
@@ -228,7 +229,7 @@ class _LiveTabState extends State<LiveTab> with SkinRefreshRoom, AutomaticKeepAl
     // A route over 首页 (a page, a sheet) or another place shown stills the carousel; the app leaving, its host.
     final shown = _host.shown = widget.active && (ModalRoute.isCurrentOf(context) ?? true);
     return ColoredBox(
-      color: LiveTabTheme.page,
+      color: FormFactor.of(context).isPad ? PadIslandTheme.card : LiveTabTheme.page,
       // Out of sight the 直播中 gifs stop decoding frames (an Image listens to its stream only while tickers run).
       child: TickerMode(
         enabled: shown,
@@ -243,7 +244,7 @@ class _LiveTabState extends State<LiveTab> with SkinRefreshRoom, AutomaticKeepAl
     final inset = MediaQuery.paddingOf(context).bottom;
     final still = MediaQuery.disableAnimationsOf(context);
     final room = refreshRoom;
-    final width = MediaQuery.sizeOf(context).width;
+    final pad = FormFactor.of(context).isPad;
     final following = model.following;
     final showFollowing = following.isNotEmpty && _loggedIn != false;
     return NotificationListener<ScrollNotification>(
@@ -310,25 +311,32 @@ class _LiveTabState extends State<LiveTab> with SkinRefreshRoom, AutomaticKeepAl
               ),
             if (showFollowing)
               SliverPadding(
-                padding: const EdgeInsets.fromLTRB(
-                  LiveTabTheme.sectionSide,
-                  LiveTabTheme.sectionGap,
-                  LiveTabTheme.sectionSide,
-                  0,
-                ),
+                padding: pad
+                    ? const EdgeInsets.fromLTRB(
+                        PadIslandTheme.feedInset,
+                        PadHomeTheme.liveSectionGap,
+                        PadIslandTheme.feedInset,
+                        0,
+                      )
+                    : const EdgeInsets.fromLTRB(
+                        LiveTabTheme.sectionSide,
+                        LiveTabTheme.sectionGap,
+                        LiveTabTheme.sectionSide,
+                        0,
+                      ),
                 sliver: SliverToBoxAdapter(
                   child: _FollowingSection(
-                    card: following.first,
+                    cards: following,
                     total: math.max(model.followingTotal, following.length),
                     onAll: () => unawaited(openLiveFollowing(context)),
-                    onOpen: (source) => _open(following.first, source),
+                    onOpen: _open,
                   ),
                 ),
               ),
             SliverToBoxAdapter(
               child: _AreaTabs(areas: model.areas, selected: model.selected, onSelect: model.select, onIcon: _soon),
             ),
-            ..._cards(model, width),
+            ..._cards(model, pad),
             SliverToBoxAdapter(child: SizedBox(height: inset)),
           ],
         ],
@@ -343,7 +351,7 @@ class _LiveTabState extends State<LiveTab> with SkinRefreshRoom, AutomaticKeepAl
       model.selected.isRecommend &&
       model.exhausted;
 
-  List<Widget> _cards(LiveTabModel model, double width) {
+  List<Widget> _cards(LiveTabModel model, bool pad) {
     final cards = model.cards;
     if (cards.isEmpty) {
       return [
@@ -355,27 +363,36 @@ class _LiveTabState extends State<LiveTab> with SkinRefreshRoom, AutomaticKeepAl
         ),
       ];
     }
-    final column = (width - LiveTabTheme.gridSide - LiveTabTheme.gridSideRight - LiveTabTheme.gridGap) / 2;
+    final left = pad ? PadIslandTheme.feedInset : LiveTabTheme.gridSide;
+    final right = pad ? PadIslandTheme.feedInset : LiveTabTheme.gridSideRight;
+    final gutter = pad ? PadIslandTheme.feedGutter : LiveTabTheme.gridGap;
     return [
-      SliverPadding(
-        padding: const EdgeInsets.only(left: LiveTabTheme.gridSide, right: LiveTabTheme.gridSideRight),
-        sliver: SliverGrid(
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 2,
-            mainAxisSpacing: LiveTabTheme.gridGap,
-            crossAxisSpacing: LiveTabTheme.gridGap,
-            mainAxisExtent: LiveGridCard.height(column),
-          ),
-          delegate: SliverChildBuilderDelegate((context, index) {
-            final card = cards[index];
-            return LiveGridCard(
-              key: ValueKey('live-grid-${card.roomId}'),
-              card: card,
-              onOpen: (source) => _open(card, source),
-              onMore: _soon,
-            );
-          }, childCount: cards.length),
-        ),
+      SliverLayoutBuilder(
+        builder: (context, constraints) {
+          final width = constraints.crossAxisExtent;
+          final columns = pad ? PadIslandTheme.feedColumns(width) : 2;
+          final column = (width - left - right - gutter * (columns - 1)) / columns;
+          return SliverPadding(
+            padding: EdgeInsets.only(left: left, right: right),
+            sliver: SliverGrid(
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: columns,
+                mainAxisSpacing: pad ? PadIslandTheme.feedRowGap - LiveGridCard.padBandSlack : LiveTabTheme.gridGap,
+                crossAxisSpacing: gutter,
+                mainAxisExtent: LiveGridCard.height(column),
+              ),
+              delegate: SliverChildBuilderDelegate((context, index) {
+                final card = cards[index];
+                return LiveGridCard(
+                  key: ValueKey('live-grid-${card.roomId}'),
+                  card: card,
+                  onOpen: (source) => _open(card, source),
+                  onMore: _soon,
+                );
+              }, childCount: cards.length),
+            ),
+          );
+        },
       ),
       SliverToBoxAdapter(child: _footer(model)),
     ];
@@ -421,27 +438,33 @@ class _LiveTabState extends State<LiveTab> with SkinRefreshRoom, AutomaticKeepAl
   }
 }
 
-/// 我的关注 N人正在直播 with 查看全部, over the first followed room live.
+/// 我的关注 N人正在直播 with 查看全部, over the first followed room live; on the iPad over as many of
+/// them as fit side by side, with no box of its own.
 class _FollowingSection extends StatelessWidget {
-  const _FollowingSection({required this.card, required this.total, required this.onAll, required this.onOpen});
+  const _FollowingSection({required this.cards, required this.total, required this.onAll, required this.onOpen});
 
-  final LiveCard card;
+  final List<LiveCard> cards;
   final int total;
   final VoidCallback onAll;
-  final void Function(ZoomSource source) onOpen;
+  final void Function(LiveCard card, ZoomSource source) onOpen;
 
   @override
   Widget build(BuildContext context) {
     final count = liveStyle(LiveTabTheme.sectionCountText, LiveTabTheme.secondary);
+    final pad = FormFactor.of(context).isPad;
     return Container(
       key: const ValueKey('live-following'),
-      decoration: BoxDecoration(color: LiveTabTheme.card, borderRadius: BorderRadius.circular(LiveTabTheme.radius)),
-      padding: const EdgeInsets.fromLTRB(
-        LiveTabTheme.sectionInset,
-        0,
-        LiveTabTheme.sectionInset,
-        LiveTabTheme.stripBottom,
-      ),
+      decoration: pad
+          ? null
+          : BoxDecoration(color: LiveTabTheme.card, borderRadius: BorderRadius.circular(LiveTabTheme.radius)),
+      padding: pad
+          ? const EdgeInsets.only(bottom: LiveTabTheme.stripBottom)
+          : const EdgeInsets.fromLTRB(
+              LiveTabTheme.sectionInset,
+              0,
+              LiveTabTheme.sectionInset,
+              LiveTabTheme.stripBottom,
+            ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -502,57 +525,89 @@ class _FollowingSection extends StatelessWidget {
               ),
             ),
           ),
-          ZoomSourceBox(
-            builder: (context, source) => Semantics(
-              button: true,
-              label: '${card.uname}，${card.title}',
-              onTap: () => onOpen(source),
-              excludeSemantics: true,
-              child: GestureDetector(
-                key: ValueKey('live-following-room-${card.roomId}'),
-                behavior: HitTestBehavior.opaque,
-                onTap: () => onOpen(source),
-                child: Container(
-                  height: LiveTabTheme.stripHeight,
-                  foregroundDecoration: BoxDecoration(
-                    border: Border.all(color: LiveTabTheme.stripRimInk, width: LiveTabTheme.stripRim),
-                    borderRadius: BorderRadius.circular(LiveTabTheme.radius),
-                  ),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(LiveTabTheme.radius),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
+          if (pad) _across() else _FollowedRoom(card: cards.first, onOpen: (source) => onOpen(cards.first, source)),
+        ],
+      ),
+    );
+  }
+
+  Widget _across() => LayoutBuilder(
+    builder: (context, box) {
+      const gap = PadIslandTheme.feedGutter;
+      final columns = math.max(1, ((box.maxWidth + gap) / (PadHomeTheme.followingMin + gap)).floor());
+      return Row(
+        spacing: gap,
+        children: [
+          for (var column = 0; column < columns; column++)
+            Expanded(
+              child: column < cards.length
+                  ? _FollowedRoom(card: cards[column], onOpen: (source) => onOpen(cards[column], source))
+                  : const SizedBox.shrink(),
+            ),
+        ],
+      );
+    },
+  );
+}
+
+/// A followed room live: its cover beside the face, the name and the title.
+class _FollowedRoom extends StatelessWidget {
+  const _FollowedRoom({required this.card, required this.onOpen});
+
+  final LiveCard card;
+  final void Function(ZoomSource source) onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final pad = FormFactor.of(context).isPad;
+    final radius = BorderRadius.circular(pad ? PadIslandTheme.coverRadius : LiveTabTheme.radius);
+    return ZoomSourceBox(
+      builder: (context, source) => Semantics(
+        button: true,
+        label: '${card.uname}，${card.title}',
+        onTap: () => onOpen(source),
+        excludeSemantics: true,
+        child: GestureDetector(
+          key: ValueKey('live-following-room-${card.roomId}'),
+          behavior: HitTestBehavior.opaque,
+          onTap: () => onOpen(source),
+          child: Container(
+            height: LiveTabTheme.stripHeight,
+            foregroundDecoration: BoxDecoration(
+              border: Border.all(color: LiveTabTheme.stripRimInk, width: LiveTabTheme.stripRim),
+              borderRadius: radius,
+            ),
+            child: ClipRRect(
+              borderRadius: radius,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SizedBox(
+                    width: LiveTabTheme.stripCoverWidth,
+                    child: Stack(
+                      fit: StackFit.expand,
                       children: [
-                        SizedBox(
-                          width: LiveTabTheme.stripCoverWidth,
-                          child: Stack(
-                            fit: StackFit.expand,
-                            children: [
-                              LiveCover(card: card),
-                              const LiveCoverShade(),
-                              LiveCoverCounts(card: card),
-                              if (card.badge case final badge?)
-                                Positioned(left: 0, top: 0, child: LiveCoverTag(badge: badge)),
-                            ],
-                          ),
-                        ),
-                        Expanded(
-                          child: LiveRoomLines(
-                            card: card,
-                            face: LiveTabTheme.stripFace,
-                            faceLead: LiveTabTheme.stripFaceLead,
-                            textLead: LiveTabTheme.stripTextLead,
-                            badge: LiveTabTheme.stripBadge,
-                          ),
-                        ),
+                        LiveCover(card: card),
+                        const LiveCoverShade(),
+                        LiveCoverCounts(card: card),
+                        if (card.badge case final badge?) LiveCoverTag.placed(badge, floating: pad),
                       ],
                     ),
                   ),
-                ),
+                  Expanded(
+                    child: LiveRoomLines(
+                      card: card,
+                      face: LiveTabTheme.stripFace,
+                      faceLead: LiveTabTheme.stripFaceLead,
+                      textLead: LiveTabTheme.stripTextLead,
+                      badge: LiveTabTheme.stripBadge,
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
-        ],
+        ),
       ),
     );
   }
@@ -575,6 +630,7 @@ class _AreaTabs extends StatefulWidget {
 class _AreaTabsState extends State<_AreaTabs> {
   final _row = ScrollController();
   double _fadeFrom = LiveTabTheme.areaFadeFrom;
+  double _lead = LiveTabTheme.areaLead;
 
   @override
   void dispose() {
@@ -600,8 +656,8 @@ class _AreaTabsState extends State<_AreaTabs> {
     final right = left + box.size.width - LiveTabTheme.areaGap;
     final shift = right > _fadeFrom
         ? right - _fadeFrom
-        : left < LiveTabTheme.areaLead
-        ? left - LiveTabTheme.areaLead
+        : left < _lead
+        ? left - _lead
         : 0.0;
     if (shift == 0) return;
     final position = _row.position;
@@ -615,14 +671,19 @@ class _AreaTabsState extends State<_AreaTabs> {
 
   @override
   Widget build(BuildContext context) {
-    const iconsWidth = LiveTabTheme.areaGridRight + LiveTabTheme.areaIconPitch + LiveTabTheme.areaIconTarget / 2;
+    final pad = FormFactor.of(context).isPad;
+    final page = pad ? PadIslandTheme.card : LiveTabTheme.page;
+    final lead = _lead = pad ? PadIslandTheme.feedInset : LiveTabTheme.areaLead;
+    final iconRight = pad ? PadHomeTheme.areaIconRight : LiveTabTheme.areaGridRight;
+    final iconsWidth = iconRight + LiveTabTheme.areaIconPitch + LiveTabTheme.areaIconTarget / 2;
     final selected = widget.selected;
     return SizedBox(
       key: const ValueKey('live-areas'),
       height: LiveTabTheme.areaRow,
       child: LayoutBuilder(
         builder: (context, box) {
-          final fadeFrom = _fadeFrom = math.min(LiveTabTheme.areaFadeFrom, box.maxWidth - iconsWidth);
+          final clear = box.maxWidth - iconsWidth;
+          final fadeFrom = _fadeFrom = pad ? clear : math.min(LiveTabTheme.areaFadeFrom, clear);
           final fadeWidth = box.maxWidth - fadeFrom;
           return Stack(
             children: [
@@ -630,7 +691,7 @@ class _AreaTabsState extends State<_AreaTabs> {
                 key: const ValueKey('live-area-row'),
                 controller: _row,
                 scrollDirection: Axis.horizontal,
-                padding: EdgeInsets.only(left: LiveTabTheme.areaLead, right: fadeWidth),
+                padding: EdgeInsets.only(left: lead, right: fadeWidth),
                 children: [
                   for (final area in widget.areas)
                     _AreaTab(
@@ -650,9 +711,9 @@ class _AreaTabsState extends State<_AreaTabs> {
                     decoration: BoxDecoration(
                       gradient: LinearGradient(
                         colors: [
-                          LiveTabTheme.page.withValues(alpha: 0),
-                          LiveTabTheme.page.withValues(alpha: LiveTabTheme.areaFadeNear),
-                          LiveTabTheme.page.withValues(alpha: LiveTabTheme.areaFadeFar),
+                          page.withValues(alpha: 0),
+                          page.withValues(alpha: LiveTabTheme.areaFadeNear),
+                          page.withValues(alpha: LiveTabTheme.areaFadeFar),
                         ],
                         stops: [0, LiveTabTheme.areaFadeEdge / fadeWidth, 1],
                       ),
@@ -663,14 +724,14 @@ class _AreaTabsState extends State<_AreaTabs> {
               _icon(
                 key: const ValueKey('live-area-cover'),
                 label: '切换封面',
-                right: LiveTabTheme.areaGridRight + LiveTabTheme.areaIconPitch,
+                right: iconRight + LiveTabTheme.areaIconPitch,
                 asset: LiveArt.coverSwitch,
                 height: LiveTabTheme.areaCoverIcon,
               ),
               _icon(
                 key: const ValueKey('live-area-all'),
                 label: '全部分区',
-                right: LiveTabTheme.areaGridRight,
+                right: iconRight,
                 asset: LiveArt.areas,
                 width: LiveTabTheme.areaGridIcon,
                 height: LiveTabTheme.areaGridIcon,

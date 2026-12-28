@@ -24,6 +24,7 @@ import '../support/look_alike.dart';
 import '../video/mixed_lines.dart' show appTheme;
 import 'fake_login_gate.dart';
 import 'feed_fakes.dart';
+import 'pad/pad_sheet.dart';
 
 /// 首页 with a sideloaded install's expiry banner over 推荐: a row of the list, not a card of the feed.
 void main() {
@@ -58,13 +59,9 @@ void main() {
     }
   }
 
-  /// The shell as the phone (or the iPad) draws it, SideStore on the phone as url_launcher answers.
-  Future<void> show(WidgetTester tester, SideloadModel sideload, {bool pad = false}) async {
-    if (pad) {
-      showAsPad(tester);
-    } else {
-      showAsPhone(tester);
-    }
+  /// The shell as the phone draws it, SideStore on the phone as url_launcher answers.
+  Future<void> show(WidgetTester tester, SideloadModel sideload) async {
+    showAsPhone(tester);
     const launcher = MethodChannel('plugins.flutter.io/url_launcher');
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       launcher,
@@ -103,8 +100,8 @@ void main() {
   Finder card(String bvid) => find.byKey(ValueKey('feed-card-$bvid'));
 
   /// Where the first cards sit on 首页 today, with nothing over them.
-  Future<List<Rect>> todays(WidgetTester tester, {bool pad = false}) async {
-    await show(tester, SideloadModel.none(), pad: pad);
+  Future<List<Rect>> todays(WidgetTester tester) async {
+    await show(tester, SideloadModel.none());
     final rects = [for (var i = 0; i < 4; i++) tester.getRect(card('BV1c$i'))];
     await tester.pumpWidget(const SizedBox());
     return rects;
@@ -206,17 +203,21 @@ void main() {
   });
 
   testWidgets("the iPad: the first row of its 推荐, at that list's own margins and gap", (tester) async {
-    final before = await todays(tester, pad: true);
-    await show(tester, await signed(const Duration(hours: 5)), pad: true);
+    await showPadHome(tester, http: http);
+    final before = tester.getRect(card('BV1c0'));
+    final last = tester.getRect(card('BV1c3'));
+    await tester.pumpWidget(const SizedBox());
+    await showPadHome(tester, http: http, sideload: await signed(const Duration(hours: 5)));
     final row = tester.getRect(banner);
-    final width = tester.view.physicalSize.width / tester.view.devicePixelRatio;
-    expect(row.top, before.first.top);
-    expect(row.left, PadHomeTheme.margin);
-    expect(row.right, width - PadHomeTheme.rightMargin(width));
-    expect(row.right, before[2].right, reason: "as wide as the cards' row");
-    final drop = ExpiryBannerTheme.height + PadHomeTheme.firstRow;
-    expect(tester.getRect(card('BV1c0')), before.first.shift(Offset(0, drop)));
+    final sheet = padSheet(const Size(1194, 834));
+    expect(row.top, before.top);
+    expect((row.left, row.right), (sheet.left + PadIslandTheme.feedInset, sheet.right - PadIslandTheme.feedInset));
+    expect(row.right, moreOrLessEquals(last.right), reason: "as wide as the cards' row");
+    expect(
+      tester.getRect(card('BV1c0')),
+      before.shift(const Offset(0, ExpiryBannerTheme.height + PadHomeTheme.firstRow)),
+    );
     final box = tester.widget<Container>(banner).decoration! as BoxDecoration;
-    expect(box.borderRadius, BorderRadius.circular(PadHomeTheme.coverRadius));
+    expect(box.borderRadius, BorderRadius.circular(PadIslandTheme.coverRadius));
   });
 }
