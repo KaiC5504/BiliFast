@@ -76,8 +76,11 @@ class _EpisodesPanelState extends State<EpisodesPanel> {
     if (_current.currentContext case final current? when mounted) {
       final row = current.findRenderObject()!;
       final list = Scrollable.maybeOf(current)?.position;
-      // The first row, in view with the list at its top, leaves what is over it whole there.
-      if (_firstIsCurrent && list != null && RenderAbstractViewport.of(row).getOffsetToReveal(row, 1).offset <= 0) {
+      // The iPad's sheet is short: the first row, in view with the list at its top, leaves what is over it whole there.
+      if (FormFactor.of(context).isPad &&
+          _firstIsCurrent &&
+          list != null &&
+          RenderAbstractViewport.of(row).getOffsetToReveal(row, 1).offset <= 0) {
         list.jumpTo(0);
       } else {
         Scrollable.ensureVisible(current, alignment: 0.3);

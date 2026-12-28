@@ -1090,22 +1090,6 @@ void main() {
       expect(top('第一集'), lessThan(top('第三集')));
     });
 
-    testWidgets('in a short sheet the first episode playing leaves the intro whole at the top', (tester) async {
-      final long = [
-        for (var i = 1; i <= 7; i++)
-          Episode(bvid: 'BV$i', cid: i, title: '长篇第$i集', current: i == 1, cover: '', duration: 60),
-      ];
-      final rig = await pumpLayer(tester, Shape.portrait, session: season()..episodes = long);
-      tester.view.physicalSize = const Size(440, 520);
-      await open(tester, rig, PlayerPanel.episodes);
-      final button = find.byKey(const ValueKey('sheet-order'));
-      final position = tester.state<ScrollableState>(
-        find.ancestor(of: button, matching: find.byType(Scrollable)).first,
-      );
-      expect(position.position.maxScrollExtent, greaterThan(0));
-      expect(position.position.pixels, 0);
-    });
-
     testWidgets('a long 合集 opens on the playing episode, and keeps it in view when the order turns round', (
       tester,
     ) async {

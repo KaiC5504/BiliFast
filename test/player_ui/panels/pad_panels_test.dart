@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:bili_core/api.dart' show BiliClient, Chapter, CookieJar, QualityOption;
+import 'package:bili_core/api.dart' show BiliClient, Chapter, CookieJar, QualityOption, UgcSeason;
 import 'package:bili_core/devlog.dart';
 import 'package:bilifast/danmaku/block_rule_store.dart';
 import 'package:bilifast/danmaku/danmaku_session.dart';
@@ -24,6 +24,7 @@ import '../../playback/fakes.dart';
 import '../../support/fake_player_session.dart';
 import '../../support/look_alike.dart';
 import '../../support/stand_in_fonts.dart';
+import '../../video/pad/pad_body_fixtures.dart' show padDetail;
 
 /// 10's qualities, best first after 自动, 1080P 高码率 playing.
 const _qualities = [
@@ -422,6 +423,35 @@ void main() {
       final clip = tester.widget<ClipPath>(find.descendant(of: dim(), matching: find.byType(ClipPath)));
       return clip.clipper!.getClip(tester.getSize(dim())).contains(at);
     }
+
+    testWidgets('a 合集 whose first episode plays opens at its top on the card, the intro row whole', (tester) async {
+      const card = Rect.fromLTRB(12, 506.5, 834, 822);
+      final rig = await pumpPad(
+        tester,
+        fullScreen: false,
+        playerBottom: 494.5,
+        padFrame: const PadSheetFrame(player: Rect.fromLTRB(12, 32, 834, 494.5), card: card),
+      );
+      rig.session
+        ..episodesAreParts = false
+        ..detail = padDetail(
+          season: const UgcSeason(id: 1, title: '宏观经济', intro: '', sections: []),
+        )
+        ..episodes = [
+          for (var i = 1; i <= 7; i++)
+            Episode(bvid: 'BV$i', cid: i, title: '第$i集', current: i == 1, cover: '', duration: 60),
+        ];
+      await openPanel(tester, rig, PlayerPanel.episodes);
+      final order = find.byKey(const ValueKey('sheet-order'));
+      final list = tester.state<ScrollableState>(find.ancestor(of: order, matching: find.byType(Scrollable)).first);
+      expect(list.position.pixels, 0);
+      await tester.tap(order);
+      await tester.pumpAndSettle();
+      expect(list.position.pixels, greaterThan(0), reason: 'the one playing is last now, and still in view');
+      tester.semantics.tap(find.semantics.byLabel('倒序'));
+      await tester.pumpAndSettle();
+      expect(list.position.pixels, 0);
+    });
 
     testWidgets(
       'sideways, the dark sheet keeps the phone height on the card under the player; all but the player dims',
