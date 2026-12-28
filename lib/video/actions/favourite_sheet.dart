@@ -338,10 +338,10 @@ class _FavouriteSheetState extends State<FavouriteSheet> with SingleTickerProvid
     final media = MediaQuery.of(context);
     final insets = media.padding;
     final keyboard = media.viewInsets.bottom;
-    final width = size.width * BiliMetrics.panelWidth;
-    final reach = size.width * BiliMetrics.panelFadeFraction;
-    // The iPad's shade runs a point past the screen: ending on it, the ramp's last column let the picture through.
-    final past = FormFactor.of(context).isPad ? 1.0 : 0.0;
+    // The iPad's is a hard-edged strip, as its other panels in full screen.
+    final pad = FormFactor.of(context).isPad;
+    final width = pad ? PadPanelTheme.wideWidth : size.width * BiliMetrics.panelWidth;
+    final reach = pad ? 0.0 : size.width * BiliMetrics.panelFadeFraction;
     return Stack(
       children: [
         Positioned.fill(child: _outside()),
@@ -349,8 +349,8 @@ class _FavouriteSheetState extends State<FavouriteSheet> with SingleTickerProvid
           key: const ValueKey('favourite-panel'),
           top: 0,
           bottom: 0,
-          right: -past,
-          width: width + reach + past,
+          right: 0,
+          width: width + reach,
           child: AnimatedBuilder(
             animation: widget.motion,
             builder: (context, child) =>
@@ -359,22 +359,25 @@ class _FavouriteSheetState extends State<FavouriteSheet> with SingleTickerProvid
               children: [
                 Positioned.fill(
                   child: IgnorePointer(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: panelBackdrop(reach: reach, length: width + reach + past),
-                      ),
-                    ),
+                    child: pad
+                        ? const ColoredBox(color: PadPanelTheme.shade)
+                        : DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: panelBackdrop(reach: reach, length: width + reach),
+                            ),
+                          ),
                   ),
                 ),
                 Positioned(
                   top: 0,
                   bottom: 0,
-                  right: past,
+                  right: 0,
                   width: width,
                   child: _frame(
                     child: Padding(
                       padding: EdgeInsets.only(
                         top: insets.top + BiliMetrics.panelHeaderTop,
+                        left: pad ? PadPanelTheme.trailing : 0,
                         right: insets.right + BiliMetrics.panelTrailing,
                         bottom: insets.bottom + keyboard + BiliMetrics.panelBottom,
                       ),

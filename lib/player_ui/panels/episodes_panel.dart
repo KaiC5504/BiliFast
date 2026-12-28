@@ -5,6 +5,7 @@ import 'package:bili_core/api.dart' show UgcSeason;
 import 'package:bili_core/logic.dart' show CountFormat, TimeFormat;
 import 'package:flutter/cupertino.dart' show CupertinoActivityIndicator;
 import 'package:flutter/material.dart' show Icons;
+import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:flutter/widgets.dart';
 
 import '../../app/form_factor.dart';
@@ -73,9 +74,20 @@ class _EpisodesPanelState extends State<EpisodesPanel> {
 
   void _revealCurrent() => WidgetsBinding.instance.addPostFrameCallback((_) {
     if (_current.currentContext case final current? when mounted) {
-      Scrollable.ensureVisible(current, alignment: 0.3);
+      final row = current.findRenderObject()!;
+      // The first row, in view with the list at its top, leaves what is over it whole there.
+      if (_firstIsCurrent && RenderAbstractViewport.of(row).getOffsetToReveal(row, 1).offset <= 0) {
+        Scrollable.of(current).position.jumpTo(0);
+      } else {
+        Scrollable.ensureVisible(current, alignment: 0.3);
+      }
     }
   });
+
+  bool get _firstIsCurrent {
+    final episodes = widget.session.episodes;
+    return episodes.isNotEmpty && (_reversed ? episodes.last : episodes.first).current;
+  }
 
   /// Turned round, the list keeps its offset, which would leave the one playing out of view.
   void _toggleOrder() {
