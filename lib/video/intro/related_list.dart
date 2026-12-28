@@ -10,6 +10,7 @@ import '../../app/form_factor.dart';
 import '../../player_ui/end_screen_portrait.dart' show CountGlyph, CountPainter;
 import '../../shared/cover_preset.dart';
 import '../../shared/menu.dart';
+import '../../shared/pad_island.dart' show PadCardInsets;
 import '../../shared/remote_image.dart';
 import '../../shared/theme.dart';
 import '../../space/uploader_tap.dart';
@@ -17,8 +18,8 @@ import '../video_route.dart';
 
 /// The related videos under 简介 (03, 18), as a sliver: cover with duration, title, UP and counts, and ⋮ 稍后再看.
 /// The web list carries no recommendation reason (03's orange tags come from the app's own feed), so every row shows
-/// the UP badge, as 18 does. On the iPad the rows are larger and undivided (ipad/03, 06): upright the list opens
-/// with a hairline under 简介's head, sideways ([column]) it fills the right column at that column's gutter.
+/// the UP badge, as 18 does. On the iPad the rows are larger and undivided: upright they stand two across under a
+/// hairline that ends 简介's head, sideways ([column]) they are the right card's one column.
 class RelatedSliver extends StatefulWidget {
   const RelatedSliver({
     super.key,
@@ -32,13 +33,12 @@ class RelatedSliver extends StatefulWidget {
   final ValueChanged<VideoCard> onOpen;
   final ValueChanged<VideoCard> onWatchLater;
 
-  /// The iPad's right column sideways.
+  /// The iPad's right card sideways.
   final bool column;
 
-  /// The iPhone's covers say 2:55, not 02:55; the iPad's keep the zero.
-  static String duration(int seconds, {bool pad = false}) {
+  /// The covers say 2:55, not 02:55.
+  static String duration(int seconds) {
     final clock = TimeFormat.clock(seconds.toDouble());
-    if (pad) return clock;
     return clock.length == 5 && clock.startsWith('0') ? clock.substring(1) : clock;
   }
 
@@ -80,58 +80,67 @@ class _RelatedSliverState extends State<RelatedSliver> {
     final heroes = [for (final card in cards) seen.add(card.bvid)];
     final pad = FormFactor.of(context).isPad;
     final metrics = pad
-        ? _RowMetrics.pad(widget.column ? PadBodyTheme.relatedColumnGutter : PadBodyTheme.gutter)
+        ? _RowMetrics.pad(widget.column ? PadIslandTheme.listInset : PadBodyTheme.relatedColumnGap / 2)
         : _RowMetrics.phone;
+    Widget item(BuildContext context, int index) {
+      final card = cards[index];
+      final row = _RelatedRow(
+        card: card,
+        metrics: metrics,
+        first: index == 0,
+        hero: heroes[index],
+        onOpen: () => widget.onOpen(card),
+        onWatchLater: () => widget.onWatchLater(card),
+      );
+      return KeyedSubtree(
+        key: ValueKey((_generation, card.bvid)),
+        child: revealing && index < IntroListTheme.revealRows
+            ? _Reveal(delay: IntroListTheme.revealStagger * index, child: row)
+            : row,
+      );
+    }
+
+    if (pad && !widget.column) {
+      return SliverMainAxisGroup(
+        slivers: [
+          SliverToBoxAdapter(
+            child: Padding(
+              key: const ValueKey('related-hairline'),
+              padding: const EdgeInsets.symmetric(horizontal: PadIslandTheme.infoInset),
+              child: SizedBox(
+                height: PageTheme.hairline,
+                child: ColoredBox(color: BiliColors.divider),
+              ),
+            ),
+          ),
+          SliverPadding(
+            // Each row holds half the room between the two columns at its sides.
+            padding: const EdgeInsets.only(
+              top: PadBodyTheme.relatedListTop,
+              left: PadIslandTheme.infoInset - PadBodyTheme.relatedColumnGap / 2,
+              right: PadIslandTheme.infoInset - PadBodyTheme.relatedColumnGap / 2,
+            ),
+            sliver: SliverGrid.builder(
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: PadBodyTheme.relatedColumns,
+                mainAxisExtent: metrics.rowHeight,
+              ),
+              itemCount: cards.length,
+              itemBuilder: item,
+            ),
+          ),
+        ],
+      );
+    }
     final list = SliverFixedExtentList.builder(
       itemExtent: metrics.rowHeight,
       itemCount: cards.length,
-      itemBuilder: (context, index) {
-        final card = cards[index];
-        final row = _RelatedRow(
-          card: card,
-          metrics: metrics,
-          first: index == 0,
-          hero: heroes[index],
-          onOpen: () => widget.onOpen(card),
-          onWatchLater: () => widget.onWatchLater(card),
-        );
-        return KeyedSubtree(
-          key: ValueKey((_generation, card.bvid)),
-          child: revealing && index < IntroListTheme.revealRows
-              ? _Reveal(delay: IntroListTheme.revealStagger * index, child: row)
-              : row,
-        );
-      },
+      itemBuilder: item,
     );
-    if (!pad) {
-      return SliverPadding(
-        padding: const EdgeInsets.only(top: IntroListTheme.sectionTop),
-        sliver: list,
-      );
-    }
-    final top = SliverPadding(
-      padding: const EdgeInsets.only(top: PadBodyTheme.relatedListTop),
+    if (pad) return list;
+    return SliverPadding(
+      padding: const EdgeInsets.only(top: IntroListTheme.sectionTop),
       sliver: list,
-    );
-    if (widget.column) return top;
-    return SliverMainAxisGroup(
-      slivers: [
-        SliverToBoxAdapter(
-          child: Padding(
-            key: const ValueKey('related-hairline'),
-            padding: const EdgeInsets.only(
-              top: PadBodyTheme.relatedHairlineGap,
-              left: PadBodyTheme.relatedHairlineInset,
-              right: PadBodyTheme.relatedHairlineInset,
-            ),
-            child: SizedBox(
-              height: PageTheme.hairline,
-              child: ColoredBox(color: BiliColors.divider),
-            ),
-          ),
-        ),
-        top,
-      ],
     );
   }
 }
@@ -146,7 +155,9 @@ final class _RowMetrics {
     required this.coverTop,
     required this.coverWidth,
     required this.coverHeight,
+    required this.coverRadius,
     required this.textGap,
+    required this.titleLine,
     required this.titleLift,
     required this.uploaderCentre,
     required this.countsCentre,
@@ -158,13 +169,11 @@ final class _RowMetrics {
     required this.upFont,
     required this.upRadius,
     required this.moreCentreFromRight,
-    required this.moreDot,
-    required this.moreDotGap,
+    required this.countsRight,
     required this.durationInset,
     required this.durationHeight,
     required this.durationPad,
     required this.durationRadius,
-    required this.durationFill,
     required this.titleWeight,
   });
 
@@ -175,7 +184,9 @@ final class _RowMetrics {
     coverTop: IntroListTheme.relatedCoverTop,
     coverWidth: IntroListTheme.relatedCoverWidth,
     coverHeight: IntroListTheme.relatedCoverHeight,
+    coverRadius: IntroListTheme.relatedCoverRadius,
     textGap: IntroListTheme.relatedTextGap,
+    titleLine: IntroListTheme.relatedTitleLine,
     titleLift: IntroListTheme.relatedTitleLift,
     uploaderCentre: IntroListTheme.relatedUploaderCentre,
     countsCentre: IntroListTheme.relatedCountsCentre,
@@ -187,13 +198,11 @@ final class _RowMetrics {
     upFont: BiliMetrics.endUpFont,
     upRadius: BiliMetrics.endUpRadius,
     moreCentreFromRight: IntroListTheme.moreCentreFromRight,
-    moreDot: IntroListTheme.moreDot,
-    moreDotGap: IntroListTheme.moreDotGap,
+    countsRight: IntroListTheme.moreCentreFromRight + IntroListTheme.moreTarget / 2,
     durationInset: IntroListTheme.durationInset,
     durationHeight: IntroListTheme.durationHeight,
     durationPad: IntroListTheme.durationPad,
     durationRadius: IntroListTheme.durationRadius,
-    durationFill: IntroListTheme.durationFill,
     titleWeight: null,
   );
 
@@ -205,25 +214,25 @@ final class _RowMetrics {
         coverTop: PadBodyTheme.relatedCoverTop,
         coverWidth: PadBodyTheme.relatedCoverWidth,
         coverHeight: PadBodyTheme.relatedCoverHeight,
+        coverRadius: PadBodyTheme.relatedCoverRadius,
         textGap: PadBodyTheme.relatedTextGap,
+        titleLine: PadBodyTheme.relatedTitleLine,
         titleLift: PadBodyTheme.relatedTitleLift,
         uploaderCentre: PadBodyTheme.relatedUploaderCentre,
         countsCentre: PadBodyTheme.relatedCountsCentre,
-        metaLead: PadBodyTheme.relatedMetaLead,
+        metaLead: 0,
         metaGap: PadBodyTheme.relatedMetaGap,
-        countSpacing: PadBodyTheme.relatedCountSpacing,
+        countSpacing: IntroListTheme.relatedCountSpacing,
         iconWidth: PadBodyTheme.relatedIconWidth,
         iconHeight: PadBodyTheme.relatedIconHeight,
         upFont: PadBodyTheme.relatedUpFont,
         upRadius: PadBodyTheme.relatedUpRadius,
         moreCentreFromRight: gutter + PadBodyTheme.moreInset,
-        moreDot: PadBodyTheme.moreDot,
-        moreDotGap: PadBodyTheme.moreDotGap,
+        countsRight: gutter + PadBodyTheme.moreInset + PadBodyTheme.moreRoom,
         durationInset: PadBodyTheme.durationInset,
         durationHeight: PadBodyTheme.durationHeight,
         durationPad: PadBodyTheme.durationPad,
         durationRadius: PadBodyTheme.durationRadius,
-        durationFill: PadBodyTheme.durationFill,
         titleWeight: PadBodyTheme.relatedTitleWeight,
       );
 
@@ -233,7 +242,9 @@ final class _RowMetrics {
   final double coverTop;
   final double coverWidth;
   final double coverHeight;
+  final double coverRadius;
   final double textGap;
+  final double titleLine;
   final double titleLift;
   final double uploaderCentre;
   final double countsCentre;
@@ -245,13 +256,13 @@ final class _RowMetrics {
   final double upFont;
   final double upRadius;
   final double moreCentreFromRight;
-  final double moreDot;
-  final double moreDotGap;
+
+  /// Where the counts' line ends, clear of ⋮.
+  final double countsRight;
   final double durationInset;
   final double durationHeight;
   final double durationPad;
   final double durationRadius;
-  final Color durationFill;
   final FontWeight? titleWeight;
 
   double get textLeft => gutter + coverWidth + textGap;
@@ -298,9 +309,20 @@ class _RelatedRow extends StatelessWidget {
     final title = TextStyle(
       fontFamily: BiliFonts.family,
       fontSize: IntroListTheme.relatedTitleText,
-      height: IntroListTheme.relatedTitleLine / IntroListTheme.relatedTitleText,
+      height: m.titleLine / IntroListTheme.relatedTitleText,
       fontWeight: m.titleWeight,
       color: BiliColors.text,
+    );
+    final counts = Row(
+      children: [
+        _CountIcon(CountGlyph.views, metrics: m),
+        SizedBox(width: m.metaGap),
+        Text(CountFormat.short(card.views), style: _count, strutStyle: BiliFonts.strut(_count)),
+        SizedBox(width: m.countSpacing),
+        _CountIcon(CountGlyph.danmaku, metrics: m),
+        SizedBox(width: m.metaGap),
+        Text(CountFormat.short(card.danmaku), style: _count, strutStyle: BiliFonts.strut(_count)),
+      ],
     );
     return MediaQuery.withClampedTextScaling(
       maxScaleFactor: 1,
@@ -330,7 +352,7 @@ class _RelatedRow extends StatelessWidget {
                       width: m.coverWidth,
                       height: m.coverHeight,
                       child: ClipRRect(
-                        borderRadius: BorderRadius.circular(IntroListTheme.relatedCoverRadius),
+                        borderRadius: BorderRadius.circular(m.coverRadius),
                         child: Stack(
                           fit: StackFit.expand,
                           children: [
@@ -344,11 +366,11 @@ class _RelatedRow extends StatelessWidget {
                                   alignment: Alignment.center,
                                   padding: EdgeInsets.symmetric(horizontal: m.durationPad),
                                   decoration: BoxDecoration(
-                                    color: m.durationFill,
+                                    color: IntroListTheme.durationFill,
                                     borderRadius: BorderRadius.circular(m.durationRadius),
                                   ),
                                   child: Text(
-                                    RelatedSliver.duration(card.duration, pad: m.pad),
+                                    RelatedSliver.duration(card.duration),
                                     style: TextStyle(
                                       fontFamily: BiliFonts.family,
                                       fontSize: IntroListTheme.durationText,
@@ -396,18 +418,9 @@ class _RelatedRow extends StatelessWidget {
                     ),
                     _line(
                       m.countsCentre,
-                      right: m.moreCentreFromRight + IntroListTheme.moreTarget / 2,
-                      Row(
-                        children: [
-                          _CountIcon(CountGlyph.views, metrics: m),
-                          SizedBox(width: m.metaGap),
-                          Text(CountFormat.short(card.views), style: _count, strutStyle: BiliFonts.strut(_count)),
-                          SizedBox(width: m.countSpacing),
-                          _CountIcon(CountGlyph.danmaku, metrics: m),
-                          SizedBox(width: m.metaGap),
-                          Text(CountFormat.short(card.danmaku), style: _count, strutStyle: BiliFonts.strut(_count)),
-                        ],
-                      ),
+                      right: m.countsRight,
+                      // The iPad's narrowest rows shrink two long counts a little rather than run them under ⋮.
+                      m.pad ? FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: counts) : counts,
                     ),
                   ],
                 ),
@@ -420,7 +433,7 @@ class _RelatedRow extends StatelessWidget {
             top: coverTop + m.countsCentre - IntroListTheme.moreTarget / 2,
             width: IntroListTheme.moreTarget,
             height: IntroListTheme.moreTarget,
-            child: _More(onWatchLater: onWatchLater, dot: m.moreDot, dotGap: m.moreDotGap),
+            child: _More(onWatchLater: onWatchLater),
           ),
         ],
       ),
@@ -530,11 +543,9 @@ class _CountIcon extends StatelessWidget {
 }
 
 class _More extends StatelessWidget {
-  const _More({required this.onWatchLater, required this.dot, required this.dotGap});
+  const _More({required this.onWatchLater});
 
   final VoidCallback onWatchLater;
-  final double dot;
-  final double dotGap;
 
   void _open(BuildContext context) {
     final box = context.findRenderObject()! as RenderBox;
@@ -543,6 +554,7 @@ class _More extends StatelessWidget {
       Navigator.of(context).push(
         _RelatedMenuRoute(
           anchor: anchor,
+          card: PadCardInsets.cardOf(context),
           reduceMotion: MediaQuery.disableAnimationsOf(context),
           onWatchLater: onWatchLater,
         ),
@@ -560,10 +572,10 @@ class _More extends StatelessWidget {
       key: const ValueKey('related-more'),
       behavior: HitTestBehavior.opaque,
       onTap: () => _open(context),
-      child: Center(
+      child: const Center(
         child: CustomPaint(
-          size: Size(dot, dot * 3 + dotGap * 2),
-          painter: _DotsPainter(dot: dot, gap: dotGap),
+          size: Size(IntroListTheme.moreDot, IntroListTheme.moreDot * 3 + IntroListTheme.moreDotGap * 2),
+          painter: _DotsPainter(),
         ),
       ),
     ),
@@ -571,29 +583,33 @@ class _More extends StatelessWidget {
 }
 
 class _DotsPainter extends CustomPainter {
-  const _DotsPainter({required this.dot, required this.gap});
-
-  final double dot;
-  final double gap;
+  const _DotsPainter();
 
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()..color = IntroListTheme.iconInk;
-    final radius = dot / 2;
+    const radius = IntroListTheme.moreDot / 2;
     for (var i = 0; i < 3; i++) {
-      canvas.drawCircle(Offset(radius, radius + i * (dot + gap)), radius, paint);
+      canvas.drawCircle(
+        Offset(radius, radius + i * (IntroListTheme.moreDot + IntroListTheme.moreDotGap)),
+        radius,
+        paint,
+      );
     }
   }
 
   @override
-  bool shouldRepaint(_DotsPainter oldDelegate) => oldDelegate.dot != dot || oldDelegate.gap != gap;
+  bool shouldRepaint(_DotsPainter oldDelegate) => false;
 }
 
 /// ⋮'s menu, as the feed card's: frosted glass growing out of the dots, below them or, near the bottom, above.
 class _RelatedMenuRoute extends PopupRoute<void> {
-  _RelatedMenuRoute({required this.anchor, required this.reduceMotion, required this.onWatchLater});
+  _RelatedMenuRoute({required this.anchor, required this.card, required this.reduceMotion, required this.onWatchLater});
 
   final Rect anchor;
+
+  /// The iPad's card the row is in, whose sides the menu keeps clear of; null for the screen's.
+  final Rect? card;
   final bool reduceMotion;
   final VoidCallback onWatchLater;
 
@@ -620,10 +636,11 @@ class _RelatedMenuRoute extends PopupRoute<void> {
     final padding = MediaQuery.paddingOf(context);
     final below =
         anchor.bottom + BiliMetrics.cardMenuGap + _height <= screen.height - padding.bottom - BiliMetrics.gutter;
+    final room = card ?? Offset.zero & screen;
     final left = clampDouble(
       anchor.right - BiliMetrics.cardMenuWidth,
-      BiliMetrics.gutter,
-      screen.width - BiliMetrics.gutter - BiliMetrics.cardMenuWidth,
+      room.left + BiliMetrics.gutter,
+      room.right - BiliMetrics.gutter - BiliMetrics.cardMenuWidth,
     );
     return Stack(
       children: [

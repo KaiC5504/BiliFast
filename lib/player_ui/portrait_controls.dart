@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 
 import '../shared/theme.dart';
 import '../video/player_session.dart';
+import 'pad/pad_chapter_line.dart';
 import 'panels/panel_controller.dart';
 import 'player_notes_view.dart';
 import 'player_ui.dart';
@@ -15,10 +16,15 @@ import 'seek_bar.dart';
 /// screen's place, the bar taking the room (17), unless 竖屏模式设置 gives it the ordinary full screen. While they
 /// are hidden the thin line runs along the bottom edge instead. The player's notes stand over the bottom row either
 /// way, centred as 竖屏's (307).
+///
+/// On the iPad's page ([pad]) the same rows are larger and set in from the player's rounded corners, which cut whatever
+/// is drawn under them, and there is no 竖屏: the iPad hasn't one. A video with chapters names the one playing over the
+/// bar, and the name opens their list.
 class PortraitControls extends StatefulWidget {
-  const PortraitControls({super.key, required this.ui});
+  const PortraitControls({super.key, required this.ui, this.pad = false});
 
   final PlayerUi ui;
+  final bool pad;
 
   @override
   State<PortraitControls> createState() => _PortraitControlsState();
@@ -26,17 +32,13 @@ class PortraitControls extends StatefulWidget {
 
 class _PortraitControlsState extends State<PortraitControls> {
   static const _fade = Duration(milliseconds: 220);
-  static const _timeStyle = TextStyle(
-    color: BiliColors.onVideo,
-    fontSize: BiliMetrics.chromeTimeFont,
-    fontFeatures: [FontFeature.tabularFigures()],
-  );
 
   late Listenable _bar;
   late Listenable _shown;
 
   PlayerUi get _ui => widget.ui;
   PlayerSession get _session => widget.ui.session;
+  _Sizes get _sizes => widget.pad ? _Sizes.pad : _Sizes.phone;
 
   @override
   void initState() {
@@ -96,6 +98,8 @@ class _PortraitControlsState extends State<PortraitControls> {
       listenable: _shown,
       builder: (context, _) {
         final visible = _ui.chrome.visible && !_session.ended;
+        final sizes = _sizes;
+        final chapters = widget.pad && _session.chapters.isNotEmpty;
         return Stack(
           fit: StackFit.expand,
           children: [
@@ -105,7 +109,10 @@ class _PortraitControlsState extends State<PortraitControls> {
                 key: const ValueKey('portrait-hidden-line'),
                 opacity: visible ? 0 : 1,
                 duration: _fade,
-                child: HiddenProgressLine(position: () => _session.position, duration: _duration, repaint: _bar),
+                child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: sizes.lineInset),
+                  child: HiddenProgressLine(position: () => _session.position, duration: _duration, repaint: _bar),
+                ),
               ),
             ),
             IgnorePointer(
@@ -118,58 +125,94 @@ class _PortraitControlsState extends State<PortraitControls> {
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    const _Shade(top: true),
-                    const _Shade(top: false),
+                    _Shade(top: true, height: sizes.shade),
+                    _Shade(top: false, height: sizes.shade),
                     Positioned(
-                      left: BiliMetrics.chromeEdge,
-                      right: BiliMetrics.chromeEdge,
-                      top: 0,
+                      left: sizes.side,
+                      right: sizes.side,
+                      top: sizes.edge,
                       child: _Rise(visible: visible, from: -BiliMetrics.chromeRise, child: _topRow()),
                     ),
                     Positioned(
-                      left: BiliMetrics.chromeEdge,
-                      right: BiliMetrics.chromeEdge,
-                      bottom: 0,
+                      left: sizes.side,
+                      right: sizes.side,
+                      bottom: sizes.edge,
                       child: _Rise(visible: visible, from: BiliMetrics.chromeRise, child: _bottomRow()),
                     ),
+                    if (chapters)
+                      Positioned(
+                        left: PadInlineControlsTheme.chapterLeft,
+                        right: PadInlineControlsTheme.chapterRight,
+                        bottom: sizes.edge + BiliMetrics.chromeButton,
+                        child: _Rise(
+                          visible: visible,
+                          from: BiliMetrics.chromeRise,
+                          child: Align(alignment: Alignment.centerLeft, heightFactor: 1, child: _chapterLine()),
+                        ),
+                      ),
                   ],
                 ),
               ),
             ),
-            OverVideoNotes(session: _session, floor: CentredNoteTheme.smallRows),
+            OverVideoNotes(
+              session: _session,
+              floor: chapters ? CentredNoteTheme.padInlineChapterRows : sizes.notesFloor,
+            ),
           ],
         );
       },
     );
   }
 
+  Widget _chapterLine() => PadChapterLine(
+    key: const ValueKey('portrait-chapters'),
+    session: _session,
+    repaint: _bar,
+    onTap: _tap(() => _ui.panels.open(PlayerPanel.chapters)),
+    text: PadInlineControlsTheme.chapterText,
+  );
+
   Widget _topRow() {
+    final scale = _sizes.glyphs;
     return Row(
       children: [
-        ChromeTap(key: const ValueKey('video-back'), label: '返回', onTap: _tap(_ui.onBack), child: const BackGlyph()),
+        ChromeTap(
+          key: const ValueKey('video-back'),
+          label: '返回',
+          onTap: _tap(_ui.onBack),
+          child: BackGlyph(width: BiliMetrics.backGlyphWidth * scale, height: BiliMetrics.backGlyphHeight * scale),
+        ),
         const Spacer(),
         ChromeTap(
           key: const ValueKey('portrait-more'),
           label: '更多',
           onTap: _tap(() => _ui.panels.open(PlayerPanel.more)),
-          child: const MoreDots(),
+          child: MoreDots(dot: BiliMetrics.moreDot * scale, gap: BiliMetrics.moreDotGap * scale),
         ),
       ],
     );
   }
 
   Widget _bottomRow() {
-    final upright = _session.layoutVertical;
+    final sizes = _sizes;
+    final scale = sizes.glyphs;
+    final pad = widget.pad;
+    final upright = !pad && _session.layoutVertical;
     // 竖屏模式设置 off, an upright video takes the ordinary full screen, and its row ends at 全屏 alone.
     final toVertical = upright && _ui.orientation.uprightTakesVertical;
     // An offline page's wide video has no 竖屏 (158); an upright one keeps it, its only way to full screen.
-    final vertical = toVertical || (!upright && !_session.offline);
+    final vertical = toVertical || (!pad && !upright && !_session.offline);
     return Row(
       children: [
-        PlayPauseButton(key: const ValueKey('portrait-play'), session: _session, onTap: _tap(_session.togglePlay)),
+        PlayPauseButton(
+          key: const ValueKey('portrait-play'),
+          session: _session,
+          onTap: _tap(_session.togglePlay),
+          glyphSize: const Size(BiliMetrics.playGlyphWidth, BiliMetrics.playGlyphHeight) * scale,
+        ),
         Expanded(
           child: Padding(
-            padding: const EdgeInsets.only(left: BiliMetrics.chromeEdge),
+            padding: EdgeInsets.only(left: sizes.barLeading),
             child: SeekBar(
               key: const ValueKey('portrait-bar'),
               position: () => _session.position,
@@ -177,6 +220,7 @@ class _PortraitControlsState extends State<PortraitControls> {
               buffered: () => _session.readout.bufferedEnd(_session.position),
               repaint: _bar,
               chapters: _session.chapterBar ? _session.chapters : const [],
+              namesChapters: false,
               marks: _session.barMarks,
               onScrub: _scrub,
               onCommit: _commit,
@@ -187,13 +231,17 @@ class _PortraitControlsState extends State<PortraitControls> {
         ),
         IgnorePointer(
           child: Padding(
-            padding: const EdgeInsets.only(left: BiliMetrics.chromeTimeLeading, right: BiliMetrics.chromeTimeTrailing),
+            padding: EdgeInsets.only(left: sizes.timeLeading, right: sizes.timeTrailing),
             child: ListenableBuilder(
               listenable: _bar,
               builder: (context, _) => Text(
                 TimeFormat.pair(_session.position, _duration()),
                 key: const ValueKey('portrait-time'),
-                style: _timeStyle,
+                style: TextStyle(
+                  color: BiliColors.onVideo,
+                  fontSize: sizes.time,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
                 maxLines: 1,
               ),
             ),
@@ -212,14 +260,76 @@ class _PortraitControlsState extends State<PortraitControls> {
             child: ChromeTap(
               key: const ValueKey('portrait-fullscreen'),
               label: '全屏',
-              // The video's own full screen: until its shape is in, the row is a wide video's and the press waits.
-              onTap: _tap(_ui.orientation.enterFullScreen),
-              child: const CustomPaint(size: Size.square(BiliMetrics.fullScreenGlyph), painter: FullScreenPainter()),
+              // The video's own full screen: until its shape is in, the row is a wide video's and the press waits. The
+              // iPad's is one for every video.
+              onTap: _tap(pad ? _ui.orientation.enterLandscape : _ui.orientation.enterFullScreen),
+              child: CustomPaint(
+                size: Size.square(BiliMetrics.fullScreenGlyph * scale),
+                painter: const FullScreenPainter(),
+              ),
             ),
           ),
       ],
     );
   }
+}
+
+/// What [PortraitControls] lays out differently on the iPhone and the iPad.
+final class _Sizes {
+  const _Sizes._({
+    required this.side,
+    required this.edge,
+    required this.glyphs,
+    required this.shade,
+    required this.barLeading,
+    required this.timeLeading,
+    required this.timeTrailing,
+    required this.time,
+    required this.lineInset,
+    required this.notesFloor,
+  });
+
+  static const phone = _Sizes._(
+    side: BiliMetrics.chromeEdge,
+    edge: 0,
+    glyphs: 1,
+    shade: BiliMetrics.chromeShadeHeight,
+    barLeading: BiliMetrics.chromeEdge,
+    timeLeading: BiliMetrics.chromeTimeLeading,
+    timeTrailing: BiliMetrics.chromeTimeTrailing,
+    time: BiliMetrics.chromeTimeFont,
+    lineInset: 0,
+    notesFloor: CentredNoteTheme.smallRows,
+  );
+
+  static const pad = _Sizes._(
+    side: PadInlineControlsTheme.side,
+    edge: PadInlineControlsTheme.edge,
+    glyphs: PadInlineControlsTheme.glyphScale,
+    shade: PadInlineControlsTheme.shadeHeight,
+    barLeading: PadInlineControlsTheme.barLeading,
+    timeLeading: PadInlineControlsTheme.timeLeading,
+    timeTrailing: PadInlineControlsTheme.timeTrailing,
+    time: PadInlineControlsTheme.timeFont,
+    lineInset: PadIslandTheme.playerRadius,
+    notesFloor: CentredNoteTheme.padInlineRows,
+  );
+
+  /// The rows from the player's sides, and from its top and bottom.
+  final double side;
+  final double edge;
+
+  /// The glyphs against the iPhone's.
+  final double glyphs;
+  final double shade;
+  final double barLeading;
+  final double timeLeading;
+  final double timeTrailing;
+  final double time;
+
+  /// The hidden line's ends from the player's sides.
+  final double lineInset;
+  final double notesFloor;
 }
 
 /// Slides a row in from [from] (a share of its height) as it fades.
@@ -240,9 +350,10 @@ class _Rise extends StatelessWidget {
 }
 
 class _Shade extends StatelessWidget {
-  const _Shade({required this.top});
+  const _Shade({required this.top, required this.height});
 
   final bool top;
+  final double height;
 
   @override
   Widget build(BuildContext context) => Positioned(
@@ -250,7 +361,7 @@ class _Shade extends StatelessWidget {
     right: 0,
     top: top ? 0 : null,
     bottom: top ? null : 0,
-    height: BiliMetrics.chromeShadeHeight,
+    height: height,
     child: IgnorePointer(
       child: DecoratedBox(
         decoration: BoxDecoration(

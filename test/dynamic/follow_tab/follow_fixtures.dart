@@ -131,13 +131,14 @@ final class ShellRig {
 }
 
 /// The bottom bar's shell at 440×956 (over a 34 pt home indicator and a 62 pt status bar), or as an iPhone 17 Pro Max
-/// at 3× under the system font when [phone], in 深色模式 when [dark] too. [loginGate] stands in for the rig's
-/// [FakeLoginGate].
+/// at 3× under the system font when [phone], in 深色模式 when [dark] too, or as an iPad of [pad]'s size. [loginGate]
+/// stands in for the rig's [FakeLoginGate].
 Future<ShellRig> showShell(
   WidgetTester tester, {
   FakeDynamicApi? api,
   bool loggedIn = true,
   bool phone = false,
+  Size? pad,
   bool dark = false,
   Map<String, WidgetBuilder> routes = const {},
   Skin? skin,
@@ -149,6 +150,10 @@ Future<ShellRig> showShell(
     addTearDown(() => BiliFonts.family = saved);
     await tester.runAsync(loadSystemFontStandIns);
     showAsPhone(tester, dark: dark);
+  } else if (pad != null) {
+    BiliTheme.dark = dark;
+    showAsPad(tester);
+    tester.view.physicalSize = pad * 2;
   } else {
     tester.view
       ..physicalSize = const Size(440, 956)

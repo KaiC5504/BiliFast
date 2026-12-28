@@ -8,7 +8,9 @@ import 'package:flutter/widgets.dart';
 
 import '../../app/app_environment.dart';
 import '../../app/app_scope.dart';
+import '../../app/form_factor.dart';
 import '../../app/route_observer.dart';
+import '../../player_ui/pad/held_top_inset.dart';
 import '../../shared/theme.dart';
 import '../../shared/toast.dart';
 import '../../video/actions/actions_model.dart' show ActionsModel;
@@ -128,7 +130,8 @@ class LiveRoomPlayback implements KeptPlayback {
 }
 
 /// A room (207-209, 221-233): its header, the player, the chat and the bottom bar in portrait; the full-screen player
-/// in landscape; the overlays over both.
+/// in landscape; the overlays over both. The iPad's button fills the screen without turning it, and held sideways it
+/// shows that player too, but is in full screen only once the button asked for it.
 class LiveRoomPage extends StatefulWidget {
   const LiveRoomPage({super.key, required this.entry, this.playback, this.createModel, this.createController});
 
@@ -286,7 +289,7 @@ class _LiveRoomPageState extends State<LiveRoomPage> with RouteAware {
     WidgetsBinding.instance.addPostFrameCallback((_) => _toastEnded());
   }
 
-  /// The header's and full screen's ‹: through [_popInvoked], so an overlay closes first and full screen turns upright.
+  /// The header's and full screen's ‹: through [_popInvoked], so an overlay closes first, then full screen.
   void _back() => unawaited(Navigator.of(context).maybePop());
 
   bool _wide(BuildContext context) {
@@ -294,13 +297,24 @@ class _LiveRoomPageState extends State<LiveRoomPage> with RouteAware {
     return size.width > size.height;
   }
 
+  /// The full-screen player is laid out: always on a wide screen, and on the iPad held upright once its button asked.
+  bool _laidOutFull(BuildContext context) => _wide(context) || (FormFactor.of(context).isPad && _controller.fullScreen);
+
+  /// A wide screen is an iPhone turned for full screen, which back turns upright. The iPad is only held that way.
+  bool _turned(BuildContext context) => _wide(context) && !FormFactor.of(context).isPad;
+
+  /// Back has a full screen to undo. A sideways iPad shows the full-screen player whatever was asked upright, so there
+  /// back leaves the room.
+  bool _backUndoesFull(BuildContext context) =>
+      _turned(context) || (_controller.fullScreen && !(FormFactor.of(context).isPad && _wide(context)));
+
   void _popInvoked(bool didPop, Object? _) {
     if (didPop) return;
     if (_superChatMenu.value) {
       _superChatMenu.value = false;
     } else if (_overlays.close()) {
       return;
-    } else if (!_controller.back() && _wide(context)) {
+    } else if (!_controller.back() && _turned(context)) {
       // Sideways with the turn not the room's (another page had it): still upright, never out of the room.
       unawaited(_controller.setFullScreen(false));
     }
@@ -314,11 +328,11 @@ class _LiveRoomPageState extends State<LiveRoomPage> with RouteAware {
   bool _askingLogin = false;
 
   /// Every logged-out action in the room (关注, sending, 点赞) and every answer that wants a login, as the video page's:
-  /// the overlays go, full screen turns upright, and the login page goes up once the turn is over, with the phone's
-  /// turning off until it closes. True only when the account, still unknown, was checked again and found logged in
-  /// with no login page shown: nothing has turned, so the control that asked can still run its tap. After the login
-  /// page it is false whatever the page answered, as on the video page: nothing pressed is sent afterwards, and from
-  /// full screen the turn upright has taken the control that asked away.
+  /// the overlays go, full screen ends (an iPhone turns upright), and the login page goes up once the turn is over,
+  /// with the phone's turning off until it closes. True only when the account, still unknown, was checked again and
+  /// found logged in with no login page shown: nothing has turned, so the control that asked can still run its tap.
+  /// After the login page it is false whatever the page answered, as on the video page: nothing pressed is sent
+  /// afterwards, and from full screen the turn upright has taken the control that asked away.
   Future<bool> _requestLogin() async {
     final services = _services;
     if (_askingLogin || services == null || _covered || _left || !mounted) return false;
@@ -345,17 +359,18 @@ class _LiveRoomPageState extends State<LiveRoomPage> with RouteAware {
       _superChatMenu.value = false;
       _overlays.close();
       var turning = _controller.back();
-      if (!turning && _wide(context)) {
+      if (!turning && _turned(context)) {
         turning = true;
         unawaited(_controller.setFullScreen(false));
       }
       if (turning) {
         var waited = Duration.zero;
-        while (mounted && _wide(context) && waited < _turnLimit) {
+        while (mounted && _turned(context) && waited < _turnLimit) {
           await Future<void>.delayed(_turnPoll);
           waited += _turnPoll;
         }
-        if (mounted) await Future<void>.delayed(_turnSettle);
+        // The iPad's full screen ends without a turn to wait for.
+        if (mounted && !FormFactor.of(context).isPad) await Future<void>.delayed(_turnSettle);
       }
       if (!mounted || _covered || _left) return false;
       _controller.holdTurns(true);
@@ -376,9 +391,9 @@ class _LiveRoomPageState extends State<LiveRoomPage> with RouteAware {
     child: ListenableBuilder(
       listenable: Listenable.merge([_overlays, _controller, _superChatMenu]),
       builder: (context, _) {
-        final wide = _wide(context);
+        final full = _laidOutFull(context);
         return PopScope<Object?>(
-          canPop: _overlays.value == LiveOverlay.none && !_superChatMenu.value && !_controller.fullScreen && !wide,
+          canPop: _overlays.value == LiveOverlay.none && !_superChatMenu.value && !_backUndoesFull(context),
           onPopInvokedWithResult: _popInvoked,
           child: AnnotatedRegion<SystemUiOverlayStyle>(
             value: SystemUiOverlayStyle.light,
@@ -386,7 +401,9 @@ class _LiveRoomPageState extends State<LiveRoomPage> with RouteAware {
             child: Material(
               key: const ValueKey('live-room-page'),
               type: MaterialType.transparency,
-              child: wide ? _fullScreen() : _portrait(context),
+              child: FormFactor.of(context).isPad
+                  ? HeldTopInset(child: Builder(builder: (context) => full ? _fullScreen() : _portrait(context)))
+                  : (full ? _fullScreen() : _portrait(context)),
             ),
           ),
         );

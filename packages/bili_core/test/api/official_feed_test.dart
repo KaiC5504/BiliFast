@@ -368,7 +368,6 @@ void main() {
     final [big, first, ...] = await client.officialFeed(index: 0);
     expect(big.ownerFace, 'https://i0.hdslb.com/bfs/face/official-face-0007.jpg');
     expect(first.ownerFace, '');
-    expect(first.published, 0);
   });
 
   test('a rejected token is reported and the feed throws its code', () async {

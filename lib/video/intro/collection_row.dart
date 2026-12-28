@@ -8,8 +8,15 @@ import '../player_session.dart' show Episode;
 
 /// 合集 · name, with the playing episode's place (⫴ 221/221 >) (03). Opens the 选集 sheet.
 class CollectionRow extends StatelessWidget {
-  const CollectionRow({super.key, required this.title, required this.episodes, required this.onOpen});
+  const CollectionRow({
+    super.key,
+    required this.title,
+    required this.episodes,
+    required this.onOpen,
+    this.gutter = BiliMetrics.gutter,
+  });
 
+  final double gutter;
   final String title;
   final List<Episode> episodes;
   final VoidCallback onOpen;
@@ -31,12 +38,7 @@ class CollectionRow extends StatelessWidget {
       color: BiliColors.text,
     );
     return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        BiliMetrics.gutter,
-        IntroListTheme.sectionTop,
-        BiliMetrics.gutter,
-        IntroListTheme.sectionBottom,
-      ),
+      padding: EdgeInsets.fromLTRB(gutter, IntroListTheme.sectionTop, gutter, IntroListTheme.sectionBottom),
       child: Semantics(
         button: true,
         label: '合集 · $title',

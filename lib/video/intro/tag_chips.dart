@@ -9,9 +9,12 @@ import 'collection_row.dart' show Chevron;
 /// The topic and BGM chips in a sideways row (03); plain tags are the title block's. Only the first name too long for
 /// its chip scrolls; a later one ends in …, as 03's topic does after its scrolling BGM.
 class TagChips extends StatelessWidget {
-  const TagChips({super.key, required this.tags});
+  const TagChips({super.key, required this.tags, this.gutter = BiliMetrics.gutter});
 
   final List<VideoTag> tags;
+
+  /// Before the first chip and after the last; the row scrolls to its own edges.
+  final double gutter;
 
   @override
   Widget build(BuildContext context) {
@@ -28,19 +31,18 @@ class TagChips extends StatelessWidget {
           height: IntroListTheme.chipHeight,
           child: LayoutBuilder(
             builder: (context, constraints) {
-              final row = constraints.maxWidth - BiliMetrics.gutter * 2;
+              final row = constraints.maxWidth - gutter * 2;
               // A fourth chip onwards keeps 03's width and the row scrolls, rather than squeezing every name.
               final sharing = math.min(shown.length, 3);
               final widest = math.min(row / 2, (row - IntroListTheme.chipGap * (sharing - 1)) / sharing);
               final rooms = [for (final tag in shown) math.max(0.0, widest - _chrome(tag.kind))];
-              final scaler = MediaQuery.textScalerOf(context);
               var scrolling = -1;
               for (var index = 0; index < shown.length && scrolling < 0; index++) {
-                if (_shownWidth(shown[index].name, scaler) > rooms[index]) scrolling = index;
+                if (_shownWidth(context, shown[index].name) > rooms[index]) scrolling = index;
               }
               return ListView.separated(
                 scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: BiliMetrics.gutter),
+                padding: EdgeInsets.symmetric(horizontal: gutter),
                 itemCount: shown.length,
                 separatorBuilder: (context, index) => const SizedBox(width: IntroListTheme.chipGap),
                 itemBuilder: (context, index) => _Chip(shown[index], room: rooms[index], scrolls: index == scrolling),
@@ -62,13 +64,16 @@ double _chrome(VideoTagKind kind) =>
     IntroListTheme.chipChevronWidth +
     IntroListTheme.chipTrailing;
 
-double _nameWidth(String text, TextScaler scaler) {
+/// As a [Text] under [context] draws it, in the inherited style and the page's language: Windows picks the font for
+/// kana by the language, and a name measured in a narrower one runs over its ›.
+double _nameWidth(BuildContext context, String text) {
   final style = ChipName.style();
   final painter = TextPainter(
-    text: TextSpan(text: text, style: style),
+    text: TextSpan(text: text, style: DefaultTextStyle.of(context).style.merge(style)),
     strutStyle: BiliFonts.strut(style),
     textDirection: TextDirection.ltr,
-    textScaler: scaler,
+    textScaler: MediaQuery.textScalerOf(context),
+    locale: Localizations.maybeLocaleOf(context),
     maxLines: 1,
   )..layout();
   final width = painter.width;
@@ -81,10 +86,11 @@ const _closing = '》〉」』】〕〗〙〛）］｝、。，．';
 
 /// The official chip ends a name on the ink of its last closing mark: font-check 02's › is 4.4 after 》, closer than
 /// 03's is after 子. So that mark's blank half em stays out of the chip.
-double _trailingTrim(String text, TextScaler scaler) =>
-    text.isNotEmpty && _closing.contains(text[text.length - 1]) ? scaler.scale(IntroListTheme.chipText) / 2 : 0;
+double _trailingTrim(BuildContext context, String text) => text.isNotEmpty && _closing.contains(text[text.length - 1])
+    ? MediaQuery.textScalerOf(context).scale(IntroListTheme.chipText) / 2
+    : 0;
 
-double _shownWidth(String text, TextScaler scaler) => _nameWidth(text, scaler) - _trailingTrim(text, scaler);
+double _shownWidth(BuildContext context, String text) => _nameWidth(context, text) - _trailingTrim(context, text);
 
 class _Chip extends StatelessWidget {
   const _Chip(this.tag, {required this.room, required this.scrolls});
@@ -140,8 +146,7 @@ class ChipName extends StatefulWidget {
   final double room;
   final bool scrolls;
 
-  /// The style a name is drawn and measured in. It names the fallback itself because a [TextPainter] inherits
-  /// nothing from the page, and a name measured in another font than it is drawn in can ellipsise or scroll wrongly.
+  /// The style a name is drawn and measured in.
   static TextStyle style() => TextStyle(
     fontFamily: BiliFonts.family,
     fontFamilyFallback: BiliFonts.fallback,
@@ -182,12 +187,11 @@ class _ChipNameState extends State<ChipName> with SingleTickerProviderStateMixin
 
   @override
   Widget build(BuildContext context) {
-    final scaler = MediaQuery.textScalerOf(context);
-    final width = _nameWidth(widget.text, scaler);
+    final width = _nameWidth(context, widget.text);
     final style = ChipName.style();
     final strut = BiliFonts.strut(style);
     final text = Text(widget.text, maxLines: 1, softWrap: false, style: style, strutStyle: strut);
-    final shown = width - _trailingTrim(widget.text, scaler);
+    final shown = width - _trailingTrim(context, widget.text);
     if (shown <= widget.room) {
       if (shown == width) return text;
       return SizedBox(

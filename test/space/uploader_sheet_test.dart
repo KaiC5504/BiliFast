@@ -9,6 +9,7 @@ import 'package:bilifast/app/app_scope.dart';
 import 'package:bilifast/home/recent_store.dart';
 import 'package:bilifast/playback/playback_controller.dart';
 import 'package:bilifast/shared/loading_tv.dart';
+import 'package:bilifast/shared/pad_island.dart';
 import 'package:bilifast/shared/theme.dart';
 import 'package:bilifast/space/fake_space_api.dart';
 import 'package:bilifast/space/space_page.dart';
@@ -116,9 +117,11 @@ void main() {
     bool? following,
     bool reduceMotion = false,
     Listenable? logins,
+    Size screen = const Size(440, 956),
+    PadCardSlot? card,
   }) async {
     tester.view
-      ..physicalSize = const Size(440, 956)
+      ..physicalSize = screen
       ..devicePixelRatio = 1
       ..padding = const FakeViewPadding(top: 62, bottom: 34)
       ..viewPadding = const FakeViewPadding(top: 62, bottom: 34);
@@ -183,6 +186,7 @@ void main() {
                   child: UploaderSheetLayer(
                     controller: sheet,
                     top: _top,
+                    card: card,
                     playingBvid: _playing,
                     followingOf: (mid) => mid == _mid ? following : null,
                     logins: logins,
@@ -231,6 +235,39 @@ void main() {
     expect(playerTaps, 1);
     expect(sheet.isOpen, isTrue);
     expect(find.text('演示UP主'), findsOneWidget);
+  });
+
+  testWidgets("in the iPad's card it fits its videos, closes from the screen's edge and asks over the whole page", (
+    tester,
+  ) async {
+    const rect = Rect.fromLTRB(846, 32, 1182, 822);
+    await show(tester, screen: const Size(1194, 834), card: const PadCardSlot(rect));
+    await open(tester);
+    await frames(tester);
+    expect(tester.getRect(text('uploader-sheet')), rect);
+    final line = tester
+        .widgetList<DecoratedBox>(find.descendant(of: find.byType(PadCardSheet), matching: find.byType(DecoratedBox)))
+        .last;
+    expect(
+      (line.decoration as BoxDecoration).border,
+      Border.all(color: PadIslandTheme.cardLine, width: PadIslandTheme.cardLineWidth),
+      reason: "the card's line, which the sheet covers",
+    );
+    expect(find.descendant(of: text('uploader-sheet-grid'), matching: find.byType(UploaderVideoCard)), findsWidgets);
+    expect(tester.takeException(), isNull);
+
+    sheet.confirmUnfollow();
+    await frames(tester);
+    expect(tester.getRect(text('uploader-sheet-confirm')), Offset.zero & const Size(1194, 834));
+    sheet.closeConfirm();
+    await frames(tester);
+
+    await tester.dragFrom(rect.centerLeft + const Offset(5, 0), const Offset(300, 0));
+    await frames(tester);
+    expect(sheet.isOpen, isTrue, reason: "the card's own side is no screen edge");
+    await tester.dragFrom(const Offset(5, 700), const Offset(500, 0));
+    await frames(tester);
+    expect(sheet.isOpen, isFalse);
   });
 
   testWidgets('under Reduce Motion it is up in one frame', (tester) async {

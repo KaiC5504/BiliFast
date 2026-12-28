@@ -4,12 +4,15 @@ import 'dart:typed_data';
 import 'package:bilifast/player/bili_player.dart' show PlayerStatus, StatusChanged;
 import 'package:bilifast/player_ui/pad/pad_end_fullscreen.dart';
 import 'package:bilifast/player_ui/pad/pad_fullscreen_chrome.dart';
+import 'package:bilifast/player_ui/panels/chapters_panel.dart';
+import 'package:bilifast/player_ui/panels/panel_layer.dart';
 import 'package:bilifast/player_ui/player_hud.dart';
 import 'package:bilifast/player_ui/player_loading.dart';
 import 'package:bilifast/player_ui/seek_bar.dart';
 import 'package:bili_core/api.dart' show VideoCard;
 import 'package:bilifast/player_ui/chrome_state.dart';
 import 'package:bilifast/shared/theme.dart';
+import 'package:bilifast/video/player_session.dart' show Episode;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -18,10 +21,11 @@ import '../../support/stand_in_fonts.dart';
 import '../../video/mixed_lines.dart' show appTheme;
 import 'pad_rig.dart';
 
-/// The iPad's full screen under the system font at 2×, against ipad/08, 14, 15, 16 and 19. With BILIFAST_SHOTS naming a
-/// folder outside the repo the shots are saved there for tools/screen_diff.py; with BILIFAST_PAD_REF naming
-/// `local/official-app-reference/ipad`, the official frame with the controls hidden (09, 19) stands in for the video,
-/// so a shot differs from its screenshot only where the controls do. Without it a flat grey 16:9 box stands in.
+/// The iPad's full screen under the system font at 2×, its bars where ipad/08, 14, 15, 16 and 19 have them. With
+/// BILIFAST_SHOTS naming a folder outside the repo the shots are saved there for tools/screen_diff.py; with
+/// BILIFAST_PAD_REF naming `local/official-app-reference/ipad`, the official frame with the controls hidden (09, 19)
+/// stands in for the video, so a shot differs from its screenshot only where the controls do. Without it a flat grey
+/// 16:9 box stands in.
 void main() {
   final shots = Platform.environment['BILIFAST_SHOTS'];
   final reference = Platform.environment['BILIFAST_PAD_REF'];
@@ -97,7 +101,7 @@ void main() {
     expect(centreOf(tester, 'pad-danmaku').dx, closeTo(157.6, 1));
     expect(centreOf(tester, 'pad-danmaku-settings').dx, closeTo(221.6, 1));
     expect(tester.getTopLeft(find.byKey(const ValueKey('pad-danmaku-field'))).dx, closeTo(264, 1));
-    expect(tester.getTopRight(find.byKey(const ValueKey('pad-danmaku-field'))).dx, closeTo(906.9, 2));
+    expect(tester.getSize(find.byKey(const ValueKey('pad-danmaku-field'))).width, PadFullScreenTheme.fieldMost);
     expect(centreOf(tester, 'pad-pip').dx, closeTo(1096.5, 1));
     expect(centreOf(tester, 'pad-exit').dx, closeTo(1159.8, 1));
     expect(centreOf(tester, 'pad-uploader').dy, closeTo(114, 1));
@@ -111,6 +115,58 @@ void main() {
     await shoot(tester, 'pad-upright');
     expect(tester.takeException(), isNull);
   });
+
+  for (final (held, size) in const [
+    ('sideways', Size(1194, 834)),
+    ('upright', Size(834, 1194)),
+    ('mini-upright', Size(744, 1133)),
+  ]) {
+    testWidgets("the iPhone's Hi-Res无损, 章节 panel and hidden corner count, $held (no screenshot)", (tester) async {
+      await systemFont(tester);
+      final rig = rig08();
+      const next = Episode(bvid: 'BV1', cid: 3, title: 'P3', current: false);
+      rig.session
+        ..episodes = const [
+          Episode(bvid: 'BV1', cid: 1, title: 'P1', current: false),
+          Episode(bvid: 'BV1', cid: 2, title: 'P2', current: true),
+          next,
+        ]
+        ..next = next
+        ..rate = 1.25
+        ..hiResOffered = true
+        ..hiResOn = held == 'upright';
+      rig.session.clock.jump(100);
+      await rig.mount(
+        tester,
+        Stack(
+          fit: StackFit.expand,
+          children: [
+            PadFullScreenChrome(ui: rig.ui),
+            PanelLayer(ui: rig.ui),
+          ],
+        ),
+        landscape: held == 'sideways',
+        background: await background(tester, ''),
+        theme: appTheme(),
+      );
+      tester.view.physicalSize = size * 2;
+      rig.session.readout.refresh();
+      await settle(tester);
+      await shoot(tester, 'pad-hi-res-$held');
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.byKey(const ValueKey('pad-chapters')));
+      await tester.pumpAndSettle();
+      await shoot(tester, 'pad-chapters-$held');
+      expect(find.byType(ChaptersPanel), findsOneWidget);
+      rig.panels.close();
+      rig.chrome.hide();
+      await tester.pumpAndSettle();
+      await shoot(tester, 'pad-corner-$held');
+      expect(find.byKey(const ValueKey('landscape-corner-online')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets('18 against 19: the controls over a buffering wait', (tester) async {
     await systemFont(tester);
@@ -167,7 +223,6 @@ void main() {
     await shoot(tester, 'pad-15');
     final pill = tester.getRect(find.byKey(const ValueKey('hud-speed-pill')));
     expect(pill.center.dx, closeTo(597, 1));
-    expect(find.byKey(const ValueKey('pad-strip')), findsOneWidget);
   });
 
   testWidgets('16: the end screen', (tester) async {

@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:io' show Platform;
 import 'dart:math' as math;
-import 'dart:ui' show lerpDouble;
+import 'dart:ui' show ImageFilter, lerpDouble;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -15,10 +15,11 @@ import '../player/bili_player.dart' show FitMode;
 import '../player_ui/end_screen_landscape.dart';
 import '../player_ui/end_screen_portrait.dart';
 import '../player_ui/landscape_chrome.dart';
+import '../player_ui/pad/held_top_inset.dart';
 import '../player_ui/pad/pad_end_fullscreen.dart';
 import '../player_ui/pad/pad_end_inline.dart';
 import '../player_ui/pad/pad_fullscreen_chrome.dart';
-import '../player_ui/pad/pad_inline_controls.dart';
+import '../player_ui/pad/pad_pinch.dart';
 import '../player_ui/player_gestures.dart';
 import '../player_ui/player_hud.dart';
 import '../player_ui/player_loading.dart';
@@ -28,6 +29,8 @@ import '../player_ui/stats_overlay.dart';
 import '../player_ui/upright_chrome.dart';
 import '../player_ui/vertical_chrome.dart';
 import '../shared/theme.dart';
+import 'player_session.dart';
+import 'steady_picture.dart';
 import 'story/story_drag.dart';
 import 'story/story_pager.dart';
 import 'story/story_sheet.dart';
@@ -161,7 +164,7 @@ class VideoPlayerArea extends StatelessWidget {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                ..._layers(pad: pad, story: story),
+                ..._layers(context, pad: pad, story: story),
                 if (story != null && (moveTargets ?? Platform.isWindows))
                   _MoveTargets(key: const ValueKey('story-move-targets'), pager: story),
               ],
@@ -172,12 +175,17 @@ class VideoPlayerArea extends StatelessWidget {
     );
   }
 
+  static Size? _shapeOf(PlayerSession? session) => switch (session?.videoShape) {
+    (:final width, :final height) => Size(width.toDouble(), height.toDouble()),
+    null => null,
+  };
+
   StoryPager? _story({required bool pad}) {
     final pager = storyPager;
     return !pad && ui != null && presentation == Presentation.vertical && pager?.feed != null ? pager : null;
   }
 
-  List<Widget> _layers({required bool pad, required StoryPager? story}) {
+  List<Widget> _layers(BuildContext context, {required bool pad, required StoryPager? story}) {
     final ui = this.ui;
     final session = ui?.session;
     final ended = session?.ended ?? false;
@@ -203,7 +211,19 @@ class VideoPlayerArea extends StatelessWidget {
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    KeyedSubtree(key: const ValueKey('video-view'), child: video),
+                    KeyedSubtree(
+                      key: const ValueKey('video-view'),
+                      child: pad
+                          ? SteadyPicture(
+                              screen: MediaQuery.sizeOf(context),
+                              fit: session?.fit ?? FitMode.fit,
+                              // While another video opens, the last one's frame is still in the view: fitted in the
+                              // box, both keep their own shape.
+                              video: session?.opening ?? true ? null : _shapeOf(session),
+                              child: video,
+                            )
+                          : video,
+                    ),
                     if (session != null)
                       _unseen(
                         turn != null || slid != null || settling,
@@ -216,16 +236,17 @@ class VideoPlayerArea extends StatelessWidget {
                             room: room != null,
                             videoIsVertical: VerticalChrome.uprightShape(session),
                             fit: session.fit,
-                            video: switch (session.videoShape) {
-                              (:final width, :final height) => Size(width.toDouble(), height.toDouble()),
-                              null => null,
-                            },
+                            video: _shapeOf(session),
                             builder: (picture, area, shareOf) => ClipRect(
                               // A playing upright box held at 16:9 by the scroll isn't shrunk, but its danmaku still
                               // run the full height.
-                              clipBehavior: shrunk || danmakuHeight != null ? Clip.hardEdge : Clip.none,
+                              clipBehavior: shrunk || danmakuHeight != null || (pad && pin?.value != null)
+                                  ? Clip.hardEdge
+                                  : Clip.none,
                               child: _Pinned(
                                 size: pin?.value,
+                                even: pad,
+                                widest: pad ? MediaQuery.sizeOf(context).width : null,
                                 child: OverflowBox(
                                   alignment: Alignment.topCenter,
                                   minHeight: danmakuHeight,
@@ -241,7 +262,7 @@ class VideoPlayerArea extends StatelessWidget {
                                     presentation: presentation,
                                     formFactor: pad ? FormFactor.pad : FormFactor.phone,
                                     mask: ui?.danmaku?.mask,
-                                    picture: _Pinned.unscale(picture, area: area, pinned: pin?.value),
+                                    picture: _Pinned.unscale(picture, area: area, pinned: pin?.value, even: pad),
                                     mirrored: session.mirrored,
                                     shareOf: shareOf,
                                   ),
@@ -265,8 +286,9 @@ class VideoPlayerArea extends StatelessWidget {
               StoryNeighbours(key: key, pager: story, danmakuOn: session?.danmakuOn ?? true, slide: slid ?? room),
         ),
       if (session != null && session.showStats)
-        SafeArea(
+        _inset(
           key: const ValueKey('video-stats'),
+          pad: pad,
           child: Align(
             alignment: Alignment.topLeft,
             child: ValueListenableBuilder(
@@ -279,6 +301,7 @@ class VideoPlayerArea extends StatelessWidget {
       _Pinned(
         key: const ValueKey('video-pinned'),
         size: pin?.value,
+        widest: pad ? MediaQuery.sizeOf(context).width : null,
         child: Stack(
           fit: StackFit.expand,
           children: _controls(pad: pad, story: story),
@@ -363,8 +386,9 @@ class VideoPlayerArea extends StatelessWidget {
           ),
         ),
       if (ui == null || failed)
-        SafeArea(
+        _inset(
           key: const ValueKey('video-back-layer'),
+          pad: pad,
           child: Align(
             alignment: Alignment.topLeft,
             child: IconButton(
@@ -383,6 +407,14 @@ class VideoPlayerArea extends StatelessWidget {
         ),
     ];
   }
+
+  /// [child] inside the safe area, whose top the iPad's full screen holds while the status bar goes with the controls.
+  Widget _inset({required Key key, required bool pad, required Widget child}) => pad && presentation.fullScreen
+      ? HeldTopInset(
+          key: key,
+          child: SafeArea(child: child),
+        )
+      : SafeArea(key: key, child: child);
 
   double _loadingBand(PlayerUi? ui) => presentation == Presentation.vertical ? _verticalBand(ui) : 1;
 
@@ -417,16 +449,19 @@ class VideoPlayerArea extends StatelessWidget {
 
   // The iPad has no 竖屏 (its full screen takes upright videos too), so only a stray one falls to full screen's.
   Widget _padChrome(PlayerUi ui) => switch (presentation) {
-    Presentation.inline => PadInlineControls(key: const ValueKey('chrome-pad-inline'), ui: ui),
+    Presentation.inline => PortraitControls(key: const ValueKey('chrome-pad-inline'), ui: ui, pad: true),
     Presentation.landscape ||
     Presentation.vertical => PadFullScreenChrome(key: const ValueKey('chrome-pad-fullscreen'), ui: ui),
   };
 
-  Widget _padEndScreen(PlayerUi ui) => switch (presentation) {
-    Presentation.inline => PadEndInline(key: const ValueKey('end-pad-inline'), ui: ui),
-    Presentation.landscape ||
-    Presentation.vertical => PadEndFullScreen(key: const ValueKey('end-pad-fullscreen'), ui: ui),
-  };
+  Widget _padEndScreen(PlayerUi ui) => PadPinchArea(
+    orientation: ui.orientation,
+    child: switch (presentation) {
+      Presentation.inline => PadEndInline(key: const ValueKey('end-pad-inline'), ui: ui),
+      Presentation.landscape ||
+      Presentation.vertical => PadEndFullScreen(key: const ValueKey('end-pad-fullscreen'), ui: ui),
+    },
+  );
 
   Widget _endScreen(PlayerUi ui) => switch (presentation) {
     Presentation.inline => EndScreenPortrait(key: const ValueKey('end-inline'), ui: ui),
@@ -778,43 +813,80 @@ class _MoveTargets extends StatelessWidget {
 }
 
 /// Lays its child out at [size] and scales it to its own size; with no [size] it is just its child.
+///
+/// Under a transform that changes every frame, every outlined danmaku glyph is rasterized again at each frame's scale,
+/// which takes an iPad longer than a 120 Hz frame lasts. With [widest], the greatest width it will be scaled to, the
+/// child is drawn at that one's scale throughout and the picture of it is shrunk from there, so it is never blown up.
 class _Pinned extends SingleChildRenderObjectWidget {
-  const _Pinned({super.key, required this.size, required super.child});
+  const _Pinned({super.key, required this.size, this.even = false, this.widest, required super.child});
 
   final Size? size;
 
+  /// Scaled by its width alone, from the top: the iPad's upright box and screen differ in shape, and text pulled onto
+  /// the one in between would be squashed.
+  final bool even;
+
+  final double? widest;
+
   /// [rect] in a box of [area] as the child sees it, laid out at [pinned] and scaled onto the box.
-  static Rect? unscale(Rect? rect, {required Size area, required Size? pinned}) {
+  static Rect? unscale(Rect? rect, {required Size area, required Size? pinned, required bool even}) {
     if (rect == null || pinned == null || pinned.isEmpty || area.isEmpty) return rect;
     final x = pinned.width / area.width;
-    final y = pinned.height / area.height;
+    final y = even ? x : pinned.height / area.height;
     return Rect.fromLTRB(rect.left * x, rect.top * y, rect.right * x, rect.bottom * y);
   }
 
   @override
-  RenderObject createRenderObject(BuildContext context) => _RenderPinned(size);
+  RenderObject createRenderObject(BuildContext context) => _RenderPinned(size, even: even, widest: widest);
 
   @override
-  void updateRenderObject(BuildContext context, _RenderPinned renderObject) => renderObject.pinned = size;
+  void updateRenderObject(BuildContext context, _RenderPinned renderObject) => renderObject
+    ..pinned = size
+    ..even = even
+    ..widest = widest;
 }
 
 class _RenderPinned extends RenderProxyBox {
-  _RenderPinned(this._pinned);
+  _RenderPinned(this._pinned, {required this._even, required this._widest});
 
   Size? _pinned;
+  bool _even;
+  double? _widest;
+
+  set widest(double? value) {
+    if (value == _widest) return;
+    final layered = alwaysNeedsCompositing;
+    _widest = value;
+    if (alwaysNeedsCompositing != layered) markNeedsCompositingBitsUpdate();
+    markNeedsPaint();
+  }
+
+  set even(bool value) {
+    if (value == _even) return;
+    _even = value;
+    markNeedsPaint();
+  }
 
   set pinned(Size? value) {
     if (value == _pinned) return;
+    final layered = alwaysNeedsCompositing;
     _pinned = value;
+    if (alwaysNeedsCompositing != layered) markNeedsCompositingBitsUpdate();
     markNeedsLayout();
   }
+
+  @override
+  bool get alwaysNeedsCompositing => _active != null && _widest != null;
 
   Size? get _active {
     final pinned = _pinned;
     return pinned == null || pinned.isEmpty || child == null ? null : pinned;
   }
 
-  Matrix4 _scale(Size pinned) => Matrix4.diagonal3Values(size.width / pinned.width, size.height / pinned.height, 1);
+  Matrix4 _scale(Size pinned) {
+    final x = size.width / pinned.width;
+    return Matrix4.diagonal3Values(x, _even ? x : size.height / pinned.height, 1);
+  }
 
   Size _sizeFor(BoxConstraints constraints, Size pinned) =>
       constraints.biggest.isFinite ? constraints.biggest : constraints.constrain(pinned);
@@ -840,12 +912,28 @@ class _RenderPinned extends RenderProxyBox {
       layer = null;
       return super.paint(context, offset);
     }
-    layer = context.pushTransform(
-      needsCompositing,
+    final widest = _widest;
+    if (widest == null) {
+      layer = context.pushTransform(
+        needsCompositing,
+        offset,
+        _scale(pinned),
+        super.paint,
+        oldLayer: layer is TransformLayer ? layer! as TransformLayer : null,
+      );
+      return;
+    }
+    final drawn = math.max(1.0, widest / pinned.width);
+    final onto = Matrix4.translationValues(offset.dx, offset.dy, 0)
+      ..multiply(_scale(pinned))
+      ..scaleByDouble(1 / drawn, 1 / drawn, 1, 1)
+      ..translateByDouble(-offset.dx, -offset.dy, 0, 1);
+    final kept = layer is ImageFilterLayer ? layer! as ImageFilterLayer : ImageFilterLayer();
+    layer = kept..imageFilter = ImageFilter.matrix(onto.storage, filterQuality: FilterQuality.medium);
+    context.pushLayer(
+      kept,
+      (context, offset) => context.pushTransform(true, offset, Matrix4.diagonal3Values(drawn, drawn, 1), super.paint),
       offset,
-      _scale(pinned),
-      super.paint,
-      oldLayer: layer is TransformLayer ? layer! as TransformLayer : null,
     );
   }
 

@@ -110,6 +110,16 @@ void main() {
     );
   });
 
+  testWidgets('the cover\'s corners are the iPhone\'s, and the counts end where ⋮ begins', (tester) async {
+    await show(tester, [card(1)]);
+    await tester.pumpAndSettle();
+
+    final cover = tester.widget<ClipRRect>(find.descendant(of: row(1), matching: find.byType(ClipRRect)).first);
+    expect(cover.borderRadius, BorderRadius.circular(IntroListTheme.relatedCoverRadius));
+    final counts = tester.getRect(find.ancestor(of: find.text('481.5万'), matching: find.byType(Row)).first);
+    expect(counts.right, tester.getRect(find.byKey(const ValueKey('related-more'))).left);
+  });
+
   testWidgets('the first hairline runs the full width, the ones between rows start 10 in', (tester) async {
     await show(tester, [card(1), card(2)]);
     await tester.pumpAndSettle();

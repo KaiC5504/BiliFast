@@ -46,6 +46,22 @@ final class Rig {
       ),
     );
   }
+
+  /// One picture on a screen of [size] at 1×; mounted again with another size, the screen has turned.
+  Future<void> mountIn(WidgetTester tester, Size size, CommentPicture picture) async {
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MediaQuery(
+        data: MediaQueryData(size: size),
+        child: Directionality(
+          textDirection: TextDirection.ltr,
+          child: PictureViewer(pictures: [picture], initialIndex: 0, onClose: () => closes++),
+        ),
+      ),
+    );
+  }
 }
 
 List<String> _urls(WidgetTester tester) => [
@@ -574,6 +590,39 @@ void main() {
       expect(rig.closes, 1);
     });
 
+    testWidgets(
+      'in a box smaller than the screen (issue 35) a long picture takes the box\'s width, not the screen\'s',
+      (tester) async {
+        tester.view
+          ..physicalSize = const Size(1194, 834)
+          ..devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        const box = Rect.fromLTWH(0, 32, 757, 802);
+        await tester.pumpWidget(
+          MediaQuery(
+            data: const MediaQueryData(size: Size(1194, 834)),
+            child: Directionality(
+              textDirection: TextDirection.ltr,
+              child: Stack(
+                children: [
+                  Positioned.fromRect(
+                    rect: box,
+                    child: PictureViewer(pictures: const [_long], initialIndex: 0, onClose: () {}),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        final picture = tester.getRect(
+          find.descendant(of: find.byType(InteractiveViewer), matching: find.byType(SizedBox)).first,
+        );
+        expect(picture, Rect.fromLTWH(box.left, box.top, box.width, box.width * _long.height / _long.width));
+        expect(_urls(tester).single, 'https://i1.hdslb.com/bfs/new_dyn/long.jpg@757w.webp');
+      },
+    );
+
     testWidgets("a long picture's spinner and failure glyph sit in the middle of the screen, not of the picture", (
       tester,
     ) async {
@@ -587,6 +636,189 @@ void main() {
       await tester.pump();
       expect(tester.getCenter(find.byType(PictureFailedGlyph)), const Offset(220, 478));
       expect(tester.getRect(_longBox).height, moreOrLessEquals(440 * 8000 / 1080));
+      _clearImages();
+    });
+  });
+
+  group('on the iPad', () {
+    const upright = Size(834, 1194);
+    const sideways = Size(1194, 834);
+
+    Finder content() => find.descendant(of: find.byType(InteractiveViewer), matching: find.byType(SizedBox)).first;
+
+    /// Where the picture itself is drawn: contained in the box the viewer gives it.
+    Rect drawn(WidgetTester tester, CommentPicture picture) {
+      expect(tester.widget<Image>(find.byType(Image)).fit, BoxFit.contain);
+      final box = tester.getRect(content());
+      final fitted = applyBoxFit(BoxFit.contain, Size(picture.width, picture.height), box.size).destination;
+      return Alignment.center.inscribe(fitted, box);
+    }
+
+    for (final (name, screen) in [('sideways', sideways), ('upright', upright)]) {
+      for (final (width, height) in [(1600, 1200), (1200, 1200), (1200, 1600), (1080, 1920)]) {
+        testWidgets('issue 35, $name: a $width×$height photo opens whole, and a swipe down closes it', (tester) async {
+          final rig = Rig();
+          final picture = CommentPicture(
+            url: 'https://i0.hdslb.com/p.jpg',
+            width: width.toDouble(),
+            height: height.toDouble(),
+          );
+          await rig.mountIn(tester, screen, picture);
+          await tester.pumpAndSettle();
+          final rect = drawn(tester, picture);
+          expect(rect.size.width, lessThanOrEqualTo(screen.width));
+          expect(rect.size.height, lessThanOrEqualTo(screen.height));
+          expect(rect.center, screen.center(Offset.zero));
+          expect(_viewer(tester).panEnabled, isFalse);
+
+          await tester.timedDrag(find.byType(PageView), const Offset(0, 300), const Duration(milliseconds: 200));
+          await tester.pumpAndSettle();
+          expect(rig.closes, 1);
+        });
+      }
+
+      testWidgets('$name: a tall strip still opens at full width from its top', (tester) async {
+        await Rig().mountIn(tester, screen, _long);
+        await tester.pumpAndSettle();
+        expect(tester.getRect(content()), Rect.fromLTWH(0, 0, screen.width, screen.width * 8000 / 1080));
+      });
+    }
+
+    test("a phone's screenshot is fitted, anything taller is long", () {
+      for (final screen in [upright, sideways]) {
+        bool long(int width, int height) => isLongPicture(
+          CommentPicture(url: 'u', width: width.toDouble(), height: height.toDouble()),
+          screen,
+          pad: true,
+        );
+        expect(long(1320, 2868), isFalse);
+        expect(long(1000, 2200), isTrue);
+        expect(long(0, 0), isFalse);
+      }
+      expect(isLongPicture(_long, Size.zero, pad: true), isFalse);
+    });
+
+    Future<void> scroll(WidgetTester tester, double by) async {
+      final finger = await tester.startGesture(const Offset(400, 400));
+      final step = by.sign * 40;
+      for (var moved = 0.0; moved.abs() < by.abs(); moved += step) {
+        await finger.moveBy(Offset(0, step));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      // Held still before the lift, so nothing glides on.
+      await tester.pump(const Duration(milliseconds: 200));
+      await finger.up();
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('turning keeps the same share of a scrolled long picture in view, and its end stays on the screen', (
+      tester,
+    ) async {
+      const picture = CommentPicture(url: 'https://i0.hdslb.com/s.jpg', width: 1000, height: 8000);
+      final rig = Rig();
+      await rig.mountIn(tester, upright, picture);
+      await tester.pumpAndSettle();
+      await scroll(tester, -2000);
+      final before = tester.getRect(content());
+      expect(before.top, lessThan(-1500));
+
+      await rig.mountIn(tester, sideways, picture);
+      await tester.pump();
+      final after = tester.getRect(content());
+      expect(after.size, const Size(1194, 1194 * 8));
+      expect(after.left, 0);
+      expect(after.top / after.height, moreOrLessEquals(before.top / before.height));
+
+      await scroll(tester, -12000);
+      expect(tester.getRect(content()).bottom, moreOrLessEquals(834, epsilon: 0.5));
+      await rig.mountIn(tester, upright, picture);
+      await tester.pump();
+      final end = tester.getRect(content());
+      expect(end.size, const Size(834, 834 * 8));
+      expect(end.bottom, moreOrLessEquals(1194, epsilon: 0.5));
+      await scroll(tester, 400);
+      expect(tester.getRect(content()).top, greaterThan(end.top + 300), reason: 'the finger still moves it');
+    });
+
+    testWidgets('a scroll still gliding stops at the turn', (tester) async {
+      final rig = Rig();
+      await rig.mountIn(tester, upright, _long);
+      await tester.pumpAndSettle();
+      await tester.fling(find.byType(PageView), const Offset(0, -300), 3000);
+      await tester.pump(const Duration(milliseconds: 32));
+      final gliding = tester.getRect(content()).top;
+      await tester.pump(const Duration(milliseconds: 32));
+      expect(tester.getRect(content()).top, lessThan(gliding));
+
+      await rig.mountIn(tester, sideways, _long);
+      await tester.pump();
+      final turned = tester.getRect(content());
+      await tester.pumpAndSettle();
+      expect(tester.getRect(content()), turned);
+    });
+
+    testWidgets('turning a zoomed photo shows it whole again: it pages and closes as before', (tester) async {
+      const photo = CommentPicture(url: 'https://i0.hdslb.com/z.jpg', width: 1000, height: 1300);
+      final rig = Rig();
+      await rig.mountIn(tester, upright, photo);
+      await tester.pumpAndSettle();
+      await _doubleTap(tester, const Offset(100, 100));
+      await tester.pumpAndSettle();
+      expect(_scale(tester), greaterThan(2));
+
+      await rig.mountIn(tester, sideways, photo);
+      await tester.pump();
+      expect(_scale(tester), 1);
+      expect(tester.getRect(content()), Offset.zero & sideways);
+      expect(_physics(tester), isNull);
+
+      // Half way into a zoom too.
+      await _doubleTap(tester, const Offset(900, 100));
+      await tester.pump();
+      await tester.pump(CommentTextTheme.viewerZoomDuration ~/ 2);
+      expect(_scale(tester), greaterThan(1));
+      await rig.mountIn(tester, upright, photo);
+      await tester.pumpAndSettle();
+      expect(tester.getRect(content()), Offset.zero & upright);
+
+      await tester.timedDrag(find.byType(PageView), const Offset(0, 300), const Duration(milliseconds: 200));
+      await tester.pumpAndSettle();
+      expect(rig.closes, 1);
+    });
+
+    testWidgets('turning mid-swipe leaves the picture in its place', (tester) async {
+      const photo = CommentPicture(url: 'https://i0.hdslb.com/z.jpg', width: 1000, height: 1300);
+      final rig = Rig();
+      await rig.mountIn(tester, upright, photo);
+      await tester.pumpAndSettle();
+      final finger = await tester.startGesture(const Offset(400, 400));
+      await finger.moveBy(const Offset(0, 30));
+      await finger.moveBy(const Offset(0, 40));
+      await tester.pump(const Duration(milliseconds: 200));
+      await finger.up();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 16));
+      Offset thrown() => _offsetOf(tester.widget<Transform>(find.byKey(const ValueKey('picture-thrown'))));
+      expect(thrown().dy, greaterThan(0));
+      await rig.mountIn(tester, sideways, photo);
+      expect(thrown(), Offset.zero);
+      await tester.pumpAndSettle();
+      expect(rig.closes, 0);
+    });
+
+    testWidgets('a turn keeps a loaded long picture on the screen', (tester) async {
+      _clearImages();
+      await _cache(tester, 'https://i1.hdslb.com/bfs/new_dyn/long.jpg@834w.webp', loaded: true);
+      final rig = Rig();
+      await rig.mountIn(tester, upright, _long);
+      await tester.pumpAndSettle();
+      expect(_spinner, findsNothing);
+      final wider = await _cache(tester, 'https://i1.hdslb.com/bfs/new_dyn/long.jpg@1080w.webp');
+      await rig.mountIn(tester, sideways, _long);
+      await tester.pump();
+      expect(tester.widget<RawImage>(find.byType(RawImage)).image, isNotNull);
+      wider.finish(await _image(tester));
+      await tester.pumpAndSettle();
       _clearImages();
     });
   });

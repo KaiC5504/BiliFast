@@ -3,8 +3,11 @@ import 'dart:async';
 import 'package:bili_core/api.dart';
 import 'package:bili_core/devlog.dart';
 import 'package:bilifast/account/keychain_store.dart';
+import 'package:bilifast/account/login_gate.dart';
 import 'package:bilifast/app/app_environment.dart';
 import 'package:bilifast/app/app_scope.dart';
+import 'package:bilifast/app/form_factor.dart';
+import 'package:bilifast/app/phone_frame.dart';
 import 'package:bilifast/app/route_observer.dart';
 import 'package:bilifast/home/recent_store.dart';
 import 'package:bilifast/live/fake_live_api.dart';
@@ -190,7 +193,7 @@ Future<AppServices> roomServices({
   bool loggedIn = true,
   bool checkAccount = true,
   CannedHttp? http,
-  FakeLoginGate? gate,
+  LoginGate? gate,
   FakeLiveApi? liveApi,
 }) async {
   final logger = Logger(session: 'test');
@@ -220,12 +223,19 @@ class RoomHarness {
   final navigator = GlobalKey<NavigatorState>();
 }
 
-/// The room pushed over a blank home, the view as an iPhone 17 Pro Max at 1× (or turned), inside the app's scope.
+/// Holds the iPad Pro 11" sideways or upright, at 1×.
+void holdPad(WidgetTester tester, {required bool landscape}) => tester.view
+  ..physicalSize = landscape ? PhoneFrame.padLandscape : PhoneFrame.padPortrait
+  ..padding = const FakeViewPadding(top: 24, bottom: 20);
+
+/// The room pushed over a blank home, the view as an iPhone 17 Pro Max at 1× (or turned, or the iPad [pad] asks for),
+/// inside the app's scope.
 Future<RoomHarness> pumpRoom(
   WidgetTester tester,
   AppServices services, {
   TestRoomModel? model,
   bool landscape = false,
+  bool pad = false,
   bool realModel = false,
 }) async {
   tester.view
@@ -235,6 +245,11 @@ Future<RoomHarness> pumpRoom(
         ? const FakeViewPadding(left: 62, right: 62, bottom: 21)
         : const FakeViewPadding(top: 62, bottom: 34);
   addTearDown(tester.view.reset);
+  if (pad) {
+    holdPad(tester, landscape: landscape);
+    FormFactor.device = FormFactor.pad;
+    addTearDown(() => FormFactor.device = FormFactor.phone);
+  }
   final harness = RoomHarness(model: model ?? (realModel ? null : TestRoomModel(info: roomInfo())));
   await tester.pumpWidget(
     MaterialApp(

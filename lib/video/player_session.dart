@@ -118,6 +118,9 @@ final class ActionResult {
   final bool ok;
 }
 
+/// How the ask for [PlayerSession.related] stands.
+enum RelatedState { asking, loaded, failed }
+
 /// What the player's controls, gestures and panels read and do, for the video page's one video. It notifies on every
 /// change that isn't a listenable of its own.
 abstract interface class PlayerSession implements Listenable {
@@ -168,6 +171,11 @@ abstract interface class PlayerSession implements Listenable {
 
   /// For the end screens; empty until loaded.
   List<VideoCard> get related;
+
+  RelatedState get relatedState;
+
+  /// Asks for [related] again once it failed.
+  void retryRelated();
 
   /// A 离线缓存 part playing from the phone on its own page (158): a wide video's row has no 竖屏, ⋮ has no 缓存, and
   /// [episodes] are its [playlist]'s.

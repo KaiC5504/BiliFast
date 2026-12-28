@@ -5,6 +5,7 @@ import 'package:bili_core/api.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 
+import '../shared/pad_island.dart';
 import '../shared/sheet_pull.dart';
 import '../shared/theme.dart';
 import 'comment_callbacks.dart';
@@ -55,7 +56,8 @@ class CommentOverlayController extends ValueNotifier<CommentOverlay?> {
 
 /// The comments' in-page overlays, in the page's Stack: 评论详情 rising from the bottom over the tab row and the list,
 /// up to [threadTop] (an edge swipe lowers it with the finger and closes it), and over the whole page the composer,
-/// the picture viewer and the delete confirm. Lets touches through when nothing is up.
+/// the picture viewer and the delete confirm. On the iPad 评论详情 and the composer's sheet keep to [card]. Lets touches
+/// through when nothing is up.
 class CommentOverlays extends StatefulWidget {
   const CommentOverlays({
     super.key,
@@ -63,6 +65,7 @@ class CommentOverlays extends StatefulWidget {
     required this.controller,
     required this.callbacks,
     required this.threadTop,
+    this.card,
   });
 
   /// Null until the video's aid is known.
@@ -70,8 +73,11 @@ class CommentOverlays extends StatefulWidget {
   final CommentOverlayController controller;
   final CommentCallbacks callbacks;
 
-  /// The small player's bottom edge: the thread covers everything below it.
+  /// The small player's bottom edge, or the top of [card]'s list: the thread covers everything below it.
   final double threadTop;
+
+  /// The iPad page's card they are in; null on the iPhone, where they take the whole width.
+  final PadCardSlot? card;
 
   @override
   State<CommentOverlays> createState() => _CommentOverlaysState();
@@ -222,7 +228,7 @@ class _CommentOverlaysState extends State<CommentOverlays> with TickerProviderSt
     if (_shownThread != null && !_away && widget.model?.thread != null) _swipe.addPointer(event);
   }
 
-  double get _threadHeight => math.max(0, (context.size?.height ?? 0) - widget.threadTop);
+  double get _threadHeight => widget.card?.rect.height ?? math.max(0, (context.size?.height ?? 0) - widget.threadTop);
 
   /// A finger takes the thread: the edge swipe, or its list pulled down from the list's top ([SheetPull]).
   void _take() {
@@ -342,9 +348,28 @@ class _CommentOverlaysState extends State<CommentOverlays> with TickerProviderSt
     if (identical(widget.controller.value, overlay)) widget.controller.close();
   }
 
+  Widget _inCard(Widget child) => switch (widget.card) {
+    final card? => PadCardSheet(slot: card, child: child),
+    null => child,
+  };
+
+  Widget _threadSheet(CommentsModel model, ThreadState thread) {
+    final sheet = SheetPull(
+      onStart: _take,
+      onUpdate: _lower,
+      onEnd: _pullEnded,
+      child: ThreadView(model: model, thread: thread, callbacks: widget.callbacks),
+    );
+    return ColoredBox(
+      color: CommentOverlayTheme.threadFill,
+      child: widget.card == null ? MediaQuery.removePadding(context: context, removeTop: true, child: sheet) : sheet,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final model = widget.model;
+    final card = widget.card?.rect;
     final thread = _shownThread;
     final front = _frontShown;
     final frontLayer = front == null ? null : _frontLayer(front);
@@ -353,31 +378,20 @@ class _CommentOverlaysState extends State<CommentOverlays> with TickerProviderSt
         if (model != null && thread != null) ...[
           Positioned(
             key: const ValueKey('comment-thread'),
-            left: 0,
-            right: 0,
-            top: widget.threadTop,
-            bottom: 0,
-            child: AnimatedBuilder(
-              animation: _thread,
-              builder: (context, child) =>
-                  FractionalTranslation(translation: Offset(0, 1 - _thread.value), child: child),
-              child: IgnorePointer(
-                ignoring: _away,
-                child: ExcludeSemantics(
-                  excluding: _away,
-                  child: ColoredBox(
-                    color: CommentOverlayTheme.threadFill,
-                    child: MediaQuery.removePadding(
-                      context: context,
-                      removeTop: true,
-                      child: SheetPull(
-                        onStart: _take,
-                        onUpdate: _lower,
-                        onEnd: _pullEnded,
-                        child: ThreadView(model: model, thread: thread, callbacks: widget.callbacks),
-                      ),
-                    ),
-                  ),
+            left: card?.left ?? 0,
+            right: card == null ? 0 : null,
+            width: card?.width,
+            top: card?.top ?? widget.threadTop,
+            bottom: card == null ? 0 : null,
+            height: card?.height,
+            child: _inCard(
+              AnimatedBuilder(
+                animation: _thread,
+                builder: (context, child) =>
+                    FractionalTranslation(translation: Offset(0, 1 - _thread.value), child: child),
+                child: IgnorePointer(
+                  ignoring: _away,
+                  child: ExcludeSemantics(excluding: _away, child: _threadSheet(model, thread)),
                 ),
               ),
             ),
@@ -402,7 +416,13 @@ class _CommentOverlaysState extends State<CommentOverlays> with TickerProviderSt
     void close() => _closeIf(shown);
     final Widget? child = switch (shown) {
       ComposeOverlay() => switch (_composer) {
-        final composer? => Composer(key: ObjectKey(composer), model: composer, onClose: close, top: widget.threadTop),
+        final composer? => Composer(
+          key: ObjectKey(composer),
+          model: composer,
+          onClose: close,
+          top: widget.threadTop,
+          column: widget.card?.rect,
+        ),
         null => null,
       },
       PicturesOverlay(:final pictures, :final index) => FadeTransition(

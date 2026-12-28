@@ -13,6 +13,7 @@ import '../../app/form_factor.dart';
 import '../../player_ui/panels/episodes_panel.dart' show EpisodesSheetHeader;
 import '../../player_ui/panels/panel_layer.dart' show PadSheetDim, PadSheetFrame, panelBackdrop;
 import '../../player_ui/panels/panel_parts.dart';
+import '../../shared/pad_island.dart';
 import '../../shared/sheet_pull.dart';
 import '../../shared/theme.dart';
 import '../../shared/toast.dart';
@@ -37,7 +38,7 @@ class FavouriteSheet extends StatefulWidget {
   /// How far in it is: [ActionOverlays] runs it forward to show and back to hide.
   final Animation<double> motion;
 
-  /// The iPad page's, outside full screen: the sheet takes its column under its player, and all but the player dims.
+  /// The iPad page's, outside full screen: the sheet sits on its card, and all but its player dims.
   final PadSheetFrame? padFrame;
 
   @override
@@ -198,15 +199,27 @@ class _FavouriteSheetState extends State<FavouriteSheet> with SingleTickerProvid
   Widget _sheet(Size size) {
     final media = MediaQuery.of(context);
     final keyboard = media.viewInsets.bottom;
-    final insets = media.padding;
     // From the screen, not the box: a page that shrinks for the keyboard must not shrink the sheet with it.
     final screen = media.size;
     final pad = FormFactor.of(context).isPad ? widget.padFrame : null;
-    final playerBottom = pad?.player.bottom ?? insets.top + screen.width / BiliMetrics.videoAspect;
-    final full = (screen.height - playerBottom).clamp(0.0, screen.height);
-    final height = math.max(0.0, math.min(full, size.height - keyboard - insets.top));
+    final insets = pad == null ? media.padding : PadCardInsets.inside(media.padding);
+    final playerBottom = media.padding.top + screen.width / BiliMetrics.videoAspect;
+    final full = pad?.card.height ?? (screen.height - playerBottom).clamp(0.0, screen.height);
+    // The card ends short of the screen's bottom; a keyboard taller than that takes the sheet up with it.
+    final gap = pad == null ? 0.0 : size.height - pad.card.bottom;
+    final bottom = math.max(keyboard, gap);
+    final height = math.max(0.0, math.min(full, size.height - bottom - media.padding.top));
     _sheetHeight = height;
-    final hidden = height + keyboard;
+    final hidden = height + bottom;
+    final slot = pad == null
+        ? null
+        : PadCardSlot(
+            Rect.fromLTWH(pad.card.left, size.height - bottom - height, pad.card.width, height),
+            corners: BorderRadius.vertical(
+              top: const Radius.circular(PadIslandTheme.radius),
+              bottom: Radius.circular(keyboard > gap ? 0 : PadIslandTheme.radius),
+            ),
+          );
     final motion = Listenable.merge([widget.motion, _drag]);
     final dim = AnimatedBuilder(
       animation: motion,
@@ -223,67 +236,72 @@ class _FavouriteSheetState extends State<FavouriteSheet> with SingleTickerProvid
         ),
         Positioned(
           key: const ValueKey('favourite-sheet'),
-          left: 0,
-          right: pad == null ? 0 : null,
-          width: pad?.column,
-          bottom: keyboard,
+          left: slot?.rect.left ?? 0,
+          right: slot == null ? 0 : null,
+          width: slot?.rect.width,
+          bottom: bottom,
           height: height,
-          child: AnimatedBuilder(
-            animation: motion,
-            builder: (context, child) =>
-                Transform.translate(offset: Offset(0, (1 - widget.motion.value) * hidden + _drag.value), child: child),
-            child: _frame(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: FavouriteTheme.sheetFill,
-                  borderRadius: const BorderRadius.vertical(top: Radius.circular(BiliMetrics.sheetRadius)),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _grabber(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.only(top: BiliMetrics.sheetGrabberTop),
-                            alignment: Alignment.topCenter,
-                            child: Container(
-                              width: BiliMetrics.sheetGrabberWidth,
-                              height: BiliMetrics.sheetGrabberHeight,
-                              decoration: BoxDecoration(
-                                color: BiliColors.sheetGrabber,
-                                borderRadius: BorderRadius.circular(BiliMetrics.sheetGrabberHeight / 2),
+          child: _onCard(
+            slot,
+            AnimatedBuilder(
+              animation: motion,
+              builder: (context, child) => Transform.translate(
+                offset: Offset(0, (1 - widget.motion.value) * hidden + _drag.value),
+                child: child,
+              ),
+              child: _frame(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: FavouriteTheme.sheetFill,
+                    borderRadius: const BorderRadius.vertical(top: Radius.circular(BiliMetrics.sheetRadius)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _grabber(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.only(top: BiliMetrics.sheetGrabberTop),
+                              alignment: Alignment.topCenter,
+                              child: Container(
+                                width: BiliMetrics.sheetGrabberWidth,
+                                height: BiliMetrics.sheetGrabberHeight,
+                                decoration: BoxDecoration(
+                                  color: BiliColors.sheetGrabber,
+                                  borderRadius: BorderRadius.circular(BiliMetrics.sheetGrabberHeight / 2),
+                                ),
                               ),
                             ),
-                          ),
-                          EpisodesSheetHeader(title: '选择收藏夹', close: widget.onClose),
-                        ],
+                            EpisodesSheetHeader(title: '选择收藏夹', close: widget.onClose),
+                          ],
+                        ),
                       ),
-                    ),
-                    Expanded(
-                      child: SheetPull(
-                        onStart: _dragBack.stop,
-                        onUpdate: _dragBy,
-                        onEnd: _dragEnded,
-                        child: SingleChildScrollView(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [_newFolder(), _content()],
+                      Expanded(
+                        child: SheetPull(
+                          onStart: _dragBack.stop,
+                          onUpdate: _dragBy,
+                          onEnd: _dragEnded,
+                          child: SingleChildScrollView(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [_newFolder(), _content()],
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                    Padding(
-                      padding: EdgeInsets.fromLTRB(
-                        BiliMetrics.gutter,
-                        FavouriteTheme.doneTop,
-                        BiliMetrics.gutter,
-                        math.max(insets.bottom, BiliMetrics.gutter),
+                      Padding(
+                        padding: EdgeInsets.fromLTRB(
+                          BiliMetrics.gutter,
+                          FavouriteTheme.doneTop,
+                          BiliMetrics.gutter,
+                          math.max(insets.bottom, BiliMetrics.gutter),
+                        ),
+                        child: _doneButton(),
                       ),
-                      child: _doneButton(),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -292,6 +310,9 @@ class _FavouriteSheetState extends State<FavouriteSheet> with SingleTickerProvid
       ],
     );
   }
+
+  static Widget _onCard(PadCardSlot? slot, Widget sheet) =>
+      slot == null ? sheet : PadCardSheet(slot: slot, child: sheet);
 
   void _dragBy(double delta) => _drag.value = math.max(0, _drag.value + delta);
 
@@ -317,8 +338,10 @@ class _FavouriteSheetState extends State<FavouriteSheet> with SingleTickerProvid
     final media = MediaQuery.of(context);
     final insets = media.padding;
     final keyboard = media.viewInsets.bottom;
-    final width = size.width * BiliMetrics.panelWidth;
-    final reach = size.width * BiliMetrics.panelFadeFraction;
+    // The iPad's is a hard-edged strip, as its other panels in full screen.
+    final pad = FormFactor.of(context).isPad;
+    final width = pad ? PadPanelTheme.wideWidth : size.width * BiliMetrics.panelWidth;
+    final reach = pad ? 0.0 : size.width * BiliMetrics.panelFadeFraction;
     return Stack(
       children: [
         Positioned.fill(child: _outside()),
@@ -336,11 +359,13 @@ class _FavouriteSheetState extends State<FavouriteSheet> with SingleTickerProvid
               children: [
                 Positioned.fill(
                   child: IgnorePointer(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: panelBackdrop(reach: reach, length: width + reach),
-                      ),
-                    ),
+                    child: pad
+                        ? const ColoredBox(color: PadPanelTheme.shade)
+                        : DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: panelBackdrop(reach: reach, length: width + reach),
+                            ),
+                          ),
                   ),
                 ),
                 Positioned(
@@ -352,6 +377,7 @@ class _FavouriteSheetState extends State<FavouriteSheet> with SingleTickerProvid
                     child: Padding(
                       padding: EdgeInsets.only(
                         top: insets.top + BiliMetrics.panelHeaderTop,
+                        left: pad ? PadPanelTheme.trailing : 0,
                         right: insets.right + BiliMetrics.panelTrailing,
                         bottom: insets.bottom + keyboard + BiliMetrics.panelBottom,
                       ),

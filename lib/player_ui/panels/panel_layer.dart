@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import '../../app/form_factor.dart';
 import '../../device/orientation.dart';
 import '../../offline/download_sheet.dart';
+import '../../shared/pad_island.dart';
 import '../../shared/sheet_pull.dart';
 import '../../shared/theme.dart';
 import '../../shared/toast.dart';
@@ -82,8 +83,12 @@ final class PanelFrame {
   final bool ownScroll;
 
   /// [queue]: the phone's 选集 is 298's strip ([EpisodesPanel.queueStrip]), on a queue or an offline page's line.
-  static PanelFrame of(PlayerPanel panel, {bool pad = false, bool queue = false}) =>
-      pad ? _pad(panel) : _phone(panel, queue: queue);
+  /// [card]: the iPad's page, its sheets on a card.
+  static PanelFrame of(PlayerPanel panel, {bool pad = false, bool card = false, bool queue = false}) => switch (panel) {
+    PlayerPanel.chapters when card => PanelFrame(width: 1, sheetHeight: 1, light: true, ownScroll: true),
+    _ when pad => _pad(panel),
+    _ => _phone(panel, queue: queue),
+  };
 
   static PanelFrame _phone(PlayerPanel panel, {bool queue = false}) => switch (panel) {
     PlayerPanel.quality ||
@@ -181,9 +186,18 @@ final class PanelFrame {
         light: phone.light,
         points: PadPanelTheme.wideWidth,
         shade: PadPanelTheme.darkShade,
+        lead: PadPanelTheme.trailing,
         trailing: PadPanelTheme.trailing,
       ),
-      PlayerPanel.blockWords || PlayerPanel.chapters => phone,
+      PlayerPanel.chapters => PanelFrame(
+        width: phone.width,
+        sheetHeight: phone.sheetHeight,
+        points: PadPanelTheme.wideWidth,
+        shade: PadPanelTheme.shade,
+        trailing: PadPanelTheme.trailing,
+        ownScroll: true,
+      ),
+      PlayerPanel.blockWords => phone,
     };
   }
 
@@ -224,24 +238,24 @@ final class PanelFrame {
   );
 }
 
-/// Where the iPad page's sheets and the danmaku send bar sit (no screenshot, a guess): [column] wide from the page's
-/// left edge, under [player], which alone stays undimmed. In the page's own coordinates.
+/// Where the iPad page's sheets sit: on [card], the one under [player], which alone stays undimmed. The danmaku send bar
+/// is as wide as the player. In the page's own coordinates.
 @immutable
 final class PadSheetFrame {
-  const PadSheetFrame({required this.player, required this.column});
+  const PadSheetFrame({required this.player, required this.card});
 
   final Rect player;
-  final double column;
+  final Rect card;
 
   @override
-  bool operator ==(Object other) => other is PadSheetFrame && other.player == player && other.column == column;
+  bool operator ==(Object other) => other is PadSheetFrame && other.player == player && other.card == card;
 
   @override
-  int get hashCode => Object.hash(player, column);
+  int get hashCode => Object.hash(player, card);
 }
 
-/// [child] everywhere in its box but [player], for painting and touches alike: what an open iPad sheet dims, the
-/// related column and the status band included, as the phone's dims everything below its player.
+/// [child] everywhere in its box but [player], for painting and touches alike: what an open iPad sheet dims, the cards
+/// and the grey page round them, as the phone's dims everything below its player.
 class PadSheetDim extends StatelessWidget {
   const PadSheetDim({super.key, required this.player, required this.child});
 
@@ -261,7 +275,7 @@ class _OutsideClip extends CustomClipper<Path> {
   Path getClip(Size size) => Path()
     ..fillType = PathFillType.evenOdd
     ..addRect(Offset.zero & size)
-    ..addRect(hole);
+    ..addRRect(RRect.fromRectAndRadius(hole, const Radius.circular(PadIslandTheme.playerRadius)));
 
   @override
   bool shouldReclip(_OutsideClip oldClipper) => oldClipper.hole != hole;
@@ -279,7 +293,7 @@ class PanelLayer extends StatefulWidget {
   /// takes the full 16:9 player under the status bar.
   final double? playerBottom;
 
-  /// The iPad page's, outside full screen: the sheets take its column and dim all but its player.
+  /// The iPad page's, outside full screen: the sheets sit on its card and dim all but its player.
   final PadSheetFrame? padFrame;
 
   @override
@@ -317,6 +331,9 @@ class _PanelLayerState extends State<PanelLayer> with TickerProviderStateMixin {
 
   /// Whether the last build was the iPad's full screen, for comparing frames outside a build.
   bool _padStrip = false;
+
+  /// Likewise whether it was the iPad's page.
+  bool _padCard = false;
 
   /// Likewise whether the phone's 选集 was 298's strip, which [EpisodesPanel] draws as framed.
   bool _queueStrip = false;
@@ -383,7 +400,8 @@ class _PanelLayerState extends State<PanelLayer> with TickerProviderStateMixin {
   }
 
   /// 添加屏蔽词 and 当前弹幕列表 are laid out for landscape only; turned upright they give way to 弹幕设置's sheet.
-  /// 缓存 is portrait only, as landscape's ⋮ (20, 21) has no way to it; 章节 landscape only, as only its bar opens it.
+  /// 缓存 is portrait only, as landscape's ⋮ (20, 21) has no way to it; 章节 closes with full screen, as the iPhone's small
+  /// player has no way to it.
   void _presentationChanged() {
     final panels = widget.ui.panels;
     final landscape = widget.ui.presentation == Presentation.landscape;
@@ -429,10 +447,7 @@ class _PanelLayerState extends State<PanelLayer> with TickerProviderStateMixin {
     }
     _readyFastIfShown();
     final previous = _shown;
-    final slideIn =
-        previous == null ||
-        PanelFrame.of(previous, pad: _padStrip, queue: _queueStrip) !=
-            PanelFrame.of(next, pad: _padStrip, queue: _queueStrip);
+    final slideIn = previous == null || _frameOf(previous) != _frameOf(next);
     setState(() => _shown = next);
     if (slideIn) {
       _dragBack.stop();
@@ -445,6 +460,8 @@ class _PanelLayerState extends State<PanelLayer> with TickerProviderStateMixin {
       _motion.forward();
     }
   }
+
+  PanelFrame _frameOf(PlayerPanel panel) => PanelFrame.of(panel, pad: _padStrip, card: _padCard, queue: _queueStrip);
 
   void _close() => widget.ui.panels.close();
 
@@ -464,8 +481,9 @@ class _PanelLayerState extends State<PanelLayer> with TickerProviderStateMixin {
     final landscape = widget.ui.presentation == Presentation.landscape;
     final pad = FormFactor.of(context).isPad;
     _padStrip = pad && landscape;
+    _padCard = pad && !landscape;
     _queueStrip = !pad && EpisodesPanel.queueStrip(widget.ui.session);
-    final frame = PanelFrame.of(shown, pad: _padStrip, queue: _queueStrip);
+    final frame = _frameOf(shown);
     final light = frame.light && !landscape;
     return IgnorePointer(
       ignoring: widget.ui.panels.value == null,
@@ -616,7 +634,7 @@ class _PanelLayerState extends State<PanelLayer> with TickerProviderStateMixin {
               close: _close,
               cover: (layer) => _cover.value = layer,
             ),
-            PlayerPanel.chapters => ChaptersPanel(session: session, close: _close),
+            PlayerPanel.chapters => ChaptersPanel(session: session, close: _close, light: light),
           },
         ),
       ),
@@ -722,12 +740,11 @@ class _PanelLayerState extends State<PanelLayer> with TickerProviderStateMixin {
 
   double _sheetOffset(double hidden) => (1 - _slide.value) * hidden + _drag.value;
 
-  /// Across the screen, or [width] from its left edge.
-  Widget _slidingSheet({required double height, required double hidden, required Widget child, double? width}) {
-    return Positioned(
+  /// At the bottom of the screen, or of [frame]'s card, which cuts it to its corners.
+  Widget _slidingSheet({required double height, required double hidden, required Widget child, PadSheetFrame? frame}) {
+    final sheet = Positioned(
       left: 0,
-      right: width == null ? 0 : null,
-      width: width,
+      right: 0,
       bottom: 0,
       height: height,
       child: AnimatedBuilder(
@@ -736,12 +753,24 @@ class _PanelLayerState extends State<PanelLayer> with TickerProviderStateMixin {
         child: child,
       ),
     );
+    if (frame == null) return sheet;
+    return Positioned.fromRect(
+      rect: frame.card,
+      child: PadCardSheet(
+        slot: PadCardSlot(frame.card),
+        child: Stack(children: [sheet]),
+      ),
+    );
   }
 
-  /// The iPad's page has no screenshot of an open sheet: it keeps the phone's height in points, never reaching over
-  /// the player, in the player's column.
-  double _padSheetHeight(Size size, EdgeInsets insets, double share) =>
-      math.max(0.0, math.min(share * PadPanelTheme.phoneHeight, size.height - (widget.playerBottom ?? insets.top)));
+  /// On the iPad's page a sheet keeps the phone's height in points, no taller than its card.
+  double _padSheetHeight(Size size, EdgeInsets insets, double share) => math.max(
+    0.0,
+    math.min(
+      share * PadPanelTheme.phoneHeight,
+      widget.padFrame?.card.height ?? size.height - (widget.playerBottom ?? insets.top),
+    ),
+  );
 
   PadSheetFrame? _padFrame({required bool pad}) => pad ? widget.padFrame : null;
 
@@ -790,13 +819,14 @@ class _PanelLayerState extends State<PanelLayer> with TickerProviderStateMixin {
     _sheetHeight = height;
     const reach = BiliMetrics.panelFadeHeight;
     final padFrame = _padFrame(pad: pad);
+    if (padFrame != null) insets = PadCardInsets.inside(insets);
     final hidden = height + reach + insets.bottom;
     return [
       if (padFrame != null) _padDim(padFrame, hidden),
       _slidingSheet(
         height: height + reach,
         hidden: hidden,
-        width: padFrame?.column,
+        frame: padFrame,
         child: Stack(
           children: [
             Positioned.fill(
@@ -860,12 +890,9 @@ class _PanelLayerState extends State<PanelLayer> with TickerProviderStateMixin {
   /// below the grabber. The page under it dims, the player above it doesn't.
   List<Widget> _lightSheet(Size size, EdgeInsets insets, PanelFrame frame, Widget content, {required bool pad}) {
     final padFrame = _padFrame(pad: pad);
-    final width = padFrame?.column;
     final height = widget.ui.presentation == Presentation.inline
-        ? math.max(
-            0.0,
-            size.height - (widget.playerBottom ?? insets.top + (width ?? size.width) / BiliMetrics.videoAspect),
-          )
+        ? padFrame?.card.height ??
+              math.max(0.0, size.height - (widget.playerBottom ?? insets.top + size.width / BiliMetrics.videoAspect))
         : pad
         ? _padSheetHeight(size, insets, frame.sheetHeight)
         : size.height * frame.sheetHeight;
@@ -893,7 +920,7 @@ class _PanelLayerState extends State<PanelLayer> with TickerProviderStateMixin {
       _slidingSheet(
         height: height,
         hidden: hidden,
-        width: width,
+        frame: padFrame,
         child: _body(
           child: DecoratedBox(
             decoration: BoxDecoration(

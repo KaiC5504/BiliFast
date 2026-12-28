@@ -8,6 +8,7 @@ import 'package:flutter/material.dart'
     show AdaptiveTextSelectionToolbar, InputBorder, InputDecoration, Material, MaterialType, TextField;
 import 'package:flutter/widgets.dart';
 
+import '../shared/pad_island.dart';
 import '../shared/theme.dart';
 import '../shared/toast.dart';
 import 'composer_model.dart';
@@ -19,15 +20,27 @@ import 'picture_attach.dart';
 /// The composer (14): a white sheet over the dimmed page that rides on the keyboard, with the field, ⤢ to make it
 /// tall, 转到动态, the keyboard / emote switch, @, ⊕ and 发布, and the emote panel in the keyboard's place.
 class Composer extends StatefulWidget {
-  const Composer({super.key, required this.model, required this.onClose, this.pick = pickPictures, this.top});
+  const Composer({
+    super.key,
+    required this.model,
+    required this.onClose,
+    this.pick = pickPictures,
+    this.top,
+    this.column,
+  });
 
   final ComposerModel model;
 
   /// A tap on the dimmed page, or a successful post.
   final VoidCallback onClose;
 
-  /// The small player's live bottom edge, where the @ picker's box starts; the full 16:9 player's when null.
+  /// Where the @ picker's box starts: the small player's live bottom edge, on the iPad the top of the card's list. Null
+  /// takes the full 16:9 player's bottom edge.
   final double? top;
+
+  /// The card on the iPad's page the sheet and the @ picker are as wide as and end on, or on a keyboard over it; null
+  /// takes the whole width, down to the screen's bottom.
+  final Rect? column;
 
   /// ⊕'s picker; tests stand in for the photo library.
   final Future<PicturePick> Function({required int limit}) pick;
@@ -160,8 +173,8 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
     _lastInset = inset;
   }
 
-  /// The small player's bottom edge: the @ picker sits below it, as the page's sheets do.
-  double _playerBottom(BuildContext context) =>
+  /// The @ picker sits below it, as the page's sheets do.
+  double _pickerTop(BuildContext context) =>
       widget.top ?? MediaQuery.viewPaddingOf(context).top + MediaQuery.sizeOf(context).width / BiliMetrics.videoAspect;
 
   double _panelHeight(double safeBottom) {
@@ -280,6 +293,9 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
     final panel = _panelHeight(safeBottom);
     _trackKeyboard(inset, panel);
     final pictures = model.pictures;
+    final column = widget.column;
+    final lift = column == null ? 0.0 : PadCardFoot.liftOf(context, column);
+    Widget onCard(Widget child) => column == null ? child : PadCardFoot(lift: lift, child: child);
     return BlockSemantics(
       child: Stack(
         children: [
@@ -301,38 +317,44 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
             ),
           ),
           Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            child: SlideTransition(
-              position: _motion.drive(Tween(begin: const Offset(0, 1), end: Offset.zero)),
-              child: DecoratedBox(
-                key: const ValueKey('composer-sheet'),
-                decoration: BoxDecoration(
-                  color: ComposerTheme.sheet,
-                  borderRadius: const BorderRadius.vertical(top: Radius.circular(ComposerTheme.sheetRadius)),
-                ),
-                child: Material(
-                  type: MaterialType.transparency,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      _editor(model),
-                      if (pictures.isNotEmpty) AttachedPictures(pictures: pictures, onRemove: model.removePicture),
-                      _toolbar(model),
-                      if (model.showingEmotes)
-                        EmotePanel(
-                          packages: _packages,
-                          recent: model.recent,
-                          height: panel,
-                          bottomInset: safeBottom,
-                          onPick: _pickEmote,
-                          onRetry: _packagesFailed ? () => unawaited(_loadPackages()) : null,
-                        )
-                      else
-                        SizedBox(key: const ValueKey('composer-keyboard'), height: math.max(inset, safeBottom)),
-                    ],
+            left: column?.left ?? 0,
+            right: column == null ? 0 : null,
+            width: column?.width,
+            bottom: lift,
+            child: onCard(
+              SlideTransition(
+                position: _motion.drive(Tween(begin: const Offset(0, 1), end: Offset.zero)),
+                child: DecoratedBox(
+                  key: const ValueKey('composer-sheet'),
+                  decoration: BoxDecoration(
+                    color: ComposerTheme.sheet,
+                    borderRadius: const BorderRadius.vertical(top: Radius.circular(ComposerTheme.sheetRadius)),
+                  ),
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _editor(model),
+                        if (pictures.isNotEmpty) AttachedPictures(pictures: pictures, onRemove: model.removePicture),
+                        _toolbar(model),
+                        if (model.showingEmotes)
+                          EmotePanel(
+                            packages: _packages,
+                            recent: model.recent,
+                            height: panel - lift,
+                            bottomInset: math.max(0, safeBottom - lift),
+                            onPick: _pickEmote,
+                            onRetry: _packagesFailed ? () => unawaited(_loadPackages()) : null,
+                          )
+                        else
+                          SizedBox(
+                            key: const ValueKey('composer-keyboard'),
+                            height: math.max(inset, safeBottom - lift),
+                          ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -340,23 +362,30 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
           ),
           if (_mentioning)
             Positioned(
-              left: 0,
-              right: 0,
-              top: math.min(_playerBottom(context), MediaQuery.sizeOf(context).height - inset),
-              bottom: inset,
-              child: BlockSemantics(
-                child: MediaQuery(
-                  // The box already ends at the keyboard.
-                  data: MediaQuery.of(context)
-                      .removeViewInsets(removeBottom: true)
-                      .removePadding(removeBottom: inset > 0),
-                  child: MentionPicker(search: model.searchMentions, onPick: _mentionPicked, onClose: _closeMentions),
+              left: column?.left ?? 0,
+              right: column == null ? 0 : null,
+              width: column?.width,
+              top: math.min(_pickerTop(context), MediaQuery.sizeOf(context).height - inset),
+              bottom: inset + lift,
+              child: onCard(
+                BlockSemantics(
+                  child: MediaQuery(
+                    data: _pickerMedia(context, inset: inset, lift: lift),
+                    child: MentionPicker(search: model.searchMentions, onPick: _mentionPicked, onClose: _closeMentions),
+                  ),
                 ),
               ),
             ),
         ],
       ),
     );
+  }
+
+  /// The picker's box already ends at the keyboard, or [lift] over the screen's bottom.
+  static MediaQueryData _pickerMedia(BuildContext context, {required double inset, required double lift}) {
+    final media = MediaQuery.of(context).removeViewInsets(removeBottom: true).removePadding(removeBottom: inset > 0);
+    if (lift == 0) return media;
+    return media.copyWith(padding: media.padding.copyWith(bottom: math.max(0, media.padding.bottom - lift)));
   }
 
   Widget _editor(ComposerModel model) {

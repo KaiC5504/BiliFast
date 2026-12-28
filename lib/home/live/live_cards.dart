@@ -1,11 +1,13 @@
 import 'package:bili_core/api.dart';
 import 'package:flutter/widgets.dart';
 
+import '../../app/form_factor.dart';
 import '../../app/zoom_back_route.dart';
 import '../../dynamic/post/post_glyphs.dart' show VerifyBadgePainter;
 import '../../shared/cover_placeholder.dart';
 import '../../shared/remote_image.dart';
 import '../../shared/theme.dart';
+import '../cover_card.dart';
 
 /// 直播's text: the font, size and colour, no tracking.
 TextStyle liveStyle(double size, Color color, {FontWeight weight = FontWeight.w400}) => TextStyle(
@@ -96,11 +98,22 @@ class LiveVerifiedFace extends StatelessWidget {
 }
 
 /// A cover's tag at its top left (TopStar, SS主播, 全站第5): its picture poking out of the corner, the words on the
-/// answer's colours.
+/// answer's colours. A [floating] one stands clear of the corner, all of its own corners round: the iPad's covers are
+/// round enough to cut its picture.
 class LiveCoverTag extends StatelessWidget {
-  const LiveCoverTag({super.key, required this.badge});
+  const LiveCoverTag({super.key, required this.badge, this.floating = false});
 
   final LiveBadge badge;
+  final bool floating;
+
+  static Widget placed(LiveBadge badge, {required bool floating}) {
+    final inset = floating ? PadHomeTheme.coverTagInset : 0.0;
+    return Positioned(
+      left: inset,
+      top: inset,
+      child: LiveCoverTag(badge: badge, floating: floating),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -125,10 +138,12 @@ class LiveCoverTag extends StatelessWidget {
             alignment: Alignment.center,
             decoration: BoxDecoration(
               gradient: LinearGradient(colors: fill),
-              borderRadius: const BorderRadius.only(
-                topLeft: Radius.circular(LiveTabTheme.radius),
-                bottomRight: Radius.circular(LiveTabTheme.tagRadius),
-              ),
+              borderRadius: floating
+                  ? BorderRadius.circular(LiveTabTheme.tagRadius)
+                  : const BorderRadius.only(
+                      topLeft: Radius.circular(LiveTabTheme.radius),
+                      bottomRight: Radius.circular(LiveTabTheme.tagRadius),
+                    ),
             ),
             child: liveLine(badge.text, liveStyle(LiveTabTheme.tagText, LiveTabTheme.onCover)),
           ),
@@ -138,7 +153,12 @@ class LiveCoverTag extends StatelessWidget {
               bottom: 0,
               width: LiveTabTheme.tagIconWidth,
               height: LiveTabTheme.tagIconHeight,
-              child: RemoteImage(icon, fit: BoxFit.contain, fadeIn: false),
+              child: RemoteImage(
+                icon,
+                fit: BoxFit.contain,
+                fadeIn: false,
+                fallback: floating ? const SizedBox.shrink() : null,
+              ),
             ),
         ],
       ),
@@ -251,7 +271,7 @@ class LiveCover extends StatelessWidget {
 }
 
 /// The area's two-column card (205): the cover with its tag, corner picture, 👁 and 👍 counts and the area; under it
-/// the face, the title, the name and ⋮.
+/// the face, the title, the name and ⋮. On the iPad only the cover is round, with no white behind the rest.
 class LiveGridCard extends StatelessWidget {
   const LiveGridCard({super.key, required this.card, required this.onOpen, required this.onMore});
 
@@ -261,6 +281,9 @@ class LiveGridCard extends StatelessWidget {
 
   /// The card [width] wide.
   static double height(double width) => width / LiveTabTheme.gridCoverAspect + LiveTabTheme.gridBand;
+
+  /// What the band leaves empty under the face, part of the gap to the next row where the card has no fill.
+  static const padBandSlack = (LiveTabTheme.gridBand - LiveTabTheme.gridFace) / 2;
 
   @override
   Widget build(BuildContext context) => ZoomSourceBox(
@@ -272,25 +295,21 @@ class LiveGridCard extends StatelessWidget {
         key: ValueKey('live-card-${card.roomId}'),
         behavior: HitTestBehavior.opaque,
         onTap: () => onOpen(source),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(LiveTabTheme.radius),
-          child: ColoredBox(
-            color: LiveTabTheme.card,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                AspectRatio(aspectRatio: LiveTabTheme.gridCoverAspect, child: _cover()),
-                SizedBox(height: LiveTabTheme.gridBand, child: _band()),
-              ],
-            ),
-          ),
-        ),
+        child: _face(FormFactor.of(context).isPad),
       ),
     ),
   );
 
-  Widget _cover() {
+  Widget _face(bool pad) => CoverCard(
+    cover: AspectRatio(aspectRatio: LiveTabTheme.gridCoverAspect, child: _cover(pad)),
+    corners: BorderRadius.circular(LiveTabTheme.radius),
+    fill: LiveTabTheme.card,
+    below: [SizedBox(height: LiveTabTheme.gridBand, child: _band(pad))],
+  );
+
+  Widget _cover(bool pad) {
     final style = liveStyle(LiveTabTheme.statText, LiveTabTheme.onCover);
+    final corner = pad ? PadHomeTheme.coverTagInset : 0.0;
     final badge = card.badge;
     return Stack(
       fit: StackFit.expand,
@@ -317,29 +336,36 @@ class LiveGridCard extends StatelessWidget {
                   const SizedBox(width: LiveTabTheme.statIconGap),
                   Text(card.likeText, maxLines: 1, style: style),
                 ],
-                const Spacer(),
-                Flexible(child: liveLine(card.areaName, style, align: TextAlign.right)),
+                if (pad)
+                  Expanded(child: liveLine(card.areaName, style, align: TextAlign.right))
+                else ...[
+                  const Spacer(),
+                  Flexible(child: liveLine(card.areaName, style, align: TextAlign.right)),
+                ],
               ],
             ),
           ),
         ),
-        if (badge != null) Positioned(left: 0, top: 0, child: LiveCoverTag(badge: badge)),
+        if (badge != null) LiveCoverTag.placed(badge, floating: pad),
         if (card.cornerIcon.isNotEmpty)
           Positioned(
-            right: 0,
-            top: 0,
+            right: corner,
+            top: corner,
+            width: pad ? PadHomeTheme.liveCornerWidth : null,
             height: LiveTabTheme.cornerHeight,
-            child: RemoteImage(card.cornerIcon, fit: BoxFit.fitHeight, fadeIn: false),
+            child: pad
+                ? RemoteImage(card.cornerIcon, fit: BoxFit.contain, fadeIn: false, fallback: const SizedBox.shrink())
+                : RemoteImage(card.cornerIcon, fit: BoxFit.fitHeight, fadeIn: false),
           ),
       ],
     );
   }
 
-  Widget _band() {
+  Widget _band(bool pad) {
     return Stack(
       children: [
         Positioned(
-          left: LiveTabTheme.gridFaceLead,
+          left: pad ? 0 : LiveTabTheme.gridFaceLead,
           top: (LiveTabTheme.gridBand - LiveTabTheme.gridFace) / 2,
           child: LiveVerifiedFace(
             url: card.face,
@@ -349,7 +375,7 @@ class LiveGridCard extends StatelessWidget {
           ),
         ),
         Positioned(
-          left: LiveTabTheme.gridTextLead,
+          left: pad ? PadHomeTheme.liveGridTextLead : LiveTabTheme.gridTextLead,
           right: LiveTabTheme.gridTextTrail,
           top: 0,
           bottom: 0,
@@ -364,7 +390,10 @@ class LiveGridCard extends StatelessWidget {
           ),
         ),
         Positioned(
-          right: LiveTabTheme.moreRight - LiveTabTheme.moreTarget / 2 + LiveTabTheme.moreDot / 2,
+          right:
+              (pad ? PadHomeTheme.liveMoreRight : LiveTabTheme.moreRight) -
+              LiveTabTheme.moreTarget / 2 +
+              LiveTabTheme.moreDot / 2,
           bottom: 0,
           width: LiveTabTheme.moreTarget,
           height: LiveTabTheme.gridBand / 2 + LiveTabTheme.gridLineGap,

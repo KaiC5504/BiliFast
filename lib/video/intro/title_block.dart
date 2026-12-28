@@ -13,19 +13,118 @@ import '../../shared/theme.dart';
 import '../../shared/toast.dart';
 import 'desc_text.dart';
 
+/// The title block's sizes, the iPhone's (03, 18) or the iPad's info card's.
+@immutable
+final class TitleMetrics {
+  const TitleMetrics._({
+    required this.gutter,
+    required this.top,
+    required this.titleText,
+    required this.titleLine,
+    required this.chevron,
+    required this.chevronStroke,
+    required this.chevronEnd,
+    required this.metaGap,
+    required this.metaLead,
+    required this.metaText,
+    required this.metaLine,
+    required this.metaIcon,
+    required this.onlineIcon,
+    required this.metaIconGap,
+    required this.metaGroupGap,
+    required this.descText,
+    required this.descLine,
+    required this.tagText,
+    required this.tagHeight,
+    required this.tagFill,
+  });
+
+  static TitleMetrics get phone => TitleMetrics._(
+    gutter: BiliMetrics.gutter,
+    top: IntroTheme.titleTop,
+    titleText: IntroTheme.titleText,
+    titleLine: IntroTheme.titleLine,
+    chevron: const Size(IntroTheme.chevronWidth, IntroTheme.chevronHeight),
+    chevronStroke: IntroTheme.chevronStroke,
+    chevronEnd: IntroTheme.chevronTrailing - BiliMetrics.gutter - IntroTheme.chevronWidth / 2,
+    metaGap: IntroTheme.metaGap,
+    metaLead: IntroTheme.metaLead,
+    metaText: IntroTheme.metaText,
+    metaLine: IntroTheme.metaLine,
+    metaIcon: const Size(IntroTheme.metaIconWidth, IntroTheme.metaIconHeight),
+    onlineIcon: const Size(IntroTheme.metaIconWidth, IntroTheme.onlineIconHeight),
+    metaIconGap: IntroTheme.metaIconGap,
+    metaGroupGap: IntroTheme.metaGroupGap,
+    descText: IntroTheme.descText,
+    descLine: IntroTheme.descLine,
+    tagText: IntroTheme.tagText,
+    tagHeight: IntroTheme.tagHeight,
+    tagFill: PageTheme.chipFill,
+  );
+
+  /// The title opens the iPad's card, so its room above is the card's.
+  static TitleMetrics get pad => TitleMetrics._(
+    gutter: PadIslandTheme.infoInset,
+    top: 0,
+    titleText: PadBodyTheme.titleText,
+    titleLine: PadBodyTheme.titleLine,
+    chevron: const Size(PadBodyTheme.chevronWidth, PadBodyTheme.chevronHeight),
+    chevronStroke: PadBodyTheme.chevronStroke,
+    chevronEnd: 0,
+    metaGap: PadBodyTheme.metaGap,
+    metaLead: 0,
+    metaText: PadBodyTheme.metaText,
+    metaLine: PadBodyTheme.metaLine,
+    metaIcon: const Size(PadBodyTheme.metaIconWidth, PadBodyTheme.metaIconHeight),
+    onlineIcon: const Size(PadBodyTheme.metaIconWidth, PadBodyTheme.metaIconHeight),
+    metaIconGap: PadBodyTheme.metaIconGap,
+    metaGroupGap: PadBodyTheme.metaGroupGap,
+    descText: PadBodyTheme.descText,
+    descLine: PadBodyTheme.descLine,
+    tagText: PadBodyTheme.tagText,
+    tagHeight: PadBodyTheme.tagHeight,
+    tagFill: PadBodyTheme.tagFill,
+  );
+
+  final double gutter;
+  final double top;
+  final double titleText;
+  final double titleLine;
+  final Size chevron;
+  final double chevronStroke;
+
+  /// The ⌄'s right edge in from the gutter.
+  final double chevronEnd;
+  final double metaGap;
+  final double metaLead;
+  final double metaText;
+  final double metaLine;
+  final Size metaIcon;
+  final Size onlineIcon;
+  final double metaIconGap;
+  final double metaGroupGap;
+  final double descText;
+  final double descLine;
+  final double tagText;
+  final double tagHeight;
+  final Color tagFill;
+}
+
 /// The title with its 活动 tag and ⌄, the meta line with N人正在看 (03) and any notice under it. Expanded (18): the BV
 /// id, the reprint notice, the description with seeking timestamps, links and video ids, and the plain tags.
 class TitleBlock extends StatefulWidget {
-  const TitleBlock({
+  TitleBlock({
     super.key,
+    TitleMetrics? metrics,
     required this.detail,
     required this.online,
     required this.tags,
     required this.onSeek,
     required this.onOpenVideo,
     this.openLink = _openInBrowser,
-  });
+  }) : metrics = metrics ?? TitleMetrics.phone;
 
+  final TitleMetrics metrics;
   final VideoDetail detail;
   final ValueListenable<String?> online;
   final List<VideoTag> tags;
@@ -92,11 +191,13 @@ class _TitleBlockState extends State<TitleBlock> with SingleTickerProviderStateM
   @override
   Widget build(BuildContext context) {
     final detail = widget.detail;
+    final metrics = widget.metrics;
     final animate = !MediaQuery.disableAnimationsOf(context);
+    final title = _TitleRow(detail: detail, metrics: metrics, expanded: _expanded, animate: animate);
     return MediaQuery.withClampedTextScaling(
       maxScaleFactor: 1,
       child: Padding(
-        padding: const EdgeInsets.only(left: BiliMetrics.gutter, right: BiliMetrics.gutter, top: IntroTheme.titleTop),
+        padding: EdgeInsets.only(left: metrics.gutter, right: metrics.gutter, top: metrics.top),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -117,14 +218,14 @@ class _TitleBlockState extends State<TitleBlock> with SingleTickerProviderStateM
                         duration: IntroTheme.expandDuration,
                         curve: Curves.easeOutCubic,
                         alignment: Alignment.topCenter,
-                        child: _TitleRow(detail: detail, expanded: _expanded, animate: animate),
+                        child: title,
                       )
-                    : _TitleRow(detail: detail, expanded: _expanded, animate: animate),
+                    : title,
               ),
             ),
-            const SizedBox(height: IntroTheme.metaGap),
-            _MetaLine(detail: detail, online: widget.online),
-            if (detail.argueMessage case final notice?) _NoticeLine(text: notice),
+            SizedBox(height: metrics.metaGap),
+            _MetaLine(detail: detail, metrics: metrics, online: widget.online),
+            if (detail.argueMessage case final notice?) _NoticeLine(text: notice, lead: metrics.metaLead),
             SizeTransition(
               sizeFactor: _curve,
               alignment: Alignment.topCenter,
@@ -134,6 +235,7 @@ class _TitleBlockState extends State<TitleBlock> with SingleTickerProviderStateM
                     ? const SizedBox(width: double.infinity)
                     : _Details(
                         detail: detail,
+                        metrics: metrics,
                         tags: widget.tags,
                         onSeek: widget.onSeek,
                         onOpenVideo: widget.onOpenVideo,
@@ -160,19 +262,26 @@ TextStyle _style(double size, Color color, {double? line, FontWeight? weight}) =
 );
 
 class _TitleRow extends StatelessWidget {
-  const _TitleRow({required this.detail, required this.expanded, required this.animate});
+  const _TitleRow({required this.detail, required this.metrics, required this.expanded, required this.animate});
 
   final VideoDetail detail;
+  final TitleMetrics metrics;
   final bool expanded;
   final bool animate;
 
   @override
   Widget build(BuildContext context) {
-    final style = _style(IntroTheme.titleText, BiliColors.text, line: IntroTheme.titleLine, weight: FontWeight.w600);
+    final style = _style(metrics.titleText, BiliColors.text, line: metrics.titleLine, weight: FontWeight.w600);
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (detail.honor != null) ...[const _HonorTag(), const SizedBox(width: IntroTheme.honorGap)],
+        if (detail.honor != null) ...[
+          SizedBox(
+            height: metrics.titleLine,
+            child: const Center(widthFactor: 1, child: _HonorTag()),
+          ),
+          const SizedBox(width: IntroTheme.honorGap),
+        ],
         Expanded(
           child: Text(
             detail.title,
@@ -184,21 +293,16 @@ class _TitleRow extends StatelessWidget {
         ),
         const SizedBox(width: IntroTheme.chevronGap),
         Padding(
-          padding: const EdgeInsets.only(
-            right: IntroTheme.chevronTrailing - BiliMetrics.gutter - IntroTheme.chevronWidth / 2,
-          ),
+          padding: EdgeInsets.only(right: metrics.chevronEnd),
           child: SizedBox(
-            width: IntroTheme.chevronWidth,
-            height: IntroTheme.titleRow,
+            width: metrics.chevron.width,
+            height: metrics.titleLine,
             child: Center(
               child: AnimatedRotation(
                 turns: expanded ? 0.5 : 0,
                 duration: animate ? IntroTheme.expandDuration : Duration.zero,
                 curve: Curves.easeOutCubic,
-                child: const CustomPaint(
-                  size: Size(IntroTheme.chevronWidth, IntroTheme.chevronHeight),
-                  painter: _ChevronPainter(),
-                ),
+                child: CustomPaint(size: metrics.chevron, painter: _ChevronPainter(metrics.chevronStroke)),
               ),
             ),
           ),
@@ -222,11 +326,13 @@ class _HonorTag extends StatelessWidget {
 }
 
 class _ChevronPainter extends CustomPainter {
-  const _ChevronPainter();
+  const _ChevronPainter(this.stroke);
+
+  final double stroke;
 
   @override
   void paint(Canvas canvas, Size size) {
-    const inset = IntroTheme.chevronStroke / 2;
+    final inset = stroke / 2;
     final path = Path()
       ..moveTo(inset, inset)
       ..lineTo(size.width / 2, size.height - inset)
@@ -235,7 +341,7 @@ class _ChevronPainter extends CustomPainter {
       path,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = IntroTheme.chevronStroke
+        ..strokeWidth = stroke
         ..strokeCap = StrokeCap.round
         ..strokeJoin = StrokeJoin.round
         ..color = BiliColors.secondaryText,
@@ -243,44 +349,47 @@ class _ChevronPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_ChevronPainter oldDelegate) => false;
+  bool shouldRepaint(_ChevronPainter oldDelegate) => oldDelegate.stroke != stroke;
 }
 
 /// ▶ 3.7万  ☰ 337  2026年10月11日 21:05, then the viewers mark and 53人正在看. Only N人正在看 rebuilds when the count
 /// changes; a line too long for the width shrinks a little rather than cut.
 class _MetaLine extends StatelessWidget {
-  const _MetaLine({required this.detail, required this.online});
+  const _MetaLine({required this.detail, required this.metrics, required this.online});
 
   final VideoDetail detail;
+  final TitleMetrics metrics;
   final ValueListenable<String?> online;
 
   @override
   Widget build(BuildContext context) {
-    final text = _style(IntroTheme.metaText, BiliColors.secondaryText, line: IntroTheme.metaLine);
+    final text = _style(metrics.metaText, BiliColors.secondaryText, line: metrics.metaLine);
     final strut = BiliFonts.strut(text);
-    const icon = Size(IntroTheme.metaIconWidth, IntroTheme.metaIconHeight);
+    final icon = metrics.metaIcon;
+    final iconGap = SizedBox(width: metrics.metaIconGap);
+    final group = SizedBox(width: metrics.metaGroupGap);
     return SizedBox(
-      height: IntroTheme.metaLine,
+      height: metrics.metaLine,
       child: FittedBox(
         fit: BoxFit.scaleDown,
         alignment: Alignment.centerLeft,
         child: Row(
           children: [
-            const SizedBox(width: IntroTheme.metaLead),
+            SizedBox(width: metrics.metaLead),
             CustomPaint(
               size: icon,
               painter: CountPainter(CountGlyph.views, color: BiliColors.secondaryText),
             ),
-            const SizedBox(width: IntroTheme.metaIconGap),
+            iconGap,
             Text(CountFormat.short(detail.stat.view), style: text, strutStyle: strut),
-            const SizedBox(width: IntroTheme.metaGroupGap),
+            group,
             CustomPaint(
               size: icon,
               painter: CountPainter(CountGlyph.danmaku, color: BiliColors.secondaryText),
             ),
-            const SizedBox(width: IntroTheme.metaIconGap),
+            iconGap,
             Text(CountFormat.short(detail.stat.danmaku), style: text, strutStyle: strut),
-            const SizedBox(width: IntroTheme.metaGroupGap),
+            group,
             Text(TimeFormat.publish(detail.pubdate), style: text, strutStyle: strut),
             ValueListenableBuilder(
               valueListenable: online,
@@ -289,12 +398,9 @@ class _MetaLine extends StatelessWidget {
                 return Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const SizedBox(width: IntroTheme.metaGroupGap),
-                    const CustomPaint(
-                      size: Size(IntroTheme.metaIconWidth, IntroTheme.onlineIconHeight),
-                      painter: OnlinePainter(),
-                    ),
-                    const SizedBox(width: IntroTheme.metaIconGap),
+                    group,
+                    CustomPaint(size: metrics.onlineIcon, painter: const OnlinePainter()),
+                    iconGap,
                     Text('$count人正在看', style: text, strutStyle: strut),
                   ],
                 );
@@ -309,9 +415,10 @@ class _MetaLine extends StatelessWidget {
 
 /// The site's notice on the video, such as ⓘ 个人观点，仅供参考, collapsed and expanded alike.
 class _NoticeLine extends StatelessWidget {
-  const _NoticeLine({required this.text});
+  const _NoticeLine({required this.text, required this.lead});
 
   final String text;
+  final double lead;
 
   @override
   Widget build(BuildContext context) {
@@ -326,7 +433,7 @@ class _NoticeLine extends StatelessWidget {
           maxHeight: IntroTheme.noticeLine,
           child: Row(
             children: [
-              const SizedBox(width: IntroTheme.metaLead),
+              SizedBox(width: lead),
               const CustomPaint(size: Size.square(IntroTheme.noticeIcon), painter: _NoticePainter()),
               const SizedBox(width: IntroTheme.noticeIconGap),
               Flexible(
@@ -407,6 +514,7 @@ class OnlinePainter extends CustomPainter {
 class _Details extends StatelessWidget {
   const _Details({
     required this.detail,
+    required this.metrics,
     required this.tags,
     required this.onSeek,
     required this.onOpenVideo,
@@ -414,6 +522,7 @@ class _Details extends StatelessWidget {
   });
 
   final VideoDetail detail;
+  final TitleMetrics metrics;
   final List<VideoTag> tags;
   final ValueChanged<double> onSeek;
   final ValueChanged<String> onOpenVideo;
@@ -421,7 +530,7 @@ class _Details extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final meta = _style(IntroTheme.metaText, BiliColors.secondaryText, line: IntroTheme.metaLine);
+    final meta = _style(metrics.metaText, BiliColors.secondaryText, line: metrics.metaLine);
     final runs = descriptionRuns(detail.descParts);
     final plain = [
       for (final tag in tags)
@@ -433,7 +542,7 @@ class _Details extends StatelessWidget {
       children: [
         SizedBox(height: IntroTheme.bvGap + (detail.argueMessage == null ? 0 : IntroTheme.noticeHang)),
         SizedBox(
-          height: IntroTheme.metaLine,
+          height: metrics.metaLine,
           child: Row(
             children: [
               Text(detail.bvid, style: meta),
@@ -450,14 +559,21 @@ class _Details extends StatelessWidget {
         ),
         if (runs.isNotEmpty) ...[
           const SizedBox(height: IntroTheme.descGap),
-          IntroDescription(runs: runs, onSeek: onSeek, onOpenVideo: onOpenVideo, onOpenLink: openLink),
+          IntroDescription(
+            runs: runs,
+            text: metrics.descText,
+            line: metrics.descLine,
+            onSeek: onSeek,
+            onOpenVideo: onOpenVideo,
+            onOpenLink: openLink,
+          ),
         ],
         if (plain.isNotEmpty) ...[
           const SizedBox(height: IntroTheme.tagsGap),
           Wrap(
             spacing: IntroTheme.tagSpacing,
             runSpacing: IntroTheme.tagSpacing,
-            children: [for (final tag in plain) _PlainTag(name: tag.name)],
+            children: [for (final tag in plain) _PlainTag(name: tag.name, metrics: metrics)],
           ),
           const SizedBox(height: IntroTheme.tagsBottom),
         ],
@@ -489,9 +605,13 @@ class IntroDescription extends StatelessWidget {
     required this.onSeek,
     required this.onOpenVideo,
     required this.onOpenLink,
+    this.text = IntroTheme.descText,
+    this.line = IntroTheme.descLine,
   });
 
   final List<RichRun> runs;
+  final double text;
+  final double line;
   final ValueChanged<double> onSeek;
   final ValueChanged<String> onOpenVideo;
   final ValueChanged<Uri> onOpenLink;
@@ -499,7 +619,7 @@ class IntroDescription extends StatelessWidget {
   @override
   Widget build(BuildContext context) => DescriptionText(
     runs: runs,
-    style: _style(IntroTheme.descText, BiliColors.secondaryText, line: IntroTheme.descLine),
+    style: _style(text, BiliColors.secondaryText, line: line),
     onSeek: onSeek,
     onOpenVideo: onOpenVideo,
     onOpenLink: onOpenLink,
@@ -507,20 +627,18 @@ class IntroDescription extends StatelessWidget {
 }
 
 class _PlainTag extends StatelessWidget {
-  const _PlainTag({required this.name});
+  const _PlainTag({required this.name, required this.metrics});
 
   final String name;
+  final TitleMetrics metrics;
 
   @override
   Widget build(BuildContext context) {
-    final style = _style(IntroTheme.tagText, IntroTheme.tagInk, line: IntroTheme.tagHeight);
+    final style = _style(metrics.tagText, IntroTheme.tagInk, line: metrics.tagHeight);
     return Container(
-      height: IntroTheme.tagHeight,
+      height: metrics.tagHeight,
       padding: const EdgeInsets.symmetric(horizontal: IntroTheme.tagPadding),
-      decoration: BoxDecoration(
-        color: PageTheme.chipFill,
-        borderRadius: BorderRadius.circular(IntroTheme.tagHeight / 2),
-      ),
+      decoration: BoxDecoration(color: metrics.tagFill, borderRadius: BorderRadius.circular(metrics.tagHeight / 2)),
       child: Center(
         widthFactor: 1,
         child: Text(

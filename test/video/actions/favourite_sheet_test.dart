@@ -1,7 +1,10 @@
 import 'dart:ui' show CheckedState;
 
 import 'package:bili_core/api.dart' show FavFolder;
+import 'package:bilifast/app/form_factor.dart';
 import 'package:bilifast/player_ui/panels/panel_layer.dart' show PadSheetDim, PadSheetFrame;
+import 'package:bilifast/shared/pad_island.dart';
+import 'package:bilifast/shared/theme.dart';
 import 'package:bilifast/video/actions/favourite_sheet.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
@@ -91,17 +94,18 @@ void main() {
     });
 
     for (final (screen, column) in [(const Size(1194, 834), 756.5), (const Size(834, 1194), 834.0)]) {
-      testWidgets('on the iPad (${screen.width.round()} wide) it takes the player\'s column from its bottom down, the '
+      testWidgets('on the iPad (${screen.width.round()} wide) it covers the card under the player, the '
           'folders under it; all but the player dims and closes', (tester) async {
         final player = Rect.fromLTWH(0, 32, column, column / (16 / 9));
+        final card = Rect.fromLTRB(0, player.bottom + 12, column, screen.height - 12);
         final rig = await pumpSheet(
           tester,
           screen: screen,
           padding: const EdgeInsets.only(top: 24, bottom: 20),
-          padFrame: PadSheetFrame(player: player, column: column),
+          padFrame: PadSheetFrame(player: player, card: card),
         );
         final sheet = tester.getRect(find.byKey(const ValueKey('favourite-sheet')));
-        expect(sheet, Rect.fromLTRB(0, player.bottom, column, screen.height));
+        expect(sheet, rectMoreOrLessEquals(card, epsilon: 0.01));
         expect(sheet.height, greaterThan(300));
         expect(tester.getRect(find.text('默认收藏夹')).bottom, lessThan(screen.height));
         expect(find.text('二乃').hitTestable(), findsOneWidget);
@@ -114,6 +118,25 @@ void main() {
         expect(rig.calls, ['close']);
       });
     }
+
+    testWidgets('on the iPad a keyboard takes the whole sheet up from its card', (tester) async {
+      const player = Rect.fromLTWH(12, 32, 810, 455.5);
+      const card = Rect.fromLTRB(12, 499.5, 822, 1182);
+      await pumpSheet(
+        tester,
+        screen: const Size(834, 1194),
+        padding: const EdgeInsets.only(top: 24),
+        viewInsets: const EdgeInsets.only(bottom: 400),
+        padFrame: const PadSheetFrame(player: player, card: card),
+      );
+      final sheet = tester.getRect(find.byKey(const ValueKey('favourite-sheet')));
+      expect((sheet.left, sheet.right, sheet.bottom), (12.0, 822.0, 794.0));
+      expect(sheet.height, card.height);
+      final clip = tester.widget<ClipRRect>(
+        find.descendant(of: find.byType(PadCardSheet), matching: find.byType(ClipRRect)).first,
+      );
+      expect((clip.borderRadius as BorderRadius).bottomLeft, Radius.zero, reason: 'flat on the keyboard');
+    });
 
     testWidgets('a tap ticks a folder, and its count follows the tick', (tester) async {
       final rig = await pumpSheet(tester);
@@ -363,6 +386,22 @@ void main() {
       expect(find.byKey(const ValueKey('sheet-close')), findsNothing);
       expect(find.byKey(const ValueKey('favourite-sheet')), findsNothing);
       expect(tester.getRect(find.text('二乃')).left, greaterThan(landscape.width * 0.5));
+    });
+
+    testWidgets("on the iPad it is a plain dark strip, as wide as the other panels", (tester) async {
+      FormFactor.device = FormFactor.pad;
+      addTearDown(() => FormFactor.device = FormFactor.phone);
+      const screen = Size(1194, 834);
+      await pumpSheet(tester, dark: true, screen: screen);
+      final panel = find.byKey(const ValueKey('favourite-panel'));
+      expect(tester.getRect(panel), const Rect.fromLTRB(1194 - PadPanelTheme.wideWidth, 0, 1194, 834));
+      final shade = find.descendant(
+        of: panel,
+        matching: find.byWidgetPredicate((widget) => widget is ColoredBox && widget.color == PadPanelTheme.shade),
+      );
+      expect(tester.getRect(shade), tester.getRect(panel));
+      final done = tester.getRect(find.byKey(const ValueKey('favourite-done')));
+      expect((done.left, done.right), (tester.getRect(panel).left + 16, 1194 - 16));
     });
 
     testWidgets('ticks, creates and commits as in portrait; a tap left of it closes it', (tester) async {

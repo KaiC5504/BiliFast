@@ -68,7 +68,7 @@ class LandscapeChrome extends StatelessWidget {
       builder: (context, _) {
         final locked = ui.screenLocked(FormFactor.of(context));
         final shown = ui.chrome.visible && ui.panels.value == null && !locked;
-        final strip = _stripOpen;
+        final strip = OpenChapterStrip.showing(ui);
         return Stack(
           fit: StackFit.expand,
           children: [
@@ -78,7 +78,7 @@ class LandscapeChrome extends StatelessWidget {
               lifted: strip,
               prefs: prefs,
             ),
-            _chapterStrip(context, open: strip),
+            OpenChapterStrip(session: ui.session, open: strip),
             _controls(context, insets, shown),
             IgnorePointer(
               ignoring: locked,
@@ -92,27 +92,6 @@ class LandscapeChrome extends StatelessWidget {
           ],
         );
       },
-    );
-  }
-
-  bool get _stripOpen =>
-      ui.panels.value == PlayerPanel.chapters && ui.session.chapterBar && ui.session.chapters.isNotEmpty;
-
-  /// Under the 章节 panel's shade with 章节进度条 on (273); nothing there while the controls are only hidden.
-  Widget _chapterStrip(BuildContext context, {required bool open}) {
-    final session = ui.session;
-    final chapters = session.chapters;
-    return Positioned(
-      left: 0,
-      right: 0,
-      bottom: 0,
-      height: ChapterStripTheme.height,
-      child: AnimatedSwitcher(
-        duration: chromeMotion(context),
-        child: open
-            ? ChapterStrip(key: ObjectKey(chapters), chapters: chapters, duration: session.duration)
-            : const SizedBox.shrink(),
-      ),
     );
   }
 
@@ -237,7 +216,7 @@ class LandscapeChrome extends StatelessWidget {
             ),
             SizedBox(
               width: BiliMetrics.chromeActionsRoom,
-              child: _TopActions(ui: ui, touch: _touch),
+              child: ChromeTopActions(ui: ui, touch: _touch),
             ),
             ChromeTap(
               key: const ValueKey('landscape-more'),
@@ -382,23 +361,7 @@ class LandscapeChrome extends StatelessWidget {
                   ),
                   if (session.hiResOffered) ...[
                     const SizedBox(width: HiResButtonTheme.gap),
-                    ChromeTextButton(
-                      key: const ValueKey('landscape-hi-res'),
-                      label: HiResButtonTheme.label,
-                      text: HiResButtonTheme.label,
-                      color: session.hiResOn ? HiResButtonTheme.on : BiliColors.onVideo,
-                      tag: HiResButtonTheme.tag,
-                      tagKey: const ValueKey('landscape-hi-res-tag'),
-                      tagLine: session.hiResOn ? HiResButtonTheme.tagLineOn : BiliMetrics.chromeTagLine,
-                      tagPad: HiResButtonTheme.tagPad,
-                      untaggedPad: true,
-                      toggled: session.hiResOn,
-                      onTap: _touch(
-                        () => toastFailure(session.setHiRes(!session.hiResOn), (message) {
-                          if (context.mounted) showToast(context, message);
-                        }),
-                      ),
-                    ),
+                    ChromeHiResButton(key: const ValueKey('landscape-hi-res'), session: session, touch: _touch),
                   ],
                   SizedBox(width: session.hiResOffered ? HiResButtonTheme.qualityGap : BiliMetrics.chromeQualityGap),
                   ChromeTextButton.quality(
@@ -411,6 +374,35 @@ class LandscapeChrome extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// [ChapterStrip] along the screen's bottom, under the 章节 panel's shade with 章节进度条 on (273); nothing there while the
+/// controls are only hidden. A child of the chrome's Stack.
+class OpenChapterStrip extends StatelessWidget {
+  const OpenChapterStrip({super.key, required this.session, required this.open});
+
+  static bool showing(PlayerUi ui) =>
+      ui.panels.value == PlayerPanel.chapters && ui.session.chapterBar && ui.session.chapters.isNotEmpty;
+
+  final PlayerSession session;
+  final bool open;
+
+  @override
+  Widget build(BuildContext context) {
+    final chapters = session.chapters;
+    return Positioned(
+      left: 0,
+      right: 0,
+      bottom: 0,
+      height: ChapterStripTheme.height,
+      child: AnimatedSwitcher(
+        duration: chromeMotion(context),
+        child: open
+            ? ChapterStrip(key: ObjectKey(chapters), chapters: chapters, duration: session.duration)
+            : const SizedBox.shrink(),
       ),
     );
   }
@@ -647,10 +639,12 @@ class ChromeTextButton extends StatelessWidget {
     required this.text,
     required this.onTap,
     this.color = BiliColors.onVideo,
+    this.fontSize = BiliMetrics.chromeLabelText,
     this.tag,
     this.tagKey = const ValueKey('landscape-quality-tag'),
     this.tagLine = BiliMetrics.chromeTagLine,
     this.tagPad = BiliMetrics.chromeTagPad,
+    this.tagTop = BiliMetrics.chromeTagTop,
     this.tagOverhang = BiliMetrics.chromeTagOverhang,
     this.untaggedPad = false,
     this.bold = false,
@@ -677,12 +671,14 @@ class ChromeTextButton extends StatelessWidget {
   final String text;
   final VoidCallback onTap;
   final Color color;
+  final double fontSize;
 
   /// Drawn small and outlined over the text's top right, as 1080P's 60帧, in [color] with a [tagLine] outline.
   final String? tag;
   final Key tagKey;
   final Color tagLine;
   final double tagPad;
+  final double tagTop;
 
   /// How far the tag's right end runs past the text's own pad.
   final double tagOverhang;
@@ -708,11 +704,7 @@ class ChromeTextButton extends StatelessWidget {
             latinSpacedFromChinese(text),
             maxLines: 1,
             softWrap: false,
-            style: TextStyle(
-              color: color,
-              fontSize: BiliMetrics.chromeLabelText,
-              fontWeight: bold ? FontWeight.bold : FontWeight.normal,
-            ),
+            style: TextStyle(color: color, fontSize: fontSize, fontWeight: bold ? FontWeight.bold : FontWeight.normal),
           ),
         ),
       ),
@@ -730,7 +722,7 @@ class ChromeTextButton extends StatelessWidget {
                 children: [
                   button,
                   Positioned(
-                    top: BiliMetrics.chromeTagTop,
+                    top: tagTop,
                     right: pad - BiliMetrics.chromeTaggedPad - tagOverhang,
                     child: QualityTag(tag, key: tagKey, color: color, line: tagLine, pad: tagPad),
                   ),
@@ -739,6 +731,47 @@ class ChromeTextButton extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 274's Hi-Res无损 under its 大会员 tag, pink while on, for a part that offers it.
+class ChromeHiResButton extends StatelessWidget {
+  const ChromeHiResButton({
+    super.key,
+    required this.session,
+    required this.touch,
+    this.fontSize = BiliMetrics.chromeLabelText,
+    this.tagTop = BiliMetrics.chromeTagTop,
+    this.tagOverhang = BiliMetrics.chromeTagOverhang,
+  });
+
+  final PlayerSession session;
+  final ChromeTouch touch;
+
+  /// The iPad's row sets its words larger, with its own place for the tag over them.
+  final double fontSize;
+  final double tagTop;
+  final double tagOverhang;
+
+  @override
+  Widget build(BuildContext context) => ChromeTextButton(
+    label: HiResButtonTheme.label,
+    text: HiResButtonTheme.label,
+    color: session.hiResOn ? HiResButtonTheme.on : BiliColors.onVideo,
+    fontSize: fontSize,
+    tag: HiResButtonTheme.tag,
+    tagKey: const ValueKey('landscape-hi-res-tag'),
+    tagLine: session.hiResOn ? HiResButtonTheme.tagLineOn : BiliMetrics.chromeTagLine,
+    tagPad: HiResButtonTheme.tagPad,
+    tagTop: tagTop,
+    tagOverhang: tagOverhang,
+    untaggedPad: true,
+    toggled: session.hiResOn,
+    onTap: touch(
+      () => toastFailure(session.setHiRes(!session.hiResOn), (message) {
+        if (context.mounted) showToast(context, message);
+      }),
+    ),
+  );
 }
 
 /// 1080P's 高码率 or 60帧, small and outlined; 274's 大会员 over Hi-Res无损 in its colour.
@@ -782,10 +815,10 @@ class QualityTag extends StatelessWidget {
 /// ⏭ after ▶ (05), playing the next part or 合集 episode; with episodes but nothing next it stays, greyed, as on 34,
 /// and a tap on it only keeps the controls up.
 class ChromeNextButton extends StatelessWidget {
-  const ChromeNextButton({super.key, required this.onTap, required this.keepUp});
+  const ChromeNextButton({super.key, required this.onTap, required this.keepUp, this.scale = 1});
 
   /// Null for a video on its own, which has no ⏭.
-  static ChromeNextButton? of(PlayerUi ui, ChromeTouch touch) {
+  static ChromeNextButton? of(PlayerUi ui, ChromeTouch touch, {double scale = 1}) {
     final session = ui.session;
     final next = session.next;
     if (next == null && session.episodes.isEmpty && session.queue == null) return null;
@@ -796,22 +829,20 @@ class ChromeNextButton extends StatelessWidget {
           ? touch(session.playNextQueued)
           : null,
       keepUp: ui.chrome.show,
+      scale: scale,
     );
   }
 
   final VoidCallback? onTap;
   final VoidCallback keepUp;
 
+  /// The glyph's; the button stays 44 pt.
+  final double scale;
+
   @override
   Widget build(BuildContext context) {
     final onTap = this.onTap;
-    final glyph = Transform.translate(
-      offset: const Offset(LandscapeActionTheme.nextShift, 0),
-      child: const CustomPaint(
-        size: Size(LandscapeActionTheme.nextWidth, LandscapeActionTheme.nextHeight),
-        painter: _NextPainter(),
-      ),
-    );
+    final glyph = scale == 1 ? const ChromeNextGlyph() : Transform.scale(scale: scale, child: const ChromeNextGlyph());
     if (onTap == null) {
       return Semantics(
         key: const ValueKey('landscape-next'),
@@ -833,6 +864,20 @@ class ChromeNextButton extends StatelessWidget {
     }
     return ChromeTap(key: const ValueKey('landscape-next'), label: '下一集', onTap: onTap, child: glyph);
   }
+}
+
+/// ⏭ where it sits in its button, a little right of the centre.
+class ChromeNextGlyph extends StatelessWidget {
+  const ChromeNextGlyph({super.key});
+
+  @override
+  Widget build(BuildContext context) => Transform.translate(
+    offset: const Offset(LandscapeActionTheme.nextShift, 0),
+    child: const CustomPaint(
+      size: Size(LandscapeActionTheme.nextWidth, LandscapeActionTheme.nextHeight),
+      painter: _NextPainter(),
+    ),
+  );
 }
 
 /// 05's ⏭: a play triangle with rounded corners whose tip runs into a bar with round ends.
@@ -929,11 +974,27 @@ class ChromeDanmakuField extends StatelessWidget {
 typedef ChromeTouch = VoidCallback Function(VoidCallback action);
 
 /// 点赞 评论 收藏 投币 充电 分享 at the right of the room kept before ⋮; nothing until the video's actions arrive.
-class _TopActions extends StatelessWidget {
-  const _TopActions({required this.ui, required this.touch});
+class ChromeTopActions extends StatelessWidget {
+  const ChromeTopActions({
+    super.key,
+    required this.ui,
+    required this.touch,
+    this.id = 'landscape',
+    this.scale = 1,
+    this.gap = LandscapeActionTheme.buttonGap,
+  });
 
   final PlayerUi ui;
   final ChromeTouch touch;
+
+  /// What the buttons' keys start with.
+  final String id;
+
+  /// [ChromeTopAction.scale].
+  final double scale;
+
+  /// After each button, the last one's before ⋮.
+  final double gap;
 
   @override
   Widget build(BuildContext context) {
@@ -951,7 +1012,8 @@ class _TopActions extends StatelessWidget {
                 children: [
                   for (final action in [
                     ChromeTopAction(
-                      key: const ValueKey('landscape-like'),
+                      key: ValueKey('$id-like'),
+                      scale: scale,
                       label: actions.liked ? '取消点赞' : '点赞',
                       glyph: ActionGlyph.like,
                       active: actions.liked,
@@ -959,14 +1021,16 @@ class _TopActions extends StatelessWidget {
                       onTap: touch(() => unawaited(actions.toggleLike())),
                     ),
                     ChromeTopAction(
-                      key: const ValueKey('landscape-comments'),
+                      key: ValueKey('$id-comments'),
+                      scale: scale,
                       label: '评论',
                       glyph: ActionGlyph.comment,
                       count: ui.replies,
                       onTap: touch(() => ui.onComments?.call()),
                     ),
                     ChromeTopAction(
-                      key: const ValueKey('landscape-favourite'),
+                      key: ValueKey('$id-favourite'),
+                      scale: scale,
                       label: actions.favorited ? '已收藏' : '收藏',
                       glyph: ActionGlyph.favourite,
                       active: actions.favorited,
@@ -974,25 +1038,28 @@ class _TopActions extends StatelessWidget {
                       onTap: touch(() => actions.ask(ActionPrompt.favourites)),
                     ),
                     ChromeTopAction(
-                      key: const ValueKey('landscape-coin'),
+                      key: ValueKey('$id-coin'),
+                      scale: scale,
                       label: actions.coins > 0 ? '已投币' : '投币',
                       glyph: ActionGlyph.coin,
                       active: actions.coins > 0,
                       onTap: touch(() => actions.ask(ActionPrompt.coin)),
                     ),
                     ChromeTopAction(
-                      key: const ValueKey('landscape-charge'),
+                      key: ValueKey('$id-charge'),
+                      scale: scale,
                       label: '充电',
                       glyph: ActionGlyph.charge,
                       onTap: touch(() => showToast(context, '暂不支持充电')),
                     ),
                     ChromeTopAction(
-                      key: const ValueKey('landscape-share'),
+                      key: ValueKey('$id-share'),
+                      scale: scale,
                       label: '分享',
                       glyph: ActionGlyph.share,
                       onTap: touch(() => actions.ask(ActionPrompt.share)),
                     ),
-                  ]) ...[action, const SizedBox(width: LandscapeActionTheme.buttonGap)],
+                  ]) ...[action, SizedBox(width: gap)],
                 ],
               ),
             ),
@@ -1009,6 +1076,7 @@ class ChromeTopAction extends StatelessWidget {
     required this.onTap,
     this.active = false,
     this.count,
+    this.scale = 1,
   });
 
   final String label;
@@ -1017,41 +1085,42 @@ class ChromeTopAction extends StatelessWidget {
   final bool active;
   final int? count;
 
+  /// How much larger the glyph and its count draw, about the button's centre; the button stays 44 pt.
+  final double scale;
+
   @override
   Widget build(BuildContext context) => ChromeTap(
     label: label,
     square: false,
     onTap: onTap,
-    child: SizedBox.square(
-      dimension: BiliMetrics.chromeButton,
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          Center(
-            child: _fitted(glyph, ActionPop(glyph, active: active, stroke: LandscapeActionTheme.outline)),
-          ),
-          if (count case final count? when count > 0)
-            Positioned(
-              left: BiliMetrics.chromeButton / 2 + LandscapeActionTheme.countLead,
-              top: 0,
-              child: Baseline(
-                baseline: LandscapeActionTheme.countBaseline,
-                baselineType: TextBaseline.alphabetic,
-                child: Text(
-                  CountFormat.short(count),
-                  maxLines: 1,
-                  softWrap: false,
-                  textScaler: TextScaler.noScaling,
-                  style: const TextStyle(
-                    color: BiliColors.onVideo,
-                    fontSize: LandscapeActionTheme.countText,
-                    height: 1,
-                  ),
-                ),
+    child: scale == 1 ? _face() : Transform.scale(scale: scale, child: _face()),
+  );
+
+  Widget _face() => SizedBox.square(
+    dimension: BiliMetrics.chromeButton,
+    child: Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Center(
+          child: _fitted(glyph, ActionPop(glyph, active: active, stroke: LandscapeActionTheme.outline)),
+        ),
+        if (count case final count? when count > 0)
+          Positioned(
+            left: BiliMetrics.chromeButton / 2 + LandscapeActionTheme.countLead,
+            top: 0,
+            child: Baseline(
+              baseline: LandscapeActionTheme.countBaseline,
+              baselineType: TextBaseline.alphabetic,
+              child: Text(
+                CountFormat.short(count),
+                maxLines: 1,
+                softWrap: false,
+                textScaler: TextScaler.noScaling,
+                style: const TextStyle(color: BiliColors.onVideo, fontSize: LandscapeActionTheme.countText, height: 1),
               ),
             ),
-        ],
-      ),
+          ),
+      ],
     ),
   );
 }

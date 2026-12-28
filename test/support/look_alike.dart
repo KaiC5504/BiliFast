@@ -7,6 +7,7 @@ import 'package:bilifast/app/phone_frame.dart';
 import 'package:bilifast/shared/theme.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// Sizes the test's view as an iPhone 17 Pro Max (440×956 at 3×, or 956×440 turned) with its safe areas, for a
@@ -80,4 +81,15 @@ Future<void> saveShot(WidgetTester tester, Finder boundary, String path, {double
       ..parent.createSync(recursive: true)
       ..writeAsBytesSync(bytes!.buffer.asUint8List());
   });
+}
+
+/// Every bundled picture on screen decoded and drawn. Decoding runs outside the test's clock, so on a slow machine a
+/// frame measured without this still has holes.
+Future<void> drawAssets(WidgetTester tester) async {
+  final shown = find.byWidgetPredicate((widget) => widget is Image && widget.image is AssetBundleImageProvider);
+  await tester.runAsync(
+    () =>
+        Future.wait([for (final element in shown.evaluate()) precacheImage((element.widget as Image).image, element)]),
+  );
+  await tester.pump();
 }

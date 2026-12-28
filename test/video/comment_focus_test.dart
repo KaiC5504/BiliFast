@@ -8,7 +8,6 @@ import 'package:bilifast/app/app_environment.dart';
 import 'package:bilifast/app/app_scope.dart';
 import 'package:bilifast/app/route_observer.dart';
 import 'package:bilifast/app/swipe_back_route.dart';
-import 'package:bilifast/comments/comment_overlays.dart';
 import 'package:bilifast/comments/comments_tab.dart';
 import 'package:bilifast/comments/thread_view.dart';
 import 'package:bilifast/device/device_controls.dart';
@@ -369,7 +368,7 @@ void main() {
     testWidgets('upright: 评论 with the thread up, as on the iPhone; back closes it, then leaves', (tester) async {
       await host(tester, padSize: tall);
       await open(tester, comment: const CommentFocus(root: 100, reply: 216));
-      expect(find.byType(PadPageTabRow), findsOneWidget);
+      expect(find.byType(PadListsHeader), findsOneWidget);
       expect(tab(tester), 1);
       expect(find.byType(ThreadView), findsOneWidget);
       expect(inThread(find.byKey(const ValueKey(216))), findsOneWidget);
@@ -417,17 +416,19 @@ void main() {
       await back(tester);
     });
 
-    testWidgets('sideways: no tabs, the thread up over the left column', (tester) async {
+    testWidgets('sideways: on 评论, the thread up in the right card under the switch', (tester) async {
       await host(tester, padSize: wide);
       await open(tester, comment: const CommentFocus(root: 100));
-      expect(find.byType(PadPageTabRow), findsNothing);
-      expect(find.byType(ThreadView), findsOneWidget);
-      const column = 1194 - PadPageTheme.relatedWidth - PadPageTheme.rule;
-      expect(tester.getRect(find.byType(CommentOverlays)).width, column);
-      expect(tester.getRect(find.byType(ThreadView)).width, column);
+      expect(tab(tester), 1);
+      final card = tester.getRect(find.byKey(const ValueKey('pad-lists')));
+      expect(card.width, PadIslandTheme.sideWidth);
+      expect(
+        tester.getRect(find.byType(ThreadView)),
+        Rect.fromLTRB(card.left, card.top + PadListsHeader.height, card.right, card.bottom),
+      );
       await back(tester);
       expect(find.byType(ThreadView), findsNothing);
-      expect(find.byType(PadCommentsHeader), findsOneWidget, reason: '热门评论 in the column under it');
+      expect(find.byType(CommentsTab).hitTestable(), findsOneWidget);
       await back(tester);
       expect(find.byType(VideoPage), findsNothing);
     });

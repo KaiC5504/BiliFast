@@ -13,30 +13,152 @@ import '../shared/remote_image.dart';
 import '../shared/theme.dart';
 import '../space/uploader_tap.dart';
 import '../video/video_route.dart';
+import 'cover_card.dart';
 import 'feed_dislike.dart';
 import 'feed_model.dart' show CardDislike;
 import 'feed_more_sheet.dart';
 
 /// Card sizes that depend on the text size, so the grid can give every card the same height.
 abstract final class FeedCardSize {
-  static const _lineHeight = BiliMetrics.cardTitleLine / BiliMetrics.cardTitleText;
-
-  static double titleHeight(TextScaler scaler) => scaler.scale(BiliMetrics.cardTitleText) * _lineHeight * 2;
+  static double titleHeight(TextScaler scaler, {bool pad = false}) {
+    final look = _CardLook.of(pad);
+    return scaler.scale(look.titleText) * look.titleHeight * 2;
+  }
 
   /// The tag, uploader and ⋮ row with its gaps. Its text keeps one size.
   static const footerHeight = BiliMetrics.cardFooterInset * 2 + BiliMetrics.cardTagHeight;
 
-  /// The whole card for a column [width] wide: 4:3 cover, two title lines, the footer and their gaps.
-  static double height(double width, TextScaler scaler) =>
-      width / BiliMetrics.coverAspect + BiliMetrics.cardTitleTop + titleHeight(scaler) + footerHeight;
+  /// The whole card for a column [width] wide: the cover, two title lines, the footer and their gaps.
+  static double height(double width, TextScaler scaler, {bool pad = false}) {
+    final look = _CardLook.of(pad);
+    return width / look.coverAspect + look.titleTop + titleHeight(scaler, pad: pad) + look.footer;
+  }
 
   /// The cover's box on a card [width] wide: what its picture is decoded to cover, and a precache's size.
-  static Size cover(double width) => Size(width, width / BiliMetrics.coverAspect);
+  static Size cover(double width, {bool pad = false}) => Size(width, width / _CardLook.of(pad).coverAspect);
 }
 
-/// One 推荐 card (01): the cover with counts and duration, a two-line title, and the tag,
-/// uploader and ⋮ footer. It gives a little under the finger. [onOpen] gets the card's [ZoomSource], for the swipe
-/// back into it. ⋮ opens its sheet (90); after 不感兴趣 ([dislike] set) the card shows [FeedDislikedCard] (91) instead.
+/// What sets the iPhone's white card (01) and the iPad's bare one apart; the rest of the card is the same.
+final class _CardLook {
+  const _CardLook._({
+    required this.coverAspect,
+    required this.inset,
+    required this.titleTop,
+    required this.titleText,
+    required this.titleHeight,
+    required this.titleWeight,
+    required this.footer,
+    required this.footerText,
+    required this.up,
+    required this.upLead,
+    required this.upDrop,
+    required this.more,
+    required this.moreShift,
+    required this.moreTarget,
+    required this.statText,
+    required this.statWeight,
+    required this.statIcon,
+    required this.statLead,
+    required this.statTrail,
+    required this.statIconGap,
+    required this.statGap,
+    required this.statCentre,
+    required this.shade,
+  });
+
+  static const phone = _CardLook._(
+    coverAspect: BiliMetrics.coverAspect,
+    inset: BiliMetrics.cardInset,
+    titleTop: BiliMetrics.cardTitleTop,
+    titleText: BiliMetrics.cardTitleText,
+    titleHeight: BiliMetrics.cardTitleLine / BiliMetrics.cardTitleText,
+    titleWeight: null,
+    footer: FeedCardSize.footerHeight,
+    footerText: BiliMetrics.cardFooterText,
+    up: Size(40 / 3, 34 / 3),
+    upLead: _UpIcon.lead,
+    upDrop: _UpIcon.drop,
+    more: BiliMetrics.cardFooterText + 4,
+    moreShift: 0,
+    moreTarget: Size.square(BiliMetrics.cardMoreTarget),
+    statText: BiliMetrics.cardStatText,
+    statWeight: null,
+    statIcon: Size(BiliMetrics.cardStatIconWidth, BiliMetrics.cardStatIconHeight),
+    statLead: BiliMetrics.cardStatLead,
+    statTrail: BiliMetrics.cardStatTrail,
+    statIconGap: BiliMetrics.cardStatIconGap,
+    statGap: BiliMetrics.cardStatGap,
+    statCentre: BiliMetrics.cardStatCentre,
+    shade: BiliMetrics.coverShadeHeight,
+  );
+
+  static const pad = _CardLook._(
+    coverAspect: PadHomeTheme.coverAspect,
+    inset: 0,
+    titleTop: PadHomeTheme.titleTop,
+    titleText: PadHomeTheme.titleText,
+    titleHeight: PadHomeTheme.titleLine / PadHomeTheme.titleText,
+    titleWeight: PadHomeTheme.titleWeight,
+    footer: PadHomeTheme.footer,
+    footerText: PadHomeTheme.footerText,
+    up: Size(PadHomeTheme.upWidth, PadHomeTheme.upHeight),
+    upLead: 0,
+    upDrop: PadHomeTheme.upDrop,
+    more: PadHomeTheme.more,
+    moreShift: PadHomeTheme.moreTarget / 2 - PadHomeTheme.moreRight,
+    moreTarget: Size(PadHomeTheme.moreTarget, PadHomeTheme.footer),
+    statText: PadHomeTheme.statText,
+    statWeight: PadHomeTheme.statWeight,
+    statIcon: Size(PadHomeTheme.statIconWidth, PadHomeTheme.statIconHeight),
+    statLead: PadHomeTheme.statInset,
+    statTrail: PadHomeTheme.statInset,
+    statIconGap: PadHomeTheme.statIconGap,
+    statGap: PadHomeTheme.statGap,
+    statCentre: PadHomeTheme.statCentre,
+    shade: PadHomeTheme.shade,
+  );
+
+  static _CardLook of(bool pad) => pad ? _CardLook.pad : phone;
+
+  final double coverAspect;
+  final double inset;
+  final double titleTop;
+  final double titleText;
+
+  /// A title line, as a multiple of [titleText].
+  final double titleHeight;
+  final FontWeight? titleWeight;
+  final double footer;
+  final double footerText;
+
+  /// The UP icon, from [upLead] past the inset and [upDrop] under the footer's middle.
+  final Size up;
+  final double upLead;
+  final double upDrop;
+
+  /// ⋮, drawn [moreShift] right of its target's middle.
+  final double more;
+  final double moreShift;
+  final Size moreTarget;
+  final double statText;
+  final FontWeight? statWeight;
+  final Size statIcon;
+  final double statLead;
+  final double statTrail;
+  final double statIconGap;
+  final double statGap;
+  final double statCentre;
+  final double shade;
+
+  TextStyle get title =>
+      TextStyle(fontSize: titleText, fontWeight: titleWeight, color: BiliColors.text, height: titleHeight);
+  TextStyle get owner => TextStyle(fontSize: footerText, color: BiliColors.secondaryText, height: 1);
+}
+
+/// One 推荐 card (01): the cover with counts and duration, a two-line title, and the tag, uploader and ⋮ footer; on the
+/// iPad with no white of its own, only the cover's corners round. It gives a little under the finger. [onOpen] gets the
+/// card's [ZoomSource], for the swipe back into it. ⋮ opens its sheet (90); after 不感兴趣 ([dislike] set) the card shows
+/// [FeedDislikedCard] (91) instead.
 class FeedCardView extends StatefulWidget {
   const FeedCardView({
     super.key,
@@ -71,22 +193,6 @@ class FeedCardView extends StatefulWidget {
   /// The iPhone app's 4:3 preset; the iPad's 16:9 boxes take [CoverPreset.forBox]'s.
   static CoverPreset? _preset(BuildContext context) => FormFactor.of(context).isPad ? null : CoverPreset.feed;
 
-  /// The iPad's line under the title: the uploader, and the date where the card has one.
-  static String padByline(FeedCard card, {required DateTime now}) {
-    if (card.published <= 0) return card.ownerName;
-    return '${card.ownerName} · ${padDate(card.published, now: now)}';
-  }
-
-  /// As comments read it, but two and three days back as N天前 (02's 3天前 beside 10月24日 five days back).
-  static String padDate(int unix, {required DateTime now}) {
-    final then = DateTime.fromMillisecondsSinceEpoch(unix * 1000);
-    final days = DateTime.utc(now.year, now.month, now.day).difference(DateTime.utc(then.year, then.month, then.day));
-    if (now.difference(then) >= const Duration(days: 1) && (days.inDays == 2 || days.inDays == 3)) {
-      return '${days.inDays}天前';
-    }
-    return TimeFormat.comment(unix, now: now);
-  }
-
   /// Covers say 0:18, not 00:18 (01).
   static String duration(int seconds) {
     final clock = TimeFormat.clock(seconds.toDouble());
@@ -104,11 +210,6 @@ class _FeedCardViewState extends State<FeedCardView> {
   /// shrinks the card nor opens the video.
   bool _onUploader = false;
 
-  static TextStyle get _title =>
-      TextStyle(fontSize: BiliMetrics.cardTitleText, color: BiliColors.text, height: FeedCardSize._lineHeight);
-  static TextStyle get _owner =>
-      TextStyle(fontSize: BiliMetrics.cardFooterText, color: BiliColors.secondaryText, height: 1);
-
   void _press(bool pressed) {
     if (pressed && _onUploader) return;
     if (_pressed != pressed) setState(() => _pressed = pressed);
@@ -117,9 +218,8 @@ class _FeedCardViewState extends State<FeedCardView> {
   /// The footer shows the uploader unless a reason tag stands in its place (01's 2万点赞); a 竖屏 tag keeps it.
   static bool _showsUploader(FeedCard card) => card.reason?.isNotEmpty != true;
 
-  /// The iPad's byline always names the uploader; the phone's footer only when no reason tag stands in its place.
-  VoidCallback? _uploaderTap(FeedCard card, {bool pad = false}) {
-    if (card.ownerMid <= 0 || card.ownerName.isEmpty || (!pad && !_showsUploader(card))) return null;
+  VoidCallback? _uploaderTap(FeedCard card) {
+    if (card.ownerMid <= 0 || card.ownerName.isEmpty || !_showsUploader(card)) return null;
     return () => openUploader(
       context,
       UploaderRef(mid: card.ownerMid, name: card.ownerName, face: card.ownerFace.isEmpty ? null : card.ownerFace),
@@ -154,48 +254,36 @@ class _FeedCardViewState extends State<FeedCardView> {
     final dislike = widget.dislike;
     final data = widget.card.dislike;
     final offersReasons = data != null && (data.tiles.isNotEmpty || data.repeated != null);
-    final pad = FormFactor.of(context).isPad;
-    final disliked = dislike == null
-        ? null
-        : FeedDislikedCard(
-            key: const ValueKey('feed-card-disliked'),
-            card: widget.card,
-            onUndo: () => widget.onUndo?.call(),
-            onReasons: offersReasons ? () => unawaited(_reasons()) : null,
-          );
     return AnimatedSwitcher(
       duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : FeedDislikeTheme.fadeIn,
-      child: disliked == null
-          ? ZoomSourceBox(key: const ValueKey('feed-card-live'), builder: pad ? _padCard : _card)
-          // The phone's 4:3 card, shrunk into the iPad's slot.
-          : pad
-          ? LayoutBuilder(
-              key: const ValueKey('feed-card-disliked-pad'),
-              builder: (context, box) => FittedBox(
-                alignment: Alignment.topCenter,
-                child: SizedBox(width: box.maxWidth, child: disliked),
-              ),
-            )
-          : disliked,
+      child: dislike == null
+          ? ZoomSourceBox(key: const ValueKey('feed-card-live'), builder: _card)
+          : FeedDislikedCard(
+              key: const ValueKey('feed-card-disliked'),
+              card: widget.card,
+              onUndo: () => widget.onUndo?.call(),
+              onReasons: offersReasons ? () => unawaited(_reasons()) : null,
+            ),
     );
   }
 
   Widget _card(BuildContext context, ZoomSource source) {
     final card = widget.card;
-    final scaler = MediaQuery.textScalerOf(context);
+    final pad = FormFactor.of(context).isPad;
+    final look = _CardLook.of(pad);
     final openUploader = _uploaderTap(card);
     // Passthrough keeps the grid's tight size on the card.
     return Stack(
       fit: StackFit.passthrough,
       children: [
-        _body(context, card, scaler, source, openUploader),
+        _body(context, card, pad, source, openUploader),
         // The uploader's own element, for the same reason as ⋮'s below; it spans the footer up to ⋮.
         if (openUploader != null)
           Positioned(
-            left: BiliMetrics.cardInset,
-            right: BiliMetrics.cardMoreTarget,
+            left: look.inset,
+            right: look.moreTarget.width,
             bottom: 0,
-            height: FeedCardSize.footerHeight,
+            height: look.footer,
             child: Semantics(
               key: const ValueKey('card-uploader-semantics'),
               container: true,
@@ -208,9 +296,9 @@ class _FeedCardViewState extends State<FeedCardView> {
         // which Windows UIA (and so ghosthand) doesn't offer. Touches pass through it to the ⋮ under it.
         Positioned(
           right: 0,
-          bottom: (FeedCardSize.footerHeight - BiliMetrics.cardMoreTarget) / 2,
-          width: BiliMetrics.cardMoreTarget,
-          height: BiliMetrics.cardMoreTarget,
+          bottom: (look.footer - look.moreTarget.height) / 2,
+          width: look.moreTarget.width,
+          height: look.moreTarget.height,
           child: Semantics(
             key: const ValueKey('card-more-semantics'),
             container: true,
@@ -223,7 +311,62 @@ class _FeedCardViewState extends State<FeedCardView> {
     );
   }
 
-  Widget _body(BuildContext context, FeedCard card, TextScaler scaler, ZoomSource source, VoidCallback? openUploader) {
+  Widget _body(BuildContext context, FeedCard card, bool pad, ZoomSource source, VoidCallback? openUploader) {
+    final look = _CardLook.of(pad);
+    final title = look.title;
+    final face = CoverCard(
+      cover: _Cover(card: card, look: look),
+      corners: BorderRadius.circular(BiliMetrics.cardRadius),
+      fill: BiliColors.card,
+      mainAxisSize: MainAxisSize.min,
+      below: [
+        Padding(
+          padding: EdgeInsets.only(left: look.inset, right: look.inset, top: look.titleTop),
+          child: SizedBox(
+            height: FeedCardSize.titleHeight(MediaQuery.textScalerOf(context), pad: pad),
+            child: Text(
+              card.title,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: title,
+              strutStyle: BiliFonts.strutOf(context, title),
+            ),
+          ),
+        ),
+        MediaQuery.withClampedTextScaling(
+          maxScaleFactor: 1,
+          child: SizedBox(
+            height: look.footer,
+            child: Padding(
+              padding: EdgeInsets.only(left: look.inset),
+              child: Row(
+                children: [
+                  if (card.reason case final reason? when reason.isNotEmpty) ...[
+                    _Tag(reason),
+                    const Spacer(),
+                  ] else ...[
+                    if (card.isVertical) ...[const _Tag('竖屏', pad: _Tag.verticalPad), const SizedBox(width: 4)],
+                    Expanded(child: _uploader(context, card, look, openUploader)),
+                  ],
+                  GestureDetector(
+                    key: const ValueKey('card-more'),
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => unawaited(_more()),
+                    child: SizedBox.fromSize(
+                      size: look.moreTarget,
+                      child: Transform.translate(
+                        offset: Offset(look.moreShift, BiliMetrics.cardMoreDrop),
+                        child: Icon(Icons.more_vert, size: look.more, color: BiliColors.secondaryText),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
     // One element for VoiceOver, named by the title, with 稍后再看 as its action.
     return Semantics(
       button: true,
@@ -241,95 +384,28 @@ class _FeedCardViewState extends State<FeedCardView> {
           scale: _pressed ? BiliMetrics.pressedScale : 1,
           duration: const Duration(milliseconds: 120),
           curve: Curves.easeOut,
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(BiliMetrics.cardRadius),
-            child: ColoredBox(
-              color: BiliColors.card,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _Cover(card: card),
-                  Padding(
-                    padding: const EdgeInsets.only(
-                      left: BiliMetrics.cardInset,
-                      right: BiliMetrics.cardInset,
-                      top: BiliMetrics.cardTitleTop,
-                    ),
-                    child: SizedBox(
-                      height: FeedCardSize.titleHeight(scaler),
-                      child: Text(
-                        card.title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: _title,
-                        strutStyle: BiliFonts.strutOf(context, _title),
-                      ),
-                    ),
-                  ),
-                  MediaQuery.withClampedTextScaling(
-                    maxScaleFactor: 1,
-                    child: SizedBox(
-                      height: FeedCardSize.footerHeight,
-                      child: Padding(
-                        padding: const EdgeInsets.only(left: BiliMetrics.cardInset),
-                        child: Row(
-                          children: [
-                            if (card.reason case final reason? when reason.isNotEmpty) ...[
-                              _Tag(reason),
-                              const Spacer(),
-                            ] else ...[
-                              if (card.isVertical) ...[
-                                const _Tag('竖屏', pad: _Tag.verticalPad),
-                                const SizedBox(width: 4),
-                              ],
-                              Expanded(child: _uploader(context, card, openUploader)),
-                            ],
-                            GestureDetector(
-                              key: const ValueKey('card-more'),
-                              behavior: HitTestBehavior.opaque,
-                              onTap: () => unawaited(_more()),
-                              child: SizedBox.square(
-                                dimension: BiliMetrics.cardMoreTarget,
-                                child: Transform.translate(
-                                  offset: const Offset(0, BiliMetrics.cardMoreDrop),
-                                  child: Icon(
-                                    Icons.more_vert,
-                                    size: BiliMetrics.cardFooterText + 4,
-                                    color: BiliColors.secondaryText,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
+          child: face,
         ),
       ),
     );
   }
 
   /// The UP icon (none beside a 竖屏 tag) and the name, one tap to the space, only as wide as they are drawn.
-  Widget _uploader(BuildContext context, FeedCard card, VoidCallback? open) {
+  Widget _uploader(BuildContext context, FeedCard card, _CardLook look, VoidCallback? open) {
+    final owner = look.owner;
     final name = Text(
       card.ownerName,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
-      style: _owner,
-      strutStyle: BiliFonts.strutOf(context, _owner),
+      style: owner,
+      strutStyle: BiliFonts.strutOf(context, owner),
     );
     final drawn = card.isVertical
         ? name
         : Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const _UpIcon(),
+              _UpIcon(look),
               const SizedBox(width: _UpIcon.gap),
               Flexible(child: name),
             ],
@@ -347,344 +423,24 @@ class _FeedCardViewState extends State<FeedCardView> {
           behavior: HitTestBehavior.opaque,
           onTap: open,
           child: SizedBox(
-            height: FeedCardSize.footerHeight,
+            height: look.footer,
             child: Center(widthFactor: 1, child: drawn),
           ),
         ),
       ),
     );
   }
-
-  /// [FeedCardView.padByline], the dot set a little wider than spaces make it (02).
-  static InlineSpan _padByline(FeedCard card) {
-    if (card.published <= 0) return TextSpan(text: card.ownerName);
-    const gap = WidgetSpan(child: SizedBox(width: PadHomeTheme.bylineDotGap));
-    return TextSpan(
-      children: [
-        TextSpan(text: card.ownerName),
-        gap,
-        const TextSpan(text: ' · '),
-        gap,
-        TextSpan(text: FeedCardView.padDate(card.published, now: DateTime.now())),
-      ],
-    );
-  }
-
-  /// The iPad's card (ipad/01, 02): a 16:9 cover with rounded corners on the page's white, then the uploader's face,
-  /// the title after its reason tag, the uploader and date, and ⋮.
-  Widget _padCard(BuildContext context, ZoomSource source) {
-    final card = widget.card;
-    final title = TextStyle(
-      fontSize: PadHomeTheme.titleText,
-      color: BiliColors.text,
-      height: PadHomeTheme.titleLine / PadHomeTheme.titleText,
-    );
-    final byline = TextStyle(fontSize: PadHomeTheme.subText, color: PadHomeTheme.subInk, height: 1.2);
-    final reason = card.reason;
-    final openUploader = _uploaderTap(card, pad: true);
-    return LayoutBuilder(
-      builder: (context, box) {
-        final cover = PadHomeTheme.coverHeight(box.maxWidth);
-        const more = PadHomeTheme.moreTarget;
-        final textWidth = box.maxWidth - PadHomeTheme.titleLeft - PadHomeTheme.titleRight;
-        return Stack(
-          fit: StackFit.passthrough,
-          children: [
-            Semantics(
-              button: true,
-              label: card.title,
-              onTap: () => widget.onOpen(source),
-              customSemanticsActions: {const CustomSemanticsAction(label: '稍后再看'): widget.onWatchLater},
-              excludeSemantics: true,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTapDown: (_) => _press(true),
-                onTapUp: (_) => _press(false),
-                onTapCancel: () => _press(false),
-                onTap: () => widget.onOpen(source),
-                child: AnimatedScale(
-                  scale: _pressed ? BiliMetrics.pressedScale : 1,
-                  duration: const Duration(milliseconds: 120),
-                  curve: Curves.easeOut,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      SizedBox(
-                        height: cover,
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(PadHomeTheme.coverRadius),
-                          child: _PadCover(card: card, size: Size(box.maxWidth, cover)),
-                        ),
-                      ),
-                      SizedBox(
-                        height: PadHomeTheme.footer,
-                        child: Stack(
-                          children: [
-                            Positioned(
-                              left: 0,
-                              top: PadHomeTheme.faceTop,
-                              width: PadHomeTheme.face,
-                              height: PadHomeTheme.face,
-                              child: ClipOval(
-                                key: const ValueKey('feed-card-face'),
-                                child: RemoteImage.avatar(card.ownerFace),
-                              ),
-                            ),
-                            Positioned(
-                              left: PadHomeTheme.titleLeft,
-                              right: PadHomeTheme.titleRight,
-                              top: PadHomeTheme.titleTop,
-                              child: Text.rich(
-                                TextSpan(
-                                  children: [
-                                    if (reason != null && reason.isNotEmpty) ...[
-                                      WidgetSpan(alignment: PlaceholderAlignment.middle, child: _PadTag(reason)),
-                                      const WidgetSpan(child: SizedBox(width: PadHomeTheme.tagGap)),
-                                    ],
-                                    TextSpan(text: card.title),
-                                  ],
-                                ),
-                                key: const ValueKey('feed-card-title'),
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: title,
-                                strutStyle: BiliFonts.strutOf(context, title),
-                              ),
-                            ),
-                            Positioned(
-                              left: PadHomeTheme.titleLeft,
-                              right: PadHomeTheme.titleRight,
-                              top: PadHomeTheme.subTop,
-                              child: Text.rich(
-                                _padByline(card),
-                                key: const ValueKey('feed-card-byline'),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: byline,
-                                strutStyle: BiliFonts.strutOf(context, byline),
-                              ),
-                            ),
-                            Positioned(
-                              right: PadHomeTheme.moreRight - more / 2,
-                              top: PadHomeTheme.moreCentre - more / 2,
-                              width: more,
-                              height: more,
-                              child: GestureDetector(
-                                key: const ValueKey('card-more'),
-                                behavior: HitTestBehavior.opaque,
-                                onTap: () => unawaited(_more()),
-                                child: const CustomPaint(painter: _PadMorePainter()),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-            Positioned(
-              right: PadHomeTheme.moreRight - more / 2,
-              top: cover + PadHomeTheme.moreCentre - more / 2,
-              width: more,
-              height: more,
-              child: Semantics(
-                key: const ValueKey('card-more-semantics'),
-                container: true,
-                button: true,
-                label: '更多',
-                onTap: () => unawaited(_more()),
-              ),
-            ),
-            // Over the card rather than inside it, so a finger here reaches neither the card's tap nor its press.
-            if (openUploader != null) ...[
-              Positioned(
-                left: 0,
-                top: cover + PadHomeTheme.faceTop,
-                width: PadHomeTheme.face,
-                height: PadHomeTheme.face,
-                child: ExcludeSemantics(
-                  child: GestureDetector(
-                    key: const ValueKey('card-uploader-face'),
-                    behavior: HitTestBehavior.opaque,
-                    onTap: openUploader,
-                  ),
-                ),
-              ),
-              Positioned(
-                left: PadHomeTheme.titleLeft,
-                top: cover + PadHomeTheme.subTop - _padNameSlop,
-                width: _padNameWidth(context, card.ownerName, byline, textWidth),
-                height: PadHomeTheme.subText * byline.height! + _padNameSlop * 2,
-                child: Semantics(
-                  key: const ValueKey('card-uploader-semantics'),
-                  container: true,
-                  button: true,
-                  label: card.ownerName,
-                  onTap: openUploader,
-                  excludeSemantics: true,
-                  child: GestureDetector(
-                    key: const ValueKey('card-uploader'),
-                    behavior: HitTestBehavior.opaque,
-                    onTap: openUploader,
-                  ),
-                ),
-              ),
-            ],
-          ],
-        );
-      },
-    );
-  }
-
-  /// Above and below the byline's name, short of the title's second line.
-  static const _padNameSlop = 4.0;
-
-  /// How wide the byline draws the uploader's name, cut as the line cuts it.
-  static double _padNameWidth(BuildContext context, String name, TextStyle style, double maxWidth) {
-    final painter = TextPainter(
-      text: TextSpan(text: name, style: DefaultTextStyle.of(context).style.merge(style)),
-      strutStyle: BiliFonts.strutOf(context, style),
-      textDirection: Directionality.of(context),
-      textScaler: MediaQuery.textScalerOf(context),
-      maxLines: 1,
-      ellipsis: '…',
-    )..layout(maxWidth: maxWidth);
-    final width = painter.width;
-    painter.dispose();
-    return width;
-  }
-}
-
-/// ⋮ as the iPad draws it: three dots one above the other.
-class _PadMorePainter extends CustomPainter {
-  const _PadMorePainter();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()..color = PadHomeTheme.moreInk;
-    final centre = size.center(Offset.zero);
-    for (final step in const [-1, 0, 1]) {
-      canvas.drawCircle(centre + Offset(0, step * PadHomeTheme.morePitch), PadHomeTheme.moreDot / 2, paint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(_PadMorePainter oldDelegate) => false;
-}
-
-class _PadTag extends StatelessWidget {
-  const _PadTag(this.text);
-
-  final String text;
-
-  static TextStyle get _style => TextStyle(fontSize: PadHomeTheme.tagText, color: BiliColors.reason, height: 1);
-
-  @override
-  Widget build(BuildContext context) => Container(
-    height: PadHomeTheme.tagHeight,
-    padding: const EdgeInsets.symmetric(horizontal: PadHomeTheme.tagPad),
-    decoration: BoxDecoration(
-      color: BiliColors.reasonTint,
-      borderRadius: BorderRadius.circular(PadHomeTheme.tagRadius),
-    ),
-    child: Center(
-      widthFactor: 1,
-      child: Text(text, maxLines: 1, style: _style, strutStyle: BiliFonts.strutOf(context, _style)),
-    ),
-  );
-}
-
-/// The iPad's cover: the picture decoded at [size], the shade, and the counts and duration over it.
-class _PadCover extends StatelessWidget {
-  const _PadCover({required this.card, required this.size});
-
-  final FeedCard card;
-  final Size size;
-
-  @override
-  Widget build(BuildContext context) => Stack(
-    fit: StackFit.expand,
-    children: [
-      Hero(
-        tag: VideoRoute.coverTag(card.bvid),
-        child: RemoteImage(
-          card.cover,
-          cover: true,
-          size: size,
-          placeholder: const CoverPlaceholder(),
-          fadeIn: false,
-          overlay: const Align(
-            alignment: Alignment.bottomCenter,
-            child: SizedBox(
-              height: PadHomeTheme.shade,
-              width: double.infinity,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [BiliColors.chromeShadeClear, BiliColors.coverShade],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-      Positioned(
-        left: PadHomeTheme.statLead,
-        right: PadHomeTheme.statTrail,
-        bottom: 0,
-        height: PadHomeTheme.statCentre * 2,
-        child: MediaQuery.withClampedTextScaling(
-          maxScaleFactor: 1,
-          child: DefaultTextStyle(
-            style: TextStyle(
-              fontFamily: BiliFonts.family,
-              fontFamilyFallback: BiliFonts.fallback,
-              fontSize: PadHomeTheme.statText,
-              color: BiliColors.onCover,
-            ),
-            maxLines: 1,
-            softWrap: false,
-            overflow: TextOverflow.clip,
-            child: Row(
-              children: [
-                Expanded(
-                  child: Row(
-                    children: [
-                      const _StatIcon(_StatIcon.play, pad: true),
-                      const SizedBox(width: PadHomeTheme.statIconGap),
-                      Flexible(child: _StatText(card.viewsText ?? CountFormat.short(card.views))),
-                      const SizedBox(width: PadHomeTheme.statGap),
-                      const _StatIcon(_StatIcon.danmaku, pad: true),
-                      const SizedBox(width: PadHomeTheme.statIconGap),
-                      Flexible(child: _StatText(card.danmakuText ?? CountFormat.short(card.danmaku))),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: PadHomeTheme.durationGap),
-                _StatText(FeedCardView.duration(card.duration)),
-              ],
-            ),
-          ),
-        ),
-      ),
-    ],
-  );
 }
 
 class _Cover extends StatelessWidget {
-  const _Cover({required this.card});
+  const _Cover({required this.card, required this.look});
 
   final FeedCard card;
+  final _CardLook look;
 
   @override
   Widget build(BuildContext context) => AspectRatio(
-    aspectRatio: BiliMetrics.coverAspect,
+    aspectRatio: look.coverAspect,
     child: Stack(
       fit: StackFit.expand,
       children: [
@@ -694,15 +450,15 @@ class _Cover extends StatelessWidget {
           child: RemoteImage(
             card.cover,
             cover: true,
-            preset: CoverPreset.feed,
+            preset: FeedCardView._preset(context),
             placeholder: const CoverPlaceholder(),
             fadeIn: false,
-            overlay: const Align(
+            overlay: Align(
               alignment: Alignment.bottomCenter,
               child: SizedBox(
-                height: BiliMetrics.coverShadeHeight,
+                height: look.shade,
                 width: double.infinity,
-                child: DecoratedBox(
+                child: const DecoratedBox(
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
                       begin: Alignment.topCenter,
@@ -716,17 +472,18 @@ class _Cover extends StatelessWidget {
           ),
         ),
         Positioned(
-          left: BiliMetrics.cardStatLead,
-          right: BiliMetrics.cardStatTrail,
+          left: look.statLead,
+          right: look.statTrail,
           bottom: 0,
-          height: BiliMetrics.cardStatCentre * 2,
+          height: look.statCentre * 2,
           child: MediaQuery.withClampedTextScaling(
             maxScaleFactor: 1,
             child: DefaultTextStyle(
               style: TextStyle(
                 fontFamily: BiliFonts.family,
                 fontFamilyFallback: BiliFonts.fallback,
-                fontSize: BiliMetrics.cardStatText,
+                fontSize: look.statText,
+                fontWeight: look.statWeight,
                 color: BiliColors.onCover,
               ),
               maxLines: 1,
@@ -738,12 +495,12 @@ class _Cover extends StatelessWidget {
                   Expanded(
                     child: Row(
                       children: [
-                        const _StatIcon(_StatIcon.play),
-                        const SizedBox(width: BiliMetrics.cardStatIconGap),
+                        _StatIcon(_StatIcon.play, look.statIcon),
+                        SizedBox(width: look.statIconGap),
                         Flexible(child: _StatText(card.viewsText ?? CountFormat.short(card.views))),
-                        const SizedBox(width: BiliMetrics.cardStatGap),
-                        const _StatIcon(_StatIcon.danmaku),
-                        const SizedBox(width: BiliMetrics.cardStatIconGap),
+                        SizedBox(width: look.statGap),
+                        _StatIcon(_StatIcon.danmaku, look.statIcon),
+                        SizedBox(width: look.statIconGap),
                         Flexible(child: _StatText(card.danmakuText ?? CountFormat.short(card.danmaku))),
                       ],
                     ),
@@ -762,19 +519,19 @@ class _Cover extends StatelessWidget {
 
 /// The official play or danmaku count icon, drawn white.
 class _StatIcon extends StatelessWidget {
-  const _StatIcon(this.asset, {this.pad = false});
+  const _StatIcon(this.asset, this.size);
 
   static const play = 'assets/images/card/stat_play.png';
   static const danmaku = 'assets/images/card/stat_danmaku.png';
 
   final String asset;
-  final bool pad;
+  final Size size;
 
   @override
   Widget build(BuildContext context) => Image.asset(
     asset,
-    width: pad ? PadHomeTheme.statIconWidth : BiliMetrics.cardStatIconWidth,
-    height: pad ? PadHomeTheme.statIconHeight : BiliMetrics.cardStatIconHeight,
+    width: size.width,
+    height: size.height,
     color: BiliColors.onCover,
     colorBlendMode: BlendMode.srcIn,
     excludeFromSemantics: true,
@@ -795,7 +552,9 @@ class _StatText extends StatelessWidget {
 /// past the card's inset and 17 px before the name's first glyph's ink ([gap] to the name's box), and sits [drop]
 /// under the footer's middle, where the name's glyphs are centred.
 class _UpIcon extends StatelessWidget {
-  const _UpIcon();
+  const _UpIcon(this.look);
+
+  final _CardLook look;
 
   static const lead = 4 / 3;
   static const gap = 5.0;
@@ -803,14 +562,14 @@ class _UpIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(left: lead),
+    padding: EdgeInsets.only(left: look.upLead),
     child: Transform.translate(
-      offset: const Offset(0, drop),
+      offset: Offset(0, look.upDrop),
       child: Image.asset(
         'assets/images/card/up_badge.png',
         key: const ValueKey('card-up-icon'),
-        width: 40 / 3,
-        height: 34 / 3,
+        width: look.up.width,
+        height: look.up.height,
         color: BiliColors.secondaryText,
         colorBlendMode: BlendMode.srcIn,
         excludeFromSemantics: true,
@@ -846,103 +605,55 @@ class FeedCardSkeleton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (FormFactor.of(context).isPad) return _pad();
-    final scaler = MediaQuery.textScalerOf(context);
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(BiliMetrics.cardRadius),
-      child: ColoredBox(
-        color: BiliColors.card,
-        // Inside the card, so the sweep lights only the grey shapes and not the white around them.
-        child: Shimmer(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              AspectRatio(
-                aspectRatio: BiliMetrics.coverAspect,
-                child: ColoredBox(color: BiliColors.shimmerBase),
-              ),
-              Padding(
-                padding: const EdgeInsets.only(
-                  left: BiliMetrics.cardInset,
-                  right: BiliMetrics.cardInset * 3,
-                  top: BiliMetrics.cardTitleTop,
-                ),
-                child: SizedBox(
-                  height: FeedCardSize.titleHeight(scaler),
-                  child: const Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                    children: [
-                      _Bar(),
-                      FractionallySizedBox(widthFactor: 0.6, child: _Bar()),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(
-                height: FeedCardSize.footerHeight,
-                child: Padding(
-                  padding: EdgeInsets.only(left: BiliMetrics.cardInset),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: FractionallySizedBox(widthFactor: 0.4, child: _Bar()),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// The iPad's card shapes on the page's white: the cover, the face and two lines.
-  Widget _pad() => Shimmer(
-    child: LayoutBuilder(
-      builder: (context, box) => Column(
+    final pad = FormFactor.of(context).isPad;
+    final look = _CardLook.of(pad);
+    // Inside the card, so the sweep lights only the grey shapes and not the white around them.
+    final shapes = Shimmer(
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Container(
-            height: PadHomeTheme.coverHeight(box.maxWidth),
-            decoration: BoxDecoration(
-              color: BiliColors.shimmerBase,
-              borderRadius: BorderRadius.circular(PadHomeTheme.coverRadius),
+          AspectRatio(
+            aspectRatio: look.coverAspect,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: BiliColors.shimmerBase,
+                borderRadius: pad ? BorderRadius.circular(PadIslandTheme.coverRadius) : null,
+              ),
+            ),
+          ),
+          Padding(
+            padding: EdgeInsets.only(left: look.inset, right: look.inset * 3, top: look.titleTop),
+            child: SizedBox(
+              height: FeedCardSize.titleHeight(MediaQuery.textScalerOf(context), pad: pad),
+              child: const Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                children: [
+                  _Bar(),
+                  FractionallySizedBox(widthFactor: 0.6, child: _Bar()),
+                ],
+              ),
             ),
           ),
           SizedBox(
-            height: PadHomeTheme.footer,
-            child: Stack(
-              children: [
-                Positioned(
-                  left: 0,
-                  top: PadHomeTheme.faceTop,
-                  child: SizedBox.square(
-                    dimension: PadHomeTheme.face,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(color: BiliColors.shimmerBase, shape: BoxShape.circle),
-                    ),
-                  ),
-                ),
-                const Positioned(
-                  left: PadHomeTheme.titleLeft,
-                  right: PadHomeTheme.titleRight,
-                  top: PadHomeTheme.faceTop + PadHomeTheme.skeletonTitleDrop,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      _Bar(),
-                      SizedBox(height: PadHomeTheme.skeletonLineGap),
-                      FractionallySizedBox(widthFactor: 0.6, alignment: Alignment.centerLeft, child: _Bar()),
-                    ],
-                  ),
-                ),
-              ],
+            height: look.footer,
+            child: Padding(
+              padding: EdgeInsets.only(left: look.inset),
+              child: const Align(
+                alignment: Alignment.centerLeft,
+                child: FractionallySizedBox(widthFactor: 0.4, child: _Bar()),
+              ),
             ),
           ),
         ],
       ),
-    ),
-  );
+    );
+    if (pad) return shapes;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(BiliMetrics.cardRadius),
+      child: ColoredBox(color: BiliColors.card, child: shapes),
+    );
+  }
 }
 
 class _Bar extends StatelessWidget {

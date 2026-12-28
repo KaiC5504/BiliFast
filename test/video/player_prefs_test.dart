@@ -158,6 +158,7 @@ void main() {
       ..cellularAutoplay = false
       ..detailAutoplay = false
       ..detailFullScreen = true
+      ..padSideWidth = 412.5
       ..homeAutoplay = AutoplayChoice.off
       ..listAutoplay = AutoplayChoice.wifiOnly
       ..bigCardSound = true
@@ -169,6 +170,7 @@ void main() {
     expect(again.cellularAutoplay, isFalse);
     expect(again.detailAutoplay, isFalse);
     expect(again.detailFullScreen, isTrue);
+    expect(again.padSideWidth, 412.5);
     expect(again.homeAutoplay, AutoplayChoice.off);
     expect(again.listAutoplay, AutoplayChoice.wifiOnly);
     expect(again.bigCardSound, isTrue);
@@ -197,6 +199,15 @@ void main() {
       LogString('autoPip'),
     ]);
     expect(ignored.map((event) => event.f.keys.toList()), everyElement(['key']), reason: 'never the value');
+  });
+
+  test('a side column wider than any number is the app\'s own, and later settings still save', () async {
+    File(path).writeAsStringSync('{"padSideWidth":1e999}');
+    final prefs = await PlayerPrefs.load(path, logger: logger);
+    expect(prefs.padSideWidth, isNull);
+    prefs.autoPip = false;
+    await prefs.settle();
+    expect((await PlayerPrefs.load(path, logger: logger)).autoPip, isFalse);
   });
 
   test('a file from before 后台听视频 reads it and its 自动连播 on', () async {

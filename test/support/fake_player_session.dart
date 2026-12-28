@@ -91,6 +91,14 @@ class FakePlayerSession extends ChangeNotifier implements PlayerSession {
   List<VideoCard> related = const [];
 
   @override
+  RelatedState relatedState = RelatedState.asking;
+
+  int relatedRetries = 0;
+
+  @override
+  void retryRelated() => relatedRetries += 1;
+
+  @override
   bool offline = false;
 
   @override

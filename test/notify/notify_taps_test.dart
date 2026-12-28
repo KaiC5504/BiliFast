@@ -462,9 +462,7 @@ void main() {
     expect(logged('notify open').last, {'kind': 'messages'});
   });
 
-  testWidgets("on the iPad, which has no 消息, a like's or a 私信's route opens nothing and closes nothing", (
-    tester,
-  ) async {
+  testWidgets("on the iPad too a like's route opens its page, and a 私信's shows 消息", (tester) async {
     FormFactor.device = FormFactor.pad;
     addTearDown(() => FormFactor.device = FormFactor.phone);
     taps().start();
@@ -472,17 +470,13 @@ void main() {
     await tester.pumpAndSettle();
     var shows = 0;
     services.messages.showRequests.addListener(() => shows += 1);
-    host.tap(const NotifyVideo(bvid: 'BV1first'));
-    await tester.pumpAndSettle();
     host.tap(const NotifyLikes());
     await tester.pumpAndSettle();
+    expect(pages.likes, 1);
     host.tap(const NotifyMessages());
     await tester.pumpAndSettle();
-    expect(pages.likes, 0);
-    expect(shows, 0);
-    expect(find.byKey(const ValueKey('video-BV1first')), findsOneWidget, reason: 'the video page stays');
+    expect(shows, 1);
     expect(logged('notify open'), [
-      {'kind': 'video'},
       {'kind': 'likes'},
       {'kind': 'messages'},
     ]);

@@ -71,7 +71,14 @@ void main() {
     expect(find.text('148'), findsOneWidget);
     expect(
       tester.getSize(find.byType(ActionRow)).height,
-      closeTo(ActionTheme.rowHeight + IntroListTheme.actionsBottom, 0.01),
+      closeTo(
+        ActionTheme.topGap +
+            ActionTheme.iconSize +
+            ActionTheme.countGap +
+            ActionTheme.countLine +
+            IntroListTheme.actionsBottom,
+        0.01,
+      ),
     );
 
     final left = tester.getTopLeft(find.byType(ActionRow)).dx;

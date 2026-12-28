@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'dart:ui' show ImageFilter, lerpDouble;
 
 import 'package:bili_core/api.dart';
+import 'package:flutter/foundation.dart' show clampDouble;
+import 'package:flutter/physics.dart' show nearEqual;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -22,21 +24,21 @@ class FaceSheetController extends ChangeNotifier {
   FollowTabModel? _model;
   DynamicUp? _up;
 
-  /// Where the page's row was scrolled sideways, and where its faces' tops were on screen, when it opened.
+  /// Where the page's row was scrolled sideways, and where its box was on screen, when it opened.
   double _rowOffset = 0;
-  double? _originTop;
+  Rect? _origin;
 
   FollowTabModel? get model => _model;
   DynamicUp? get up => _up;
   bool get isOpen => _up != null;
   double get rowOffset => _rowOffset;
-  double? get originTop => _originTop;
+  Rect? get origin => _origin;
 
   /// Shows [up]'s posts; their dot goes.
-  void open(DynamicUp up, {required FollowTabModel model, double rowOffset = 0, double? originTop}) {
+  void open(DynamicUp up, {required FollowTabModel model, double rowOffset = 0, Rect? origin}) {
     _model = model;
     _rowOffset = rowOffset;
-    _originTop = originTop;
+    _origin = origin;
     _up = up;
     model.markSeen(up.mid);
     notifyListeners();
@@ -221,7 +223,8 @@ class _FaceSheetLayerState extends State<FaceSheetLayer> with SingleTickerProvid
     final padding = MediaQuery.paddingOf(context);
     final rowTop = padding.top + DynamicFeedTheme.sheetFacesTop;
     final sheetTop = padding.top + DynamicFeedTheme.sheetTop;
-    final origin = widget.controller.originTop ?? rowTop;
+    final width = MediaQuery.sizeOf(context).width;
+    final origin = widget.controller.origin ?? Rect.fromLTWH(0, rowTop, width, sheetTop - rowTop);
     final open = widget.controller.isOpen;
     final centre = FollowFacesRow.centreOf(up.mid, _ups, model.liveUps) ?? DynamicFeedTheme.facePitch / 2;
     return AnnotatedRegion<SystemUiOverlayStyle>(
@@ -257,9 +260,10 @@ class _FaceSheetLayerState extends State<FaceSheetLayer> with SingleTickerProvid
               ),
               Positioned(
                 key: const ValueKey('face-sheet-faces'),
-                left: 0,
-                right: 0,
-                top: lerpDouble(origin, rowTop, t),
+                // The iPad's 关注 lies beside the rail; its row widens from there to the screen's edges.
+                left: origin.left * (1 - t),
+                right: (width - origin.right) * (1 - t),
+                top: lerpDouble(origin.top, rowTop, t),
                 height: sheetTop - rowTop,
                 child: IgnorePointer(
                   ignoring: !open,
@@ -268,6 +272,7 @@ class _FaceSheetLayerState extends State<FaceSheetLayer> with SingleTickerProvid
                     liveUps: model.liveUps,
                     dot: model.hasUpdate,
                     controller: _faces,
+                    physics: _KeepsPlace(widget.controller.rowOffset, parent: FollowFacesRow.scrolling),
                     onOpen: widget.controller.select,
                     onNearEnd: () => unawaited(model.loadMoreUps()),
                     below: (context) => AnimatedPositioned(
@@ -442,6 +447,39 @@ class _FaceSheetLayerState extends State<FaceSheetLayer> with SingleTickerProvid
       ),
     );
   }
+}
+
+/// The faces stay where the page had them, [offset] scrolled, as near as their row's changing width allows, until
+/// scrolled by hand.
+class _KeepsPlace extends ScrollPhysics {
+  const _KeepsPlace(this.offset, {super.parent});
+
+  final double offset;
+
+  @override
+  _KeepsPlace applyTo(ScrollPhysics? ancestor) => _KeepsPlace(offset, parent: buildParent(ancestor));
+
+  @override
+  double adjustPositionForNewDimensions({
+    required ScrollMetrics oldPosition,
+    required ScrollMetrics newPosition,
+    required bool isScrolling,
+    required double velocity,
+  }) {
+    final resized = oldPosition.viewportDimension != newPosition.viewportDimension;
+    if (resized && !isScrolling && nearEqual(_within(oldPosition), oldPosition.pixels, 0.01)) {
+      return _within(newPosition);
+    }
+    return super.adjustPositionForNewDimensions(
+      oldPosition: oldPosition,
+      newPosition: newPosition,
+      isScrolling: isScrolling,
+      velocity: velocity,
+    );
+  }
+
+  double _within(ScrollMetrics row) =>
+      clampDouble(offset, row.minScrollExtent, math.max(row.minScrollExtent, row.maxScrollExtent));
 }
 
 /// The frost's top [height]. The tap that closes the sheet still reaches the whole screen.

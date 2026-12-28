@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
 
 import '../../app/app_scope.dart';
+import '../../app/form_factor.dart';
 import '../../app/zoom_back_route.dart';
 import '../../live/danmaku/live_danmaku_layer.dart';
 import '../../live/live_api.dart';
@@ -43,8 +44,9 @@ class LiveCarousel extends StatefulWidget {
   final ValueListenable<bool>? Function() scrolling;
   final void Function(LiveCard card, ZoomSource source) onOpen;
 
-  /// The card's width on a [screen] this wide.
-  static double cardWidth(double screen) => screen - LiveTabTheme.carouselSide * 2;
+  /// The card's width on a [screen] this wide; on the iPad's sheet it stops growing and its neighbours show more.
+  static double cardWidth(double screen) =>
+      math.min(screen - LiveTabTheme.carouselSide * 2, PadHomeTheme.liveCardWidth);
 
   static double height(double screen) => cardWidth(screen) * 9 / 16 + LiveTabTheme.carouselBand;
 
@@ -57,8 +59,13 @@ class _LiveCarouselState extends State<LiveCarousel> {
   static const _laps = 500;
 
   PageController? _pages;
+
+  /// The width [_pages] was made for; null until the cards are laid out, a refresh's too.
   double? _width;
   int _centred = 0;
+
+  /// The cards' own keys start with it: a refresh's cards are new ones.
+  Object _deal = Object();
 
   bool get _loops => widget.cards.length > 1;
 
@@ -66,7 +73,9 @@ class _LiveCarouselState extends State<LiveCarousel> {
   void didUpdateWidget(LiveCarousel oldWidget) {
     super.didUpdateWidget(oldWidget);
     // A refresh's cards start again from the first.
-    if (!identical(oldWidget.cards, widget.cards)) _width = null;
+    if (identical(oldWidget.cards, widget.cards)) return;
+    _width = null;
+    _deal = Object();
   }
 
   @override
@@ -75,7 +84,8 @@ class _LiveCarouselState extends State<LiveCarousel> {
     super.dispose();
   }
 
-  /// A new controller, and with it a new PageView; the old one goes once that has replaced it.
+  /// A new controller, and with it a new PageView, on the same card when only the width changed (the iPad turned); the
+  /// old one goes once that has replaced it.
   PageController _controllerFor(double screen) {
     final existing = _pages;
     if (existing != null && _width == screen) return existing;
@@ -85,7 +95,11 @@ class _LiveCarouselState extends State<LiveCarousel> {
     }
     final card = LiveCarousel.cardWidth(screen);
     final pitch = card * (1 + LiveTabTheme.neighbourScale) / 2 + LiveTabTheme.carouselGap;
-    final start = _loops ? widget.cards.length * _laps : 0;
+    final start = _width != null
+        ? _centred
+        : _loops
+        ? widget.cards.length * _laps
+        : 0;
     _width = screen;
     _centred = start;
     return _pages = PageController(viewportFraction: pitch / screen, initialPage: start)..addListener(_moved);
@@ -127,15 +141,18 @@ class _LiveCarouselState extends State<LiveCarousel> {
                 child: OverflowBox(
                   minWidth: width,
                   maxWidth: width,
-                  child: _CarouselCard(
+                  child: KeyedSubtree(
                     key: ValueKey('live-big-$index'),
-                    big: big,
-                    centred: index == _centred,
-                    host: widget.host,
-                    api: widget.api,
-                    loggedIn: widget.loggedIn,
-                    scrolling: widget.scrolling,
-                    onOpen: (source) => widget.onOpen(big.card, source),
+                    child: _CarouselCard(
+                      key: _BigCardKey(_deal, index),
+                      big: big,
+                      centred: index == _centred,
+                      host: widget.host,
+                      api: widget.api,
+                      loggedIn: widget.loggedIn,
+                      scrolling: widget.scrolling,
+                      onOpen: (source) => widget.onOpen(big.card, source),
+                    ),
                   ),
                 ),
               );
@@ -145,6 +162,20 @@ class _LiveCarouselState extends State<LiveCarousel> {
       },
     );
   }
+}
+
+/// A card's place in one dealing of the carousel's cards: it takes its player along into another PageView.
+class _BigCardKey extends GlobalKey<_CarouselCardState> {
+  const _BigCardKey(this.deal, this.index) : super.constructor();
+
+  final Object deal;
+  final int index;
+
+  @override
+  bool operator ==(Object other) => other is _BigCardKey && identical(other.deal, deal) && other.index == index;
+
+  @override
+  int get hashCode => Object.hash(identityHashCode(deal), index);
 }
 
 class _CarouselCard extends StatefulWidget {
@@ -264,11 +295,12 @@ class _CarouselCardState extends State<_CarouselCard> implements FeedInlineCard 
   @override
   Widget build(BuildContext context) {
     final big = widget.big;
+    final pad = FormFactor.of(context).isPad;
     return ZoomSourceBox(
       builder: (context, source) => ClipRRect(
-        borderRadius: BorderRadius.circular(LiveTabTheme.radius),
+        borderRadius: BorderRadius.circular(pad ? PadIslandTheme.coverRadius : LiveTabTheme.radius),
         child: ColoredBox(
-          color: LiveTabTheme.card,
+          color: pad ? PadHomeTheme.liveCardFill : LiveTabTheme.card,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [

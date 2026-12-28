@@ -95,6 +95,7 @@ class PlayerPrefs {
   bool _cellularAutoplay = true;
   bool _detailAutoplay = true;
   bool _detailFullScreen = false;
+  double? _padSideWidth;
   AutoplayChoice _homeAutoplay = AutoplayChoice.always;
   AutoplayChoice _listAutoplay = AutoplayChoice.always;
   bool _bigCardSound = false;
@@ -165,6 +166,10 @@ class PlayerPrefs {
   /// 详情页直接全屏播放: a video page opened goes straight to full screen.
   bool get detailFullScreen => _detailFullScreen;
   set detailFullScreen(bool value) => _set(() => _detailFullScreen = value);
+
+  /// How wide the iPad's 推荐 | 评论 card was dragged beside the video; null leaves it the app's.
+  double? get padSideWidth => _padSideWidth;
+  set padSideWidth(double? value) => _set(() => _padSideWidth = value);
 
   /// 推荐's big card.
   AutoplayChoice get homeAutoplay => _homeAutoplay;
@@ -288,6 +293,10 @@ class PlayerPrefs {
     _cellularAutoplay = pick<bool>('cellularAutoplay') ?? _cellularAutoplay;
     _detailAutoplay = pick<bool>('detailAutoplay') ?? _detailAutoplay;
     _detailFullScreen = pick<bool>('detailFullScreen') ?? _detailFullScreen;
+    _padSideWidth = switch (pick<num>('padSideWidth')) {
+      final width? when width.isFinite => width.toDouble(),
+      _ => null,
+    };
     _homeAutoplay = named('homeAutoplay', AutoplayChoice.values) ?? _homeAutoplay;
     _listAutoplay = named('listAutoplay', AutoplayChoice.values) ?? _listAutoplay;
     _bigCardSound = pick<bool>('bigCardSound') ?? _bigCardSound;
@@ -330,6 +339,7 @@ class PlayerPrefs {
     if (!_cellularAutoplay) 'cellularAutoplay': false,
     if (!_detailAutoplay) 'detailAutoplay': false,
     if (_detailFullScreen) 'detailFullScreen': true,
+    'padSideWidth': ?_padSideWidth,
     if (_homeAutoplay != AutoplayChoice.always) 'homeAutoplay': _homeAutoplay.name,
     if (_listAutoplay != AutoplayChoice.always) 'listAutoplay': _listAutoplay.name,
     if (_bigCardSound) 'bigCardSound': true,

@@ -84,6 +84,24 @@ void main() {
     expect(failures(), ['PlatformException', 'PlatformException']);
   }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
+  testWidgets('the iPad opens sideways, or upright when asked', (tester) async {
+    final sizes = <Object?>[];
+    const channel = MethodChannel('bilifast/window');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async => sizes.add(call.arguments));
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(channel, null);
+      PhoneFrame.debugPad = false;
+    });
+    PhoneFrame.usePad();
+    PhoneFrame.usePad(upright: true);
+    await tester.pump();
+    expect(sizes, [
+      {'width': 1194.0, 'height': 834.0},
+      {'width': 834.0, 'height': 1194.0},
+    ]);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
   test("the iPad's time and date as ipad/01 writes them", () {
     expect(padStatusTime(DateTime(2026, 10, 29, 0, 12)), '12:12 AM');
     expect(padStatusTime(DateTime(2026, 10, 29, 13, 5)), '1:05 PM');

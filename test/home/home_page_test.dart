@@ -2189,18 +2189,6 @@ void main() {
       expect(playing(inline), isTrue, reason: 'back on 推荐');
       expect(identical(player, inline), isTrue, reason: 'the same player, not a new one');
     });
-
-    testWidgets('the iPad keeps 推荐 alone under its one row', (tester) async {
-      http.pages[1] = twenty();
-      await show(tester, size: const Size(834, 1194));
-      await settle(tester);
-      expect(pagesView, findsNothing);
-      expect(find.byType(HotList, skipOffstage: false), findsNothing);
-      expect(find.byKey(const ValueKey('home-tab-hot')), findsNothing, reason: "the phone's row isn't built");
-      await tester.tap(find.byKey(const ValueKey('home-tab-home')));
-      await settle(tester, 20);
-      expect(http.asked, [1, 1], reason: "首页's tap refreshes 推荐");
-    });
   });
 }
 

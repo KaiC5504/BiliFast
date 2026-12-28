@@ -114,7 +114,7 @@ void main() {
   });
 
   group("the iPad's chapter title over the thumb", () {
-    /// The iPad's inline controls count on the bar naming the chapter under the thumb while held.
+    /// The iPad page's controls count on the bar naming the chapter under the thumb while held.
     Future<Rig> mountPad(WidgetTester tester, {double position = 0}) async {
       final rig = Rig()..position = position;
       await rig.mount(tester, chapters: _chapters, pad: true);

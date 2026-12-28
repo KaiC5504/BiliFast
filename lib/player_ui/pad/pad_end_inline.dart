@@ -4,7 +4,6 @@ import 'package:bili_core/api.dart' show VideoCard;
 import 'package:bili_core/logic.dart' show CountFormat, TimeFormat;
 import 'package:flutter/widgets.dart';
 
-import '../../shared/action_glyphs.dart';
 import '../../shared/remote_image.dart';
 import '../../shared/theme.dart';
 import '../../video/player_session.dart';
@@ -12,11 +11,11 @@ import '../end_screen_portrait.dart';
 import '../panels/panel_controller.dart';
 import '../player_ui.dart';
 import '../portrait_controls.dart';
-import 'pad_inline_controls.dart' show PadChapterStrip;
 
-/// The end screen over the iPad page's player (ipad/17): the last frame dimmed over the chapters, back and ⋮, then
-/// 推荐视频 with the first related video's cover, title, uploader and counts on the left and 重播 and 分享 on the
-/// right. The block keeps 17's place about the player's middle; its parts rise in one after another as the phone's.
+/// The end screen over the iPad page's player (ipad/17): the last frame dimmed, back and ⋮ where the controls have
+/// them, then 推荐视频 with the first related video's cover, title, uploader and counts on the left and 重播 and 分享 on
+/// the right, all in the iPhone's icons. The block keeps 17's place about the player's middle; its parts rise in one
+/// after another as the phone's.
 class PadEndInline extends StatefulWidget {
   const PadEndInline({super.key, required this.ui, this.share = shareThroughSystem});
 
@@ -33,6 +32,7 @@ class _PadEndInlineState extends State<PadEndInline> with SingleTickerProviderSt
   late final _entrance = AnimationController(vsync: this, duration: const Duration(milliseconds: 650))..forward();
 
   static const _button = BiliMetrics.chromeButton;
+  static const _glyphs = PadInlineControlsTheme.glyphScale;
   static const _actionStyle = TextStyle(
     color: BiliColors.onVideo,
     fontSize: PadInlineControlsTheme.endActionFont,
@@ -64,23 +64,20 @@ class _PadEndInlineState extends State<PadEndInline> with SingleTickerProviderSt
       listenable: _session,
       builder: (context, _) {
         final card = _session.related.firstOrNull;
-        final chapters = _session.chapters;
         return LayoutBuilder(
           builder: (context, constraints) {
             final middle = constraints.maxHeight / 2;
             return Stack(
               fit: StackFit.expand,
               children: [
-                if (chapters.isNotEmpty) PadChapterStrip(chapters: chapters, duration: _session.duration),
                 FadeTransition(
                   opacity: _stage(0, 0.45),
                   child: const ColoredBox(color: BiliColors.endDim),
                 ),
                 Positioned(
-                  left: 0,
-                  right: 0,
-                  top: PadInlineControlsTheme.endTopCentre - _button / 2,
-                  height: _button,
+                  left: PadInlineControlsTheme.side,
+                  right: PadInlineControlsTheme.side,
+                  top: PadInlineControlsTheme.edge,
                   child: EndRise(animation: _stage(0.1, 0.6), child: _topRow()),
                 ),
                 if (card != null)
@@ -109,38 +106,23 @@ class _PadEndInlineState extends State<PadEndInline> with SingleTickerProviderSt
   }
 
   Widget _topRow() {
-    const edge = PadInlineControlsTheme.endEdgeCentre - _button / 2;
-    return Stack(
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Positioned(
-          left: edge,
-          width: _button,
-          height: _button,
-          child: ChromeTap(
-            key: const ValueKey('end-back'),
-            label: '返回',
-            onTap: _tap(_ui.onBack),
-            child: const BackGlyph(
-              width: PadInlineControlsTheme.endBackWidth,
-              height: PadInlineControlsTheme.backHeight,
-              shadow: false,
-            ),
+        ChromeTap(
+          key: const ValueKey('end-back'),
+          label: '返回',
+          onTap: _tap(_ui.onBack),
+          child: const BackGlyph(
+            width: BiliMetrics.backGlyphWidth * _glyphs,
+            height: BiliMetrics.backGlyphHeight * _glyphs,
           ),
         ),
-        Positioned(
-          right: edge,
-          width: _button,
-          height: _button,
-          child: ChromeTap(
-            key: const ValueKey('end-more'),
-            label: '更多',
-            onTap: _tap(() => _ui.panels.open(PlayerPanel.more)),
-            child: const MoreDots(
-              dot: PadInlineControlsTheme.moreDot,
-              gap: PadInlineControlsTheme.moreDotGap,
-              shadow: false,
-            ),
-          ),
+        ChromeTap(
+          key: const ValueKey('end-more'),
+          label: '更多',
+          onTap: _tap(() => _ui.panels.open(PlayerPanel.more)),
+          child: const MoreDots(dot: BiliMetrics.moreDot * _glyphs, gap: BiliMetrics.moreDotGap * _glyphs),
         ),
       ],
     );
@@ -153,13 +135,9 @@ class _PadEndInlineState extends State<PadEndInline> with SingleTickerProviderSt
         _action(
           key: const ValueKey('end-replay'),
           title: '重播',
-          gap: PadInlineControlsTheme.endReplayGap,
-          glyph: Image.asset(
-            'assets/images/player/pad_end_replay.png',
-            width: PadInlineControlsTheme.endReplayWidth,
-            height: PadInlineControlsTheme.endReplayHeight,
-            color: BiliColors.onVideo,
-            filterQuality: FilterQuality.medium,
+          glyph: const CustomPaint(
+            size: Size(BiliMetrics.replayGlyphWidth * _glyphs, BiliMetrics.replayGlyphHeight * _glyphs),
+            painter: ReplayPainter(),
           ),
           onTap: _tap(() => unawaited(_session.replay())),
         ),
@@ -168,12 +146,9 @@ class _PadEndInlineState extends State<PadEndInline> with SingleTickerProviderSt
           _action(
             key: const ValueKey('end-share'),
             title: '分享',
-            gap: PadInlineControlsTheme.endShareGap,
-            glyph: const ActionIcon(
-              ActionGlyph.share,
-              solid: true,
-              size: PadInlineControlsTheme.endShareInk / ActionIcon.inkShare,
-              color: BiliColors.onVideo,
+            glyph: const CustomPaint(
+              size: Size(BiliMetrics.shareGlyphWidth * _glyphs, BiliMetrics.shareGlyphHeight * _glyphs),
+              painter: SharePainter(),
             ),
             onTap: _tap(() => unawaited(shareFromEndScreen(context, _ui, widget.share))),
           ),
@@ -182,29 +157,24 @@ class _PadEndInlineState extends State<PadEndInline> with SingleTickerProviderSt
     );
   }
 
-  Widget _action({
-    required Key key,
-    required String title,
-    required double gap,
-    required Widget glyph,
-    required VoidCallback onTap,
-  }) => ChromeTap(
-    key: key,
-    label: title,
-    square: false,
-    onTap: onTap,
-    child: SizedBox(
-      height: _button,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        spacing: gap,
-        children: [
-          glyph,
-          Text(title, style: _actionStyle, strutStyle: BiliFonts.strutOf(context, _actionStyle)),
-        ],
-      ),
-    ),
-  );
+  Widget _action({required Key key, required String title, required Widget glyph, required VoidCallback onTap}) =>
+      ChromeTap(
+        key: key,
+        label: title,
+        square: false,
+        onTap: onTap,
+        child: SizedBox(
+          height: _button,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: PadInlineControlsTheme.endActionGap,
+            children: [
+              glyph,
+              Text(title, style: _actionStyle, strutStyle: BiliFonts.strutOf(context, _actionStyle)),
+            ],
+          ),
+        ),
+      );
 }
 
 /// 推荐视频 over the cover, with the title, the uploader and the counts beside it. Its top is a 44 pt line centred

@@ -75,7 +75,7 @@ Future<void> main(List<String> args) async {
   CrashLog.install();
   final formFactor = await launchFormFactor(args);
   FormFactor.device = formFactor.kind;
-  if (formFactor.kind.isPad) PhoneFrame.usePad();
+  if (formFactor.kind.isPad) PhoneFrame.usePad(upright: args.contains('--upright'));
   await resolveSupportFolder();
   // Read before this launch writes anything: an update finds the files earlier launches left.
   final iconNotice = Platform.isIOS

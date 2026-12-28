@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:bili_core/api.dart' show BiliClient, CookieJar, QualityOption;
+import 'package:bili_core/api.dart' show BiliClient, Chapter, CookieJar, QualityOption, UgcSeason;
 import 'package:bili_core/devlog.dart';
 import 'package:bilifast/danmaku/block_rule_store.dart';
 import 'package:bilifast/danmaku/danmaku_session.dart';
@@ -12,9 +12,11 @@ import 'package:bilifast/playback/danmaku_feed.dart';
 import 'package:bilifast/player_ui/chrome_state.dart';
 import 'package:bilifast/player_ui/panels/panel_controller.dart';
 import 'package:bilifast/player_ui/panels/panel_layer.dart';
+import 'package:bilifast/player_ui/panels/panel_parts.dart';
 import 'package:bilifast/player_ui/player_ui.dart';
 import 'package:bilifast/shared/theme.dart';
 import 'package:bilifast/video/fake_page_api.dart';
+import 'package:bilifast/video/player_session.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -22,6 +24,7 @@ import '../../playback/fakes.dart';
 import '../../support/fake_player_session.dart';
 import '../../support/look_alike.dart';
 import '../../support/stand_in_fonts.dart';
+import '../../video/pad/pad_body_fixtures.dart' show padDetail;
 
 /// 10's qualities, best first after 自动, 1080P 高码率 playing.
 const _qualities = [
@@ -31,6 +34,12 @@ const _qualities = [
   QualityOption(id: 64, name: '高清 720P'),
   QualityOption(id: 32, name: '清晰 480P'),
   QualityOption(id: 16, name: '流畅 360P'),
+];
+
+const _chapters = [
+  Chapter(from: 0, to: 20, title: '开场'),
+  Chapter(from: 20, to: 92, title: '寻找好位置'),
+  Chapter(from: 92, to: 254, title: '队长出发'),
 ];
 
 class PadRig {
@@ -69,7 +78,8 @@ Future<PadRig> pumpPad(
   final panels = PanelController();
   final session = FakePlayerSession()
     ..qualities = _qualities
-    ..quality = 112;
+    ..quality = 112
+    ..chapters = _chapters;
   final store = DanmakuSettingsStore.memory(const DanmakuSettings());
   final api = FakePageApi();
   final logger = Logger(session: 'test');
@@ -163,6 +173,7 @@ void main() {
       PlayerPanel.danmakuSettings: PadPanelTheme.wideWidth,
       PlayerPanel.danmakuList: PadPanelTheme.wideWidth,
       PlayerPanel.episodes: PadPanelTheme.wideWidth,
+      PlayerPanel.chapters: PadPanelTheme.wideWidth,
     };
     for (final held in Held.values) {
       for (final MapEntry(key: panel, value: width) in widths.entries) {
@@ -185,6 +196,7 @@ void main() {
       final shades = {
         PlayerPanel.quality: PadPanelTheme.shade,
         PlayerPanel.more: PadPanelTheme.shade,
+        PlayerPanel.chapters: PadPanelTheme.shade,
         PlayerPanel.speed: PadPanelTheme.darkShade,
         PlayerPanel.danmakuSettings: PadPanelTheme.darkShade,
       };
@@ -299,6 +311,29 @@ void main() {
       expect(rig.session.calls.last, 'setFit fill');
     });
 
+    for (final held in Held.values) {
+      testWidgets("章节: the phone's rows and switch inside the strip, 16 from the edge, held ${held.name}", (
+        tester,
+      ) async {
+        final rig = await pumpPad(tester, held: held);
+        await openPanel(tester, rig, PlayerPanel.chapters);
+        expect(tester.takeException(), isNull);
+        final left = rig.size.width - PadPanelTheme.wideWidth;
+        final right = rig.size.width - PadPanelTheme.trailing;
+        expect(tester.getTopLeft(find.text('章节')).dx, left + ChapterPanelTheme.lead);
+        final toggle = find.byKey(const ValueKey('chapter-bar-switch'));
+        expect(tester.getRect(toggle).right, closeTo(right - ChapterPanelTheme.switchRight, 0.01));
+        expect(tester.getRect(find.text('寻找好位置')).right, lessThan(right));
+        await tester.tap(toggle);
+        await tester.pumpAndSettle();
+        expect(rig.session.calls, ['setChapterBar false']);
+        expect(rig.panels.value, PlayerPanel.chapters);
+        await tapText(tester, '队长出发');
+        expect(rig.session.calls.last, startsWith('commitSeek 92'));
+        expect(rig.panels.value, isNull);
+      });
+    }
+
     testWidgets('弹幕设置: its cards 288 pt wide, 16 from either edge, the first 80 pt down as in 12', (tester) async {
       final rig = await pumpPad(tester);
       await openPanel(tester, rig, PlayerPanel.danmakuSettings);
@@ -314,6 +349,16 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('danmaku-toggle-重复弹幕隐藏')));
       await tester.pumpAndSettle();
       expect(rig.ui.danmaku!.settings.value.filter.dedupe, isTrue);
+    });
+
+    testWidgets("选集: its title and cards sit in the strip as 弹幕设置's do, 16 from either edge", (tester) async {
+      final rig = await pumpPad(tester);
+      rig.session.episodes = const [Episode(bvid: 'BV1', cid: 1, title: '东边果园篇', current: true, duration: 255)];
+      await openPanel(tester, rig, PlayerPanel.episodes);
+      final strip = rig.size.width - PadPanelTheme.wideWidth;
+      expect(tester.getRect(find.text('选集')).left, strip + 16);
+      final card = tester.getRect(find.byType(PanelCardRow));
+      expect((card.left, card.right), (strip + 16, rig.size.width - 16));
     });
 
     testWidgets('a tap outside closes every strip; a tap inside does not', (tester) async {
@@ -368,61 +413,95 @@ void main() {
   });
 
   group('on the iPad page', () {
-    const band = PadPageTheme.statusBand;
-    PadSheetFrame frameOf(double column, double playerBottom) =>
-        PadSheetFrame(player: Rect.fromLTRB(0, band, column, playerBottom), column: column);
+    const band = PadIslandTheme.top;
+    PadSheetFrame frameOf(double column, double playerBottom, double cardBottom) => PadSheetFrame(
+      player: Rect.fromLTRB(0, band, column, playerBottom),
+      card: Rect.fromLTRB(0, playerBottom + 12, column, cardBottom),
+    );
     Finder dim() => find.byType(PadSheetDim);
     bool dims(WidgetTester tester, Offset at) {
       final clip = tester.widget<ClipPath>(find.descendant(of: dim(), matching: find.byType(ClipPath)));
       return clip.clipper!.getClip(tester.getSize(dim())).contains(at);
     }
 
+    testWidgets('a 合集 whose first episode plays opens at its top on the card, the intro row whole', (tester) async {
+      const card = Rect.fromLTRB(12, 506.5, 834, 822);
+      final rig = await pumpPad(
+        tester,
+        fullScreen: false,
+        playerBottom: 494.5,
+        padFrame: const PadSheetFrame(player: Rect.fromLTRB(12, 32, 834, 494.5), card: card),
+      );
+      rig.session
+        ..episodesAreParts = false
+        ..detail = padDetail(
+          season: const UgcSeason(id: 1, title: '宏观经济', intro: '', sections: []),
+        )
+        ..episodes = [
+          for (var i = 1; i <= 7; i++)
+            Episode(bvid: 'BV$i', cid: i, title: '第$i集', current: i == 1, cover: '', duration: 60),
+        ];
+      await openPanel(tester, rig, PlayerPanel.episodes);
+      final order = find.byKey(const ValueKey('sheet-order'));
+      final list = tester.state<ScrollableState>(find.ancestor(of: order, matching: find.byType(Scrollable)).first);
+      expect(list.position.pixels, 0);
+      await tester.tap(order);
+      await tester.pumpAndSettle();
+      expect(list.position.pixels, greaterThan(0), reason: 'the one playing is last now, and still in view');
+      tester.semantics.tap(find.semantics.byLabel('倒序'));
+      await tester.pumpAndSettle();
+      expect(list.position.pixels, 0);
+    });
+
     testWidgets(
-      'sideways, the dark sheet keeps the phone height under the player in its column; all but the player dims',
+      'sideways, the dark sheet keeps the phone height on the card under the player; all but the player dims',
       (tester) async {
-        const column = 1194 - PadPageTheme.relatedWidth - PadPageTheme.rule;
+        const column = 822.0;
         const playerBottom = 449.0;
         final rig = await pumpPad(
           tester,
           fullScreen: false,
           playerBottom: playerBottom,
-          padFrame: frameOf(column, playerBottom),
+          padFrame: frameOf(column, playerBottom, 822),
         );
         await openPanel(tester, rig, PlayerPanel.speed);
         final rect = tester.getRect(frame);
         expect(rect.left, 0);
         expect(rect.width, column);
-        expect(rect.bottom, rig.size.height);
+        expect(rect.bottom, 822);
         expect(rect.height, closeTo(BiliMetrics.panelSpeedSheetHeight * PadPanelTheme.phoneHeight, 0.01));
+        await tester.tapAt(const Offset(400, playerBottom + 14));
+        await tester.pumpAndSettle();
+        expect(rig.panels.value, isNull, reason: 'a tap on the card over the short sheet closes it too');
+        await openPanel(tester, rig, PlayerPanel.speed);
         expect(dims(tester, const Offset(column + 100, 200)), isTrue, reason: 'the related column beside the player');
         expect(dims(tester, const Offset(400, band / 2)), isTrue, reason: 'the band');
         expect(dims(tester, const Offset(400, 200)), isFalse, reason: 'the player');
+        expect(dims(tester, const Offset(1, band + 1)), isTrue, reason: 'outside its round corner');
         expect(
           tester.widget<ColoredBox>(find.descendant(of: dim(), matching: find.byType(ColoredBox))).color,
           BiliColors.sheetDim,
         );
 
         await openPanel(tester, rig, PlayerPanel.quality);
-        expect(tester.getRect(frame).top, playerBottom);
+        expect(tester.getRect(frame).top, playerBottom + 12);
         expect(find.text('自动'), findsOneWidget);
         await tapText(tester, '1080P 高清');
         expect(rig.session.calls, ['setQuality 80']);
       },
     );
 
-    testWidgets("upright, the light sheets hang from the player the screen's width; a tap on the band closes them", (
-      tester,
-    ) async {
+    testWidgets("upright, the light sheets cover the card; a tap on the band closes them", (tester) async {
       const playerBottom = 493.0;
       final rig = await pumpPad(
         tester,
         held: Held.upright,
         fullScreen: false,
         playerBottom: playerBottom,
-        padFrame: frameOf(834, playerBottom),
+        padFrame: frameOf(834, playerBottom, 1182),
       );
       await openPanel(tester, rig, PlayerPanel.danmakuSettings);
-      expect(tester.getRect(frame), Rect.fromLTRB(0, playerBottom, 834, rig.size.height));
+      expect(tester.getRect(frame), const Rect.fromLTRB(0, playerBottom + 12, 834, 1182));
       expect(dims(tester, const Offset(400, band / 2)), isTrue);
       expect(dims(tester, const Offset(400, 200)), isFalse);
       await tester.tapAt(const Offset(400, band / 2));

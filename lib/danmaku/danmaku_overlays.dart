@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import '../app/form_factor.dart';
 import '../device/orientation.dart';
 import '../player_ui/panels/panel_layer.dart' show PadSheetDim, PadSheetFrame;
+import '../shared/pad_island.dart';
 import '../shared/theme.dart';
 import 'danmaku_session.dart';
 import 'send/danmaku_send_bar.dart';
@@ -33,7 +34,7 @@ class DanmakuOverlays extends StatefulWidget {
   final double playerBottom;
   final ValueChanged<String> toast;
 
-  /// The iPad page's, outside full screen: the bar takes its column, and all but its player dims and closes.
+  /// The iPad page's, outside full screen: the bar is as wide as its player, and all but it dims and closes.
   final PadSheetFrame? padFrame;
 
   /// Forgets the keyboard heights the style panel takes; for tests.
@@ -207,9 +208,10 @@ class _DanmakuOverlaysState extends State<DanmakuOverlays> {
     final dark = _landscape;
     final inline = widget.presentation == Presentation.inline;
     final padFrame = inline && FormFactor.of(context).isPad ? widget.padFrame : null;
+    final lift = padFrame == null ? 0.0 : PadCardFoot.liftOf(context, padFrame.card);
     final below = _styleShown
         ? SizedBox(
-            height: panel,
+            height: panel - lift,
             child: DanmakuStylePanel(
               model: session.sender,
               dark: dark,
@@ -220,7 +222,7 @@ class _DanmakuOverlaysState extends State<DanmakuOverlays> {
           )
         : SizedBox(
             key: const ValueKey('danmaku-send-keyboard'),
-            height: math.max(inset, media.viewPadding.bottom),
+            height: math.max(inset, media.viewPadding.bottom - lift),
             child: ColoredBox(color: dark ? DanmakuSendTheme.darkArea : DanmakuSendTheme.lightBar),
           );
     final dim = Semantics(
@@ -235,6 +237,22 @@ class _DanmakuOverlaysState extends State<DanmakuOverlays> {
         child: inline ? const ColoredBox(color: DanmakuSendTheme.dim) : const SizedBox.expand(),
       ),
     );
+    final sheet = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        DanmakuSendBar(
+          model: session.sender,
+          presentation: widget.presentation,
+          focusNode: _focus,
+          styleShown: _styleShown,
+          closed: session.closed,
+          onStyle: _toggleStyle,
+          onSend: () => unawaited(_send()),
+        ),
+        below,
+      ],
+    );
     return BlockSemantics(
       child: Stack(
         children: [
@@ -245,26 +263,11 @@ class _DanmakuOverlaysState extends State<DanmakuOverlays> {
           else
             Positioned(left: 0, right: 0, top: inline ? widget.playerBottom : 0, bottom: 0, child: dim),
           Positioned(
-            left: 0,
+            left: padFrame?.player.left ?? 0,
             right: padFrame == null ? 0 : null,
-            width: padFrame?.column,
-            bottom: 0,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                DanmakuSendBar(
-                  model: session.sender,
-                  presentation: widget.presentation,
-                  focusNode: _focus,
-                  styleShown: _styleShown,
-                  closed: session.closed,
-                  onStyle: _toggleStyle,
-                  onSend: () => unawaited(_send()),
-                ),
-                below,
-              ],
-            ),
+            width: padFrame?.player.width,
+            bottom: lift,
+            child: padFrame == null ? sheet : PadCardFoot(lift: lift, child: sheet),
           ),
         ],
       ),

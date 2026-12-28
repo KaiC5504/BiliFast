@@ -363,14 +363,14 @@ void main() {
       expect(noteBox(tester, 'Hi-Res无损音质已开启'), box);
     });
 
-    testWidgets("the page's player: 307's note centred over the chapter line's room", (tester) async {
+    testWidgets("the page's player: 307's note centred over the bottom row", (tester) async {
       final rig = pad_inline.PadRig();
       await rig.mount(tester);
       rig.session.notes.add('已成功切换至1080P 高清', stay: true);
       await tester.pump();
       final box = noteBox(tester, '已成功切换至1080P 高清');
-      expect(box.center.dx, closeTo(756.5 / 2, 0.01));
-      expect(425.5 - box.bottom, closeTo(CentredNoteTheme.padInlineRows, 0.01));
+      expect(box.center.dx, closeTo(822 / 2, 0.01));
+      expect(822 * 9 / 16 - box.bottom, closeTo(CentredNoteTheme.padInlineRows, 0.01));
       expect(box.height, closeTo(CentredNoteTheme.height, 0.01));
 
       rig.chrome.hide();

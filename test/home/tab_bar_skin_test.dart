@@ -8,7 +8,6 @@ import 'package:bilifast/skin/svga_view.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import '../support/look_alike.dart';
 import '../video/mixed_lines.dart';
 import 'skin_fixtures.dart';
 
@@ -35,20 +34,15 @@ void main() {
     Skin? skin, {
     bool still = false,
     bool load = true,
-    bool pad = false,
     int messageBadge = 0,
     int followBadge = 0,
   }) async {
-    if (pad) {
-      showAsPad(tester);
-    } else {
-      tester.view
-        ..physicalSize = const Size(440, 956)
-        ..devicePixelRatio = 1
-        ..padding = const FakeViewPadding(bottom: 34)
-        ..viewPadding = const FakeViewPadding(bottom: 34);
-      addTearDown(tester.view.reset);
-    }
+    tester.view
+      ..physicalSize = const Size(440, 956)
+      ..devicePixelRatio = 1
+      ..padding = const FakeViewPadding(bottom: 34)
+      ..viewPadding = const FakeViewPadding(bottom: 34);
+    addTearDown(tester.view.reset);
     await tester.pumpWidget(const SizedBox.shrink());
     if (skin != null && load) await SkinPictures.load(tester, skin);
     await tester.pumpWidget(
@@ -173,45 +167,6 @@ void main() {
     expect(pictureIn(tester, HomeTab.mine), file('tail_icon_selected_4.png'));
     expect(pictureIn(tester, HomeTab.follow), file('tail_icon_1.png'));
   });
-
-  testWidgets("on the iPad: 首页 main, 分区 channel, 动态 dynamic, 我的 myself, in 118 pt places centred", (tester) async {
-    await show(tester, _pictures.skin(), pad: true);
-    expect(find.byType(PadTabIcon), findsNothing);
-    String padPicture(String key) {
-      final box = find.byKey(ValueKey('home-tab-$key-skin'));
-      return (tester.widget<Image>(find.descendant(of: box, matching: find.byType(Image)).first).image as FileImage)
-          .file
-          .path;
-    }
-
-    expect(padPicture('home'), file('tail_icon_selected_0.png'));
-    expect(padPicture('partition'), file('tail_icon_1.png'));
-    expect(padPicture('follow'), file('tail_icon_2.png'));
-    expect(padPicture('mine'), file('tail_icon_4.png'));
-    expect(find.byKey(const ValueKey('home-tab-post-skin')), findsNothing);
-    for (final (i, tab) in PadTab.values.indexed) {
-      expect(tester.getRect(find.byKey(ValueKey('home-tab-${tab.key}-skin'))).center.dx, 417 - 177 + 118.0 * i);
-    }
-    await tester.tap(find.byKey(const ValueKey('home-tab-follow')));
-    await tester.pump();
-    expect(taps, [HomeTab.follow]);
-    expect(padPicture('follow'), file('tail_icon_selected_2.png'));
-  });
-
-  for (final (picture, shape) in [('tail_bg.png', 249 / 1320), ('tail_bg_tall.png', 330 / 1320)]) {
-    testWidgets('on the iPad $picture rises as on the phone: the phone\'s width, centred over the stock bar', (
-      tester,
-    ) async {
-      await show(tester, _pictures.skin(tail: picture), pad: true);
-      final rect = tester.getRect(art());
-      expect(rect.width, moreOrLessEquals(PadHomeTheme.barArtWidth));
-      expect(rect.center.dx, moreOrLessEquals(417));
-      expect(rect.bottom, 1194);
-      expect(rect.height, moreOrLessEquals(PadHomeTheme.barArtWidth * shape));
-      expect(rect.height, lessThan(120), reason: 'about the phone\'s 83 and 110, not a third of the screen');
-      expect(hasHairline(tester), isTrue, reason: 'the stock bar shows beside the picture');
-    });
-  }
 
   testWidgets('without a pub button 发布 keeps the stock +', (tester) async {
     await show(tester, _pictures.skin(pub: false));
@@ -471,11 +426,6 @@ void main() {
       expect(taps, [HomeTab.messages]);
       semantics.dispose();
     });
-
-    testWidgets("the iPad's bar has no 消息, so no count", (tester) async {
-      await show(tester, null, pad: true, messageBadge: 7);
-      expect(find.byType(TabCount), findsNothing);
-    });
   });
 
   group("关注's count (238), drawn as 消息's", () {
@@ -508,11 +458,6 @@ void main() {
       expect(centre.dx, moreOrLessEquals(place.center.dx + MessageTabTheme.countRight, epsilon: 0.01));
       expect(centre.dy, moreOrLessEquals(_barTop + MessageTabTheme.countDressedTop, epsilon: 0.01));
       expect(find.descendant(of: count(), matching: find.text('3')), findsOneWidget);
-    });
-
-    testWidgets("the iPad's 动态 draws none", (tester) async {
-      await show(tester, null, pad: true, followBadge: 3);
-      expect(find.byType(TabCount), findsNothing);
     });
   });
 

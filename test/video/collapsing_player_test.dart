@@ -709,20 +709,6 @@ void main() {
       expect(collapse.progress, 0);
     });
 
-    testWidgets('the shrink starts from the height it had at the pause, which the iPad\'s video keeps', (tester) async {
-      session.videoShape = upright;
-      collapse
-        ..session = session
-        ..width = 440;
-      await host(tester);
-      expect(collapse.shrinkStart, closeTo(tall, 1e-9));
-      scroll(PageTab.intro).jumpTo(100);
-      collapse.paused = true;
-      scroll(PageTab.intro).jumpTo(200);
-      expect(collapse.shrinkStart, closeTo(tall - 100, 1e-9));
-      expect(collapse.height, closeTo(tall - 200, 1e-9));
-    });
-
     testWidgets('the iPad\'s limit keeps an upright video\'s box at 16:9', (tester) async {
       session.videoShape = (width: 1080, height: 1920);
       collapse
@@ -732,29 +718,38 @@ void main() {
       expect(collapse.full, closeTo(834 / BiliMetrics.videoAspect, 1e-9));
     });
 
-    testWidgets('an iPad turn carries 简介\'s offset and pause point (in proportion in the reserve, one for one past '
-        'it) and keeps 评论\'s', (tester) async {
+    testWidgets('an iPad turned sideways: the whole player whatever scrolls, no reserve, 评论 with the same rows on top, '
+        '推荐 at its own place; back upright 简介, 评论 and the shrink as they were', (tester) async {
       collapse.width = 440;
       await host(tester);
+      scroll(PageTab.intro).jumpTo(50);
       await showComments(tester);
-      scroll(PageTab.comments).jumpTo(600);
-      await showIntro(tester);
-      scroll(PageTab.intro).jumpTo(reserve / 2);
+      scroll(PageTab.comments).jumpTo(80);
       collapse.paused = true;
-      const wider = 880.0;
-      const widerReserve = wider / BiliMetrics.videoAspect - bar;
-      collapse.turn(wider, sideways: true);
-      expect(collapse.reserve, closeTo(widerReserve, 1e-9));
-      expect(collapse.only, PageTab.intro);
-      expect(tabs.offsetOf(PageTab.comments), 600, reason: 'held until its list is built again');
-      await tester.pumpWidget(const SizedBox());
-      expect(tabs.offsetOf(PageTab.intro), closeTo(widerReserve / 2, 1e-9), reason: 'carried for the next list');
-      expect(collapse.height, closeTo(wider / BiliMetrics.videoAspect, 1e-9), reason: 'paused where it was');
-      collapse.turn(440, sideways: false);
-      expect(tabs.offsetOf(PageTab.intro), closeTo(reserve / 2, 1e-9));
-      tabs.carry(PageTab.intro, reserve + 50);
-      collapse.turn(wider, sideways: true);
-      expect(tabs.offsetOf(PageTab.intro), closeTo(widerReserve + 50, 1e-9));
+      scroll(PageTab.comments).jumpTo(600);
+      expect(collapse.height, bar);
+      final shrunk = full - bar;
+
+      collapse.turn(880, shrinks: false);
+      const whole = 880 / BiliMetrics.videoAspect;
+      expect((collapse.height, collapse.progress, collapse.reserve), (whole, 0, 0));
+      expect(tabs.offsetOf(PageTab.comments), closeTo(600 - shrunk, 1e-9));
+      expect(tabs.offsetOf(PageTab.intro), 0, reason: 'a list of its own');
+      scroll(PageTab.comments).jumpTo(900);
+      expect((collapse.height, collapse.progress), (whole, 0));
+
+      collapse.turn(440, shrinks: true);
+      expect(collapse.height, closeTo(bar, 1e-9));
+      expect(tabs.offsetOf(PageTab.comments), closeTo(900 + shrunk, 1e-9));
+      expect(tabs.offsetOf(PageTab.intro), closeTo(50 + shrunk, 1e-9), reason: 'in step with the bar');
+
+      collapse
+        ..turn(880, shrinks: false)
+        ..paused = false
+        ..turn(440, shrinks: true);
+      expect(collapse.height, full, reason: 'played meanwhile');
+      expect(tabs.offsetOf(PageTab.comments), closeTo(900, 1e-9));
+      await tester.pumpAndSettle();
     });
 
     testWidgets('once it plays it grows back to its playing height: 16:9 down the page', (tester) async {

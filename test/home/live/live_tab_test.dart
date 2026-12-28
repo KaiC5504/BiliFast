@@ -1,8 +1,10 @@
 import 'dart:async';
 
 import 'package:bili_core/api.dart';
+import 'package:bilifast/app/swipe_back_route.dart';
 import 'package:bilifast/app/zoom_back_route.dart';
 import 'package:bilifast/home/feed_inline_player.dart';
+import 'package:bilifast/home/live/live_cards.dart';
 import 'package:bilifast/home/live/live_tab.dart';
 import 'package:bilifast/live/fake_live_api.dart';
 import 'package:bilifast/live/following/live_following_page.dart';
@@ -300,6 +302,40 @@ void main() {
       expect(harness.api.tabCalls.length, 3, reason: 'a tap while one runs asks nothing more');
     });
 
+    testWidgets('scrolling builds no card already built', (tester) async {
+      await show(tester);
+      await tester.drag(list, const Offset(0, -200));
+      await settle(tester);
+      final built = tester.elementList(find.byType(LiveGridCard)).toSet();
+      final shown = built.length;
+      var again = 0;
+      debugOnRebuildDirtyWidget = (element, _) {
+        if (element.widget is LiveGridCard && !built.add(element)) again++;
+      };
+      addTearDown(() => debugOnRebuildDirtyWidget = null);
+      final position = tester.state<ScrollableState>(
+        find.descendant(of: list, matching: find.byType(Scrollable)).first,
+      );
+      for (var i = 0; i < 300; i++) {
+        position.position.jumpTo(position.position.pixels + 1);
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      debugOnRebuildDirtyWidget = null;
+      expect(built.length, greaterThan(shown), reason: 'the cards coming in are counted');
+      expect(again, 0);
+    });
+
+    testWidgets("on the iPad a room slides in and out as a video page does, without its card's zoom", (tester) async {
+      await show(tester);
+      tester.view.physicalSize = const Size(1194, 834);
+      await settle(tester);
+      await tester.tap(find.byKey(const ValueKey('live-big-open-9100')).hitTestable());
+      await settle(tester, 10);
+      final route = ModalRoute.of(tester.element(find.byType(LiveRoomPage)))!;
+      expect(route, isA<SwipeBackPageRoute<void>>());
+      expect(route, isNot(isA<ZoomBackPageRoute<void>>()));
+    });
+
     testWidgets('a tap on a room opens it, zooming from its card; 查看全部 opens 206', (tester) async {
       await show(tester);
       await tester.tap(find.byKey(const ValueKey('live-grid-9000')));
@@ -374,6 +410,50 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('live-big-danmaku-toggle')));
       await tester.pump();
       expect(FeedInlineChoices.danmaku.value, isFalse);
+    });
+
+    testWidgets('turning the iPad keeps the middle room and its stream; a refresh starts from the first again', (
+      tester,
+    ) async {
+      final harness = LiveHarness();
+      await pumpLive(tester, await liveServices(api: harness.api), harness.tab());
+      tester.view.physicalSize = const Size(1194, 834);
+      await settle(tester, 20);
+      expect(
+        tester.getTopLeft(find.byKey(const ValueKey('live-carousel'))).dy - tester.getTopLeft(list).dy,
+        moreOrLessEquals(PadHomeTheme.firstRow),
+        reason: "level with 推荐's and 热门's covers",
+      );
+      await tester.fling(find.byKey(const ValueKey('live-carousel')), const Offset(-300, 0), 1000);
+      await settle(tester, 40);
+      double middle(int room, double screen) => tester
+          .widgetList(find.byKey(ValueKey('live-big-open-$room')))
+          .indexed
+          .map((at) => tester.getCenter(find.byKey(ValueKey('live-big-open-$room')).at(at.$1)).dx - screen / 2)
+          .reduce((a, b) => a.abs() < b.abs() ? a : b);
+      expect(middle(9101, 1194), moreOrLessEquals(0, epsilon: 0.5));
+      await playing(tester);
+      final player = players.last;
+      final made = players.made.length;
+      final asked = harness.api.calls.length;
+      expect(sound(), findsOneWidget);
+
+      for (final size in const [Size(834, 1194), Size(1194, 834)]) {
+        tester.view.physicalSize = size;
+        await tester.pump();
+        expect(sound(), findsOneWidget, reason: 'still playing at $size');
+        await settle(tester, 40);
+        expect(middle(9101, size.width), moreOrLessEquals(0, epsilon: 0.5));
+        expect(players.made, hasLength(made));
+        expect(player.disposed, isFalse);
+        expect(harness.api.calls, hasLength(asked));
+      }
+
+      harness.api.feedPages[0] = liveFeedPage();
+      harness.tapHome();
+      await settle(tester, 60);
+      expect(middle(9100, 1194), moreOrLessEquals(0, epsilon: 0.5));
+      expect(player.disposed, isTrue);
     });
 
     testWidgets('a page over 首页 pauses it; back, it plays on; covered past 30 s its player goes', (tester) async {

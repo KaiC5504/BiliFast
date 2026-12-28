@@ -68,7 +68,6 @@ void main() {
         reason: '2万点赞',
         isVertical: false,
         ownerFace: 'https://i0.hdslb.com/bfs/face/face-0501.jpg',
-        published: 1760000000,
       ),
     );
     expect(cards[1].ownerFace, '', reason: 'a row without a face');

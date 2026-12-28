@@ -41,8 +41,7 @@ Taken unchanged:
 | `images/home/hot_share_watch_later.png` | `ic_hot_share_menu_watch_later` |
 | `images/message/tab_box_system.png`, `tab_box_creator.png` | `ic_im_system_notice`, `ic_im_up_assistant` |
 
-Bitmaps changed slightly: `images/dynamic/follow_pointer.png` is `dy_ic_indicator_triangle` cropped to its ink, and
-`images/player/pad_end_replay.png` is `ic_endpage_replay_small` at full opacity.
+One bitmap changed slightly: `images/dynamic/follow_pointer.png` is `dy_ic_indicator_triangle` cropped to its ink.
 
 Vector drawables, drawn white as PNGs (by `tools/apk_asset.py`) for tinting:
 
@@ -53,11 +52,8 @@ Vector drawables, drawn white as PNGs (by `tools/apk_asset.py`) for tinting:
 | `images/card/up_badge.png` | `ic_info_uploader_name` |
 | `images/player/screen_mode_normal.png`, `screen_mode_clean.png` | `bili_story_ctrl_normal`, `bili_story_ctrl_clean` |
 | `images/player/speed_lock.png` | `biligame_vector_lock_fill` |
-| `images/player/pad_cast_tv.png` | `biliplayer_ic_topbar_tv` |
-| `images/player/pad_previous.png` | `bili_mini_player_ctrl_play_prev` |
 | `images/dynamic/dy_ic_*.png` | the drawables of the same names |
 | `images/dynamic/follow_write.png` | `dy_ic_write` |
-| `images/home/pad_tab_*.png` | `ic_vector_tab_bar_{home,partition,moments,mine}_default` and `_selected` |
 | `images/home/hot_play_counts.png` | `ic_info_play_counts` |
 | `images/message/feed_reply.png` | `ic_bubble_comment_line_v2` |
 | `images/message/feed_like.png`, `feed_liked.png` | `ic_vector_like`, `ic_vector_liked` |
