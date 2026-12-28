@@ -745,6 +745,12 @@ void main() {
         if (find.byKey(ValueKey(key)).evaluate().isNotEmpty) at(tester, key),
     ];
 
+    /// The places of all but the video.
+    List<Rect> islands(WidgetTester tester) => [
+      for (final key in ['pad-info', 'pad-lists', 'pad-switch-pill', 'page-tabs-area', 'page-tab-row'])
+        if (find.byKey(ValueKey(key)).evaluate().isNotEmpty) at(tester, key),
+    ];
+
     Future<Uint8List> pixels(WidgetTester tester) async {
       final screen = tester.renderObject<RenderRepaintBoundary>(find.byKey(const ValueKey('screen')));
       return (await tester.runAsync(() async {
@@ -756,25 +762,47 @@ void main() {
     }
 
     for (final (name, size) in [('sideways', wide), ('upright', tall)]) {
-      testWidgets('$name: in and out at once, everything in its place on the first frame', (tester) async {
+      testWidgets('$name: the video alone grows over the page and shrinks back', (tester) async {
         await host(tester, landscape: size == wide);
         await opened(tester);
-        final inline = places(tester);
+        final box = area(tester);
+        final still = islands(tester);
+        final screen = Offset.zero & size;
+
+        /// Every frame's video, the islands seen in place and unmoved behind it.
+        Future<List<Rect>> run() async {
+          final seen = <Rect>[];
+          for (var i = 0; i < 30; i++) {
+            await tester.pump(i == 0 ? Duration.zero : const Duration(milliseconds: 16));
+            if (area(tester) != screen) expect(islands(tester), still, reason: 'frame $i');
+            seen.add(area(tester));
+          }
+          return seen;
+        }
+
         orientation.enterLandscape();
-        await tester.pump();
-        expect(area(tester), Offset.zero & size);
+        final into = await run();
+        expect((into.first, into.last), (box, screen));
+        expect(into.toSet().length, greaterThan(10), reason: 'it is seen growing');
+        for (final (i, rect) in into.indexed.skip(1)) {
+          expect(rect.expandToInclude(into[i - 1]), rect, reason: 'only ever larger, frame $i');
+        }
         expect(find.byType(PadListsHeader).hitTestable(), findsNothing);
         expect(tester.view.physicalSize, size * 2, reason: 'the iPad doesn\'t turn for it');
-        await frames(tester);
-        expect(area(tester), Offset.zero & size);
+
         // The hidden status bar gives its inset up, and gets it back a moment after the page is back.
         tester.view
           ..padding = const FakeViewPadding(bottom: 40)
           ..viewPadding = const FakeViewPadding(bottom: 40);
         await frames(tester);
         orientation.exitToInline();
-        await tester.pump();
-        expect(places(tester), inline);
+        final out = await run();
+        expect((out.first, out.last), (screen, box));
+        expect(out.toSet().length, greaterThan(10), reason: 'it is seen shrinking');
+        for (final (i, rect) in out.indexed.skip(1)) {
+          expect(rect.intersect(out[i - 1]), rect, reason: 'only ever smaller, frame $i');
+        }
+        final inline = places(tester);
         tester.view
           ..padding = const FakeViewPadding(top: 48, bottom: 40)
           ..viewPadding = const FakeViewPadding(top: 48, bottom: 40);
@@ -785,24 +813,63 @@ void main() {
         await back(tester);
       });
 
-      testWidgets('$name: its first frame and the page\'s are drawn whole, nothing fading', (tester) async {
-        await host(tester, landscape: size == wide);
-        await opened(tester);
-        ui(tester).chrome.show();
-        await frames(tester);
-        orientation.enterLandscape();
-        await tester.pump();
-        final full = await pixels(tester);
-        await frames(tester);
-        expect(listEquals(await pixels(tester), full), isTrue, reason: 'in');
-        orientation.exitToInline();
-        await tester.pump();
-        final inline = await pixels(tester);
-        expect(listEquals(inline, full), isFalse);
-        await frames(tester);
-        expect(listEquals(await pixels(tester), inline), isTrue, reason: 'out');
-        await back(tester);
-      });
+      for (final thread in [false, true]) {
+        testWidgets('$name: round the moving video the page is drawn as it rests${thread ? ', 评论详情 open' : ''}', (
+          tester,
+        ) async {
+          await host(tester, landscape: size == wide);
+          await opened(tester);
+          if (thread) {
+            await showComments(tester);
+            tester.widget<CommentOverlays>(find.byType(CommentOverlays)).callbacks.openThread(comment(301));
+            await frames(tester, 20);
+            expect(find.byType(ThreadView), findsOneWidget);
+          }
+          ui(tester).chrome.show();
+          await frames(tester);
+          final rest = await pixels(tester);
+
+          /// How many pixels where [among] holds differ from the page at rest, and how many there are.
+          Future<(int, int)> changed(bool Function(Offset at) among) async {
+            final now = await pixels(tester);
+            var (differ, all) = (0, 0);
+            for (var y = 0; y < size.height; y += 3) {
+              for (var x = 0; x < size.width; x += 3) {
+                if (!among(Offset(x.toDouble(), y.toDouble()))) continue;
+                all++;
+                final at = (y * size.width.toInt() + x) * 4;
+                if (!listEquals(now.sublist(at, at + 4), rest.sublist(at, at + 4))) differ++;
+              }
+            }
+            return (differ, all);
+          }
+
+          for (final go in [orientation.enterLandscape, orientation.exitToInline]) {
+            go();
+            await tester.pump();
+            for (var i = 0; i < 3; i++) {
+              await tester.pump(const Duration(milliseconds: 60));
+              final video = area(tester);
+              final (differ, all) = await changed((at) => !video.inflate(2).contains(at));
+              expect(all, greaterThan(1000), reason: 'the page is still seen');
+              expect(differ, 0, reason: 'step $i');
+              final lists = at(tester, 'pad-lists').deflate(2);
+              final (over, shared) = await changed((at) => video.deflate(2).contains(at) && lists.contains(at));
+              expect(over, shared, reason: 'the video is over the lists, step $i');
+            }
+            await frames(tester);
+          }
+          // They may have hidden by themselves meanwhile.
+          ui(tester).chrome.show();
+          await frames(tester);
+          expect(listEquals(await pixels(tester), rest), isTrue, reason: 'back as it was');
+          if (thread) {
+            unawaited(nav.currentState!.maybePop());
+            await frames(tester, 20);
+          }
+          await back(tester);
+        });
+      }
 
       testWidgets('$name: 评论 lands on the page with 评论 open, at once', (tester) async {
         await host(tester, landscape: size == wide);
@@ -812,21 +879,82 @@ void main() {
         ui(tester).onComments!();
         await tester.pump();
         expect(orientation.presentation, Presentation.inline);
-        final first = places(tester);
+        final first = islands(tester);
         expectRect(at(tester, 'pad-switch-pill'), at(tester, 'tab-comments'));
-        expect(find.byType(CommentsTab).hitTestable(), findsOneWidget);
         await frames(tester);
-        expect(places(tester), first);
+        expect(find.byType(CommentsTab).hitTestable(), findsOneWidget);
+        expect(islands(tester), first);
         await back(tester);
       });
     }
+
+    testWidgets('left again half-way, the video goes back from where it is', (tester) async {
+      await host(tester);
+      await opened(tester);
+      final box = area(tester);
+      orientation.enterLandscape();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 150));
+      final half = area(tester);
+      expect(half.width, inExclusiveRange(box.width, wide.width));
+      orientation.exitToInline();
+      await tester.pump();
+      expectRect(area(tester), half);
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(area(tester).width, lessThan(half.width));
+      await frames(tester);
+      expect(area(tester), box);
+      await back(tester);
+    });
+
+    testWidgets('under Reduce Motion it is there at once, both ways', (tester) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(
+        disableAnimations: true,
+      );
+      addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+      await host(tester);
+      await opened(tester);
+      final box = area(tester);
+      orientation.enterLandscape();
+      await tester.pump();
+      expect(area(tester), Offset.zero & wide);
+      orientation.exitToInline();
+      await tester.pump();
+      expect(area(tester), box);
+      await back(tester);
+    });
+
+    testWidgets('the controls are away while the video moves', (tester) async {
+      await host(tester);
+      await opened(tester);
+      ui(tester).chrome.show();
+      await frames(tester);
+      bool painted() => tester
+          .widget<Visibility>(
+            find.descendant(of: find.byKey(const ValueKey('video-chrome')), matching: find.byType(Visibility)).first,
+          )
+          .visible;
+      expect(painted(), isTrue);
+      for (final go in [orientation.enterLandscape, orientation.exitToInline]) {
+        go();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 150));
+        expect(painted(), isFalse);
+        await frames(tester);
+        expect(painted(), isTrue);
+      }
+      await back(tester);
+    });
 
     testWidgets('an uploader sheet open as it begins is gone when the page is back', (tester) async {
       await host(tester);
       await opened(tester);
       UploaderTap.maybeOf(tester.element(find.byType(IntroHead)))!(const UploaderRef(mid: 9, name: 'UP主', face: ''));
       await frames(tester, 20);
+      expect(find.byKey(const ValueKey('uploader-sheet')).hitTestable(), findsOneWidget);
       orientation.enterLandscape();
+      await tester.pump();
+      expect(find.byKey(const ValueKey('uploader-sheet')), findsNothing, reason: 'nothing slides but the video');
       await frames(tester, 20);
       orientation.exitToInline();
       await tester.pump();
@@ -862,9 +990,14 @@ void main() {
       expect(radius(), PadIslandTheme.playerRadius);
       orientation.enterLandscape();
       await tester.pump();
+      expect(radius(), PadIslandTheme.playerRadius);
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(radius(), 0, reason: 'square before it is over an island, whose colour they don\'t have');
+      await frames(tester);
       expect(radius(), 0);
       orientation.exitToInline();
-      await tester.pump();
+      await frames(tester);
+      expect(radius(), PadIslandTheme.playerRadius);
       await back(tester);
     });
 
@@ -872,14 +1005,14 @@ void main() {
       await host(tester, landscape: false);
       await opened(tester);
       orientation.enterVertical();
-      await tester.pump();
+      await frames(tester);
       expect(orientation.presentation, Presentation.landscape);
       expect(area(tester), Offset.zero & tall);
       await turn(tester, wide);
       expect(orientation.presentation, Presentation.landscape);
       expect(area(tester), Offset.zero & wide);
       orientation.exitToInline();
-      await tester.pump();
+      await frames(tester);
       expectRect(area(tester), widePlayer);
       expect(find.byType(PadRelatedColumn), findsOneWidget);
       await back(tester);
@@ -891,12 +1024,23 @@ void main() {
       prefs.detailFullScreen = true;
       addTearDown(() => prefs.detailFullScreen = saved);
       await host(tester);
+      var (opening, arrived) = (false, false);
+      void restsOnlyWhenFull() {
+        if (arrived || sessions.isEmpty || find.byType(VideoPlayerArea).evaluate().isEmpty) return;
+        final moving = area(tester).width > widePlayer.width && area(tester) != Offset.zero & wide;
+        opening |= moving;
+        if (moving) expect(sessions.single.settles, 0, reason: 'still growing');
+      }
+
+      tester.binding.addPersistentFrameCallback((_) => restsOnlyWhenFull());
       await opened(tester);
       sessions.single
         ..videoShape = (width: 1920, height: 1080)
         ..changed();
       await frames(tester);
       expect(orientation.presentation, Presentation.landscape);
+      arrived = true;
+      expect(opening, isTrue, reason: 'it was seen growing');
       expect(sessions.single.settles, greaterThan(0));
       orientation.exitToInline();
       await frames(tester);

@@ -7587,6 +7587,10 @@ abstract final class PadPageTheme {
 
   /// An upright video plays pillarboxed in the page's box, as in full screen (ipad/25), so the box stays 16:9.
   static const uprightLimit = 1 / BiliMetrics.videoAspect;
+
+  /// The player growing into full screen and back.
+  static const fullScreenGrow = Duration(milliseconds: 300);
+  static const fullScreenCurve = Curves.easeInOut;
 }
 
 /// What the iPad's info card holds, inside [PadIslandTheme.infoInset], and 推荐's rows. Sizes not here are the iPhone's
