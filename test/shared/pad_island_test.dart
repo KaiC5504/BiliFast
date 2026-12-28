@@ -51,6 +51,28 @@ void main() {
     expect(taps, 1);
   });
 
+  testWidgets('a box that ends between two pixels leaves no line across its corners', (tester) async {
+    await tester.pumpWidget(
+      host(
+        const ColoredBox(
+          color: Color(0xFFFFFFFF),
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: 150.4,
+              height: 60.4,
+              child: PadCorners(child: ColoredBox(color: Color(0xFF000000))),
+            ),
+          ),
+        ),
+      ),
+    );
+    final page = PadIslandTheme.page;
+    for (final (x, y) in [(1, 60), (149, 60), (150, 1), (150, 59)]) {
+      expect((await pixel(tester, x, y)).computeLuminance(), greaterThanOrEqualTo(page.computeLuminance() - 0.01));
+    }
+  });
+
   testWidgets('the pill sits under the chosen side and follows the position between them', (tester) async {
     final position = ValueNotifier<double>(0);
     addTearDown(position.dispose);

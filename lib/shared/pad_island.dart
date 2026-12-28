@@ -53,13 +53,16 @@ class _CornersPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final box = Offset.zero & size;
-    canvas.drawPath(
-      Path()
-        ..fillType = PathFillType.evenOdd
-        ..addRect(box)
-        ..addRRect(RRect.fromRectAndRadius(box, Radius.circular(radius))),
-      Paint()..color = color,
-    );
+    // A point past the box: where it ends between two pixels, the child's half-covered edge would show as a line.
+    final out = box.inflate(1);
+    final reach = Size.square(radius + 1);
+    final corners = Path()
+      ..addRect(out.topLeft & reach)
+      ..addRect(out.topRight - Offset(reach.width, 0) & reach)
+      ..addRect(out.bottomLeft - Offset(0, reach.height) & reach)
+      ..addRect(out.bottomRight - Offset(reach.width, reach.height) & reach);
+    final rounded = Path()..addRRect(RRect.fromRectAndRadius(box, Radius.circular(radius)));
+    canvas.drawPath(Path.combine(PathOperation.difference, corners, rounded), Paint()..color = color);
   }
 
   @override
