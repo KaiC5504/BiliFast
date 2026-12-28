@@ -225,22 +225,19 @@ final class PanelFrame {
   );
 }
 
-/// Where the iPad page's sheets and the danmaku send bar sit: [column] wide from [left], under [player], which alone
-/// stays undimmed. In the page's own coordinates.
+/// Where the iPad page's sheets and the danmaku send bar sit: under [player] and as wide, which alone stays undimmed. In
+/// the page's own coordinates.
 @immutable
 final class PadSheetFrame {
-  const PadSheetFrame({required this.player, required this.column, this.left = 0});
+  const PadSheetFrame({required this.player});
 
   final Rect player;
-  final double column;
-  final double left;
 
   @override
-  bool operator ==(Object other) =>
-      other is PadSheetFrame && other.player == player && other.column == column && other.left == left;
+  bool operator ==(Object other) => other is PadSheetFrame && other.player == player;
 
   @override
-  int get hashCode => Object.hash(player, column, left);
+  int get hashCode => player.hashCode;
 }
 
 /// [child] everywhere in its box but [player], for painting and touches alike: what an open iPad sheet dims, the
@@ -282,7 +279,7 @@ class PanelLayer extends StatefulWidget {
   /// takes the full 16:9 player under the status bar.
   final double? playerBottom;
 
-  /// The iPad page's, outside full screen: the sheets take its column and dim all but its player.
+  /// The iPad page's, outside full screen: the sheets are as wide as its player and dim all but it.
   final PadSheetFrame? padFrame;
 
   @override
@@ -725,12 +722,12 @@ class _PanelLayerState extends State<PanelLayer> with TickerProviderStateMixin {
 
   double _sheetOffset(double hidden) => (1 - _slide.value) * hidden + _drag.value;
 
-  /// Across the screen, or [width] from its left edge.
+  /// Across the screen, or as wide as [frame]'s player.
   Widget _slidingSheet({required double height, required double hidden, required Widget child, PadSheetFrame? frame}) {
     return Positioned(
-      left: frame?.left ?? 0,
+      left: frame?.player.left ?? 0,
       right: frame == null ? 0 : null,
-      width: frame?.column,
+      width: frame?.player.width,
       bottom: 0,
       height: height,
       child: AnimatedBuilder(
@@ -741,8 +738,7 @@ class _PanelLayerState extends State<PanelLayer> with TickerProviderStateMixin {
     );
   }
 
-  /// The iPad's page has no screenshot of an open sheet: it keeps the phone's height in points, never reaching over
-  /// the player, in the player's column.
+  /// On the iPad's page a sheet keeps the phone's height in points, never reaching over the player.
   double _padSheetHeight(Size size, EdgeInsets insets, double share) =>
       math.max(0.0, math.min(share * PadPanelTheme.phoneHeight, size.height - (widget.playerBottom ?? insets.top)));
 
@@ -863,7 +859,7 @@ class _PanelLayerState extends State<PanelLayer> with TickerProviderStateMixin {
   /// below the grabber. The page under it dims, the player above it doesn't.
   List<Widget> _lightSheet(Size size, EdgeInsets insets, PanelFrame frame, Widget content, {required bool pad}) {
     final padFrame = _padFrame(pad: pad);
-    final width = padFrame?.column;
+    final width = padFrame?.player.width;
     final height = widget.ui.presentation == Presentation.inline
         ? math.max(
             0.0,

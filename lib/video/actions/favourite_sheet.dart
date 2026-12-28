@@ -37,7 +37,7 @@ class FavouriteSheet extends StatefulWidget {
   /// How far in it is: [ActionOverlays] runs it forward to show and back to hide.
   final Animation<double> motion;
 
-  /// The iPad page's, outside full screen: the sheet takes its column under its player, and all but the player dims.
+  /// The iPad page's, outside full screen: the sheet is as wide as its player, under it, and all but the player dims.
   final PadSheetFrame? padFrame;
 
   @override
@@ -201,8 +201,8 @@ class _FavouriteSheetState extends State<FavouriteSheet> with SingleTickerProvid
     final insets = media.padding;
     // From the screen, not the box: a page that shrinks for the keyboard must not shrink the sheet with it.
     final screen = media.size;
-    final pad = FormFactor.of(context).isPad ? widget.padFrame : null;
-    final playerBottom = pad?.player.bottom ?? insets.top + screen.width / BiliMetrics.videoAspect;
+    final player = FormFactor.of(context).isPad ? widget.padFrame?.player : null;
+    final playerBottom = player?.bottom ?? insets.top + screen.width / BiliMetrics.videoAspect;
     final full = (screen.height - playerBottom).clamp(0.0, screen.height);
     final height = math.max(0.0, math.min(full, size.height - keyboard - insets.top));
     _sheetHeight = height;
@@ -219,13 +219,13 @@ class _FavouriteSheetState extends State<FavouriteSheet> with SingleTickerProvid
     return Stack(
       children: [
         Positioned.fill(
-          child: pad == null ? dim : PadSheetDim(player: pad.player, child: dim),
+          child: player == null ? dim : PadSheetDim(player: player, child: dim),
         ),
         Positioned(
           key: const ValueKey('favourite-sheet'),
-          left: pad?.left ?? 0,
-          right: pad == null ? 0 : null,
-          width: pad?.column,
+          left: player?.left ?? 0,
+          right: player == null ? 0 : null,
+          width: player?.width,
           bottom: keyboard,
           height: height,
           child: AnimatedBuilder(

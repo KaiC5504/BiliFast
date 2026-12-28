@@ -382,7 +382,7 @@ void main() {
   group('on the iPad page', () {
     const band = PadIslandTheme.top;
     PadSheetFrame frameOf(double column, double playerBottom) =>
-        PadSheetFrame(player: Rect.fromLTRB(0, band, column, playerBottom), column: column);
+        PadSheetFrame(player: Rect.fromLTRB(0, band, column, playerBottom));
     Finder dim() => find.byType(PadSheetDim);
     bool dims(WidgetTester tester, Offset at) {
       final clip = tester.widget<ClipPath>(find.descendant(of: dim(), matching: find.byType(ClipPath)));

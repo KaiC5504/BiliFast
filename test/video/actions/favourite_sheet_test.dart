@@ -99,7 +99,7 @@ void main() {
           tester,
           screen: screen,
           padding: const EdgeInsets.only(top: 24, bottom: 20),
-          padFrame: PadSheetFrame(player: player, column: column),
+          padFrame: PadSheetFrame(player: player),
         );
         final sheet = tester.getRect(find.byKey(const ValueKey('favourite-sheet')));
         expect(sheet, Rect.fromLTRB(0, player.bottom, column, screen.height));

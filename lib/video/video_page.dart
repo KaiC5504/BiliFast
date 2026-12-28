@@ -2628,9 +2628,7 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
     // Laid out as if the player were already the bar, under the header that rides the player's bottom edge: the card
     // cuts off what has scrolled past it.
     final listsTop = headerHeight + (_offline ? 0 : _collapse.full - _collapse.reserve - frame.player.height);
-    final sheets = fullScreen
-        ? null
-        : PadSheetFrame(player: frame.player, column: frame.player.width, left: frame.player.left);
+    final sheets = fullScreen ? null : PadSheetFrame(player: frame.player);
     final overlays = actionOverlays(sheets);
     const cardRadius = Radius.circular(PadIslandTheme.radius);
     // [ticking] keeps what is on its way out moving out of sight, so it isn't still leaving when the page is back.
