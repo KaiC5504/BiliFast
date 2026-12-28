@@ -1029,6 +1029,21 @@ void main() {
         await frames(tester, 4);
         final bar = tester.getRect(find.byKey(const ValueKey('danmaku-send-bar')));
         expect((bar.left, bar.width), (12.0, width));
+        final foot = find.ancestor(
+          of: find.byKey(const ValueKey('danmaku-send-bar')),
+          matching: find.byType(PadCardFoot),
+        );
+        final card = size == wide ? wideInfo : tallLists;
+        expect(tester.getRect(foot).bottom, card.bottom);
+        expect(at(tester, 'danmaku-send-keyboard').height, 20 - PadIslandTheme.margin, reason: 'the rest of the strip');
+        await tester.tap(find.byKey(const ValueKey('danmaku-send-style')));
+        await frames(tester, 4);
+        expect(at(tester, 'danmaku-style-panel').bottom, card.bottom);
+        tester.view.viewInsets = const FakeViewPadding(bottom: 800);
+        await frames(tester, 4);
+        expect(tester.getRect(foot).bottom, size.height, reason: 'on behind the keyboard');
+        tester.view.viewInsets = FakeViewPadding.zero;
+        await frames(tester, 4);
         expect(tester.widget<PadSheetDim>(dimIn(DanmakuOverlays)).player, area(tester));
         expect(tester.getRect(dimIn(DanmakuOverlays)), Offset.zero & size);
         await tester.tapAt(area(tester).center);

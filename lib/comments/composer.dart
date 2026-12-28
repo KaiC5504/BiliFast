@@ -8,6 +8,7 @@ import 'package:flutter/material.dart'
     show AdaptiveTextSelectionToolbar, InputBorder, InputDecoration, Material, MaterialType, TextField;
 import 'package:flutter/widgets.dart';
 
+import '../shared/pad_island.dart';
 import '../shared/theme.dart';
 import '../shared/toast.dart';
 import 'composer_model.dart';
@@ -293,14 +294,8 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
     _trackKeyboard(inset, panel);
     final pictures = model.pictures;
     final column = widget.column;
-    // How far over the screen's bottom the card holds them; a keyboard on its way up takes it over.
-    final lift = column == null ? 0.0 : math.max(0.0, MediaQuery.sizeOf(context).height - column.bottom - inset);
-    Widget onCard(Widget child) => column == null
-        ? child
-        : ClipRRect(
-            borderRadius: BorderRadius.vertical(bottom: Radius.circular(lift > 0 ? PadIslandTheme.radius : 0)),
-            child: child,
-          );
+    final lift = column == null ? 0.0 : PadCardFoot.liftOf(context, column);
+    Widget onCard(Widget child) => column == null ? child : PadCardFoot(lift: lift, child: child);
     return BlockSemantics(
       child: Stack(
         children: [

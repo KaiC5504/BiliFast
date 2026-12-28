@@ -74,6 +74,45 @@ class PadCardSheet extends StatelessWidget {
   );
 }
 
+/// [child], what an input brings up over a card's bottom: [lift] over the screen's, cut to the card's corners there under
+/// its line, and square on the screen's bottom while a keyboard holds it.
+class PadCardFoot extends StatelessWidget {
+  const PadCardFoot({super.key, required this.lift, required this.child});
+
+  final double lift;
+  final Widget child;
+
+  /// How far over the screen's bottom [card] holds it; a keyboard on its way up takes it over.
+  static double liftOf(BuildContext context, Rect card) =>
+      math.max(0, MediaQuery.sizeOf(context).height - card.bottom - MediaQuery.viewInsetsOf(context).bottom);
+
+  @override
+  Widget build(BuildContext context) {
+    final corners = BorderRadius.vertical(bottom: Radius.circular(lift > 0 ? PadIslandTheme.radius : 0));
+    final line = BorderSide(color: PadIslandTheme.cardLine, width: PadIslandTheme.cardLineWidth);
+    return ClipRRect(
+      borderRadius: corners,
+      child: Stack(
+        fit: StackFit.passthrough,
+        children: [
+          child,
+          if (lift > 0)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    borderRadius: corners,
+                    border: Border(left: line, right: line, bottom: line),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 /// The safe area inside a card, which ends [PadIslandTheme.margin] over the screen's bottom and starts under its top.
 /// Read in a build of its own, so a keyboard's slide rebuilds this and what depends on the insets, not the page around
 /// it.

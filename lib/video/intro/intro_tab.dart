@@ -241,6 +241,7 @@ class IntroRetryLine extends StatelessWidget {
   /// The line's words, in [color].
   static TextStyle style(Color color) => TextStyle(
     fontFamily: BiliFonts.family,
+    fontFamilyFallback: BiliFonts.fallback,
     fontSize: CommentListTheme.footerText,
     color: color,
     height: CommentListTheme.footerLine / CommentListTheme.footerText,
