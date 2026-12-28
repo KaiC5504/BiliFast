@@ -68,10 +68,11 @@ const wide = Size(1194, 834);
 const tall = Size(834, 1194);
 
 /// Where the islands are on it, as the layout's sample draws them.
-const widePlayer = Rect.fromLTWH(12, 32, 822, 822 * 9 / 16);
+// 16:9 to the nearest whole pixel.
+const widePlayer = Rect.fromLTWH(12, 32, 822, 462.5);
 final wideInfo = Rect.fromLTRB(12, widePlayer.bottom + 12, 834, 822);
 const wideLists = Rect.fromLTRB(846, 32, 1182, 822);
-const tallPlayer = Rect.fromLTWH(12, 32, 810, 810 * 9 / 16);
+const tallPlayer = Rect.fromLTWH(12, 32, 810, 455.5);
 final tallLists = Rect.fromLTRB(12, tallPlayer.bottom + 12, 822, 1182);
 
 void main() {
@@ -347,7 +348,7 @@ void main() {
       final scrolled = listOf(tester, IntroTab).pixels;
       expect(scrolled, greaterThan(0));
       final box = at(tester, 'page-player');
-      expect(box.height, closeTo(tallPlayer.height - scrolled, 0.01));
+      expect(box.height, closeTo(tallPlayer.height - scrolled, 0.25));
       expect(area(tester).height, closeTo(tallPlayer.height, 0.01), reason: 'the video keeps its size');
       expect(area(tester).bottom, closeTo(box.bottom, 0.01));
       expect(at(tester, 'pad-lists').top, closeTo(box.bottom + 12, 0.01));
@@ -751,16 +752,19 @@ void main() {
       var heads = 0;
       var rows = 0;
       var pages = 0;
+      var built = 0;
       // A list row built for the first time as it scrolls in isn't a rebuild.
       final seen = <Element>{};
       final saved = debugOnRebuildDirtyWidget;
       debugOnRebuildDirtyWidget = (element, _) {
         if (element.widget is VideoPage) pages++;
         if (element.widget is! PadIntroHead && element.widget is! CommentRow) return;
-        if (!seen.add(element)) {
-          if (element.widget is PadIntroHead) heads++;
-          if (element.widget is CommentRow) rows++;
+        if (seen.add(element)) {
+          if (element.widget is CommentRow) built++;
+          return;
         }
+        if (element.widget is PadIntroHead) heads++;
+        if (element.widget is CommentRow) rows++;
       };
       addTearDown(() => debugOnRebuildDirtyWidget = saved);
       await tester.timedDragFrom(const Offset(300, 1000), const Offset(0, -300), const Duration(milliseconds: 300));
@@ -777,7 +781,7 @@ void main() {
       // The page itself rebuilds where the shrink starts and where it becomes the bar, not on every frame.
       expect(pages, lessThanOrEqualTo(2));
       expect(heads, lessThanOrEqualTo(pages));
-      expect(rows, lessThanOrEqualTo(pages * find.byType(CommentRow, skipOffstage: false).evaluate().length));
+      expect(rows, lessThanOrEqualTo(pages * built));
       debugOnRebuildDirtyWidget = saved;
       await back(tester);
     });

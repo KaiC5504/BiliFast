@@ -24,7 +24,12 @@ bool padSideways(BuildContext context) {
 /// the bar is there yet.
 @immutable
 final class PadPageFrame {
-  factory PadPageFrame(Size screen, {required bool sideways, required double playerHeight}) {
+  factory PadPageFrame(
+    Size screen, {
+    required bool sideways,
+    required double playerHeight,
+    required double pixelRatio,
+  }) {
     const margin = PadIslandTheme.margin;
     final width = playerWidth(screen, sideways: sideways);
     final right = screen.width - margin;
@@ -33,7 +38,7 @@ final class PadPageFrame {
       sideways ? margin : (screen.width - width) / 2,
       PadIslandTheme.top,
       width,
-      playerHeight,
+      wholePixels(playerHeight, pixelRatio),
     );
     final under = Rect.fromLTRB(margin, player.bottom + margin, sideways ? player.right : right, bottom);
     return sideways
@@ -54,6 +59,9 @@ final class PadPageFrame {
 
   /// The card with the switch and the two lists.
   final Rect lists;
+
+  /// The player ends on a whole pixel: a part of one leaves a dark line under it between its painted corners.
+  static double wholePixels(double height, double pixelRatio) => (height * pixelRatio).round() / pixelRatio;
 
   /// In one column on a wide screen (a cached video's page) the player leaves the list room under it.
   static double playerWidth(Size screen, {required bool sideways}) {

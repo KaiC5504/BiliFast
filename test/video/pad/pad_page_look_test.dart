@@ -149,6 +149,9 @@ void main() {
         ),
       ),
     );
+    await tester.runAsync(
+      () => precacheImage(const AssetImage('assets/images/dynamic/ic_upper_tv_play.png'), nav.currentContext!),
+    );
     await frames(tester);
     session
       ..video = controller.video
@@ -193,13 +196,13 @@ void main() {
   CommentOverlays overlays(WidgetTester tester) => tester.widget<CommentOverlays>(find.byType(CommentOverlays));
 
   bool isIcon(Element element) => switch (element.widget) {
-    CustomPaint(:final size, :final painter) => painter != null && size.longestSide > 0 && size.longestSide <= 40,
+    CustomPaint(:final painter) => painter != null && element.size!.shortestSide > 0 && element.size!.longestSide <= 40,
     Icon() => true,
     Image(:final image) => image is AssetImage && element.size!.longestSide <= 40,
     _ => false,
   };
 
-  /// Every icon under [within] lies whole in [corners], in each clip over it, and draws nothing past its own box: the
+  /// Every icon under [within] is drawn, lies whole in [corners] and in each clip over it, and draws nothing past its own box: the
   /// ring just outside the box is all one colour but for a neighbour's. Icons a list has only half scrolled in are
   /// left out.
   Future<int> expectWholeIcons(WidgetTester tester, Finder within, RRect corners) async {
@@ -211,7 +214,7 @@ void main() {
       final rect = MatrixUtils.transformRect(box.getTransformTo(null), Offset.zero & box.size);
       final list = Scrollable.maybeOf(icon)?.context.findRenderObject() as RenderBox?;
       if (list != null && list.attached) {
-        final view = MatrixUtils.transformRect(list.getTransformTo(null), Offset.zero & list.size);
+        final view = MatrixUtils.transformRect(list.getTransformTo(null), Offset.zero & list.size).deflate(2);
         if (!view.overlaps(rect) || !view.contains(rect.topLeft) || !view.contains(rect.bottomRight)) continue;
       }
       checked++;
@@ -237,6 +240,11 @@ void main() {
         for (var y = ring.top; y <= ring.bottom; y += 0.5) ...[at(ring.left, y), at(ring.right, y)],
       };
       expect(outside, hasLength(1), reason: '$name draws past its box');
+      final inked = [
+        for (var x = rect.left; x < rect.right; x += 0.5)
+          for (var y = rect.top; y < rect.bottom; y += 0.5) at(x, y),
+      ].any((colour) => colour != outside.single);
+      expect(inked, isTrue, reason: '$name draws nothing');
     }
     return checked;
   }
@@ -248,7 +256,7 @@ void main() {
 
   for (final size in const [_wide, _tall, Size(1133, 744), Size(744, 1133), Size(1376, 1032), Size(1032, 1376)]) {
     final name = '${size.width.toInt()}x${size.height.toInt()}';
-    testWidgets('$name: both lists, 评论详情, the composer with its emotes, a picture, the uploader sheet and full '
+    testWidgets('$name: both lists, 评论详情, the composer with its emotes, the uploader sheet and full '
         'screen lay out without overflow', (tester) async {
       await open(tester, size);
       final margins = tester.getRect(find.byKey(const ValueKey('pad-lists')));
@@ -257,6 +265,12 @@ void main() {
       expect((box.left, box.top), (12.0, 32.0));
       expect(box.width / box.height, closeTo(BiliMetrics.videoAspect, 0.001));
       await shot(tester, '$name-first');
+      final at = await pixels(tester);
+      expect(
+        {for (var y = box.bottom - 2; y < box.bottom + 2; y += 0.5) at(box.center.dx, y)},
+        {BiliColors.videoBackground, PadIslandTheme.page},
+        reason: 'the player ends on a whole pixel, with no line under it',
+      );
       tapSwitch('tab-comments');
       await frames(tester);
       expect(find.byType(CommentsTab).hitTestable(), findsOneWidget);
@@ -267,6 +281,13 @@ void main() {
       await frames(tester);
       await tester.pump(thread);
       expect(find.byType(ThreadView), findsOneWidget);
+      final bars = find.byKey(const ValueKey('comment-bar'));
+      expect(bars, findsNWidgets(2));
+      expect(
+        tester.getRect(bars.first),
+        rectMoreOrLessEquals(tester.getRect(bars.last), epsilon: 0.001),
+        reason: '评论详情 writes where 评论 does',
+      );
       await shot(tester, '$name-thread');
       overlays(tester).controller.compose(const ReplyToVideo(), emotes: true);
       await frames(tester);
@@ -354,7 +375,7 @@ void main() {
         expect(at(x, y), page, reason: '$x, $y');
       }
       expect(at(400, 500 + 40), BiliColors.card, reason: 'the info card');
-      expect(at(860, 60), BiliColors.card, reason: 'the lists card');
+      expect(at(1000, 38), BiliColors.card, reason: 'the lists card');
       await close(tester);
     });
   }

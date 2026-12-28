@@ -2562,7 +2562,7 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
   /// height, its top going under the box's as the page scrolls. Playing, it follows the box.
   Widget _padArea(Widget area, {required bool fullScreen}) {
     final kept = !fullScreen && (_collapse.paused || _collapse.progress > 0);
-    final height = _collapse.full;
+    final height = PadPageFrame.wholePixels(_collapse.full, MediaQuery.devicePixelRatioOf(context));
     return ClipRect(
       clipBehavior: kept ? Clip.hardEdge : Clip.none,
       child: OverflowBox(
@@ -2622,13 +2622,18 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
     _pin.value = null;
     _verticalTurn.value = null;
     _turningPlayer.value = false;
-    final frame = PadPageFrame(screen, sideways: sideways, playerHeight: _collapse.height);
+    final frame = PadPageFrame(
+      screen,
+      sideways: sideways,
+      playerHeight: _collapse.height,
+      pixelRatio: MediaQuery.devicePixelRatioOf(context),
+    );
     final player = fullScreen ? Offset.zero & screen : frame.player;
     final progress = fullScreen ? 0.0 : _collapse.progress;
     final headerHeight = _offline ? OfflinePageTheme.headerHeight : PadListsHeader.height;
     // Laid out as if the player were already the bar, under the header that rides the player's bottom edge: the card
     // cuts off what has scrolled past it.
-    final listsTop = headerHeight + (_offline ? 0 : _collapse.full - _collapse.reserve - _collapse.height);
+    final listsTop = headerHeight + (_offline ? 0 : _collapse.full - _collapse.reserve - frame.player.height);
     final sheets = fullScreen
         ? null
         : PadSheetFrame(player: frame.player, column: frame.player.width, left: frame.player.left);

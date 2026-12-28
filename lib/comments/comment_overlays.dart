@@ -358,18 +358,19 @@ class _CommentOverlaysState extends State<CommentOverlays> with TickerProviderSt
   };
 
   Widget _threadSheet(CommentsModel model, ThreadState thread) {
-    final sheet = MediaQuery.removePadding(
-      context: context,
-      removeTop: true,
-      child: SheetPull(
-        onStart: _take,
-        onUpdate: _lower,
-        onEnd: _pullEnded,
-        child: ThreadView(model: model, thread: thread, callbacks: widget.callbacks),
-      ),
+    final sheet = SheetPull(
+      onStart: _take,
+      onUpdate: _lower,
+      onEnd: _pullEnded,
+      child: ThreadView(model: model, thread: thread, callbacks: widget.callbacks),
     );
     final column = widget.column;
-    if (column == null) return ColoredBox(color: CommentOverlayTheme.threadFill, child: sheet);
+    if (column == null) {
+      return ColoredBox(
+        color: CommentOverlayTheme.threadFill,
+        child: MediaQuery.removePadding(context: context, removeTop: true, child: sheet),
+      );
+    }
     return DecoratedBox(
       decoration: BoxDecoration(color: CommentOverlayTheme.threadFill),
       child: DecoratedBox(
