@@ -16,13 +16,14 @@ import '../video/player_session.dart';
 import '../video/story/story_drag.dart';
 import 'chapter_crossing.dart';
 import 'chrome_state.dart';
+import 'pad/pad_pinch.dart';
 import 'player_ui.dart';
 import 'seek_bar.dart';
 import 'speed_lock.dart';
 
 /// The touch layer over the video, filling the player: tap, double tap, hold for 2×, a sideways drag to seek, and up
 /// and down for brightness (left half) and volume (right half), the small player's too; full screen leaves the screen
-/// edges to the system. In 竖屏 the controls stay up, as in the official app: a tap plays or pauses at once and a
+/// edges to the system. On the iPad two fingers apart go into full screen, and together out of it. In 竖屏 the controls stay up, as in the official app: a tap plays or pauses at once and a
 /// double tap is two taps, a swipe right from the left edge is its ‹, up and down move the feed's page (no brightness
 /// or volume), and a hold dragged down onto the hint's band locks the 2× (182, 183, 186). Under 锁屏 a tap only shows
 /// or hides the padlocks, at once, and nothing else answers.
@@ -630,6 +631,15 @@ class _PlayerGestureLayerState extends State<PlayerGestureLayer> {
             ..allow = _allowsEdgeSwipe
             ..onEnd = _edgeSwipeEnded,
         ),
+        if (_pad)
+          PadPinchRecognizer: padFullScreenPinch(
+            _ui.orientation,
+            owner: this,
+            onStart: () {
+              _cancelTap();
+              _abandon(_ui);
+            },
+          ),
       },
       child: const SizedBox.expand(),
     );

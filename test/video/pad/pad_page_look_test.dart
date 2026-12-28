@@ -21,6 +21,8 @@ import 'package:bilifast/device/player_device.dart';
 import 'package:bilifast/home/recent_store.dart';
 import 'package:bilifast/playback/playback_controller.dart';
 import 'package:bilifast/player/bili_player.dart';
+import 'package:bilifast/player_ui/panels/panel_controller.dart';
+import 'package:bilifast/player_ui/panels/panel_layer.dart';
 import 'package:bilifast/shared/pad_island.dart';
 import 'package:bilifast/shared/theme.dart';
 import 'package:bilifast/space/uploader_tap.dart';
@@ -28,6 +30,7 @@ import 'package:bilifast/video/fake_page_api.dart';
 import 'package:bilifast/video/pad/pad_page_layout.dart';
 import 'package:bilifast/video/page_session.dart' show SessionOpen;
 import 'package:bilifast/video/page_tabs.dart';
+import 'package:bilifast/video/player_prefs.dart';
 import 'package:bilifast/video/player_session.dart';
 import 'package:bilifast/video/video_page.dart';
 import 'package:bilifast/video/video_route.dart';
@@ -254,16 +257,30 @@ void main() {
 
   const thread = Duration(milliseconds: 600);
 
-  for (final size in const [_wide, _tall, Size(1133, 744), Size(744, 1133), Size(1376, 1032), Size(1032, 1376)]) {
-    final name = '${size.width.toInt()}x${size.height.toInt()}';
+  const sizes = [_wide, _tall, Size(1133, 744), Size(744, 1133), Size(1376, 1032), Size(1032, 1376)];
+  // The lists' card as the app has it, and sideways as narrow and as wide as its grip makes it.
+  for (final (size, side) in [
+    for (final size in sizes) ...[
+      (size, null),
+      if (size.width > size.height) ...[(size, 0.0), (size, double.infinity)],
+    ],
+  ]) {
+    final name =
+        '${size.width.toInt()}x${size.height.toInt()}${switch (side) {
+          null => '',
+          0 => '-narrow',
+          _ => '-broad',
+        }}';
     testWidgets('$name: both lists, 评论详情, the composer with its emotes, the uploader sheet and full '
         'screen lay out without overflow', (tester) async {
+      PlayerPrefs.shared.padSideWidth = side;
+      addTearDown(() => PlayerPrefs.shared.padSideWidth = null);
       await open(tester, size);
       final margins = tester.getRect(find.byKey(const ValueKey('pad-lists')));
       expect((size.width - margins.right, size.height - margins.bottom), (12.0, 12.0));
       final box = tester.getRect(find.byKey(const ValueKey('page-player')));
       expect((box.left, box.top), (12.0, 32.0));
-      expect(box.width / box.height, closeTo(BiliMetrics.videoAspect, 0.001));
+      expect(box.height, closeTo(box.width / BiliMetrics.videoAspect, 0.26), reason: '16:9, to the nearest pixel');
       await shot(tester, '$name-first');
       final at = await pixels(tester);
       expect(
@@ -304,11 +321,27 @@ void main() {
       await shot(tester, '$name-uploader');
       await close(tester);
 
+      final ui = tester.widget<PanelLayer>(find.byType(PanelLayer)).ui;
+      ui.chrome.show();
+      await frames(tester);
+      await shot(tester, '$name-chrome');
+      for (final panel in [PlayerPanel.more, PlayerPanel.speed, PlayerPanel.danmakuSettings]) {
+        ui.panels.open(panel);
+        await frames(tester);
+        await shot(tester, '$name-${panel.name}');
+        ui.panels.close();
+        await frames(tester);
+      }
       orientation.enterLandscape();
       await frames(tester);
       await shot(tester, '$name-full');
       orientation.exitToInline();
       await frames(tester);
+      session
+        ..ended = true
+        ..changed();
+      await frames(tester);
+      await shot(tester, '$name-end');
       await close(tester);
       expect(find.byType(VideoPage), findsNothing);
     });
@@ -371,7 +404,7 @@ void main() {
       await open(tester, _wide, dark: dark);
       final at = await pixels(tester);
       final page = dark ? const Color(0xFF0C0D0E) : const Color(0xFFECEEF1);
-      for (final (x, y) in [(600.0, 2.0), (2.0, 400.0), (840.0, 200.0), (12.5, 32.5), (833.5, 493.5)]) {
+      for (final (x, y) in [(600.0, 2.0), (2.0, 400.0), (796.0, 200.0), (12.5, 32.5), (789.5, 468.5)]) {
         expect(at(x, y), page, reason: '$x, $y');
       }
       expect(at(400, 500 + 40), BiliColors.card, reason: 'the info card');

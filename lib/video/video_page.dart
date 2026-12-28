@@ -275,6 +275,11 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
   late final _padFull = AnimationController(vsync: this, duration: PadPageTheme.fullScreenGrow);
   bool _padFullTarget = false;
 
+  /// The width the iPad's lists are being dragged to, and the player's size as the drag began; null while the kept
+  /// width stands.
+  ({double? width, Size from})? _padSideDrag;
+  double? get _padSideWidth => _padSideDrag == null ? PlayerPrefs.shared.padSideWidth : _padSideDrag!.width;
+
   /// Whether the iPad's page was last laid out in two columns; null before its first layout.
   bool? _padSidewaysLaidOut;
 
@@ -526,6 +531,9 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
     _settleDrawing();
   }
 
+  /// How far the iPad's player is from its box (0) to the whole screen (1).
+  double get _padGrown => PadPageTheme.fullScreenCurve.transform(_padFull.value);
+
   /// The iPad's player starts for the whole screen, or back, from wherever it is.
   void _followPadFull(bool full) {
     if (full == _padFullTarget) return;
@@ -537,6 +545,14 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
     } else {
       unawaited(_padFull.reverse());
     }
+  }
+
+  void _keepPadSide(Size screen) {
+    final drag = _padSideDrag;
+    if (drag == null) return;
+    // Past its limits it stands at them, so that is what is kept.
+    PlayerPrefs.shared.padSideWidth = drag.width == null ? null : PadPageFrame.sideWidthOn(screen, drag.width);
+    setState(() => _padSideDrag = null);
   }
 
   /// Between the small player and 竖屏 the screen doesn't turn: the picture slides. Any other change of layout, or one
@@ -1356,6 +1372,7 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
     if (_uploaderSheet.isOpen && _presentation != _sheetIn) _uploaderSheet.close();
     if (_presentation != Presentation.vertical && !_left) _closeStorySheet();
     if (_presentation.fullScreen) _offlineSheet.value = null;
+    if (_pad && _presentation.fullScreen) _closePadSheets();
     // A finger on 竖屏's page as it turns to landscape moves nothing: the page is back where it was.
     if (_presentation != Presentation.vertical && _storyDrag.moving) _storyDrag.land();
     _session?.loopsAtEnd = _inFeed;
@@ -1367,7 +1384,18 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
     if (_pad && !_presentation.fullScreen) {
       _collapseChanged();
       if (_collapse.progress > 0) _chrome.hide();
+      // Left again before the player had started to grow, so no end of that will come.
+      if (_openTurn && !_padFullTarget) _motionDone();
     }
+  }
+
+  /// What is open over the iPad's cards is laid out on them, so it goes as the player grows over them.
+  void _closePadSheets() {
+    final controls = _chrome.visible;
+    _panels.close();
+    _overlays.close();
+    _danmaku?.closeSend();
+    if (controls) _chrome.show();
   }
 
   /// 竖屏's feed is up from 竖屏 until the page leaves it for the small player, kept through a wide video's turn to
@@ -1654,10 +1682,11 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
   /// to end: a page pushed mid-turn would be laid out sideways. That holds for a turn back already under way, whose
   /// landscape layout stays until the screen is upright. 竖屏 is upright already.
   Future<void> _inlineFirst() async {
-    // The iPad doesn't turn: the page is back once the frame is.
+    // The iPad doesn't turn: the page is laid out again once the frame is, and only the player has still to shrink.
     if (_pad) {
       if (_presentation.fullScreen) _orientation.exitToInline();
       if (mounted) await SchedulerBinding.instance.endOfFrame;
+      if (mounted && _padFull.isAnimating) await _wait(PadPageTheme.fullScreenGrow);
       return;
     }
     if (_presentation.fullScreen) {
@@ -2119,18 +2148,30 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
           _orientation.exitToInline();
         }
       },
-      child: AnnotatedRegion<SystemUiOverlayStyle>(
-        value: pad && !fullScreen && !BiliTheme.dark && _commentOverlays.value is! PicturesOverlay
-            ? SystemUiOverlayStyle.dark
-            : SystemUiOverlayStyle.light,
+      child: ListenableBuilder(
+        listenable: _padFull,
+        builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
+          value:
+              pad &&
+                  PadIslandTheme.top * (1 - _padGrown) > PadIslandTheme.statusText &&
+                  !BiliTheme.dark &&
+                  _commentOverlays.value is! PicturesOverlay
+              ? SystemUiOverlayStyle.dark
+              : SystemUiOverlayStyle.light,
+          child: child!,
+        ),
         // A tap on the status bar scrolls the Scaffold's primary controller to the top: the shown tab's. Each tab hands
         // its list its own, and nothing else in the body takes one, so the composer's lists and the panels stay off it.
         child: ListenableBuilder(
-          listenable: _tabs,
+          listenable: Listenable.merge([_tabs, _padFull]),
+          // In full screen iOS still tells of a tap by the screen's top, where 〈 is, and it may come once the page is
+          // on its way back: the lists out of sight stay where they are.
           // 评论详情 and the uploader sheet cover the tabs: a tap then reaches nothing rather than the list under them,
           // which would grow a shrunk player and move the sheet with it.
           builder: (context, scaffold) => PrimaryScrollController(
-            controller: _threadOpen || _uploaderSheet.isOpen ? _noScroll : _tabs.scrollOf(_tabs.selected),
+            controller: _threadOpen || _uploaderSheet.isOpen || layout == Presentation.landscape || _padFull.isAnimating
+                ? _noScroll
+                : _tabs.scrollOf(_tabs.selected),
             child: scaffold!,
           ),
           child: Scaffold(
@@ -2147,7 +2188,7 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
                 builder: (context, constraints) {
                   final top = pad ? PadIslandTheme.top : MediaQuery.paddingOf(context).top;
                   final columnWidth = pad
-                      ? PadPageFrame.playerWidth(constraints.biggest, sideways: sideways)
+                      ? PadPageFrame.playerWidth(constraints.biggest, sideways: sideways, sideWidth: _padSideWidth)
                       : constraints.maxWidth;
                   if (pad) {
                     if (_padSidewaysLaidOut case final was? when was != sideways) {
@@ -2241,7 +2282,7 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
                             endScreenAside: _overlayAside,
                             shrunk: shrink > 0,
                             barred: shrink >= 1,
-                            danmakuHeight: fullScreen ? null : shape,
+                            danmakuHeight: fullScreen || _padSideDrag != null ? null : shape,
                             pin: _pin,
                             turning: _turningPlayer,
                             verticalTurn: _verticalTurn,
@@ -2579,9 +2620,10 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
 
   /// The iPad's player box shrinks over the video rather than shrinking it while paused: the video keeps its full
   /// height, its top going under the box's as the page scrolls. Playing, it follows the box.
-  Widget _padArea(Widget area, {required bool fullScreen, required bool growing}) {
-    final kept = !fullScreen && !growing && (_collapse.paused || _collapse.progress > 0);
-    final height = PadPageFrame.wholePixels(_collapse.full, MediaQuery.devicePixelRatioOf(context));
+  Widget _padArea(Widget area, {required bool fullScreen, required double box, required double full}) {
+    final kept = !fullScreen && (_collapse.paused || _collapse.progress > 0);
+    // Shrinking back from full screen, the box is taller than that until it is nearly there.
+    final height = max(box, full);
     return ClipRect(
       clipBehavior: kept ? Clip.hardEdge : Clip.none,
       child: OverflowBox(
@@ -2637,7 +2679,6 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
     required Widget header,
     required Widget? info,
   }) {
-    _pin.value = null;
     _verticalTurn.value = null;
     final growing = _padFull.isAnimating;
     _turningPlayer.value = growing;
@@ -2646,9 +2687,16 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
       sideways: sideways,
       playerHeight: _collapse.height,
       pixelRatio: MediaQuery.devicePixelRatioOf(context),
+      sideWidth: _padSideWidth,
     );
+    // At its full height, which a paused player shrunk on the page keeps behind its box.
+    final atRest = Size(
+      frame.player.width,
+      PadPageFrame.wholePixels(_collapse.full, MediaQuery.devicePixelRatioOf(context)),
+    );
+    _pin.value = growing ? (fullScreen ? screen : atRest) : _padSideDrag?.from;
     final whole = Offset.zero & screen;
-    final player = Rect.lerp(frame.player, whole, PadPageTheme.fullScreenCurve.transform(_padFull.value))!;
+    final player = Rect.lerp(frame.player, whole, _padGrown)!;
     final playerBottom = (fullScreen ? whole : frame.player).bottom;
     // The corners are painted in the page's colour, so they are square by the time they are over another island.
     final moved = [
@@ -2678,6 +2726,9 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
       );
     }
 
+    // A sheet on its way out is laid out for where the player is going, not for the page still seen round it.
+    Widget rested(Widget child) => Offstage(offstage: growing, child: child);
+
     // 评论详情 left open is one of the islands the player grows over.
     final over = fullScreen || growing;
     final playerLayer = Positioned.fromRect(
@@ -2690,16 +2741,19 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
           child: Stack(
             fit: StackFit.expand,
             children: [
-              _padArea(area, fullScreen: fullScreen, growing: growing),
-              if (progress > 0 && !growing)
+              _padArea(area, fullScreen: fullScreen, box: player.height, full: atRest.height),
+              if (progress > 0)
                 ExcludeSemantics(
                   key: const ValueKey('collapse-bar'),
                   excluding: _panels.value != null,
-                  child: PadPlayerBar(
-                    progress: progress,
-                    onResume: _resume,
-                    onBack: _back,
-                    onMore: () => _panels.open(PlayerPanel.more),
+                  child: Opacity(
+                    opacity: 1 - _padGrown,
+                    child: PadPlayerBar(
+                      progress: progress,
+                      onResume: _resume,
+                      onBack: _back,
+                      onMore: () => _panels.open(PlayerPanel.more),
+                    ),
                   ),
                 ),
             ],
@@ -2745,6 +2799,23 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
           ),
         ),
         if (!over) playerLayer,
+        if (sideways)
+          Positioned.fromRect(
+            key: const ValueKey('pad-side-grip'),
+            rect: Rect.fromCenter(
+              center: Offset(frame.lists.left - PadIslandTheme.margin / 2, frame.lists.center.dy),
+              width: PadIslandTheme.gripTouch.width,
+              height: PadIslandTheme.gripTouch.height,
+            ),
+            child: hideable(
+              PadSideGrip(
+                width: frame.lists.width,
+                onWidth: (width) =>
+                    setState(() => _padSideDrag = (width: width, from: _padSideDrag?.from ?? frame.player.size)),
+                onDone: () => _keepPadSide(screen),
+              ),
+            ),
+          ),
         Positioned.fill(
           key: const ValueKey('comment-overlays'),
           child: hideable(
@@ -2793,24 +2864,28 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
         if (ui != null)
           Positioned.fill(
             key: const ValueKey('video-panels'),
-            child: HeldTopInset(
-              child: PanelLayer(ui: ui, playerBottom: fullScreen ? null : playerBottom, padFrame: sheets),
+            child: rested(
+              HeldTopInset(
+                child: PanelLayer(ui: ui, playerBottom: fullScreen ? null : playerBottom, padFrame: sheets),
+              ),
             ),
           ),
         if (overlays != null)
           Positioned.fill(
             key: const ValueKey('video-overlays'),
-            child: HeldTopInset(child: overlays),
+            child: rested(HeldTopInset(child: overlays)),
           ),
         if (ui != null && _danmaku != null)
           Positioned.fill(
             key: const ValueKey('danmaku-overlays'),
-            child: DanmakuOverlays(
-              session: _danmaku!,
-              presentation: layout,
-              playerBottom: playerBottom,
-              toast: _toast,
-              padFrame: sheets,
+            child: rested(
+              DanmakuOverlays(
+                session: _danmaku!,
+                presentation: layout,
+                playerBottom: playerBottom,
+                toast: _toast,
+                padFrame: sheets,
+              ),
             ),
           ),
         if (_offline)

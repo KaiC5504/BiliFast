@@ -5,6 +5,7 @@ library;
 
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/widgets.dart';
 
 import '../../app/form_factor.dart';
@@ -29,9 +30,10 @@ final class PadPageFrame {
     required bool sideways,
     required double playerHeight,
     required double pixelRatio,
+    double? sideWidth,
   }) {
     const margin = PadIslandTheme.margin;
-    final width = playerWidth(screen, sideways: sideways);
+    final width = playerWidth(screen, sideways: sideways, sideWidth: sideWidth);
     final right = screen.width - margin;
     final bottom = screen.height - margin;
     final player = Rect.fromLTWH(
@@ -63,13 +65,94 @@ final class PadPageFrame {
   /// The player ends on a whole pixel: a part of one leaves a dark line under it between its painted corners.
   static double wholePixels(double height, double pixelRatio) => (height * pixelRatio).round() / pixelRatio;
 
+  /// How wide the lists' card is on this [screen] when [asked] to be so; null asks for the app's own width.
+  static double sideWidthOn(Size screen, double? asked) => (asked ?? PadIslandTheme.sideWidth).clamp(
+    PadIslandTheme.sideLeast,
+    math.max(PadIslandTheme.sideLeast, screen.width * PadIslandTheme.sideShare),
+  );
+
   /// In one column on a wide screen (a cached video's page) the player leaves the list room under it.
-  static double playerWidth(Size screen, {required bool sideways}) {
+  static double playerWidth(Size screen, {required bool sideways, double? sideWidth}) {
     const margin = PadIslandTheme.margin;
-    if (sideways) return math.max(0, screen.width - margin * 3 - PadIslandTheme.sideWidth);
+    if (sideways) return math.max(0, screen.width - margin * 3 - sideWidthOn(screen, sideWidth));
     return math.max(
       0,
       math.min(screen.width - margin * 2, screen.height * PadPageTheme.playerShare * BiliMetrics.videoAspect),
+    );
+  }
+}
+
+/// The grip in the gap between the two columns: dragged sideways it moves their border, a double tap puts it back.
+class PadSideGrip extends StatefulWidget {
+  const PadSideGrip({super.key, required this.width, required this.onWidth, required this.onDone});
+
+  /// The lists' card's width as it is.
+  final double width;
+
+  /// The width the finger asks for; null for the app's own.
+  final ValueChanged<double?> onWidth;
+
+  /// The width asked for last is the one to keep.
+  final VoidCallback onDone;
+
+  static const _step = 40.0;
+
+  @override
+  State<PadSideGrip> createState() => _PadSideGripState();
+}
+
+class _PadSideGripState extends State<PadSideGrip> {
+  /// The width the drag started from and where the finger was; null while nothing holds the grip.
+  (double, double)? _held;
+
+  void _set(double? width) {
+    widget.onWidth(width);
+    widget.onDone();
+  }
+
+  void _letGo() {
+    if (_held == null) return;
+    setState(() => _held = null);
+    widget.onDone();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final held = _held != null;
+    return Semantics(
+      container: true,
+      slider: true,
+      label: '侧栏宽度',
+      value: '${widget.width.round()}',
+      increasedValue: '${(widget.width + PadSideGrip._step).round()}',
+      decreasedValue: '${(widget.width - PadSideGrip._step).round()}',
+      onIncrease: () => _set(widget.width + PadSideGrip._step),
+      onDecrease: () => _set(widget.width - PadSideGrip._step),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        excludeFromSemantics: true,
+        dragStartBehavior: DragStartBehavior.down,
+        onDoubleTap: () => _set(null),
+        onHorizontalDragStart: (details) => setState(() => _held = (widget.width, details.globalPosition.dx)),
+        onHorizontalDragUpdate: (details) {
+          if (_held case (final width, final from)) {
+            widget.onWidth((width + from - details.globalPosition.dx).roundToDouble());
+          }
+        },
+        onHorizontalDragEnd: (_) => _letGo(),
+        onHorizontalDragCancel: _letGo,
+        child: Center(
+          child: AnimatedContainer(
+            duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : PadIslandTheme.gripGrow,
+            width: PadIslandTheme.gripWidth,
+            height: held ? PadIslandTheme.gripHeldHeight : PadIslandTheme.gripHeight,
+            decoration: BoxDecoration(
+              color: held ? PadIslandTheme.gripHeld : PadIslandTheme.grip,
+              borderRadius: const BorderRadius.all(Radius.circular(PadIslandTheme.gripWidth / 2)),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

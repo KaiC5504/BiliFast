@@ -7487,10 +7487,25 @@ abstract final class PadIslandTheme {
   static const top = 32.0;
   static const margin = 12.0;
   static const radius = 18.0;
+
+  /// The middle of the status bar's text.
+  static const statusText = 12.0;
   static const playerRadius = 16.0;
 
-  /// The video page sideways: 推荐 | 评论 in a card this wide at the right, the player's column taking the rest.
-  static const sideWidth = 336.0;
+  /// The video page sideways: 推荐 | 评论 in a card this wide at the right, the player's column taking the rest. The
+  /// grip between them makes it anything from [sideLeast] to [sideShare] of the screen.
+  static const sideWidth = 380.0;
+  static const sideLeast = 336.0;
+  static const sideShare = 0.45;
+
+  /// The grip: a small bar in the gap between the two columns, touched [gripTouch] round it.
+  static const gripWidth = 4.0;
+  static const gripHeight = 40.0;
+  static const gripHeldHeight = 56.0;
+  static const gripTouch = Size(28, 104);
+  static const gripGrow = Duration(milliseconds: 150);
+  static Color get grip => tone(0xFFC3C8CF, 0xFF3A3D42);
+  static Color get gripHeld => tone(0xFF8E959E, 0xFF7A8088);
 
   /// The info card's insides, and a list card's rows.
   static const infoInset = 20.0;
@@ -7591,6 +7606,14 @@ abstract final class PadPageTheme {
   /// The player growing into full screen and back.
   static const fullScreenGrow = Duration(milliseconds: 300);
   static const fullScreenCurve = Curves.easeInOut;
+}
+
+/// The iPad's pinch in and out of full screen: the fingers land [together], then their distance changes by [share] of
+/// what it was and by [least] at the least.
+abstract final class PadPinchTheme {
+  static const together = Duration(milliseconds: 300);
+  static const share = 0.2;
+  static const least = 32.0;
 }
 
 /// What the iPad's info card holds, inside [PadIslandTheme.infoInset], and 推荐's rows. Sizes not here are the iPhone's

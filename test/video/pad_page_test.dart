@@ -27,6 +27,7 @@ import 'package:bilifast/device/player_device.dart';
 import 'package:bilifast/home/recent_store.dart';
 import 'package:bilifast/playback/playback_controller.dart';
 import 'package:bilifast/player/bili_player.dart';
+import 'package:bilifast/player_ui/pad/pad_end_inline.dart';
 import 'package:bilifast/player_ui/panels/panel_controller.dart';
 import 'package:bilifast/player_ui/panels/panel_layer.dart';
 import 'package:bilifast/player_ui/player_ui.dart';
@@ -74,9 +75,9 @@ const tall = Size(834, 1194);
 
 /// Where the islands are on it.
 // 16:9 to the nearest whole pixel.
-const widePlayer = Rect.fromLTWH(12, 32, 822, 462.5);
-final wideInfo = Rect.fromLTRB(12, widePlayer.bottom + 12, 834, 822);
-const wideLists = Rect.fromLTRB(846, 32, 1182, 822);
+const widePlayer = Rect.fromLTWH(12, 32, 778, 437.5);
+final wideInfo = Rect.fromLTRB(12, widePlayer.bottom + 12, 790, 822);
+const wideLists = Rect.fromLTRB(802, 32, 1182, 822);
 const tallPlayer = Rect.fromLTWH(12, 32, 810, 455.5);
 final tallLists = Rect.fromLTRB(12, tallPlayer.bottom + 12, 822, 1182);
 
@@ -215,7 +216,7 @@ void main() {
 
   Rect area(WidgetTester tester) => tester.getRect(find.byType(VideoPlayerArea));
   Rect at(WidgetTester tester, String key) => tester.getRect(find.byKey(ValueKey(key)));
-  PlayerUi ui(WidgetTester tester) => tester.widget<PanelLayer>(find.byType(PanelLayer)).ui;
+  PlayerUi ui(WidgetTester tester) => tester.widget<PanelLayer>(find.byType(PanelLayer, skipOffstage: false)).ui;
   ScrollPosition listOf(WidgetTester tester, Type tab) => tester
       .state<ScrollableState>(find.descendant(of: find.byType(tab), matching: find.byType(Scrollable)).first)
       .position;
@@ -737,6 +738,84 @@ void main() {
     }
   });
 
+  group('the grip between the columns', () {
+    late double? kept;
+    setUp(() {
+      kept = PlayerPrefs.shared.padSideWidth;
+      PlayerPrefs.shared.padSideWidth = null;
+    });
+    tearDown(() => PlayerPrefs.shared.padSideWidth = kept);
+
+    final grip = find.byKey(const ValueKey('pad-side-grip'));
+
+    testWidgets(
+      'dragged, it widens the lists as far as they go, the video keeping its shape and the lists their place',
+      (tester) async {
+        await host(tester);
+        await opened(tester);
+        await showComments(tester);
+        listOf(tester, CommentsTab).jumpTo(400);
+        await frames(tester);
+        final finger = await tester.startGesture(tester.getCenter(grip));
+        for (final (dx, width) in [(-20.0, 400.0), (-40.0, 440.0), (-400.0, wide.width * PadIslandTheme.sideShare)]) {
+          await finger.moveBy(Offset(dx, 0));
+          await tester.pump();
+          final lists = at(tester, 'pad-lists');
+          final video = area(tester);
+          expect(lists.width, closeTo(width, 0.01));
+          expect(lists.right, wide.width - 12);
+          expect(video.right, closeTo(lists.left - 12, 0.01));
+          expect(video.height, closeTo(video.width * 9 / 16, 0.5));
+          expect(at(tester, 'pad-info').top, closeTo(video.bottom + 12, 0.01));
+          expect(at(tester, 'pad-info').width, closeTo(video.width, 0.01));
+          expect(listOf(tester, CommentsTab).pixels, 400);
+          expect(tester.getCenter(grip).dx, closeTo(lists.left - 6, 0.01));
+        }
+        expect(PlayerPrefs.shared.padSideWidth, isNull, reason: 'kept once let go');
+        await finger.up();
+        await frames(tester);
+        expect(PlayerPrefs.shared.padSideWidth, wide.width * PadIslandTheme.sideShare);
+        expect(at(tester, 'pad-lists').width, closeTo(wide.width * PadIslandTheme.sideShare, 0.01));
+        await back(tester);
+      },
+    );
+
+    testWidgets('narrower stops at the least, a double tap puts it back, and the next page has what was kept', (
+      tester,
+    ) async {
+      await host(tester);
+      await opened(tester);
+      await tester.dragFrom(tester.getCenter(grip), const Offset(300, 0));
+      await frames(tester);
+      expect(at(tester, 'pad-lists').width, PadIslandTheme.sideLeast);
+      await back(tester);
+      sessions.clear();
+      await opened(tester);
+      expect(at(tester, 'pad-lists').width, PadIslandTheme.sideLeast);
+      await tester.tap(grip);
+      await tester.pump(const Duration(milliseconds: 80));
+      await tester.tap(grip);
+      await frames(tester);
+      expect(at(tester, 'pad-lists').width, PadIslandTheme.sideWidth);
+      expect(PlayerPrefs.shared.padSideWidth, isNull);
+      await back(tester);
+    });
+
+    testWidgets('it is there sideways alone, and not in full screen', (tester) async {
+      await host(tester);
+      await opened(tester);
+      expect(grip.hitTestable(), findsOneWidget);
+      orientation.enterLandscape();
+      await frames(tester);
+      expect(grip.hitTestable(), findsNothing);
+      orientation.exitToInline();
+      await frames(tester);
+      await turn(tester, tall);
+      expect(grip, findsNothing);
+      await back(tester);
+    });
+  });
+
   group('full screen', () {
     /// Every island's place, and the video's.
     List<Rect> places(WidgetTester tester) => [
@@ -887,6 +966,242 @@ void main() {
         await back(tester);
       });
     }
+
+    for (final (name, size) in [('sideways', wide), ('upright', tall)]) {
+      for (final paused in [false, true]) {
+        testWidgets('$name${paused ? ', paused' : ''}: both lists are where they were left', (tester) async {
+          await host(tester, landscape: size == wide);
+          await opened(tester);
+          for (final tab in [PageTab.intro, PageTab.comments]) {
+            if (tab == PageTab.comments) await showComments(tester);
+            final type = tab == PageTab.comments ? CommentsTab : (size == wide ? PadRelatedColumn : IntroTab);
+            final list = listOf(tester, type)..jumpTo(400);
+            await frames(tester);
+            if (paused) player.emit(const StatusChanged(PlayerStatus.paused));
+            await frames(tester);
+            final before = list.pixels;
+            orientation.enterLandscape();
+            await frames(tester, 20);
+            orientation.exitToInline();
+            await frames(tester, 30);
+            expect(listOf(tester, type).pixels, before, reason: '$tab');
+          }
+          await back(tester);
+        });
+      }
+    }
+
+    testWidgets(
+      'iOS telling of a tap on the status bar in full screen, or just after, leaves the comments where they are',
+      (tester) async {
+        Future<void> tapStatusBar() => tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+          SystemChannels.statusBar.name,
+          SystemChannels.statusBar.codec.encodeMethodCall(const MethodCall('handleScrollToTop')),
+          (_) {},
+        );
+        await host(tester);
+        await opened(tester);
+        await showComments(tester);
+        listOf(tester, CommentsTab).jumpTo(400);
+        await frames(tester);
+        orientation.enterLandscape();
+        await frames(tester);
+        await tapStatusBar();
+        await frames(tester, 30);
+        orientation.exitToInline();
+        await tester.pump();
+        await tapStatusBar();
+        await frames(tester, 30);
+        expect(listOf(tester, CommentsTab).pixels, 400);
+        await tapStatusBar();
+        await frames(tester, 30);
+        expect(listOf(tester, CommentsTab).pixels, 0, reason: 'on the page it goes to the top');
+        await back(tester);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+    );
+
+    /// Two fingers landing [apart] on the video's middle, then ending [to] apart.
+    Future<void> pinch(WidgetTester tester, double apart, double to, {Duration between = Duration.zero}) async {
+      final middle = area(tester).center;
+      final a = await tester.startGesture(middle - Offset(apart / 2, 0));
+      if (between > Duration.zero) {
+        await a.moveBy(const Offset(-14, 0));
+        await tester.pump(between);
+      }
+      final b = await tester.createGesture();
+      await b.down(middle + Offset(apart / 2, 0), timeStamp: between);
+      for (var i = 0; i < 5; i++) {
+        final stamp = between + Duration(milliseconds: 16 * (i + 1));
+        await a.moveBy(Offset((apart - to) / 10, 0), timeStamp: stamp);
+        await b.moveBy(Offset((to - apart) / 10, 0), timeStamp: stamp);
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await a.up();
+      await b.up();
+    }
+
+    testWidgets('two fingers apart go in, and together come out, whatever the controls', (tester) async {
+      await host(tester);
+      await opened(tester);
+      final box = area(tester);
+      for (final shown in [true, false]) {
+        final chrome = ui(tester).chrome;
+        shown ? chrome.show() : chrome.hide();
+        await frames(tester);
+        await pinch(tester, 60, 240);
+        await frames(tester);
+        expect(area(tester), Offset.zero & wide);
+        await pinch(tester, 60, 240);
+        await frames(tester);
+        expect(area(tester), Offset.zero & wide, reason: 'apart again changes nothing');
+        await pinch(tester, 300, 100);
+        await frames(tester);
+        expect(area(tester), box);
+        await pinch(tester, 300, 100);
+        await frames(tester);
+        expect(area(tester), box, reason: 'together again changes nothing');
+      }
+      expect(sessions.single.calls.where((call) => call.contains('scrub') || call.contains('toggle')), isEmpty);
+      await back(tester);
+    });
+
+    testWidgets('a pinch whose first finger had begun a seek still counts, and seeks nowhere', (tester) async {
+      await host(tester);
+      await opened(tester);
+      sessions.single.duration.value = 200;
+      await pinch(tester, 60, 240, between: const Duration(milliseconds: 60));
+      await frames(tester);
+      expect(area(tester), Offset.zero & wide);
+      final calls = sessions.single.calls;
+      expect(calls.where((call) => call.startsWith('scrub')), isNotEmpty, reason: 'it had begun');
+      expect(calls.last, 'cancelScrub');
+      orientation.exitToInline();
+      await frames(tester);
+      await back(tester);
+    });
+
+    testWidgets('a finger landing late, or two that hardly move, is no pinch', (tester) async {
+      await host(tester);
+      await opened(tester);
+      final box = area(tester);
+      await pinch(tester, 60, 240, between: const Duration(milliseconds: 500));
+      await frames(tester);
+      expect(area(tester), box, reason: 'the first finger keeps its seek');
+      await pinch(tester, 100, 120);
+      await frames(tester);
+      expect(area(tester), box);
+      await back(tester);
+    });
+
+    testWidgets('the end screen answers the pinch too', (tester) async {
+      await host(tester);
+      await opened(tester);
+      final box = area(tester);
+      sessions.single
+        ..ended = true
+        ..changed();
+      await frames(tester);
+      expect(find.byType(PadEndInline), findsOneWidget);
+      await pinch(tester, 60, 240);
+      await frames(tester);
+      expect(area(tester), Offset.zero & wide);
+      await pinch(tester, 300, 100);
+      await frames(tester);
+      expect(area(tester), box);
+      await back(tester);
+    });
+
+    testWidgets('the danmaku are laid out once each way, and cut at the video\'s edge while it moves', (tester) async {
+      await host(tester);
+      await opened(tester);
+      final layer = find.byType(DanmakuLayer);
+      final box = tester.renderObject<RenderBox>(layer).size;
+      for (final (go, rest) in [(orientation.enterLandscape, wide), (orientation.exitToInline, box)]) {
+        go();
+        for (var i = 0; i < 24; i++) {
+          await tester.pump(i == 0 ? Duration.zero : const Duration(milliseconds: 16));
+          expect(tester.renderObject<RenderBox>(layer).size, rest, reason: 'frame $i');
+          if (area(tester) == Offset.zero & wide || area(tester) == widePlayer) continue;
+          final clips = tester.widgetList<ClipRect>(find.ancestor(of: layer, matching: find.byType(ClipRect)));
+          expect(clips.first.clipBehavior, Clip.hardEdge, reason: 'frame $i');
+        }
+      }
+      await back(tester);
+    });
+
+    testWidgets('what is open over the cards goes at once, and the controls are there at the end', (tester) async {
+      await host(tester);
+      await opened(tester);
+      final danmaku = ui(tester).danmaku!;
+      for (final (name, open, isOpen) in [
+        ('the send bar', danmaku.openSend, () => danmaku.sendOpen.value),
+        ('⋮', () => ui(tester).panels.open(PlayerPanel.more), () => ui(tester).panels.value != null),
+      ]) {
+        open();
+        await frames(tester);
+        expect(isOpen(), isTrue, reason: name);
+        ui(tester).chrome.show();
+        orientation.enterLandscape();
+        await tester.pump();
+        expect(isOpen(), isFalse, reason: name);
+        for (var i = 0; i < 6; i++) {
+          expect(find.byKey(const ValueKey('danmaku-send-bar')), findsNothing, reason: '$name, frame $i');
+          expect(find.byType(PanelLayer), findsNothing, reason: '$name, frame $i');
+          await tester.pump(const Duration(milliseconds: 40));
+        }
+        await frames(tester);
+        expect(ui(tester).chrome.visible, isTrue, reason: name);
+        orientation.exitToInline();
+        await frames(tester);
+      }
+      await back(tester);
+    });
+
+    testWidgets('turned while it grows or shrinks, it ends where the iPad is held', (tester) async {
+      await host(tester);
+      await opened(tester);
+      orientation.enterLandscape();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 120));
+      await turn(tester, tall);
+      await frames(tester);
+      expect(area(tester), Offset.zero & tall);
+      orientation.exitToInline();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 120));
+      await turn(tester, wide);
+      await frames(tester);
+      expectRect(area(tester), widePlayer);
+      await back(tester);
+    });
+
+    testWidgets('back onto a paused player shrunk to its bar, the picture lands without a jump', (tester) async {
+      await host(tester, landscape: false);
+      await opened(tester);
+      await showComments(tester);
+      player.emit(const StatusChanged(PlayerStatus.paused));
+      await frames(tester);
+      listOf(tester, CommentsTab).jumpTo(1000);
+      await frames(tester);
+      final box = at(tester, 'page-player');
+      expect(box.height, PadPageTheme.barHeight);
+      final rest = area(tester);
+      orientation.enterLandscape();
+      await frames(tester);
+      orientation.exitToInline();
+      var last = area(tester);
+      for (var i = 0; i < 24; i++) {
+        await tester.pump(i == 0 ? Duration.zero : const Duration(milliseconds: 16));
+        final now = area(tester);
+        expect(now.height, greaterThanOrEqualTo(rest.height), reason: 'the picture isn\'t squeezed, frame $i');
+        expect((now.top - last.top).abs(), lessThan(130), reason: 'frame $i');
+        last = now;
+      }
+      expectRect(last, rest);
+      expect(at(tester, 'page-player'), box);
+      await back(tester);
+    });
 
     testWidgets('left again half-way, the video goes back from where it is', (tester) async {
       await host(tester);
@@ -1237,11 +1552,17 @@ void main() {
       expect(style(), SystemUiOverlayStyle.dark);
       orientation.enterLandscape();
       await tester.pump();
+      expect(style(), SystemUiOverlayStyle.dark, reason: 'the page is still behind it');
+      await frames(tester);
       expect(style(), SystemUiOverlayStyle.light);
       orientation.exitToInline();
+      await tester.pump();
+      expect(style(), SystemUiOverlayStyle.light, reason: 'the video is still behind it');
+      await frames(tester);
+      expect(style(), SystemUiOverlayStyle.dark);
       BiliTheme.dark = true;
       addTearDown(() => BiliTheme.dark = false);
-      await tester.pump();
+      await turn(tester, tall);
       expect(style(), SystemUiOverlayStyle.light);
       await back(tester);
     });
@@ -1347,7 +1668,7 @@ void main() {
       expect(otherPage, findsNothing, reason: '$reason: no video opened');
     }
 
-    for (final (name, size, width) in [('sideways', wide, 822.0), ('upright', tall, 810.0)]) {
+    for (final (name, size, width) in [('sideways', wide, 778.0), ('upright', tall, 810.0)]) {
       // Sideways a related card where it sits beside the player; upright the page over the player.
       Offset outside(WidgetTester tester) {
         if (size != wide) return const Offset(400, PadIslandTheme.top / 2);
@@ -1460,7 +1781,7 @@ void main() {
     testWidgets('with nothing up, the related card beside the player opens its video', (tester) async {
       await host(tester);
       await opened(tester);
-      await tester.tap(relatedCard('BV1r0'));
+      await tester.tapAt(tester.getRect(relatedCard('BV1r0')).centerLeft + const Offset(60, 0));
       await frames(tester, 20);
       expect(otherPage, findsOneWidget, reason: 'so the taps above reached the dim, not the card');
     });

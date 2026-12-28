@@ -158,6 +158,7 @@ void main() {
       ..cellularAutoplay = false
       ..detailAutoplay = false
       ..detailFullScreen = true
+      ..padSideWidth = 412.5
       ..homeAutoplay = AutoplayChoice.off
       ..listAutoplay = AutoplayChoice.wifiOnly
       ..bigCardSound = true
@@ -169,6 +170,7 @@ void main() {
     expect(again.cellularAutoplay, isFalse);
     expect(again.detailAutoplay, isFalse);
     expect(again.detailFullScreen, isTrue);
+    expect(again.padSideWidth, 412.5);
     expect(again.homeAutoplay, AutoplayChoice.off);
     expect(again.listAutoplay, AutoplayChoice.wifiOnly);
     expect(again.bigCardSound, isTrue);

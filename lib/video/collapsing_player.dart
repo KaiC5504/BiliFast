@@ -341,7 +341,8 @@ class CollapsingPlayer extends ChangeNotifier {
 
   void _setFull(double value) {
     if (value == _full) return;
-    _keepScrolled(value - _full);
+    // Beside the player nothing in the lists moves with its height.
+    if (_shrinks) _keepScrolled(value - _full);
     _full = value;
     _reserve.value = reserve;
   }

@@ -19,6 +19,7 @@ import '../player_ui/pad/held_top_inset.dart';
 import '../player_ui/pad/pad_end_fullscreen.dart';
 import '../player_ui/pad/pad_end_inline.dart';
 import '../player_ui/pad/pad_fullscreen_chrome.dart';
+import '../player_ui/pad/pad_pinch.dart';
 import '../player_ui/player_gestures.dart';
 import '../player_ui/player_hud.dart';
 import '../player_ui/player_loading.dart';
@@ -223,7 +224,9 @@ class VideoPlayerArea extends StatelessWidget {
                             builder: (picture, area, shareOf) => ClipRect(
                               // A playing upright box held at 16:9 by the scroll isn't shrunk, but its danmaku still
                               // run the full height.
-                              clipBehavior: shrunk || danmakuHeight != null ? Clip.hardEdge : Clip.none,
+                              clipBehavior: shrunk || danmakuHeight != null || pin?.value != null
+                                  ? Clip.hardEdge
+                                  : Clip.none,
                               child: _Pinned(
                                 size: pin?.value,
                                 child: OverflowBox(
@@ -432,11 +435,14 @@ class VideoPlayerArea extends StatelessWidget {
     Presentation.vertical => PadFullScreenChrome(key: const ValueKey('chrome-pad-fullscreen'), ui: ui),
   };
 
-  Widget _padEndScreen(PlayerUi ui) => switch (presentation) {
-    Presentation.inline => PadEndInline(key: const ValueKey('end-pad-inline'), ui: ui),
-    Presentation.landscape ||
-    Presentation.vertical => PadEndFullScreen(key: const ValueKey('end-pad-fullscreen'), ui: ui),
-  };
+  Widget _padEndScreen(PlayerUi ui) => PadPinchArea(
+    orientation: ui.orientation,
+    child: switch (presentation) {
+      Presentation.inline => PadEndInline(key: const ValueKey('end-pad-inline'), ui: ui),
+      Presentation.landscape ||
+      Presentation.vertical => PadEndFullScreen(key: const ValueKey('end-pad-fullscreen'), ui: ui),
+    },
+  );
 
   Widget _endScreen(PlayerUi ui) => switch (presentation) {
     Presentation.inline => EndScreenPortrait(key: const ValueKey('end-inline'), ui: ui),
