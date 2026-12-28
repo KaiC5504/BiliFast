@@ -75,9 +75,10 @@ class _EpisodesPanelState extends State<EpisodesPanel> {
   void _revealCurrent() => WidgetsBinding.instance.addPostFrameCallback((_) {
     if (_current.currentContext case final current? when mounted) {
       final row = current.findRenderObject()!;
+      final list = Scrollable.maybeOf(current)?.position;
       // The first row, in view with the list at its top, leaves what is over it whole there.
-      if (_firstIsCurrent && RenderAbstractViewport.of(row).getOffsetToReveal(row, 1).offset <= 0) {
-        Scrollable.of(current).position.jumpTo(0);
+      if (_firstIsCurrent && list != null && RenderAbstractViewport.of(row).getOffsetToReveal(row, 1).offset <= 0) {
+        list.jumpTo(0);
       } else {
         Scrollable.ensureVisible(current, alignment: 0.3);
       }
