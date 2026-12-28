@@ -169,6 +169,10 @@ class VideoPage extends StatefulWidget {
   State<VideoPage> createState() => _VideoPageState();
 }
 
+/// The system's bars as the page asks for them: the app's own, full screen's status bar without the home indicator, or
+/// neither.
+enum _SystemBars { app, statusBar, none }
+
 class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderStateMixin {
   AppServices? _services;
 
@@ -300,9 +304,8 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
   /// the box's top inset.
   final _pin = ValueNotifier<Size?>(null);
 
-  /// The small player has shrunk from its full height, and [_barred] once it is the bar.
-  bool _shrunk = false;
-  bool _barred = false;
+  /// [_collapse]'s progress when the controls last followed it.
+  double _progressSeen = 0;
 
   /// Whether the controls showed when the player began to shrink, for when it is full again.
   bool _chromeBeforeShrink = false;
@@ -411,8 +414,8 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
   bool _covered = false;
   PageRoute<dynamic>? _route;
 
-  /// What the page last asked of the system's bars: full screen's, and there the status bar away; null for the app's.
-  ({bool full, bool bare})? _bars;
+  /// What the page last asked of the system's bars.
+  _SystemBars _bars = _SystemBars.app;
 
   /// An av id from the description is being looked up.
   bool _resolvingId = false;
@@ -1316,7 +1319,7 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
       _heldUnder = false;
       _owning = true;
       // The page above left full screen on its way out, which the cache didn't see.
-      _bars = null;
+      _bars = _SystemBars.app;
       _applySystemUi();
     } else {
       _holdVertical = false;
@@ -1346,7 +1349,7 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
     // The iPad's full screen left the controls alone while the player shrank or grew behind it.
     if (_pad && !_presentation.fullScreen) {
       _collapseChanged();
-      if (_shrunk) _chrome.hide();
+      if (_collapse.progress > 0) _chrome.hide();
     }
   }
 
@@ -1400,14 +1403,17 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
   void _applySystemUi() {
     final full = _presentation.fullScreen && !_heldUnder;
     final bare = full && _pad && (!_chrome.visible || _panels.value != null) && !(_session?.ended ?? false);
-    final bars = (full: full, bare: bare);
-    if (bars == (_bars ?? (full: false, bare: false))) return;
+    final bars = !full ? _SystemBars.app : (bare ? _SystemBars.none : _SystemBars.statusBar);
+    if (bars == _bars) return;
     _bars = bars;
-    unawaited(
-      full
-          ? SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual, overlays: [if (!bare) SystemUiOverlay.top])
-          : SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge),
-    );
+    unawaited(switch (bars) {
+      _SystemBars.app => SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge),
+      _SystemBars.statusBar => SystemChrome.setEnabledSystemUIMode(
+        SystemUiMode.manual,
+        overlays: [SystemUiOverlay.top],
+      ),
+      _SystemBars.none => SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual, overlays: []),
+    });
   }
 
   void _syncAutoHide() {
@@ -1445,18 +1451,15 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
   /// it is full again. The iPad's full screen, which turns with its controls up, takes no part.
   void _collapseChanged() {
     if (_pad && _presentation.fullScreen) return;
-    final progress = _collapse.progress;
-    final shrunk = progress > 0;
-    final barred = progress >= 1;
-    if (shrunk == _shrunk && barred == _barred) return;
-    if (shrunk && !_shrunk) {
+    final was = _progressSeen;
+    final progress = _progressSeen = _collapse.progress;
+    if ((progress > 0) == (was > 0) && (progress >= 1) == (was >= 1)) return;
+    if (progress > 0 && was == 0) {
       _chromeBeforeShrink = _chrome.visible;
       _chrome.hide();
-    } else if (!shrunk && _shrunk && _chromeBeforeShrink) {
+    } else if (progress == 0 && _chromeBeforeShrink) {
       _chrome.show();
     }
-    _shrunk = shrunk;
-    _barred = barred;
     if (mounted) setState(() {});
   }
 
@@ -2144,6 +2147,7 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
                     _uprightFrame = (size: constraints.biggest, top: top);
                   }
                   final upright = _uprightFrame ?? (size: constraints.biggest, top: top);
+                  final shrink = fullScreen ? 0.0 : _collapse.progress;
                   // 评论详情, the uploader sheet and the queue's sheet up cover the tab row and the list, for
                   // VoiceOver too, and stop what ticks there: each frame of 简介's playing mark is a frame of the whole
                   // page.
@@ -2214,8 +2218,8 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
                             failure: _failure(controller, mine),
                             onRetry: _retry,
                             endScreenAside: _overlayAside,
-                            shrunk: _shrunk && !fullScreen && !sideways,
-                            barred: _barred && !fullScreen && !sideways,
+                            shrunk: shrink > 0,
+                            barred: shrink >= 1,
                             danmakuHeight: fullScreen ? null : shape,
                             pin: _pin,
                             turning: _turningPlayer,
