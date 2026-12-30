@@ -1,5 +1,6 @@
 import 'package:bili_core/api.dart' show UploaderCard, VideoDetail, VideoTag, VideoTagKind;
 import 'package:bilifast/player/bili_player.dart' show PlayerStatus, StatusChanged;
+import 'package:bilifast/player_ui/chrome_state.dart';
 import 'package:bilifast/player_ui/landscape_chrome.dart';
 import 'package:bilifast/player_ui/pad/pad_fullscreen_chrome.dart';
 import 'package:bilifast/player_ui/player_gestures.dart';
@@ -167,6 +168,16 @@ void main() {
       await drag.up();
       await tester.pump(const Duration(seconds: 1));
 
+      final down = at.dy < tester.view.physicalSize.height / tester.view.devicePixelRatio / 2 ? 1 : -1;
+      final level = await tester.startGesture(at);
+      for (var i = 1; i <= 10; i++) {
+        await level.moveBy(Offset(0, 12.0 * down), timeStamp: Duration(milliseconds: 16 * i));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(ui.chrome.hud.value, isA<LevelHud>(), reason: 'a drag up or down sets the level');
+      await level.up();
+      await tester.pump(const Duration(seconds: 1));
+
       session.calls.clear();
       ui.chrome.show();
       await tester.pump(const Duration(milliseconds: 400));
@@ -183,6 +194,15 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
       expect(ui.chrome.visible, isFalse, reason: 'a tap hides the controls');
       await tester.pump(const Duration(milliseconds: 400));
+
+      session.calls.clear();
+      ui.chrome.show();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tapAt(at);
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.tapAt(at);
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(session.calls, contains('togglePlay'), reason: 'a double tap plays or pauses');
     }
 
     group('${layout.name}:', () {
