@@ -10,6 +10,7 @@ import 'package:bilifast/player_ui/seek_bar.dart';
 import 'package:bilifast/shared/theme.dart';
 import 'package:bilifast/video/player_box.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/fake_player_session.dart';
@@ -42,7 +43,7 @@ final class Rig {
     session.dispose();
   });
 
-  Future<void> mount(WidgetTester tester, {TextScaler textScaler = TextScaler.noScaling}) async {
+  Future<void> mount(WidgetTester tester, {TextScaler textScaler = TextScaler.noScaling, double height = 247.5}) async {
     _disposeAfter();
     await tester.pumpWidget(
       MediaQuery(
@@ -50,7 +51,11 @@ final class Rig {
         child: Directionality(
           textDirection: TextDirection.ltr,
           child: Center(
-            child: SizedBox(width: 440, height: 247.5, child: PortraitControls(ui: ui)),
+            child: SizedBox(
+              width: 440,
+              height: height,
+              child: PortraitControls(ui: ui),
+            ),
           ),
         ),
       ),
@@ -498,6 +503,138 @@ void main() {
     rig.session.setChapterBar(false);
     await tester.pump();
     expect(tester.widget<SeekBar>(find.byType(SeekBar)).chapters, isEmpty);
+  });
+
+  group('the chapter line (277)', () {
+    const chapters = [Chapter(from: 0, to: 50, title: '开头'), Chapter(from: 50, to: 100, title: '后半')];
+    final line = find.byKey(const ValueKey('portrait-chapters'));
+
+    Rig withChapters([List<Chapter> list = chapters]) => Rig()
+      ..session.duration.value = 100
+      ..session.scrubbing.value = 10
+      ..session.chapters = list;
+
+    /// Clear of every button in the rows.
+    void expectClear(WidgetTester tester) {
+      final target = tester.getRect(line);
+      for (final button in ['video-back', 'portrait-more', 'portrait-play', 'portrait-vertical', 'portrait-bar']) {
+        final found = find.byKey(ValueKey(button));
+        if (found.evaluate().isEmpty) continue;
+        expect(target.overlaps(tester.getRect(found)), isFalse, reason: button);
+      }
+    }
+
+    testWidgets('names the chapter playing over the row, a button high, and opens the list', (tester) async {
+      final rig = withChapters();
+      await rig.mount(tester);
+      expect(find.text('章节 · 开头').hitTestable(), findsOneWidget);
+      final player = tester.getRect(find.byType(PortraitControls));
+      final target = tester.getRect(line);
+      expect(target.left, player.left + BiliMetrics.chapterLineInset);
+      expect(target.bottom, player.bottom - BiliMetrics.chromeButton);
+      expect(target.height, BiliMetrics.chromeButton);
+      expectClear(tester);
+
+      rig.session.scrubbing.value = 70;
+      await tester.pump();
+      expect(find.text('章节 · 后半'), findsOneWidget, reason: 'a drag names where it is');
+
+      await tester.tapAt(target.topLeft + const Offset(4, 4));
+      expect(rig.panels.value, PlayerPanel.chapters);
+    });
+
+    testWidgets('presses through accessibility too', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final rig = withChapters();
+      await rig.mount(tester);
+      tester.semantics.tap(find.semantics.byLabel('章节'));
+      expect(rig.panels.value, PlayerPanel.chapters);
+      semantics.dispose();
+    });
+
+    testWidgets('no line without chapters, nor before they are in', (tester) async {
+      final rig = withChapters(const []);
+      await rig.mount(tester);
+      expect(line, findsNothing);
+      rig.session
+        ..chapters = chapters
+        ..changed();
+      await tester.pump();
+      expect(line, findsOneWidget);
+      rig.session
+        ..chapters = const []
+        ..changed();
+      await tester.pump();
+      expect(line, findsNothing);
+    });
+
+    testWidgets('hides and shows with the controls, and answers no press while hidden', (tester) async {
+      final rig = withChapters();
+      await rig.mount(tester);
+      final place = tester.getRect(line).center;
+      rig.chrome.hide();
+      await tester.pumpAndSettle();
+      expect(line.hitTestable(), findsNothing);
+      expect(rig.opacity(tester, 'portrait-controls'), 0);
+      await tester.tapAt(place);
+      expect(rig.panels.value, isNull);
+      rig.chrome.show();
+      await tester.pumpAndSettle();
+      await tester.tapAt(place);
+      expect(rig.panels.value, PlayerPanel.chapters);
+    });
+
+    testWidgets('章节进度条 off takes the dots, not the line', (tester) async {
+      final rig = withChapters()..session.chapterBar = false;
+      await rig.mount(tester);
+      expect(tester.widget<SeekBar>(find.byType(SeekBar)).chapters, isEmpty);
+      expect(line.hitTestable(), findsOneWidget);
+    });
+
+    testWidgets('a long name ends in … inside the player, its › with it', (tester) async {
+      final long = '很长的章节名' * 20;
+      final rig = withChapters([Chapter(from: 0, to: 100, title: long)]);
+      await rig.mount(tester);
+      final player = tester.getRect(find.byType(PortraitControls));
+      expect(tester.getRect(line).right, player.right - BiliMetrics.chapterLineInset);
+      final words = tester.renderObject<RenderParagraph>(
+        find.descendant(of: find.text('章节 · $long'), matching: find.byType(RichText)),
+      );
+      expect(words.didExceedMaxLines, isTrue);
+      expect(tester.takeException(), isNull);
+      expectClear(tester);
+    });
+
+    testWidgets("on an offline page's row, which has no 竖屏", (tester) async {
+      final rig = withChapters()..session.offline = true;
+      await rig.mount(tester);
+      expect(find.byKey(const ValueKey('portrait-vertical')), findsNothing);
+      await tester.tap(line);
+      expect(rig.panels.value, PlayerPanel.chapters);
+    });
+
+    testWidgets("on an upright video's taller player it stands on the row as on a wide one's", (tester) async {
+      final rig = withChapters()
+        ..session.isVertical = true
+        ..session.videoShape = (width: 1080, height: 1920);
+      await rig.mountAsPhone(tester);
+      final player = tester.getRect(find.byType(PortraitControls));
+      expect(player.height, greaterThan(400));
+      expect(tester.getRect(line).bottom, player.bottom - BiliMetrics.chromeButton);
+      expectClear(tester);
+      await tester.tap(line);
+      expect(rig.panels.value, PlayerPanel.chapters);
+    });
+
+    testWidgets('in a player shrunk until the line reaches the top row, back and ⋮ keep their taps', (tester) async {
+      final rig = withChapters([Chapter(from: 0, to: 100, title: '很长的章节名' * 20)]);
+      await rig.mount(tester, height: 100);
+      expect(tester.getRect(line).overlaps(tester.getRect(find.byKey(const ValueKey('video-back')))), isTrue);
+      await tester.tap(find.byKey(const ValueKey('video-back')));
+      expect(rig.backs, 1);
+      await tester.tap(find.byKey(const ValueKey('portrait-more')));
+      expect(rig.panels.value, PlayerPanel.more);
+    });
   });
 }
 

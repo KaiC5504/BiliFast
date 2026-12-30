@@ -2131,7 +2131,7 @@ void main() {
     testWidgets('a long name ends inside the player, and the held bar names nothing over the TV', (tester) async {
       final long = '很长的章节名' * 30;
       final session = await withChapters(tester, wide, list: [Chapter(from: 0, to: 300, title: long)]);
-      expect(tester.getRect(line).right, lessThanOrEqualTo(area(tester).right - PadInlineControlsTheme.chapterRight));
+      expect(tester.getRect(line).right, lessThanOrEqualTo(area(tester).right - PadInlineControlsTheme.chapterInset));
       final bar = tester.getRect(find.byKey(const ValueKey('portrait-bar')));
       final finger = await tester.startGesture(bar.center);
       await finger.moveBy(const Offset(40, 0));
@@ -2147,7 +2147,7 @@ void main() {
       final session = await withChapters(tester, wide);
       final id = session.notes.add('已开启弹幕', stay: true);
       await frames(tester);
-      final words = tester.getRect(find.byKey(const ValueKey('pad-chapter')));
+      final words = tester.getRect(find.byKey(const ValueKey('chapter-words')));
       final note = find.ancestor(of: find.text('已开启弹幕'), matching: find.byType(DecoratedBox)).first;
       expect(tester.getRect(note).bottom, lessThan(words.top));
       session.notes.remove(id);
@@ -2170,9 +2170,50 @@ void main() {
       await back(tester);
     });
 
-    testWidgets('the iPhone has none', (tester) async {
+    testWidgets("the iPhone's opens the list from the player's bottom down; back closes it, then the page", (
+      tester,
+    ) async {
+      final session = await withChapters(tester, tall, phone: true);
+      expect(find.text('章节 · 寻找好位置').hitTestable(), findsOneWidget);
+      await tester.tap(line);
+      await frames(tester);
+      expect(ui(tester).panels.value, PlayerPanel.chapters);
+      final player = area(tester);
+      expect(tester.getRect(sheet).top, closeTo(player.bottom, 1 / 3));
+      expect(tester.getRect(sheet).bottom, 956);
+      expect(find.byKey(const ValueKey('chapter-bar-switch')), findsNothing);
+      await back(tester);
+      expect(ui(tester).panels.value, isNull);
+      expect(find.byType(VideoPage), findsOneWidget);
+
+      ui(tester).chrome.show();
+      await frames(tester);
+      await tester.tap(line);
+      await frames(tester);
+      await tester.tap(find.text('再见'));
+      await frames(tester);
+      expect(session.calls, contains('commitSeek 200.0 precise'));
+      expect(ui(tester).panels.value, isNull);
+      await back(tester);
+      expect(find.byType(VideoPage), findsNothing);
+    });
+
+    testWidgets("on the iPhone's player shrunk by scrolling, the list starts at the smaller player's bottom", (
+      tester,
+    ) async {
       await withChapters(tester, tall, phone: true);
-      expect(line, findsNothing);
+      player.emit(const StatusChanged(PlayerStatus.paused));
+      await frames(tester, 2);
+      final full = area(tester);
+      await tester.timedDragFrom(const Offset(200, 800), const Offset(0, -80), const Duration(milliseconds: 600));
+      await frames(tester);
+      final shrunk = area(tester);
+      expect(shrunk.bottom, lessThan(full.bottom - 20));
+      ui(tester).panels.open(PlayerPanel.chapters);
+      await frames(tester);
+      expect(tester.getRect(sheet).top, closeTo(shrunk.bottom, 1 / 3));
+      ui(tester).panels.close();
+      await frames(tester);
       await back(tester);
     });
   });

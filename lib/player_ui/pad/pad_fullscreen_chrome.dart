@@ -11,6 +11,7 @@ import '../../shared/theme.dart';
 import '../../shared/toast.dart';
 import '../../video/actions/video_actions.dart';
 import '../../video/player_session.dart';
+import '../chapter_line.dart';
 import '../chrome_drawing.dart';
 import '../landscape_chrome.dart';
 import '../panels/panel_controller.dart';
@@ -20,7 +21,6 @@ import '../portrait_controls.dart';
 import '../seek_preview.dart';
 import '../uploader_source.dart';
 import 'held_top_inset.dart';
-import 'pad_chapter_line.dart';
 import 'pad_inline_controls.dart' show FloatWindowPainter;
 
 /// The iPad's full-screen controls (ipad/08, 14, 18, recording 24), in either orientation, over the whole screen with
@@ -326,11 +326,12 @@ class PadFullScreenChrome extends StatelessWidget {
           else
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: PadFullScreenTheme.chapterLeft),
-              child: PadChapterLine(
+              child: ChapterLine(
                 key: const ValueKey('pad-chapters'),
                 session: session,
                 repaint: bar,
                 onTap: _touch(() => ui.panels.open(PlayerPanel.chapters)),
+                look: ChapterLineLook.padFullScreen,
                 drop: PadFullScreenTheme.barToChapter,
               ),
             ),

@@ -352,6 +352,19 @@ abstract final class BiliMetrics {
   static const chapterTitleGap = 6.0;
   static const chromeEdge = 1.0;
 
+  /// The small player's 章节 · title › (277), its box standing on the bottom row 12 pt in: the words' ink 45.7 to 56.3
+  /// over the player's bottom, the · 6.4 clear of the one side's and 5.2 of the other's, › 6.33 × 11 and 11 after them.
+  static const chapterLineInset = 12.0;
+  static const chapterLineFont = 12.0;
+  static const chapterLineWeight = FontWeight.w500;
+  static const chapterLineBox = 14.0;
+  static const chapterLineBeforeDot = 1.8;
+  static const chapterLineAfterDot = 0.9;
+  static const chapterChevronGap = 10.5;
+  static const chapterChevronWidth = 20 / 3;
+  static const chapterChevronHeight = 34 / 3;
+  static const chapterChevronStroke = 1.8;
+
   /// How far the rows slide as they fade, as a share of their height.
   static const chromeRise = 0.3;
   static const chromePressedScale = 0.86;
@@ -7724,8 +7737,7 @@ abstract final class PadInlineControlsTheme {
   static const timeFont = 13.0;
 
   /// The chapter line stands on the bottom row, its words starting under ▶'s left edge.
-  static const chapterLeft = 19.5;
-  static const chapterRight = 19.5;
+  static const chapterInset = 19.5;
   static const chapterText = 14.0;
 
   /// The end screen (17), its block placed from the player's middle; back and ⋮ stand where the controls have them.
@@ -10786,6 +10798,9 @@ abstract final class CentredNoteTheme {
   /// The small player's notes stay clear of its bottom row: their bottom at least this far above the player's.
   static const smallRows = BiliMetrics.chromeButton + 8;
 
+  /// And of the chapter line on it, for a video with chapters.
+  static const smallChapterRows = smallRows + BiliMetrics.chapterLineBox;
+
   /// 竖屏's notes stay at least this far above the rows from the uploader down, for a video reaching under them.
   static const verticalRows = 8.0;
 
@@ -10922,6 +10937,22 @@ abstract final class ChapterPanelTheme {
   static Color get lightHairline => BiliColors.divider;
   static Color get lightPlaying => BiliColors.pink;
   static Color get lightSwitchOff => DanmakuPanelTheme.lightSwitchOff;
+
+  /// The iPhone's sheet under its small player, measured in px / 3: 章节 14 pt over a full-width hairline, a bare ✕
+  /// 14 across where 章节进度条's switch is on the strip, centred 22.33 down and 23 from the right, and the first row
+  /// right under the hairline. The rows' own hairlines are lighter and run to the screen's edge, and the title playing
+  /// is heavier than the rest.
+  static const sheetHeader = 133 / 3;
+  static const sheetHeaderCentre = 67 / 3;
+  static const sheetTitleText = 14.0;
+  static const sheetTitleWeight = FontWeight.w500;
+  static const sheetPlayingWeight = FontWeight.w500;
+  static const sheetCross = 41 / 3;
+  static const sheetCrossStroke = 1.5;
+  static const sheetCrossCentre = 23.0;
+  static Color get sheetCrossInk => tone(0xFF757575, 0xFFA2A7AE);
+  static Color get sheetRowHairline => tone(0xFFEBECEE, 0xFF2F3134);
+  static Color get sheetBarsInk => tone(0xFFFB7299, 0xFFD44E7D);
 }
 
 /// The play queue's sheet, its folded bar and landscape's 选集 rows (296-298), measured in px / 3.

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' show atan2, pi;
 
+import 'package:bili_core/api.dart' show Chapter;
 import 'package:bili_core/devlog.dart';
 import 'package:bili_core/shared.dart' show ManualClock;
 import 'package:bilifast/account/keychain_store.dart';
@@ -496,6 +497,74 @@ void main() {
     ui(tester).panels.close();
     await tester.pump(const Duration(milliseconds: 400));
     await leave(tester);
+  });
+
+  group("章节 under the small player", () {
+    final line = find.byKey(const ValueKey('portrait-chapters'));
+    final sheet = find.byKey(const ValueKey('panel-frame'));
+
+    Future<void> openList(WidgetTester tester) async {
+      await openPage(tester);
+      sessions.single
+        ..duration.value = 100
+        ..chapters = const [Chapter(from: 0, to: 50, title: '开头'), Chapter(from: 50, to: 100, title: '后半')]
+        ..changed();
+      ui(tester).chrome.show();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(line);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(ui(tester).panels.value, PlayerPanel.chapters);
+      expect(tester.getTopLeft(sheet).dy, small.bottom.floorToDouble());
+    }
+
+    testWidgets('stays up until the screen is landscape, then is gone at once; the strip opened there goes the same '
+        'way back', (tester) async {
+      await openList(tester);
+      orientation.enterLandscape();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(sheet, findsOneWidget);
+      screen(tester, landscape, landscapeInsets);
+      await tester.pump();
+      expect(ui(tester).panels.value, isNull);
+      expect(sheet, findsNothing);
+      await settle(tester);
+
+      ui(tester).panels.open(PlayerPanel.chapters);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(panelLandscape(tester), isTrue);
+      orientation.exitToInline();
+      await tester.pump();
+      screen(tester, portrait, portraitInsets);
+      await tester.pump();
+      expect(ui(tester).panels.value, isNull);
+      expect(sheet, findsNothing);
+      await leave(tester);
+    });
+
+    testWidgets('goes with a move to 竖屏', (tester) async {
+      await openList(tester);
+      orientation.enterVertical();
+      await tester.pump();
+      expect(ui(tester).panels.value, isNull);
+      expect(sheet, findsNothing);
+      await leave(tester);
+    });
+
+    testWidgets("stays through the video's shape coming in", (tester) async {
+      await openList(tester);
+      sessions.single
+        ..videoShape = (width: 1920, height: 1080)
+        ..changed();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(ui(tester).panels.value, PlayerPanel.chapters);
+      expect(sheet, findsOneWidget);
+      ui(tester).panels.close();
+      await tester.pump(const Duration(milliseconds: 400));
+      await leave(tester);
+    });
   });
 
   group('turns the page draws itself (旋转动画)', () {

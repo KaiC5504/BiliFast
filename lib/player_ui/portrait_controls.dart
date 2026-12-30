@@ -5,7 +5,7 @@ import 'package:flutter/widgets.dart';
 
 import '../shared/theme.dart';
 import '../video/player_session.dart';
-import 'pad/pad_chapter_line.dart';
+import 'chapter_line.dart';
 import 'panels/panel_controller.dart';
 import 'player_notes_view.dart';
 import 'player_ui.dart';
@@ -14,12 +14,12 @@ import 'seek_bar.dart';
 /// The small player's controls, filling the player (laid out as the official app's 15): back and ⋮ at the top; play,
 /// the bar with the TV face, the time, 竖屏 and full screen at the bottom. An upright video's row ends at 竖屏, in full
 /// screen's place, the bar taking the room (17), unless 竖屏模式设置 gives it the ordinary full screen. While they
-/// are hidden the thin line runs along the bottom edge instead. The player's notes stand over the bottom row either
-/// way, centred as 竖屏's (307).
+/// are hidden the thin line runs along the bottom edge instead. A video with chapters names the one playing over the
+/// bar, and the name opens their list (277). The player's notes stand over these rows either way, centred as 竖屏's
+/// (307).
 ///
 /// On the iPad's page ([pad]) the same rows are larger and set in from the player's rounded corners, which cut whatever
-/// is drawn under them, and there is no 竖屏: the iPad hasn't one. A video with chapters names the one playing over the
-/// bar, and the name opens their list.
+/// is drawn under them, and there is no 竖屏: the iPad hasn't one.
 class PortraitControls extends StatefulWidget {
   const PortraitControls({super.key, required this.ui, this.pad = false});
 
@@ -99,7 +99,7 @@ class _PortraitControlsState extends State<PortraitControls> {
       builder: (context, _) {
         final visible = _ui.chrome.visible && !_session.ended;
         final sizes = _sizes;
-        final chapters = widget.pad && _session.chapters.isNotEmpty;
+        final chapters = _session.chapters.isNotEmpty;
         return Stack(
           fit: StackFit.expand,
           children: [
@@ -127,6 +127,18 @@ class _PortraitControlsState extends State<PortraitControls> {
                   children: [
                     _Shade(top: true, height: sizes.shade),
                     _Shade(top: false, height: sizes.shade),
+                    // Under the rows: in a player shrunk low the line reaches the top row, whose buttons keep their taps.
+                    if (chapters)
+                      Positioned(
+                        left: sizes.chapterInset,
+                        right: sizes.chapterInset,
+                        bottom: sizes.edge + BiliMetrics.chromeButton,
+                        child: _Rise(
+                          visible: visible,
+                          from: BiliMetrics.chromeRise,
+                          child: Align(alignment: Alignment.centerLeft, heightFactor: 1, child: _chapterLine()),
+                        ),
+                      ),
                     Positioned(
                       left: sizes.side,
                       right: sizes.side,
@@ -139,37 +151,23 @@ class _PortraitControlsState extends State<PortraitControls> {
                       bottom: sizes.edge,
                       child: _Rise(visible: visible, from: BiliMetrics.chromeRise, child: _bottomRow()),
                     ),
-                    if (chapters)
-                      Positioned(
-                        left: PadInlineControlsTheme.chapterLeft,
-                        right: PadInlineControlsTheme.chapterRight,
-                        bottom: sizes.edge + BiliMetrics.chromeButton,
-                        child: _Rise(
-                          visible: visible,
-                          from: BiliMetrics.chromeRise,
-                          child: Align(alignment: Alignment.centerLeft, heightFactor: 1, child: _chapterLine()),
-                        ),
-                      ),
                   ],
                 ),
               ),
             ),
-            OverVideoNotes(
-              session: _session,
-              floor: chapters ? CentredNoteTheme.padInlineChapterRows : sizes.notesFloor,
-            ),
+            OverVideoNotes(session: _session, floor: chapters ? sizes.chapterNotesFloor : sizes.notesFloor),
           ],
         );
       },
     );
   }
 
-  Widget _chapterLine() => PadChapterLine(
+  Widget _chapterLine() => ChapterLine(
     key: const ValueKey('portrait-chapters'),
     session: _session,
     repaint: _bar,
     onTap: _tap(() => _ui.panels.open(PlayerPanel.chapters)),
-    text: PadInlineControlsTheme.chapterText,
+    look: _sizes.chapterLook,
   );
 
   Widget _topRow() {
@@ -287,6 +285,9 @@ final class _Sizes {
     required this.time,
     required this.lineInset,
     required this.notesFloor,
+    required this.chapterInset,
+    required this.chapterLook,
+    required this.chapterNotesFloor,
   });
 
   static const phone = _Sizes._(
@@ -300,6 +301,9 @@ final class _Sizes {
     time: BiliMetrics.chromeTimeFont,
     lineInset: 0,
     notesFloor: CentredNoteTheme.smallRows,
+    chapterInset: BiliMetrics.chapterLineInset,
+    chapterLook: ChapterLineLook.phone,
+    chapterNotesFloor: CentredNoteTheme.smallChapterRows,
   );
 
   static const pad = _Sizes._(
@@ -313,6 +317,9 @@ final class _Sizes {
     time: PadInlineControlsTheme.timeFont,
     lineInset: PadIslandTheme.playerRadius,
     notesFloor: CentredNoteTheme.padInlineRows,
+    chapterInset: PadInlineControlsTheme.chapterInset,
+    chapterLook: ChapterLineLook.padPage,
+    chapterNotesFloor: CentredNoteTheme.padInlineChapterRows,
   );
 
   /// The rows from the player's sides, and from its top and bottom.
@@ -330,6 +337,11 @@ final class _Sizes {
   /// The hidden line's ends from the player's sides.
   final double lineInset;
   final double notesFloor;
+
+  /// The chapter line from the player's sides, on the bottom row, and the notes' floor over it.
+  final double chapterInset;
+  final ChapterLineLook chapterLook;
+  final double chapterNotesFloor;
 }
 
 /// Slides a row in from [from] (a share of its height) as it fades.

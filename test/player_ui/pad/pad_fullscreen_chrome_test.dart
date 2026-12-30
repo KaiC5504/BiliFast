@@ -316,7 +316,7 @@ void main() {
       ..chapters = const []
       ..changed();
     await tester.pump();
-    expect(find.byKey(const ValueKey('pad-chapter')), findsNothing);
+    expect(find.byKey(const ValueKey('chapter-words')), findsNothing);
     // The bar keeps its place without chapters.
     expect(centreOf(tester, 'pad-bar').dy, closeTo(732, 1));
   });
@@ -324,7 +324,7 @@ void main() {
   testWidgets("章节 · title › opens the iPhone's 章节 panel, anywhere on the line and just over it", (tester) async {
     final semantics = tester.ensureSemantics();
     final rig = await mount(tester);
-    final line = tester.getRect(find.byKey(const ValueKey('pad-chapter')));
+    final line = tester.getRect(find.byKey(const ValueKey('chapter-words')));
     for (final place in [line.centerLeft + const Offset(4, 0), line.centerRight - const Offset(2, 0)]) {
       final shows = rig.chrome.shows;
       await tester.tapAt(place);
@@ -352,7 +352,7 @@ void main() {
     rig.session.chapters = [Chapter(from: 0, to: 254, title: '很长的章节名' * 30)];
     await mount(tester, rig: rig, landscape: false);
     expect(tester.takeException(), isNull);
-    final line = tester.getRect(find.byKey(const ValueKey('pad-chapter')));
+    final line = tester.getRect(find.byKey(const ValueKey('chapter-words')));
     expect(line.left, PadFullScreenTheme.chapterLeft);
     expect(line.right, closeTo(834 - PadFullScreenTheme.chapterLeft, 0.01));
   });
@@ -378,7 +378,7 @@ void main() {
     expect(ticks, findsNothing);
     rig.panels.close();
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('pad-chapter')), findsOneWidget, reason: 'its panel stays in reach');
+    expect(find.byKey(const ValueKey('chapter-words')), findsOneWidget, reason: 'its panel stays in reach');
   });
 
   testWidgets("Hi-Res无损 shows while the part offers it, between 倍速 and the quality in the row's own size", (

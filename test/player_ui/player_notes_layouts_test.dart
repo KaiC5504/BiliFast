@@ -1,3 +1,4 @@
+import 'package:bili_core/api.dart' show Chapter;
 import 'package:bilifast/device/device_controls.dart';
 import 'package:bilifast/device/orientation.dart';
 import 'package:bilifast/player/bili_player.dart' show FitMode, PlayerStatus, StatusChanged;
@@ -176,6 +177,22 @@ void main() {
   });
 
   group('the small player', () {
+    testWidgets('over the chapter line of a video with chapters, the controls up or not', (tester) async {
+      final rig = small.Rig()
+        ..session.duration.value = 100
+        ..session.chapters = const [Chapter(from: 0, to: 100, title: '开头')];
+      await rig.mount(tester);
+      rig.session.notes.add('已开启弹幕', stay: true);
+      await tester.pump();
+      final player = tester.getRect(find.byType(PortraitControls));
+      final box = noteBox(tester, '已开启弹幕');
+      expect(player.bottom - box.bottom, closeTo(CentredNoteTheme.smallChapterRows, 0.01));
+      expect(box.bottom, lessThan(tester.getRect(find.byKey(const ValueKey('chapter-words'))).top));
+      rig.chrome.hide();
+      await tester.pumpAndSettle();
+      expect(noteBox(tester, '已开启弹幕'), box);
+    });
+
     testWidgets("307's note centred, 8 pt over the bottom row at 16:9, the controls up or not", (tester) async {
       final rig = small.Rig();
       rig.session.videoShape = (width: 1920, height: 1080);
