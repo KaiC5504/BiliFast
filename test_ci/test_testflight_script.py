@@ -2,12 +2,14 @@
 
 import importlib.util
 import json
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
 spec = importlib.util.spec_from_file_location("testflight", ROOT / "scripts" / "testflight.py")
 testflight = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(testflight)
