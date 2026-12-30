@@ -61,6 +61,7 @@ void main() {
 
     await show(tester, frame(ticking: true));
     await picturesArrive(tester);
+    await pictures.stored(tester);
     expect(opacity(), 1);
 
     // The page covered while iOS empties the memory cache (leaving the app does it too), then shown again.

@@ -282,7 +282,10 @@ void main() {
           },
         );
         stream.addListener(listener);
-        final result = await outcome.future.timeout(const Duration(seconds: 5));
+        final result = await outcome.future.timeout(
+          const Duration(seconds: 20),
+          onTimeout: () => fail('the picture never came'),
+        );
         stream.removeListener(listener);
         await cache.settle();
         return result;

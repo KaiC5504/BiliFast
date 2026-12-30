@@ -71,16 +71,21 @@ final class StoredPictures {
     return StoredPictures._(folder, cache, downloads);
   }
 
+  /// Until every picture downloaded is in its file: it shows before that, and is answered from memory meanwhile.
+  Future<void> stored(WidgetTester tester) async {
+    var settled = false;
+    // Begun in the test's zone, the writes move on only with a pump.
+    unawaited(_cache.settle().then((_) => settled = true));
+    await pumpUntil(tester, () => settled, 'the pictures were never stored');
+  }
+
   /// Empties the image cache, puts [ImageDiskCache.shared] back and deletes the folder.
   Future<void> drop(WidgetTester tester) async {
     PaintingBinding.instance.imageCache
       ..clear()
       ..clearLiveImages();
     ImageDiskCache.shared = null;
-    var settled = false;
-    unawaited(_cache.settle().then((_) => settled = true));
-    // A picture shows before its file is written, and a write begun in the test's zone moves on only with a pump.
-    await pumpUntil(tester, () => settled, 'the pictures were never stored');
+    await stored(tester);
     await tester.runAsync(() => _folder.delete(recursive: true));
   }
 }
