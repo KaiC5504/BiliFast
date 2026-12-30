@@ -142,7 +142,7 @@ void main() {
           ),
         ),
       );
-      await StoredPictures.arrive(tester);
+      await picturesArrive(tester);
       final image = tester.widget<Image>(find.descendant(of: _frame, matching: find.byType(Image)));
       final provider = image.image as StoredNetworkImage;
       expect(provider.url, widthImageUrl(url, width: 240));
