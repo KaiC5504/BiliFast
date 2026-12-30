@@ -39,7 +39,7 @@ void main() {
         ),
       ),
     );
-    await StoredPictures.arrive(tester);
+    await picturesArrive(tester);
     final label = tester.widget<Image>(find.byKey(const ValueKey('own-space-vip-label')));
     expect(label.image, isA<StoredNetworkImage>().having((image) => image.still, 'still', isFalse));
     expect(pictures.downloads, contains(_label));

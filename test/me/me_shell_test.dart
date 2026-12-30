@@ -376,7 +376,7 @@ void main() {
       await show(tester);
       await settle(tester, 64);
       expect(me.calls, ['stat']);
-      await StoredPictures.arrive(tester);
+      await picturesArrive(tester);
       expect(
         pictures.downloads.where((url) => url.contains('/bfs/face/test.jpg') || url.contains('/garb/item/frame.png')),
         hasLength(2),
@@ -392,7 +392,7 @@ void main() {
       final pictures = await StoredPictures.keep(tester);
       me.holds['nav'] = Completer<void>();
       await show(tester, cookies: loginCookies, checked: false, kept: MeProfileStore.memory()..save(12345, kept));
-      await StoredPictures.arrive(tester);
+      await picturesArrive(tester);
       expect(me.calls, isEmpty);
 
       await openMine(tester);

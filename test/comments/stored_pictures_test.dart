@@ -42,7 +42,7 @@ void main() {
         child: SizedBox.square(dimension: 60, child: DecorImage('//i0.hdslb.com/bfs/garb/item/pendant.gif')),
       ),
     );
-    await StoredPictures.arrive(tester);
+    await picturesArrive(tester);
     expect(pictures.downloads, ['https://i1.hdslb.com/bfs/garb/item/pendant.gif']);
     expect(images(tester).single, isA<StoredNetworkImage>().having((image) => image.still, 'still', isFalse));
     expect(tester.widget<RawImage>(find.byType(RawImage)).image, isNotNull);
@@ -60,7 +60,8 @@ void main() {
     double opacity() => tester.widget<AnimatedOpacity>(find.byType(AnimatedOpacity)).opacity;
 
     await show(tester, frame(ticking: true));
-    await StoredPictures.arrive(tester);
+    await picturesArrive(tester);
+    await pictures.stored(tester);
     expect(opacity(), 1);
 
     // The page covered while iOS empties the memory cache (leaving the app does it too), then shown again.
@@ -73,7 +74,7 @@ void main() {
     expect(opacity(), 1, reason: 'the frame shown before stays up while it is read back');
     expect(tester.widget<RawImage>(find.byType(RawImage)).image, isNotNull);
 
-    await StoredPictures.arrive(tester);
+    await picturesArrive(tester);
     expect(opacity(), 1);
     expect(pictures.downloads, hasLength(1), reason: 'read back from the phone, not downloaded again');
     await pictures.drop(tester);
@@ -92,7 +93,7 @@ void main() {
         ),
       ),
     );
-    await StoredPictures.arrive(tester);
+    await picturesArrive(tester);
     final thumbnail = images(tester).single as StoredNetworkImage;
     expect(thumbnail.still, isFalse, reason: 'a GIF keeps moving');
     expect(pictures.downloads, [thumbnail.url]);
@@ -103,7 +104,7 @@ void main() {
     expect(under, thumbnail, reason: 'found in the image cache under the key the list used');
     expect(picture, isA<StoredNetworkImage>().having((image) => image.still, 'still', isFalse));
 
-    await StoredPictures.arrive(tester);
+    await picturesArrive(tester);
     expect(pictures.downloads, [thumbnail.url, (picture as StoredNetworkImage).url]);
     await pictures.drop(tester);
   });

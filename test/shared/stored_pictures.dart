@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -18,6 +19,33 @@ final animatedGif = Uint8List.fromList([
   ],
   0x3B,
 ]);
+
+/// Pumps until [landed]: disk work and decoding run on the engine's real clock, however long a busy PC makes them take.
+/// Gives up before the test's own timeout, to say why. Each pump moves the test's clock on by [step].
+Future<void> pumpUntil(
+  WidgetTester tester,
+  bool Function() landed,
+  String failure, {
+  Duration step = Duration.zero,
+}) async {
+  final clock = Stopwatch()..start();
+  while (!landed()) {
+    if (clock.elapsed > const Duration(seconds: 20)) fail(failure);
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
+    await tester.pump(step);
+  }
+}
+
+/// Lets every picture asked for so far be read or downloaded and decoded, then any fade.
+Future<void> picturesArrive(WidgetTester tester) async {
+  await pumpUntil(
+    tester,
+    () => PaintingBinding.instance.imageCache.pendingImageCount == 0,
+    'a picture asked for never came',
+  );
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 300));
+}
 
 /// Pictures kept as the app keeps them, through [ImageDiskCache.shared] in a temporary folder; every download is
 /// answered with [animatedGif] and its address recorded in [downloads]. Nothing reaches the network.
@@ -43,14 +71,12 @@ final class StoredPictures {
     return StoredPictures._(folder, cache, downloads);
   }
 
-  /// Lets the reads, downloads and decodes run, then any fade.
-  static Future<void> arrive(WidgetTester tester) async {
-    for (var i = 0; i < 15; i++) {
-      // Storage and decoding run on the engine's real clock.
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
-      await tester.pump();
-    }
-    await tester.pump(const Duration(milliseconds: 300));
+  /// Until every picture downloaded is in its file: it shows before that, and is answered from memory meanwhile.
+  Future<void> stored(WidgetTester tester) async {
+    var settled = false;
+    // Begun in the test's zone, the writes move on only with a pump.
+    unawaited(_cache.settle().then((_) => settled = true));
+    await pumpUntil(tester, () => settled, 'the pictures were never stored');
   }
 
   /// Empties the image cache, puts [ImageDiskCache.shared] back and deletes the folder.
@@ -59,9 +85,7 @@ final class StoredPictures {
       ..clear()
       ..clearLiveImages();
     ImageDiskCache.shared = null;
-    await tester.runAsync(() async {
-      await _cache.settle();
-      await _folder.delete(recursive: true);
-    });
+    await stored(tester);
+    await tester.runAsync(() => _folder.delete(recursive: true));
   }
 }

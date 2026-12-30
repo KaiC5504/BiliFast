@@ -115,8 +115,8 @@ void main() {
       ..clearLiveImages(),
   );
 
-  /// Frames [provider] hands its listener over a second of playback.
-  Future<int> framesShown(WidgetTester tester, ImageProvider provider) async {
+  /// Frames [provider] hands its listener until it has shown [atLeast], then over a second more of playback.
+  Future<int> framesShown(WidgetTester tester, ImageProvider provider, {required int atLeast}) async {
     var frames = 0;
     final stream = provider.resolve(ImageConfiguration.empty);
     final listener = ImageStreamListener((info, _) {
@@ -124,10 +124,12 @@ void main() {
       info.dispose();
     });
     stream.addListener(listener);
-    for (var step = 0; step < 10; step++) {
+    const step = Duration(milliseconds: 100);
+    await pumpUntil(tester, () => frames >= atLeast, '$provider never showed $atLeast frames', step: step);
+    for (var i = 0; i < 10; i++) {
       // Decoding runs on the engine's real clock; the frame timer on the test's.
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
-      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(step);
     }
     stream.removeListener(listener);
     PaintingBinding.instance.imageCache
@@ -140,9 +142,13 @@ void main() {
     const url = 'https://i0.hdslb.com/bfs/face/moving.gif@120w_120h_1c.webp';
     debugNetworkImageHttpClientProvider = _GifClient.new;
     try {
-      expect(await framesShown(tester, const NetworkImage(url)), greaterThan(1), reason: 'the GIF does move');
-      expect(await framesShown(tester, const StoredNetworkImage(url)), 1);
-      expect(await framesShown(tester, const StoredNetworkImage(url, still: false)), greaterThan(1));
+      expect(
+        await framesShown(tester, const NetworkImage(url), atLeast: 2),
+        greaterThan(1),
+        reason: 'the GIF does move',
+      );
+      expect(await framesShown(tester, const StoredNetworkImage(url), atLeast: 1), 1);
+      expect(await framesShown(tester, const StoredNetworkImage(url, still: false), atLeast: 2), greaterThan(1));
     } finally {
       debugNetworkImageHttpClientProvider = null;
     }
@@ -276,7 +282,10 @@ void main() {
           },
         );
         stream.addListener(listener);
-        final result = await outcome.future.timeout(const Duration(seconds: 5));
+        final result = await outcome.future.timeout(
+          const Duration(seconds: 20),
+          onTimeout: () => fail('the picture never came'),
+        );
         stream.removeListener(listener);
         await cache.settle();
         return result;
@@ -303,12 +312,7 @@ void main() {
       await keep(tester);
       answers.add(Uint8List.fromList(List.filled(64, 7)));
       expect(await resolve(tester, const StoredNetworkImage(url)), isNot(isA<ImageInfo>()));
-      await tester.runAsync(() async {
-        for (var i = 0; i < 50 && cache.fileOf(url).existsSync(); i++) {
-          await Future<void>.delayed(const Duration(milliseconds: 10));
-        }
-      });
-      expect(cache.fileOf(url).existsSync(), isFalse);
+      await pumpUntil(tester, () => !cache.fileOf(url).existsSync(), 'the bad picture was never deleted');
       await tester.pump();
 
       answers.add(animatedGif);
@@ -670,16 +674,6 @@ void main() {
         .opacity
         .value;
 
-    /// Lets the download and decode run, then the fade.
-    Future<void> arrive(WidgetTester tester) async {
-      for (var i = 0; i < 15; i++) {
-        // Decoding runs on the engine's real clock.
-        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
-        await tester.pump();
-      }
-      await tester.pump(const Duration(milliseconds: 300));
-    }
-
     ui.Image? painted(WidgetTester tester) => tester.widget<RawImage>(picture).image;
 
     /// Its page covered (TickerMode off) while the memory cache lets it go, then shown again, the download held.
@@ -699,7 +693,7 @@ void main() {
     testPicture('stays painted at full opacity while it reloads', (tester) async {
       const image = RemoteImage('https://i0.hdslb.com/bfs/archive/back.jpg');
       await show(tester, image);
-      await arrive(tester);
+      await picturesArrive(tester);
       expect(opacity(tester), 1);
       final first = painted(tester)!;
 
@@ -708,7 +702,7 @@ void main() {
       expect(painted(tester)?.isCloneOf(first), isTrue, reason: 'gapless playback paints the old frame');
 
       release.complete();
-      await arrive(tester);
+      await picturesArrive(tester);
       expect(opacity(tester), 1);
       expect(painted(tester)?.isCloneOf(first), isFalse, reason: 'the new download is in');
       expect(client.asked, hasLength(2));
@@ -719,7 +713,7 @@ void main() {
       final defaultFace = find.byKey(const ValueKey('default-avatar'));
       await show(tester, image);
       expect(defaultFace, findsOneWidget);
-      await arrive(tester);
+      await picturesArrive(tester);
       expect(defaultFace, findsNothing);
       expect(opacity(tester), 1);
       final first = painted(tester)!;
@@ -730,7 +724,7 @@ void main() {
       expect(painted(tester)?.isCloneOf(first), isTrue);
 
       release.complete();
-      await arrive(tester);
+      await picturesArrive(tester);
       expect(defaultFace, findsNothing);
       expect(opacity(tester), 1);
       expect(painted(tester)?.isCloneOf(first), isFalse);
@@ -742,7 +736,7 @@ void main() {
       const image = RemoteImage.avatar('https://i0.hdslb.com/bfs/face/again.jpg');
       final defaultFace = find.byKey(const ValueKey('default-avatar'));
       await show(tester, image);
-      await arrive(tester);
+      await picturesArrive(tester);
       await show(tester, const SizedBox());
       await show(tester, image);
       expect(client.asked, hasLength(1), reason: 'shown again from memory, not downloaded');
@@ -752,14 +746,14 @@ void main() {
       expect(defaultFace, findsNothing);
       expect(opacity(tester), 1);
       release.complete();
-      await arrive(tester);
+      await picturesArrive(tester);
       expect(defaultFace, findsNothing);
     });
 
     testPicture('an avatar given a new address shows the default face until the new face is in', (tester) async {
       final defaultFace = find.byKey(const ValueKey('default-avatar'));
       await show(tester, const RemoteImage.avatar('https://i0.hdslb.com/bfs/face/before.jpg'));
-      await arrive(tester);
+      await picturesArrive(tester);
       expect(defaultFace, findsNothing);
 
       final release = Completer<void>();
@@ -770,7 +764,7 @@ void main() {
       expect(opacity(tester), 0);
 
       release.complete();
-      await arrive(tester);
+      await picturesArrive(tester);
       expect(defaultFace, findsNothing);
       expect(opacity(tester), 1);
       expect(client.asked, hasLength(2));
@@ -778,7 +772,7 @@ void main() {
 
     testPicture('a new address still fades in', (tester) async {
       await show(tester, const RemoteImage('https://i0.hdslb.com/bfs/archive/first.jpg'));
-      await arrive(tester);
+      await picturesArrive(tester);
       expect(opacity(tester), 1);
 
       final release = Completer<void>();
@@ -788,7 +782,7 @@ void main() {
       expect(opacity(tester), 0);
 
       release.complete();
-      await arrive(tester);
+      await picturesArrive(tester);
       expect(opacity(tester), 1);
     });
   });
