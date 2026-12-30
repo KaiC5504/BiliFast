@@ -1,25 +1,26 @@
 import 'dart:async';
 
-import 'package:bili_core/logic.dart' show TimeFormat;
+import 'package:bili_core/logic.dart' show GestureMath, TimeFormat;
 import 'package:flutter/widgets.dart';
 
 import '../shared/theme.dart';
 import '../video/player_session.dart';
-import 'pad/pad_chapter_line.dart';
+import 'chapter_line.dart';
 import 'panels/panel_controller.dart';
 import 'player_notes_view.dart';
 import 'player_ui.dart';
 import 'seek_bar.dart';
+import 'shared_touch.dart';
 
 /// The small player's controls, filling the player (laid out as the official app's 15): back and ⋮ at the top; play,
 /// the bar with the TV face, the time, 竖屏 and full screen at the bottom. An upright video's row ends at 竖屏, in full
 /// screen's place, the bar taking the room (17), unless 竖屏模式设置 gives it the ordinary full screen. While they
-/// are hidden the thin line runs along the bottom edge instead. The player's notes stand over the bottom row either
-/// way, centred as 竖屏's (307).
+/// are hidden the thin line runs along the bottom edge instead. A video with chapters names the one playing over the
+/// bar, and the name opens their list (277). The player's notes stand over these rows either way, centred as 竖屏's
+/// (307).
 ///
 /// On the iPad's page ([pad]) the same rows are larger and set in from the player's rounded corners, which cut whatever
-/// is drawn under them, and there is no 竖屏: the iPad hasn't one. A video with chapters names the one playing over the
-/// bar, and the name opens their list.
+/// is drawn under them, and there is no 竖屏: the iPad hasn't one.
 class PortraitControls extends StatefulWidget {
   const PortraitControls({super.key, required this.ui, this.pad = false});
 
@@ -99,7 +100,7 @@ class _PortraitControlsState extends State<PortraitControls> {
       builder: (context, _) {
         final visible = _ui.chrome.visible && !_session.ended;
         final sizes = _sizes;
-        final chapters = widget.pad && _session.chapters.isNotEmpty;
+        final chapters = _session.chapters.isNotEmpty;
         return Stack(
           fit: StackFit.expand,
           children: [
@@ -141,8 +142,8 @@ class _PortraitControlsState extends State<PortraitControls> {
                     ),
                     if (chapters)
                       Positioned(
-                        left: PadInlineControlsTheme.chapterLeft,
-                        right: PadInlineControlsTheme.chapterRight,
+                        left: sizes.chapterInset,
+                        right: sizes.chapterInset,
                         bottom: sizes.edge + BiliMetrics.chromeButton,
                         child: _Rise(
                           visible: visible,
@@ -154,22 +155,19 @@ class _PortraitControlsState extends State<PortraitControls> {
                 ),
               ),
             ),
-            OverVideoNotes(
-              session: _session,
-              floor: chapters ? CentredNoteTheme.padInlineChapterRows : sizes.notesFloor,
-            ),
+            OverVideoNotes(session: _session, floor: chapters ? sizes.chapterNotesFloor : sizes.notesFloor),
           ],
         );
       },
     );
   }
 
-  Widget _chapterLine() => PadChapterLine(
+  Widget _chapterLine() => ChapterLine(
     key: const ValueKey('portrait-chapters'),
     session: _session,
     repaint: _bar,
     onTap: _tap(() => _ui.panels.open(PlayerPanel.chapters)),
-    text: PadInlineControlsTheme.chapterText,
+    look: _sizes.chapterLook,
   );
 
   Widget _topRow() {
@@ -287,6 +285,9 @@ final class _Sizes {
     required this.time,
     required this.lineInset,
     required this.notesFloor,
+    required this.chapterInset,
+    required this.chapterLook,
+    required this.chapterNotesFloor,
   });
 
   static const phone = _Sizes._(
@@ -300,6 +301,9 @@ final class _Sizes {
     time: BiliMetrics.chromeTimeFont,
     lineInset: 0,
     notesFloor: CentredNoteTheme.smallRows,
+    chapterInset: BiliMetrics.chapterLineInset,
+    chapterLook: ChapterLineLook.phone,
+    chapterNotesFloor: CentredNoteTheme.smallChapterRows,
   );
 
   static const pad = _Sizes._(
@@ -313,6 +317,9 @@ final class _Sizes {
     time: PadInlineControlsTheme.timeFont,
     lineInset: PadIslandTheme.playerRadius,
     notesFloor: CentredNoteTheme.padInlineRows,
+    chapterInset: PadInlineControlsTheme.chapterInset,
+    chapterLook: ChapterLineLook.padPage,
+    chapterNotesFloor: CentredNoteTheme.padInlineChapterRows,
   );
 
   /// The rows from the player's sides, and from its top and bottom.
@@ -330,6 +337,11 @@ final class _Sizes {
   /// The hidden line's ends from the player's sides.
   final double lineInset;
   final double notesFloor;
+
+  /// The chapter line from the player's sides, on the bottom row, and the notes' floor over it.
+  final double chapterInset;
+  final ChapterLineLook chapterLook;
+  final double chapterNotesFloor;
 }
 
 /// Slides a row in from [from] (a share of its height) as it fades.
@@ -380,7 +392,14 @@ class _Shade extends StatelessWidget {
 
 /// A control over the video: a 44-point target that dips under the finger and springs back.
 class ChromeTap extends StatefulWidget {
-  const ChromeTap({super.key, required this.label, required this.onTap, required this.child, this.square = true});
+  const ChromeTap({
+    super.key,
+    required this.label,
+    required this.onTap,
+    required this.child,
+    this.square = true,
+    this.shared = false,
+  });
 
   final String label;
   final VoidCallback onTap;
@@ -389,15 +408,19 @@ class ChromeTap extends StatefulWidget {
   /// Centres [child] in a [BiliMetrics.chromeButton] square; off, the child sizes itself.
   final bool square;
 
+  /// Leaves the drags and holds that start on it to the player's gestures under it ([SharedTouch]).
+  final bool shared;
+
   @override
   State<ChromeTap> createState() => _ChromeTapState();
 }
 
 class _ChromeTapState extends State<ChromeTap> {
   bool _pressed = false;
+  Offset _down = Offset.zero;
 
   void _press(bool pressed) {
-    if (_pressed != pressed) setState(() => _pressed = pressed);
+    if (mounted && _pressed != pressed) setState(() => _pressed = pressed);
   }
 
   @override
@@ -408,6 +431,19 @@ class _ChromeTapState extends State<ChromeTap> {
             child: Center(child: widget.child),
           )
         : widget.child;
+    final detector = GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTapDown: (_) => _press(true),
+      onTapUp: (_) => _press(false),
+      onTapCancel: () => _press(false),
+      onTap: widget.onTap,
+      child: AnimatedScale(
+        scale: _pressed ? BiliMetrics.chromePressedScale : 1,
+        duration: Duration(milliseconds: _pressed ? 90 : 260),
+        curve: _pressed ? Curves.easeOut : Curves.elasticOut,
+        child: child,
+      ),
+    );
     // excludeSemantics drops the detector's own tap action, so the node carries it: VoiceOver, Voice Control and
     // the Windows test driver press buttons through it.
     return Semantics(
@@ -415,21 +451,26 @@ class _ChromeTapState extends State<ChromeTap> {
       label: widget.label,
       onTap: widget.onTap,
       excludeSemantics: true,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTapDown: (_) => _press(true),
-        onTapUp: (_) => _press(false),
-        onTapCancel: () => _press(false),
-        onTap: widget.onTap,
-        child: AnimatedScale(
-          scale: _pressed ? BiliMetrics.chromePressedScale : 1,
-          duration: Duration(milliseconds: _pressed ? 90 : 260),
-          curve: _pressed ? Curves.easeOut : Curves.elasticOut,
-          child: child,
-        ),
-      ),
+      child: widget.shared ? _shared(detector) : detector,
     );
   }
+
+  /// Against the player's gestures a tap down is told only 100 ms in, or at the lift, too late for a quick tap's dip:
+  /// the finger itself dips it, until it has moved far enough to be a drag.
+  Widget _shared(Widget detector) => SharedTouch(
+    child: Listener(
+      onPointerDown: (event) {
+        _down = event.position;
+        _press(true);
+      },
+      onPointerMove: (event) {
+        if ((event.position - _down).distance >= GestureMath.axisLockDistance) _press(false);
+      },
+      onPointerUp: (_) => _press(false),
+      onPointerCancel: (_) => _press(false),
+      child: detector,
+    ),
+  );
 }
 
 /// The thin back chevron, shadowed so it holds over bright frames.

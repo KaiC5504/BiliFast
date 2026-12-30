@@ -28,9 +28,12 @@ import 'package:bilifast/device/player_device.dart';
 import 'package:bilifast/home/recent_store.dart';
 import 'package:bilifast/playback/playback_controller.dart';
 import 'package:bilifast/player/bili_player.dart';
+import 'package:bilifast/player_ui/chrome_state.dart';
 import 'package:bilifast/player_ui/pad/pad_end_inline.dart';
 import 'package:bilifast/player_ui/panels/panel_controller.dart';
 import 'package:bilifast/player_ui/panels/panel_layer.dart';
+import 'package:bilifast/player_ui/player_gestures.dart';
+import 'package:bilifast/player_ui/player_notes.dart';
 import 'package:bilifast/player_ui/player_ui.dart';
 import 'package:bilifast/player_ui/seek_bar.dart';
 import 'package:bilifast/shared/menu.dart';
@@ -1015,6 +1018,7 @@ void main() {
           }
           ui(tester).chrome.show();
           await frames(tester);
+          await drawAssets(tester);
           final rest = await pixels(tester);
 
           /// How many pixels where [among] holds differ from the page at rest, and how many there are.
@@ -2131,7 +2135,7 @@ void main() {
     testWidgets('a long name ends inside the player, and the held bar names nothing over the TV', (tester) async {
       final long = '很长的章节名' * 30;
       final session = await withChapters(tester, wide, list: [Chapter(from: 0, to: 300, title: long)]);
-      expect(tester.getRect(line).right, lessThanOrEqualTo(area(tester).right - PadInlineControlsTheme.chapterRight));
+      expect(tester.getRect(line).right, lessThanOrEqualTo(area(tester).right - PadInlineControlsTheme.chapterInset));
       final bar = tester.getRect(find.byKey(const ValueKey('portrait-bar')));
       final finger = await tester.startGesture(bar.center);
       await finger.moveBy(const Offset(40, 0));
@@ -2147,7 +2151,7 @@ void main() {
       final session = await withChapters(tester, wide);
       final id = session.notes.add('已开启弹幕', stay: true);
       await frames(tester);
-      final words = tester.getRect(find.byKey(const ValueKey('pad-chapter')));
+      final words = tester.getRect(find.byKey(const ValueKey('chapter-words')));
       final note = find.ancestor(of: find.text('已开启弹幕'), matching: find.byType(DecoratedBox)).first;
       expect(tester.getRect(note).bottom, lessThan(words.top));
       session.notes.remove(id);
@@ -2170,10 +2174,226 @@ void main() {
       await back(tester);
     });
 
-    testWidgets('the iPhone has none', (tester) async {
-      await withChapters(tester, tall, phone: true);
-      expect(line, findsNothing);
+    testWidgets("the iPhone's opens the list from the player's bottom down; back closes it, then the page", (
+      tester,
+    ) async {
+      final session = await withChapters(tester, tall, phone: true);
+      expect(find.text('章节 · 寻找好位置').hitTestable(), findsOneWidget);
+      await tester.tap(line);
+      await frames(tester);
+      expect(ui(tester).panels.value, PlayerPanel.chapters);
+      final player = area(tester);
+      expect(tester.getRect(sheet).top, closeTo(player.bottom, 1 / 3));
+      expect(tester.getRect(sheet).bottom, 956);
+      expect(find.byKey(const ValueKey('chapter-bar-switch')), findsNothing);
       await back(tester);
+      expect(ui(tester).panels.value, isNull);
+      expect(find.byType(VideoPage), findsOneWidget);
+
+      ui(tester).chrome.show();
+      await frames(tester);
+      await tester.tap(line);
+      await frames(tester);
+      await tester.tap(find.text('再见'));
+      await frames(tester);
+      expect(session.calls, contains('commitSeek 200.0 precise'));
+      expect(ui(tester).panels.value, isNull);
+      await back(tester);
+      expect(find.byType(VideoPage), findsNothing);
+    });
+
+    testWidgets("the iPhone's answers nothing in a player shrunk by scrolling", (tester) async {
+      await withChapters(tester, tall, phone: true);
+      expect(line.hitTestable(), findsOneWidget);
+      player.emit(const StatusChanged(PlayerStatus.paused));
+      await frames(tester, 2);
+      final full = area(tester);
+      await tester.timedDragFrom(const Offset(200, 800), const Offset(0, -80), const Duration(milliseconds: 600));
+      await frames(tester);
+      expect(area(tester).bottom, lessThan(full.bottom - 20));
+      ui(tester).chrome.show();
+      await frames(tester);
+      expect(line, findsOneWidget);
+      expect(line.hitTestable(), findsNothing);
+      await tester.tapAt(tester.getCenter(line));
+      await frames(tester);
+      expect(ui(tester).panels.value, isNull);
+      await back(tester);
+    });
+
+    testWidgets("on the iPhone's player shrunk by scrolling, the list starts at the smaller player's bottom", (
+      tester,
+    ) async {
+      await withChapters(tester, tall, phone: true);
+      player.emit(const StatusChanged(PlayerStatus.paused));
+      await frames(tester, 2);
+      final full = area(tester);
+      await tester.timedDragFrom(const Offset(200, 800), const Offset(0, -80), const Duration(milliseconds: 600));
+      await frames(tester);
+      final shrunk = area(tester);
+      expect(shrunk.bottom, lessThan(full.bottom - 20));
+      ui(tester).panels.open(PlayerPanel.chapters);
+      await frames(tester);
+      expect(tester.getRect(sheet).top, closeTo(shrunk.bottom, 1 / 3));
+      ui(tester).panels.close();
+      await frames(tester);
+      await back(tester);
+    });
+  });
+
+  group("a touch on the chapter line", () {
+    // Long enough to run across the player.
+    final long = '很长的章节名' * 20;
+    late Finder line;
+
+    Future<FakePlayerSession> playing(WidgetTester tester, String place) async {
+      final phone = place == 'the iPhone';
+      line = find.byKey(ValueKey(place == "the iPad's full screen" ? 'pad-chapters' : 'portrait-chapters'));
+      await host(tester, landscape: !phone, phone: phone);
+      await opened(tester);
+      if (place == "the iPad's full screen") {
+        orientation.enterLandscape();
+        await frames(tester, 20);
+      }
+      final session = sessions.single
+        ..duration.value = 300
+        ..chapters = [Chapter(from: 0, to: 300, title: long)]
+        ..changed();
+      ui(tester).chrome.show();
+      await frames(tester);
+      expect(line.hitTestable(), findsOneWidget);
+      return session;
+    }
+
+    Future<void> done(WidgetTester tester) async {
+      orientation.exitToInline();
+      await frames(tester, 20);
+      await back(tester);
+    }
+
+    for (final place in ['the iPhone', "the iPad's page", "the iPad's full screen"]) {
+      testWidgets('$place: a drag along it seeks, one up or down sets the level, a hold plays at 2×', (tester) async {
+        final session = await playing(tester, place);
+        final at = tester.getCenter(line);
+        await tester.timedDragFrom(at, const Offset(100, 0), const Duration(milliseconds: 200));
+        await frames(tester);
+        expect(session.calls.where((call) => call.startsWith('commitSeek')), hasLength(1));
+        expect(ui(tester).panels.value, isNull);
+
+        final finger = await tester.startGesture(at - const Offset(60, 0));
+        for (var i = 0; i < 5; i++) {
+          await finger.moveBy(const Offset(0, -12));
+          await tester.pump(const Duration(milliseconds: 20));
+        }
+        expect(
+          ui(tester).chrome.hud.value,
+          isA<LevelHud>()
+              .having((hud) => hud.kind, 'kind', LevelKind.brightness)
+              .having((hud) => hud.value, 'value', greaterThan(0.5)),
+        );
+        await finger.up();
+        await frames(tester);
+        expect(ui(tester).panels.value, isNull);
+
+        ui(tester).chrome.show();
+        await frames(tester);
+        final hold = await tester.startGesture(at);
+        await tester.pump(PlayerGestureLayer.holdDelay + const Duration(milliseconds: 50));
+        expect(session.calls, contains('speedUp true'));
+        await hold.up();
+        await frames(tester);
+        expect(session.calls, contains('speedUp false'));
+        expect(ui(tester).panels.value, isNull);
+        await done(tester);
+      });
+
+      testWidgets('$place: a tap dips it and opens the list, and is no tap on the video', (tester) async {
+        final session = await playing(tester, place);
+        double dip() =>
+            tester.widget<AnimatedScale>(find.descendant(of: line, matching: find.byType(AnimatedScale))).scale;
+        final calls = session.calls.length;
+        final finger = await tester.startGesture(tester.getCenter(line));
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(dip(), BiliMetrics.chromePressedScale);
+        await finger.up();
+        await tester.pump();
+        expect(ui(tester).panels.value, PlayerPanel.chapters);
+        await frames(tester);
+        expect(ui(tester).chrome.visible, isTrue, reason: 'the tap also reached the video');
+        expect(session.calls.skip(calls), isEmpty);
+        ui(tester).panels.close();
+        await frames(tester);
+        await done(tester);
+      });
+    }
+
+    testWidgets('a quick drag lets the dip go, the finger still down and lifted', (tester) async {
+      await playing(tester, 'the iPhone');
+      double dip() =>
+          tester.widget<AnimatedScale>(find.descendant(of: line, matching: find.byType(AnimatedScale))).scale;
+      final finger = await tester.startGesture(tester.getCenter(line));
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(dip(), BiliMetrics.chromePressedScale);
+      await finger.moveBy(const Offset(14, 0));
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(dip(), 1);
+      await finger.up();
+      await frames(tester);
+      expect(dip(), 1);
+      await done(tester);
+    });
+
+    testWidgets('gone from under a finger, it leaves the lift alone', (tester) async {
+      final session = await playing(tester, 'the iPhone');
+      final finger = await tester.startGesture(tester.getCenter(line));
+      await tester.pump(const Duration(milliseconds: 20));
+      session
+        ..chapters = const []
+        ..changed();
+      await tester.pump();
+      expect(line, findsNothing);
+      await finger.up();
+      await frames(tester);
+      expect(tester.takeException(), isNull);
+      expect(ui(tester).panels.value, isNull);
+      await done(tester);
+    });
+
+    testWidgets('tapped twice, it is no double tap on the video', (tester) async {
+      final session = await playing(tester, 'the iPhone');
+      final at = tester.getCenter(line);
+      final calls = session.calls.length;
+      await tester.tapAt(at);
+      ui(tester).panels.close();
+      ui(tester).chrome.show();
+      await tester.pump(const Duration(milliseconds: 60));
+      await tester.tapAt(at);
+      await frames(tester);
+      expect(session.calls.skip(calls), isEmpty);
+      expect(ui(tester).chrome.visible, isTrue);
+      ui(tester).panels.close();
+      await frames(tester);
+      await done(tester);
+    });
+
+    testWidgets('where an action note stands over it, a drag seeks and a tap is the note\'s', (tester) async {
+      final session = await playing(tester, 'the iPhone');
+      var pressed = 0;
+      session.notes.add('已跳过片头', action: NoteAction('撤销', () => pressed += 1), stay: true);
+      await frames(tester);
+      final note = tester.getRect(find.ancestor(of: find.text('已跳过片头'), matching: find.byType(DecoratedBox)).first);
+      final both = Offset(note.center.dx, note.bottom - 3);
+      expect(tester.getRect(line).contains(both), isTrue);
+      await tester.timedDragFrom(both, const Offset(100, 0), const Duration(milliseconds: 200));
+      await frames(tester);
+      expect(session.calls.where((call) => call.startsWith('commitSeek')), hasLength(1));
+      expect((pressed, ui(tester).panels.value), (0, null));
+      ui(tester).chrome.show();
+      await frames(tester);
+      await tester.tapAt(both);
+      await frames(tester);
+      expect((pressed, ui(tester).panels.value), (1, null));
+      await done(tester);
     });
   });
 

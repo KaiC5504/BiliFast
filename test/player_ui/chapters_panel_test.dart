@@ -15,6 +15,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/fake_player_session.dart';
+import 'panels/sheet_rig.dart' show expectPullAtTopOnly;
 
 const _screen = Size(956, 440);
 
@@ -35,25 +36,35 @@ final class _Rig {
   PanelController get panels => ui.panels;
 }
 
-/// The layer in landscape full screen on an iPhone 17 Pro Max (its 62 pt sides and 21 pt home indicator), at 1×.
-/// Unsettled, it pumps through the slide in, for moving bars that no pumpAndSettle outlasts.
+/// Where the small player ends on the upright phone, on a whole pixel at 1×.
+const _playerBottom = 309.0;
+
+/// The layer in landscape full screen on an iPhone 17 Pro Max (its 62 pt sides and 21 pt home indicator), at 1×, or
+/// [inline] under its small player. Unsettled, it pumps through the slide in, for moving bars that no pumpAndSettle
+/// outlasts.
 Future<_Rig> _pump(
   WidgetTester tester, {
   List<Chapter> chapters = _chapters,
   double at = 150,
   bool settle = true,
+  bool inline = false,
+  double playerBottom = _playerBottom,
 }) async {
+  final insets = inline
+      ? const FakeViewPadding(top: 62, bottom: 34)
+      : const FakeViewPadding(left: 62, right: 62, bottom: 21);
   tester.view
-    ..physicalSize = _screen
+    ..physicalSize = inline ? _screen.flipped : _screen
     ..devicePixelRatio = 1
-    ..padding = const FakeViewPadding(left: 62, right: 62, bottom: 21)
-    ..viewPadding = const FakeViewPadding(left: 62, right: 62, bottom: 21);
+    ..padding = insets
+    ..viewPadding = insets;
   addTearDown(tester.view.reset);
   final session = FakePlayerSession()
     ..chapters = chapters
     ..part = _part;
   session.scrubbing.value = at;
-  final orientation = OrientationController()..enterLandscape();
+  final orientation = OrientationController();
+  if (!inline) orientation.enterLandscape();
   final chrome = ChromeState();
   final panels = PanelController();
   final ui = PlayerUi(
@@ -69,7 +80,9 @@ Future<_Rig> _pump(
       home: Stack(
         children: [
           const Positioned.fill(child: ColoredBox(color: BiliColors.videoBackground)),
-          Positioned.fill(child: PanelLayer(ui: ui)),
+          Positioned.fill(
+            child: PanelLayer(ui: ui, playerBottom: inline ? playerBottom : null),
+          ),
         ],
       ),
     ),
@@ -457,6 +470,181 @@ void main() {
       expect(_frame, findsNothing);
     });
   }
+
+  group("under the iPhone's small player", () {
+    final many = [for (var i = 0; i < 12; i++) Chapter(from: i * 60.0, to: (i + 1) * 60.0, title: '第${i + 1}章')];
+    final cross = find.byKey(const ValueKey('chapters-close'));
+
+    testWidgets("a white sheet flush at the player's bottom, square, with no grabber and no switch", (tester) async {
+      await _pump(tester, inline: true);
+      expect(tester.getRect(_frame), const Rect.fromLTRB(0, _playerBottom, 440, 956));
+      final ground = tester.widget<ColoredBox>(find.descendant(of: _frame, matching: find.byType(ColoredBox)).first);
+      expect(ground.color, BiliColors.sheetFill);
+      expect(find.text('章节'), findsOneWidget);
+      expect(find.text('章节进度条'), findsNothing);
+      expect(_switch, findsNothing);
+      final dim = find.byKey(const ValueKey('panel-sheet-dim'));
+      expect(tester.getRect(dim), const Rect.fromLTRB(0, _playerBottom, 440, 956));
+      final frames = find.byType(ClipRRect);
+      expect(tester.getRect(frames.first).left, 12);
+      expect(tester.getRect(frames.first).top, closeTo(_playerBottom + ChapterPanelTheme.sheetHeader + 10, 0.01));
+      expect(tester.getRect(frames.at(1)).top - tester.getRect(frames.first).top, 92);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets("a player's bottom between two pixels puts the sheet on the one above", (tester) async {
+      await _pump(tester, inline: true, playerBottom: 309.5);
+      expect(tester.getRect(_frame).top, 309);
+    });
+
+    testWidgets("the rows' hairlines run to the screen's edge, a long title stops short of it", (tester) async {
+      await _pump(
+        tester,
+        inline: true,
+        chapters: [
+          _chapters.first,
+          Chapter(from: 108, to: 241, title: '很长的章节名' * 20),
+        ],
+        at: 5,
+      );
+      final borders = [
+        for (final container in tester.widgetList<Container>(
+          find.descendant(of: _frame, matching: find.byType(Container)),
+        ))
+          if (container.decoration case BoxDecoration(:final Border border)) border.top,
+      ];
+      expect(borders.single.color, ChapterPanelTheme.sheetRowHairline);
+      final row = _rowOf('很长的章节名' * 20);
+      final second = tester.getRect(find.descendant(of: row, matching: find.byType(DecoratedBox)).first);
+      expect((second.left, second.right), (12, 440));
+      expect(tester.getRect(find.text('很长的章节名' * 20)).right, 440 - BiliMetrics.gutter);
+    });
+
+    testWidgets('the playing title is pink and heavier, the rest in the text colour; at night in the night tones', (
+      tester,
+    ) async {
+      for (final dark in [false, true]) {
+        BiliTheme.dark = dark;
+        await _pump(tester, inline: true);
+        expect(_colour(tester, '2.3'), BiliColors.pink);
+        expect(tester.widget<Text>(find.text('2.3')).style?.fontWeight, FontWeight.w500);
+        expect(_colour(tester, '1'), BiliColors.text);
+        expect(tester.widget<Text>(find.text('1')).style?.fontWeight, isNull);
+        expect(_colour(tester, '00:00 - 01:48'), BiliColors.secondaryText);
+        expect(
+          tester.widget<PlayingBars>(find.byType(PlayingBars)).color,
+          dark ? const Color(0xFFD44E7D) : const Color(0xFFFB7299),
+        );
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+
+    testWidgets("a tap on a row seeks exactly to the chapter's start and closes", (tester) async {
+      final rig = await _pump(tester, inline: true);
+      await tester.tap(find.text('尾声'));
+      await tester.pumpAndSettle();
+      expect(rig.session.calls, ['commitSeek 241.0 precise']);
+      expect(rig.panels.value, isNull);
+      expect(_frame, findsNothing);
+    });
+
+    testWidgets('✕, a 44 pt touch, closes it, by accessibility too', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final rig = await _pump(tester, inline: true);
+      expect(tester.getSize(cross), const Size.square(BiliMetrics.panelHitBox));
+      await tester.tap(cross);
+      await tester.pumpAndSettle();
+      expect(rig.panels.value, isNull);
+
+      rig.panels.open(PlayerPanel.chapters);
+      await tester.pumpAndSettle();
+      expect(tester.getSemantics(cross), isSemantics(label: '关闭', isButton: true, hasTapAction: true));
+      tester.semantics.performAction(find.semantics.byLabel('关闭').last, SemanticsAction.tap);
+      await tester.pumpAndSettle();
+      expect(rig.panels.value, isNull);
+      expect(rig.session.calls, isEmpty);
+      semantics.dispose();
+    });
+
+    testWidgets('a tap on the player over it closes it, one on its header does not', (tester) async {
+      final rig = await _pump(tester, inline: true);
+      await tester.tapAt(const Offset(200, _playerBottom + 20));
+      await tester.pumpAndSettle();
+      expect(rig.panels.value, PlayerPanel.chapters);
+      await tester.tapAt(const Offset(200, 200));
+      await tester.pumpAndSettle();
+      expect(rig.panels.value, isNull);
+    });
+
+    testWidgets('its header pulled down closes it; a short pull springs back', (tester) async {
+      final rig = await _pump(tester, inline: true, chapters: many, at: 5);
+      final header = tester.getCenter(find.text('章节'));
+      await tester.timedDragFrom(header, const Offset(0, 80), const Duration(milliseconds: 800));
+      await tester.pumpAndSettle();
+      expect(rig.panels.value, PlayerPanel.chapters);
+      expect(tester.getTopLeft(_frame).dy, _playerBottom);
+      await tester.timedDragFrom(header, const Offset(0, 400), const Duration(milliseconds: 270));
+      await tester.pumpAndSettle();
+      expect(rig.panels.value, isNull);
+    });
+
+    testWidgets("pulled down by its list, it closes only when the drag began at the list's top", (tester) async {
+      final rig = await _pump(tester, inline: true, chapters: many, at: 5);
+      await expectPullAtTopOnly(tester, rig.panels, PlayerPanel.chapters, _frame);
+    });
+
+    testWidgets("the page dims with the sheet's slide", (tester) async {
+      final rig = await _pump(tester, inline: true);
+      final dim = find.byKey(const ValueKey('panel-sheet-dim'));
+      double opacity() => tester.widget<Opacity>(find.descendant(of: dim, matching: find.byType(Opacity))).opacity;
+      expect(opacity(), 1);
+      rig.panels.close();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(opacity(), inExclusiveRange(0, 1));
+      expect(tester.getTopLeft(_frame).dy, greaterThan(_playerBottom));
+      await tester.pumpAndSettle();
+      expect(dim, findsNothing);
+    });
+
+    testWidgets('opened with the playing row out of sight, the list starts at it under the header', (tester) async {
+      await _pump(tester, inline: true, chapters: many, at: 8 * 60 + 5, playerBottom: 600);
+      expect(tester.getTopLeft(_rowOf('第9章')).dy, closeTo(600 + ChapterPanelTheme.sheetHeader, 0.01));
+    });
+
+    testWidgets('closes when another part plays', (tester) async {
+      final rig = await _pump(tester, inline: true);
+      rig.session
+        ..part = const VideoPage(cid: 2, page: 2, part: 'P2', duration: 600)
+        ..changed();
+      await tester.pumpAndSettle();
+      expect(rig.panels.value, isNull);
+      expect(_frame, findsNothing);
+    });
+
+    for (final (name, turn) in [
+      ('landscape', (OrientationController o) => o.enterLandscape()),
+      ('竖屏', (OrientationController o) => o.enterVertical()),
+    ]) {
+      testWidgets('taken to $name, it goes at once', (tester) async {
+        final rig = await _pump(tester, inline: true);
+        turn(rig.ui.orientation);
+        await tester.pump();
+        expect(rig.panels.value, isNull);
+        expect(_frame, findsNothing);
+      });
+    }
+
+    testWidgets('a notice from the orientation with no turn leaves it open', (tester) async {
+      final rig = await _pump(tester, inline: true);
+      rig.ui.orientation
+        ..begin(Object(), videoIsVertical: false)
+        ..toggleLock();
+      await tester.pumpAndSettle();
+      expect(rig.panels.value, PlayerPanel.chapters);
+      expect(_frame, findsOneWidget);
+    });
+  });
 
   testWidgets('every control answers accessibility presses', (tester) async {
     final handle = tester.ensureSemantics();

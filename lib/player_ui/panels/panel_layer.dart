@@ -34,6 +34,7 @@ final class PanelFrame {
     required this.sheetHeight,
     this.column = false,
     this.light = false,
+    this.square = false,
     this.full = false,
     this.solid = false,
     Color? sheetColor,
@@ -52,6 +53,10 @@ final class PanelFrame {
 
   /// The portrait 选集 list is the official app's light sheet, its top at the player's bottom.
   final bool light;
+
+  /// The light sheet with square corners and no grabber: pulled down by any part of it, its header above all (章节 under
+  /// the iPhone's small player).
+  final bool square;
 
   /// Over the whole screen, drawing its own backdrop (添加屏蔽词, 30).
   final bool full;
@@ -83,9 +88,22 @@ final class PanelFrame {
   final bool ownScroll;
 
   /// [queue]: the phone's 选集 is 298's strip ([EpisodesPanel.queueStrip]), on a queue or an offline page's line.
-  /// [card]: the iPad's page, its sheets on a card.
-  static PanelFrame of(PlayerPanel panel, {bool pad = false, bool card = false, bool queue = false}) => switch (panel) {
+  /// [card]: the iPad's page, its sheets on a card. [inline]: under the iPhone's small player.
+  static PanelFrame of(
+    PlayerPanel panel, {
+    bool pad = false,
+    bool card = false,
+    bool inline = false,
+    bool queue = false,
+  }) => switch (panel) {
     PlayerPanel.chapters when card => PanelFrame(width: 1, sheetHeight: 1, light: true, ownScroll: true),
+    PlayerPanel.chapters when inline => PanelFrame(
+      width: 1,
+      sheetHeight: 1,
+      light: true,
+      square: true,
+      ownScroll: true,
+    ),
     _ when pad => _pad(panel),
     _ => _phone(panel, queue: queue),
   };
@@ -208,6 +226,7 @@ final class PanelFrame {
       other.sheetHeight == sheetHeight &&
       other.column == column &&
       other.light == light &&
+      other.square == square &&
       other.full == full &&
       other.solid == solid &&
       other.sheetColor == sheetColor &&
@@ -225,6 +244,7 @@ final class PanelFrame {
     sheetHeight,
     column,
     light,
+    square,
     full,
     solid,
     sheetColor,
@@ -335,6 +355,9 @@ class _PanelLayerState extends State<PanelLayer> with TickerProviderStateMixin {
   /// Likewise whether it was the iPad's page.
   bool _padCard = false;
 
+  /// Likewise whether it was the iPhone's page under its small player.
+  bool _inline = false;
+
   /// Likewise whether the phone's 选集 was 298's strip, which [EpisodesPanel] draws as framed.
   bool _queueStrip = false;
 
@@ -348,6 +371,10 @@ class _PanelLayerState extends State<PanelLayer> with TickerProviderStateMixin {
 
   double _dragFrom = 0;
 
+  /// The presentation last laid out: without a page's layout, [PlayerUi.presentationChanges] tells of more than its
+  /// changes.
+  late Presentation _presentation;
+
   /// The last part the session named; between two parts it names none. Read once the session notifies or 章节 opens,
   /// never as the layer starts: a live room's stand-in session has no part.
   int? _partCid;
@@ -360,6 +387,7 @@ class _PanelLayerState extends State<PanelLayer> with TickerProviderStateMixin {
     ui.session.addListener(_sessionChanged);
     _sessionToasts = ui.session.toasts.listen(_toast);
     _partCid = null;
+    _presentation = ui.presentation;
   }
 
   void _unlisten(PlayerUi ui) {
@@ -400,15 +428,22 @@ class _PanelLayerState extends State<PanelLayer> with TickerProviderStateMixin {
   }
 
   /// 添加屏蔽词 and 当前弹幕列表 are laid out for landscape only; turned upright they give way to 弹幕设置's sheet.
-  /// 缓存 is portrait only, as landscape's ⋮ (20, 21) has no way to it; 章节 closes with full screen, as the iPhone's small
-  /// player has no way to it.
+  /// 缓存 is portrait only, as landscape's ⋮ (20, 21) has no way to it; 章节 goes with any change of presentation, at once:
+  /// its form there would slide out over the turn.
   void _presentationChanged() {
     final panels = widget.ui.panels;
-    final landscape = widget.ui.presentation == Presentation.landscape;
+    final presentation = widget.ui.presentation;
+    final landscape = presentation == Presentation.landscape;
+    final changed = presentation != _presentation;
+    _presentation = presentation;
     if (!landscape && (panels.value == PlayerPanel.blockWords || panels.value == PlayerPanel.danmakuList)) {
       panels.open(PlayerPanel.danmakuSettings);
-    } else if (landscape ? panels.value == PlayerPanel.download : panels.value == PlayerPanel.chapters) {
+    } else if (landscape && panels.value == PlayerPanel.download) {
       panels.close();
+    } else if (changed && _shown == PlayerPanel.chapters) {
+      panels.close();
+      _motion.value = 0;
+      _shown = null;
     }
     _readyFastIfShown();
     _rebuild();
@@ -461,7 +496,8 @@ class _PanelLayerState extends State<PanelLayer> with TickerProviderStateMixin {
     }
   }
 
-  PanelFrame _frameOf(PlayerPanel panel) => PanelFrame.of(panel, pad: _padStrip, card: _padCard, queue: _queueStrip);
+  PanelFrame _frameOf(PlayerPanel panel) =>
+      PanelFrame.of(panel, pad: _padStrip, card: _padCard, inline: _inline, queue: _queueStrip);
 
   void _close() => widget.ui.panels.close();
 
@@ -482,6 +518,7 @@ class _PanelLayerState extends State<PanelLayer> with TickerProviderStateMixin {
     final pad = FormFactor.of(context).isPad;
     _padStrip = pad && landscape;
     _padCard = pad && !landscape;
+    _inline = !pad && widget.ui.presentation == Presentation.inline;
     _queueStrip = !pad && EpisodesPanel.queueStrip(widget.ui.session);
     final frame = _frameOf(shown);
     final light = frame.light && !landscape;
@@ -634,7 +671,7 @@ class _PanelLayerState extends State<PanelLayer> with TickerProviderStateMixin {
               close: _close,
               cover: (layer) => _cover.value = layer,
             ),
-            PlayerPanel.chapters => ChaptersPanel(session: session, close: _close, light: light),
+            PlayerPanel.chapters => ChaptersPanel(session: session, close: _close, light: light, bare: _inline),
           },
         ),
       ),
@@ -801,9 +838,11 @@ class _PanelLayerState extends State<PanelLayer> with TickerProviderStateMixin {
     }
   }
 
-  Widget _grabber({required Widget child}) => GestureDetector(
+  Widget _grabber({required Widget child, bool wholeSheet = false}) => GestureDetector(
     key: const ValueKey('panel-grabber'),
     behavior: HitTestBehavior.opaque,
+    // Round a list, a drag's scroll actions would stand in for the list's own and move nothing.
+    excludeFromSemantics: wholeSheet,
     onVerticalDragStart: (_) => _dragBack.stop(),
     onVerticalDragUpdate: (details) => _dragBy(details.delta.dy),
     onVerticalDragEnd: (details) => _dragEnded(details.primaryVelocity ?? 0),
@@ -862,7 +901,7 @@ class _PanelLayerState extends State<PanelLayer> with TickerProviderStateMixin {
                       ),
                     ),
                     Expanded(
-                      // Content scrolling itself needs a bounded box: 章节, here only as it slides out after a turn upright.
+                      // Content scrolling itself needs a bounded box.
                       child: _pulled(
                         frame.ownScroll
                             ? content
@@ -887,12 +926,18 @@ class _PanelLayerState extends State<PanelLayer> with TickerProviderStateMixin {
   }
 
   /// The official 合集 list (19): white, rounded at the top, from the player's bottom down; the open panel fills it
-  /// below the grabber. The page under it dims, the player above it doesn't.
+  /// below the grabber. The page under it dims, the player above it doesn't. A [PanelFrame.square] one is the content
+  /// alone.
   List<Widget> _lightSheet(Size size, EdgeInsets insets, PanelFrame frame, Widget content, {required bool pad}) {
     final padFrame = _padFrame(pad: pad);
+    var playerBottom = widget.playerBottom ?? insets.top + size.width / BiliMetrics.videoAspect;
+    if (frame.square) {
+      // On a whole pixel, so the hairlines are one pixel each: a 16:9 player ends half way down one.
+      final ratio = MediaQuery.devicePixelRatioOf(context);
+      playerBottom = (playerBottom * ratio).floorToDouble() / ratio;
+    }
     final height = widget.ui.presentation == Presentation.inline
-        ? padFrame?.card.height ??
-              math.max(0.0, size.height - (widget.playerBottom ?? insets.top + size.width / BiliMetrics.videoAspect))
+        ? padFrame?.card.height ?? math.max(0.0, size.height - playerBottom)
         : pad
         ? _padSheetHeight(size, insets, frame.sheetHeight)
         : size.height * frame.sheetHeight;
@@ -922,32 +967,37 @@ class _PanelLayerState extends State<PanelLayer> with TickerProviderStateMixin {
         hidden: hidden,
         frame: padFrame,
         child: _body(
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: frame.sheetColor,
-              borderRadius: const BorderRadius.vertical(top: Radius.circular(BiliMetrics.sheetRadius)),
-            ),
-            child: Column(
-              children: [
-                _grabber(
-                  child: Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.only(top: BiliMetrics.sheetGrabberTop),
-                    alignment: Alignment.topCenter,
-                    child: Container(
-                      width: BiliMetrics.sheetGrabberWidth,
-                      height: BiliMetrics.sheetGrabberHeight,
-                      decoration: BoxDecoration(
-                        color: BiliColors.sheetGrabber,
-                        borderRadius: BorderRadius.circular(BiliMetrics.sheetGrabberHeight / 2),
+          child: frame.square
+              ? ColoredBox(
+                  color: frame.sheetColor,
+                  child: _grabber(wholeSheet: true, child: SizedBox.expand(child: _pulled(content))),
+                )
+              : DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: frame.sheetColor,
+                    borderRadius: const BorderRadius.vertical(top: Radius.circular(BiliMetrics.sheetRadius)),
+                  ),
+                  child: Column(
+                    children: [
+                      _grabber(
+                        child: Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.only(top: BiliMetrics.sheetGrabberTop),
+                          alignment: Alignment.topCenter,
+                          child: Container(
+                            width: BiliMetrics.sheetGrabberWidth,
+                            height: BiliMetrics.sheetGrabberHeight,
+                            decoration: BoxDecoration(
+                              color: BiliColors.sheetGrabber,
+                              borderRadius: BorderRadius.circular(BiliMetrics.sheetGrabberHeight / 2),
+                            ),
+                          ),
+                        ),
                       ),
-                    ),
+                      Expanded(child: _pulled(content)),
+                    ],
                   ),
                 ),
-                Expanded(child: _pulled(content)),
-              ],
-            ),
-          ),
         ),
       ),
     ];
