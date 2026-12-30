@@ -33,6 +33,8 @@ import sys
 import time
 from pathlib import Path
 
+from gate import STAMP as GATE_STAMP, git_path
+
 REPO = "KaiC5504/BiliFast"
 WORKFLOW = "testflight.yml"
 ENVIRONMENT = "testflight"
@@ -51,8 +53,7 @@ WITH_TESTFLIGHT = " + TestFlight"
 OLD_UPLOAD = "TestFlight upload"
 FIELDS = "databaseId,displayTitle,status,conclusion,headSha,headBranch,event,url"
 ROOT = Path(__file__).resolve().parents[1]
-GATE_STAMP = ROOT / ".git" / "gate-passed"
-LAST_RUN = ROOT / ".git" / "testflight-last-run"
+LAST_RUN = git_path("testflight-last-run")
 NOTES = "docs/release-notes.md"
 PROJECT_NOTES = ROOT / "CLAUDE.md"
 PROJECT_NOTES_KEPT = ROOT / "local" / "claude-md"
