@@ -2326,6 +2326,38 @@ void main() {
       });
     }
 
+    testWidgets('a quick drag lets the dip go, the finger still down and lifted', (tester) async {
+      await playing(tester, 'the iPhone');
+      double dip() =>
+          tester.widget<AnimatedScale>(find.descendant(of: line, matching: find.byType(AnimatedScale))).scale;
+      final finger = await tester.startGesture(tester.getCenter(line));
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(dip(), BiliMetrics.chromePressedScale);
+      await finger.moveBy(const Offset(14, 0));
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(dip(), 1);
+      await finger.up();
+      await frames(tester);
+      expect(dip(), 1);
+      await done(tester);
+    });
+
+    testWidgets('gone from under a finger, it leaves the lift alone', (tester) async {
+      final session = await playing(tester, 'the iPhone');
+      final finger = await tester.startGesture(tester.getCenter(line));
+      await tester.pump(const Duration(milliseconds: 20));
+      session
+        ..chapters = const []
+        ..changed();
+      await tester.pump();
+      expect(line, findsNothing);
+      await finger.up();
+      await frames(tester);
+      expect(tester.takeException(), isNull);
+      expect(ui(tester).panels.value, isNull);
+      await done(tester);
+    });
+
     testWidgets('tapped twice, it is no double tap on the video', (tester) async {
       final session = await playing(tester, 'the iPhone');
       final at = tester.getCenter(line);

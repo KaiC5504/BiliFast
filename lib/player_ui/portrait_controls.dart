@@ -420,7 +420,7 @@ class _ChromeTapState extends State<ChromeTap> {
   Offset _down = Offset.zero;
 
   void _press(bool pressed) {
-    if (_pressed != pressed) setState(() => _pressed = pressed);
+    if (mounted && _pressed != pressed) setState(() => _pressed = pressed);
   }
 
   @override
