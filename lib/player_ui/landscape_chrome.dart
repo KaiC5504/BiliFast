@@ -204,14 +204,16 @@ class LandscapeChrome extends StatelessWidget {
             ChromeTap(key: const ValueKey('landscape-back'), label: '返回', onTap: ui.onBack, child: const BackGlyph()),
             const SizedBox(width: LandscapeActionTheme.titleInset),
             Expanded(
-              child: Text(
-                ui.session.title,
-                key: const ValueKey('landscape-title'),
-                maxLines: 1,
-                softWrap: false,
-                overflow: TextOverflow.ellipsis,
-                style: titleStyle,
-                strutStyle: fullScreenStrut(titleStyle),
+              child: IgnorePointer(
+                child: Text(
+                  ui.session.title,
+                  key: const ValueKey('landscape-title'),
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.ellipsis,
+                  style: titleStyle,
+                  strutStyle: fullScreenStrut(titleStyle),
+                ),
               ),
             ),
             SizedBox(
@@ -449,7 +451,9 @@ class _TimeLine extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        _band(Align(alignment: Alignment.centerLeft, widthFactor: 1, child: time)),
+        IgnorePointer(
+          child: _band(Align(alignment: Alignment.centerLeft, widthFactor: 1, child: time)),
+        ),
         if (chapters.isNotEmpty)
           Flexible(
             child: ChromeTap(
@@ -1248,20 +1252,24 @@ class _UploaderBlock extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         const SizedBox(width: LandscapeActionTheme.chipInset),
-                        ClipOval(
-                          key: const ValueKey('landscape-avatar'),
-                          child: SizedBox.square(
-                            dimension: LandscapeActionTheme.avatar,
-                            child: RemoteImage.avatar(face, size: const Size.square(LandscapeActionTheme.avatar)),
+                        IgnorePointer(
+                          child: ClipOval(
+                            key: const ValueKey('landscape-avatar'),
+                            child: SizedBox.square(
+                              dimension: LandscapeActionTheme.avatar,
+                              child: RemoteImage.avatar(face, size: const Size.square(LandscapeActionTheme.avatar)),
+                            ),
                           ),
                         ),
                         if (name.isNotEmpty) ...[
                           const SizedBox(width: LandscapeActionTheme.nameGap),
                           Flexible(
-                            child: _ChipText(
-                              name,
-                              key: const ValueKey('landscape-uploader-name'),
-                              box: LandscapeActionTheme.uploaderHeight,
+                            child: IgnorePointer(
+                              child: _ChipText(
+                                name,
+                                key: const ValueKey('landscape-uploader-name'),
+                                box: LandscapeActionTheme.uploaderHeight,
+                              ),
                             ),
                           ),
                         ],
@@ -1282,7 +1290,7 @@ class _UploaderBlock extends StatelessWidget {
                   (LandscapeActionTheme.uploaderHeight - LandscapeActionTheme.chipHeight) / 2,
               left: LandscapeActionTheme.avatarInset - LandscapeActionTheme.chipInset,
             ),
-            child: _MusicChip(name: bgm.name),
+            child: IgnorePointer(child: _MusicChip(name: bgm.name)),
           ),
       ],
     );
@@ -1290,7 +1298,8 @@ class _UploaderBlock extends StatelessWidget {
 }
 
 /// 05's translucent capsule behind a row of the uploader block, [LandscapeActionTheme.chipHeight] tall and centred
-/// in whatever height the row takes, so its buttons can keep a taller target than the capsule.
+/// in whatever height the row takes, so its buttons can keep a taller target than the capsule. Off its buttons, a
+/// touch on it is the player's.
 class UploaderChip extends StatelessWidget {
   const UploaderChip({super.key, required this.child});
 
@@ -1315,6 +1324,9 @@ class _ChipPainter extends CustomPainter {
       Paint()..color = LandscapeActionTheme.chipFill,
     );
   }
+
+  @override
+  bool hitTest(Offset position) => false;
 
   @override
   bool shouldRepaint(_ChipPainter oldDelegate) => false;
@@ -1418,7 +1430,7 @@ class _MusicPainter extends CustomPainter {
   bool shouldRepaint(_MusicPainter oldDelegate) => false;
 }
 
-/// The viewers glyph and N人正在看 once the count is in.
+/// The viewers glyph and N人正在看 once the count is in, which take no touches.
 class LandscapeOnline extends StatelessWidget {
   const LandscapeOnline({
     super.key,
@@ -1434,25 +1446,27 @@ class LandscapeOnline extends StatelessWidget {
   TextStyle get _style => TextStyle(color: color, fontSize: LandscapeActionTheme.onlineText);
 
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder(
-    valueListenable: online,
-    builder: (context, count, _) => AnimatedSwitcher(
-      duration: chromeMotion(context),
-      layoutBuilder: (current, previous) => Stack(alignment: Alignment.centerLeft, children: [...previous, ?current]),
-      child: count == null
-          ? const SizedBox.shrink()
-          : Row(
-              key: const ValueKey('landscape-online'),
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                CustomPaint(
-                  size: const Size(LandscapeActionTheme.onlineIconWidth, LandscapeActionTheme.onlineIconHeight),
-                  painter: OnlinePainter(color: iconColor, stroke: LandscapeActionTheme.onlineIconStroke),
-                ),
-                const SizedBox(width: LandscapeActionTheme.onlineGap),
-                Text('$count人正在看', maxLines: 1, softWrap: false, style: _style, strutStyle: fullScreenStrut(_style)),
-              ],
-            ),
+  Widget build(BuildContext context) => IgnorePointer(
+    child: ValueListenableBuilder(
+      valueListenable: online,
+      builder: (context, count, _) => AnimatedSwitcher(
+        duration: chromeMotion(context),
+        layoutBuilder: (current, previous) => Stack(alignment: Alignment.centerLeft, children: [...previous, ?current]),
+        child: count == null
+            ? const SizedBox.shrink()
+            : Row(
+                key: const ValueKey('landscape-online'),
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  CustomPaint(
+                    size: const Size(LandscapeActionTheme.onlineIconWidth, LandscapeActionTheme.onlineIconHeight),
+                    painter: OnlinePainter(color: iconColor, stroke: LandscapeActionTheme.onlineIconStroke),
+                  ),
+                  const SizedBox(width: LandscapeActionTheme.onlineGap),
+                  Text('$count人正在看', maxLines: 1, softWrap: false, style: _style, strutStyle: fullScreenStrut(_style)),
+                ],
+              ),
+      ),
     ),
   );
 }
@@ -1559,11 +1573,13 @@ class ChromeFollow extends StatelessWidget {
         children: [
           if (divided) ...[
             const SizedBox(width: LandscapeActionTheme.dividerGap),
-            const SizedBox(
-              key: ValueKey('landscape-uploader-divider'),
-              width: LandscapeActionTheme.dividerWidth,
-              height: LandscapeActionTheme.dividerHeight,
-              child: ColoredBox(color: LandscapeActionTheme.divider),
+            const IgnorePointer(
+              child: SizedBox(
+                key: ValueKey('landscape-uploader-divider'),
+                width: LandscapeActionTheme.dividerWidth,
+                height: LandscapeActionTheme.dividerHeight,
+                child: ColoredBox(color: LandscapeActionTheme.divider),
+              ),
             ),
           ],
           ChromeTap(

@@ -217,14 +217,16 @@ class PadFullScreenChrome extends StatelessWidget {
             Expanded(
               child: Transform.translate(
                 offset: const Offset(0, PadFullScreenTheme.titleDrop),
-                child: Text(
-                  ui.session.title,
-                  key: const ValueKey('pad-title'),
-                  maxLines: 1,
-                  softWrap: false,
-                  overflow: TextOverflow.ellipsis,
-                  style: titleStyle,
-                  strutStyle: fullScreenStrut(titleStyle),
+                child: IgnorePointer(
+                  child: Text(
+                    ui.session.title,
+                    key: const ValueKey('pad-title'),
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.ellipsis,
+                    style: titleStyle,
+                    strutStyle: fullScreenStrut(titleStyle),
+                  ),
                 ),
               ),
             ),
@@ -309,8 +311,9 @@ class PadFullScreenChrome extends StatelessWidget {
       height: 1,
       fontFeatures: [FontFeature.tabularFigures()],
     );
-    Widget dropped(Widget time) =>
-        Transform.translate(offset: const Offset(0, PadFullScreenTheme.timeDrop), child: time);
+    Widget dropped(Widget time) => IgnorePointer(
+      child: Transform.translate(offset: const Offset(0, PadFullScreenTheme.timeDrop), child: time),
+    );
     return Padding(
       padding: EdgeInsets.only(
         left: insets.left,
@@ -824,6 +827,7 @@ class _Tile extends StatelessWidget {
 }
 
 /// The avatar and + 关注 in their capsule (18, 24); 已关注 is grey in the same place. Nothing until the face arrives.
+/// Off 关注, a touch on it is the player's.
 class _UploaderChip extends StatelessWidget {
   const _UploaderChip({required this.ui, required this.touch});
 
@@ -836,28 +840,41 @@ class _UploaderChip extends StatelessWidget {
     final face = owner?.face;
     if (face == null) return const SizedBox(height: PadFullScreenTheme.chipHeight);
     final actions = ui.details?.actions;
-    return Container(
+    return SizedBox(
       key: const ValueKey('pad-uploader'),
       height: PadFullScreenTheme.chipHeight,
-      decoration: BoxDecoration(
-        color: PadFullScreenTheme.chipFill,
-        borderRadius: BorderRadius.circular(PadFullScreenTheme.chipHeight / 2),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
+      child: Stack(
+        fit: StackFit.passthrough,
         children: [
-          const SizedBox(width: PadFullScreenTheme.chipInset),
-          ClipOval(
-            key: const ValueKey('pad-avatar'),
-            child: SizedBox.square(
-              dimension: PadFullScreenTheme.avatar,
-              child: RemoteImage.avatar(face, size: const Size.square(PadFullScreenTheme.avatar)),
+          Positioned.fill(
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: PadFullScreenTheme.chipFill,
+                  borderRadius: BorderRadius.circular(PadFullScreenTheme.chipHeight / 2),
+                ),
+              ),
             ),
           ),
-          if (actions != null)
-            _Follow(actions: actions, touch: touch)
-          else
-            const SizedBox(width: PadFullScreenTheme.followTrailing),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SizedBox(width: PadFullScreenTheme.chipInset),
+              IgnorePointer(
+                child: ClipOval(
+                  key: const ValueKey('pad-avatar'),
+                  child: SizedBox.square(
+                    dimension: PadFullScreenTheme.avatar,
+                    child: RemoteImage.avatar(face, size: const Size.square(PadFullScreenTheme.avatar)),
+                  ),
+                ),
+              ),
+              if (actions != null)
+                _Follow(actions: actions, touch: touch)
+              else
+                const SizedBox(width: PadFullScreenTheme.followTrailing),
+            ],
+          ),
         ],
       ),
     );

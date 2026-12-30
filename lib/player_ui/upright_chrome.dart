@@ -142,14 +142,16 @@ class UprightChrome extends StatelessWidget {
             ChromeTap(key: const ValueKey('upright-back'), label: '返回', onTap: ui.onBack, child: const BackGlyph()),
             const SizedBox(width: LandscapeActionTheme.titleInset),
             Expanded(
-              child: Text(
-                ui.session.title,
-                key: const ValueKey('upright-title'),
-                maxLines: 1,
-                softWrap: false,
-                overflow: TextOverflow.ellipsis,
-                style: _titleStyle,
-                strutStyle: fullScreenStrut(_titleStyle),
+              child: IgnorePointer(
+                child: Text(
+                  ui.session.title,
+                  key: const ValueKey('upright-title'),
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.ellipsis,
+                  style: _titleStyle,
+                  strutStyle: fullScreenStrut(_titleStyle),
+                ),
               ),
             ),
             if (actions != null) ListenableBuilder(listenable: actions, builder: (context, _) => _actions(actions)),
@@ -215,10 +217,13 @@ class UprightChrome extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               const SizedBox(width: LandscapeActionTheme.chipInset),
-              ClipOval(
-                child: SizedBox.square(
-                  dimension: LandscapeActionTheme.avatar,
-                  child: RemoteImage.avatar(face, size: const Size.square(LandscapeActionTheme.avatar)),
+              IgnorePointer(
+                child: ClipOval(
+                  key: const ValueKey('upright-avatar'),
+                  child: SizedBox.square(
+                    dimension: LandscapeActionTheme.avatar,
+                    child: RemoteImage.avatar(face, size: const Size.square(LandscapeActionTheme.avatar)),
+                  ),
                 ),
               ),
               if (actions != null)
@@ -250,13 +255,15 @@ class UprightChrome extends StatelessWidget {
         ),
         if (next != null) ...[const SizedBox(width: UprightChromeTheme.nextGap), next],
         const SizedBox(width: UprightChromeTheme.timeGap),
-        ListenableBuilder(
-          listenable: FullScreenSeekBar.repaintOf(ui),
-          builder: (context, _) => Text(
-            TimeFormat.pair(session.position, session.duration.value),
-            key: const ValueKey('upright-time'),
-            style: _timeStyle,
-            maxLines: 1,
+        IgnorePointer(
+          child: ListenableBuilder(
+            listenable: FullScreenSeekBar.repaintOf(ui),
+            builder: (context, _) => Text(
+              TimeFormat.pair(session.position, session.duration.value),
+              key: const ValueKey('upright-time'),
+              style: _timeStyle,
+              maxLines: 1,
+            ),
           ),
         ),
       ],
