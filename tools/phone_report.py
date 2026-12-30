@@ -28,7 +28,8 @@ import textwrap
 import unicodedata
 from collections import Counter, defaultdict
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
+from main_checkout import main_checkout
+
 URL = re.compile(r'https?://([^/\s?#]+)[^\s,)"]*')
 # Smaller pieces are mostly first byte; their speed says little about the node.
 SPEED_MIN_BYTES = 60 * 1024
@@ -957,13 +958,19 @@ def utf8_console():
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("session", nargs="?", type=pathlib.Path, help="a session's .jsonl")
-    parser.add_argument("--latest", action="store_true", help="the newest .jsonl under logs/")
+    parser.add_argument("--latest", action="store_true", help="the newest .jsonl under the main checkout's logs/")
     parser.add_argument("--turns", action="store_true", help="the turns' timelines instead")
     utf8_console()
     args = parser.parse_args(argv)
-    path = latest_log(ROOT / "logs") if args.latest else args.session
-    if path is None:
-        parser.error("give a session file, or --latest with logs under logs/")
+    if args.latest:
+        logs = main_checkout() / "logs"
+        path = latest_log(logs)
+        if path is None:
+            parser.error(f"no session under {logs}")
+    elif args.session:
+        path = args.session
+    else:
+        parser.error("give a session file, or --latest")
     if sys.stdout.encoding and sys.stdout.encoding.lower() != "utf-8":
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     print(f"{path.name}\n")

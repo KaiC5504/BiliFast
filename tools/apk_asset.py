@@ -2,7 +2,7 @@
 # requires-python = ">=3.12"
 # dependencies = ["androguard==4.1.3", "skia-python==144.1", "numpy", "pillow"]
 # ///
-"""Finds and extracts the official app's art from its APK (kept in local/, never committed).
+"""Finds and extracts the official app's art from its APK (in the main checkout's local/, never committed).
 
 The APK's files have scrambled names, so resources are found by their real names through resources.arsc.
 
@@ -24,10 +24,12 @@ from pathlib import Path
 
 from loguru import logger
 
+from main_checkout import main_checkout
+
 logger.remove()
 from androguard.core.axml import ARSCParser, AXMLPrinter  # noqa: E402
 
-DEFAULT_APK = Path(__file__).resolve().parent.parent / "local" / "iBiliPlayer-bili.apk"
+DEFAULT_APK = main_checkout() / "local" / "iBiliPlayer-bili.apk"
 
 
 def load(apk: Path):

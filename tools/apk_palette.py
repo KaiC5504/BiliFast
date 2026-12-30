@@ -2,7 +2,7 @@
 # requires-python = ">=3.12"
 # dependencies = ["androguard==4.1.3"]
 # ///
-"""The official app's colour palette, day and night, from its APK's resources.arsc (the APK stays in local/).
+"""The official app's colour palette, day and night, from its APK (in the main checkout's local/).
 
 Bilibili names its palette Ga0-Ga13 (greys), Wh0 (white), Pi0-Pi10 (pink) and so on; each has a day value and,
 for night mode, a `night` one. 深色模式 takes its colours from here.
@@ -20,9 +20,11 @@ import sys
 import zipfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_APK = ROOT / "local" / "iBiliPlayer-bili.apk"
-DEFAULT_JSON = ROOT / "local" / "apk-palette.json"
+from main_checkout import main_checkout
+
+LOCAL = main_checkout() / "local"
+DEFAULT_APK = LOCAL / "iBiliPlayer-bili.apk"
+DEFAULT_JSON = LOCAL / "apk-palette.json"
 
 # The palette's own names, as against the thousands of feature colours.
 PALETTE = re.compile(r"(Ga|Wh|Bl|Pi|Lb|Or|Ye|Gr|Re|Br|Cy|Pu|Si|Ly|Lg|Ma|Ba)\d+(_[a-z]+)?")

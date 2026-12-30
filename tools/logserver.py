@@ -2,7 +2,7 @@
 # requires-python = ">=3.12"
 # dependencies = ["zeroconf"]
 # ///
-"""Receives BiliFast's dev logs over Wi-Fi and writes them to logs/<date>/<session>.jsonl.
+"""Receives BiliFast's dev logs over Wi-Fi and writes them to the main checkout's logs/<date>/<session>.jsonl.
 
 Also serves the speed test plan at GET /plan (the --plan file, read again for every request), so the phone's
 next 开始测试 runs whatever the file says now, without a new build.
@@ -16,6 +16,8 @@ import socketserver
 import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+from main_checkout import main_checkout
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 # The phone browses exactly this type (LogServerDiscovery.swift).
@@ -186,8 +188,9 @@ def main():
     args = parser.parse_args()
     # Windows consoles default to cp1252 when stdout is redirected, which cannot encode the Chinese UI text.
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    server = make_server(args.port, ROOT / "logs", args.quiet, args.plan)
-    print(f"Writing to {ROOT / 'logs'}")
+    logs = main_checkout() / "logs"
+    server = make_server(args.port, logs, args.quiet, args.plan)
+    print(f"Writing to {logs}")
     print(f"Speed test plan: {args.plan}{'' if args.plan.exists() else ' (missing: the phone uses its built-in plan)'}")
     for address in lan_addresses():
         print(f"Phone: enter {address}:{args.port}")
