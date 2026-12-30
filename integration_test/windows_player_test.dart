@@ -21,13 +21,19 @@ Future<void> main() async {
 
   playerContract('WindowsPlayer', () => WindowsPlayer.create(muted: true), playable: server.master);
 
-  Future<WindowsPlayer> mounted(WidgetTester tester, {MpvSource source = MpvSource.auto}) async {
+  Future<WindowsPlayer> mounted(
+    WidgetTester tester, {
+    MpvSource source = MpvSource.auto,
+    Size box = const Size(320, 180),
+  }) async {
     final player = await WindowsPlayer.create(source: source, muted: true);
     addTearDown(player.dispose);
     await tester.pumpWidget(
       Directionality(
         textDirection: TextDirection.ltr,
-        child: Center(child: SizedBox(width: 320, height: 180, child: player.buildView())),
+        child: Center(
+          child: SizedBox.fromSize(size: box, child: player.buildView()),
+        ),
       ),
     );
     return player;
@@ -140,6 +146,42 @@ Future<void> main() async {
 
     await player.play();
     await until(tester, 'the end', () => seen.status == PlayerStatus.ended);
+  }, timeout: _timeout);
+
+  testWidgets('each fit draws the same picture whichever was picked before it', (tester) async {
+    final player = await mounted(tester, box: const Size(300, 300));
+    final seen = Recorder(player);
+    await player.load(fixture(autoplay: false));
+    await until(tester, 'ready and paused', () => seen.status == PlayerStatus.paused && seen.position != null);
+    final texture = find.byType(Texture);
+    await until(tester, 'the picture', () => texture.evaluate().isNotEmpty && tester.getSize(texture).width > 1);
+
+    const pictures = {
+      FitMode.fit: Size(300, 168.75),
+      FitMode.fill: Size(300 * 16 / 9, 300),
+      FitMode.stretch: Size(300, 300),
+      FitMode.ratio16x9: Size(300, 168.75),
+      FitMode.ratio4x3: Size(300, 225),
+    };
+    Future<void> pick(FitMode mode) async {
+      await player.setFit(mode);
+      // The Video widget takes a change after the frame it came in.
+      await tester.pump();
+      await tester.pump();
+    }
+
+    final wrong = <String>[];
+    for (final before in FitMode.values) {
+      for (final MapEntry(key: mode, value: size) in pictures.entries) {
+        await pick(before);
+        await pick(mode);
+        final drawn = tester.getRect(texture).size;
+        if ((drawn.width - size.width).abs() > 0.5 || (drawn.height - size.height).abs() > 0.5) {
+          wrong.add('${mode.name} after ${before.name}: $drawn, not $size');
+        }
+      }
+    }
+    expect(wrong, isEmpty);
   }, timeout: _timeout);
 
   testWidgets('plays the HLS master in AVPlayer\'s request shape, headers included', (tester) async {

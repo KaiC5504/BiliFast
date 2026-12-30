@@ -118,6 +118,8 @@ final class WindowsPlayer implements BiliPlayer {
         return Transform.flip(
           flipX: view.mirrored,
           child: Video(
+            // A Video keeps its last ratio when the new one is null, so losing the ratio takes a new Video.
+            key: ValueKey(aspectRatio == null),
             controller: _controller,
             controls: null,
             fit: fit,
