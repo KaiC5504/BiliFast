@@ -7,8 +7,8 @@
 Lanes: bili_core (analyze, tests), the app (analyze, widget tests), the workflow tests, the PC tools'
 tests (log server, phone report), a Swift syntax check of ios/Runner (the PC has no iOS SDK, so only
 syntax), and the Windows release build plus the Windows integration tests (real mpv). A pass on a
-clean tree is recorded in .git/gate-passed (the commit), so testflight.py can tell the commit it ships
-passed without running anything again.
+clean tree is recorded in gate-passed in the git folder (the commit; each worktree keeps its own), so
+testflight.py can tell the commit it ships passed without running anything again.
 """
 
 from __future__ import annotations
@@ -23,7 +23,18 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 CORE = ROOT / "packages" / "bili_core"
-STAMP = ROOT / ".git" / "gate-passed"
+
+
+def git_folder(which: str) -> Path:
+    """git's folder, asked for since `.git` is a file in a worktree: --git-dir is this checkout's own, --git-common-dir
+    the one every worktree shares."""
+    result = subprocess.run(["git", "rev-parse", which], cwd=ROOT, capture_output=True, text=True, encoding="utf-8")
+    if result.returncode != 0:
+        raise SystemExit(f"git can't find its folder for {ROOT}: {result.stderr.strip()}")
+    return (ROOT / result.stdout.strip()).resolve()
+
+
+STAMP = git_folder("--git-dir") / "gate-passed"
 
 if sys.stdout.encoding and sys.stdout.encoding.lower() != "utf-8":
     sys.stdout.reconfigure(encoding="utf-8")
