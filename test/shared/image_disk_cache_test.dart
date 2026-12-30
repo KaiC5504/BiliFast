@@ -148,7 +148,13 @@ final class _HttpClient extends http.BaseClient {
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
     sent.add(request);
     await Future<void>.delayed(answerDelay);
-    return http.StreamedResponse(Stream.fromFuture(Future<List<int>>.delayed(bodyDelay, () => body)), HttpStatus.ok);
+    return http.StreamedResponse(_answer(), HttpStatus.ok);
+  }
+
+  /// Its delay starts once listened to, after the time of the headers was taken.
+  Stream<List<int>> _answer() async* {
+    await Future<void>.delayed(bodyDelay);
+    yield body;
   }
 }
 
@@ -258,6 +264,15 @@ void main() {
     return release;
   }
 
+  /// Waits for file work the cache starts without awaiting; gives up before the test's own timeout, to say why.
+  Future<void> until(bool Function() landed, String failure) async {
+    final clock = Stopwatch()..start();
+    while (!landed()) {
+      if (clock.elapsed > const Duration(seconds: 20)) fail(failure);
+      await Future<void>.delayed(const Duration(milliseconds: 1));
+    }
+  }
+
   setUp(() async {
     folder = await Directory.systemTemp.createTemp('image_cache');
     logs = MemorySink();
@@ -266,21 +281,24 @@ void main() {
   });
 
   tearDown(() async {
-    // Emptied first, so a cache that never settles fails its own test only.
-    final used = [...caches];
+    // A cache that never settles, or only after the timeout, must not reach into the next test: nothing shared is
+    // read past the first wait.
+    final (usedFolder, usedLogs, used) = (folder, logs, [...caches]);
     caches.clear();
     for (final cache in used) {
-      await cache.settle();
       cache.dispose();
     }
-    Logger.shared.remove(logs);
-    for (final event in logs.events) {
+    for (final cache in used) {
+      await cache.settle();
+    }
+    Logger.shared.remove(usedLogs);
+    for (final event in usedLogs.events) {
       final line = [event.msg, for (final value in event.f.values) '${value.toJson()}'].join(' ');
       for (final part in ['hdslb', 'http', 'SECRET', '/bfs/']) {
         expect(line, isNot(contains(part)), reason: 'no address reaches the log: "$line"');
       }
     }
-    await folder.delete(recursive: true);
+    await usedFolder.delete(recursive: true);
   });
 
   test('a stored picture comes from storage, even after a relaunch, without downloading', () async {
@@ -435,9 +453,7 @@ void main() {
     await cache.bytes(_a);
     // The touch on a hit is not awaited, and must land before the trim lists the folder.
     final hourAgo = DateTime.now().subtract(const Duration(hours: 1));
-    while (cache.fileOf(_a).lastModifiedSync().isBefore(hourAgo)) {
-      await Future<void>.delayed(const Duration(milliseconds: 1));
-    }
+    await until(() => cache.fileOf(_a).lastModifiedSync().isAfter(hourAgo), 'the hit never touched its file');
     await cache.bytes(_c);
     await cache.settle();
     expect(cache.fileOf(_a).existsSync(), isTrue);
@@ -1077,6 +1093,8 @@ void main() {
     await cache.settle();
     expect(logged('image not stored'), hasLength(1), reason: 'the same reason twice');
 
+    // A failed store's temporary file is deleted without being awaited, which would trip the folder's delete.
+    await until(() => names().isEmpty, 'a failed store left its temporary file');
     // A file where the folder should be: the folder can't be made again.
     folder.deleteSync(recursive: true);
     File(folder.path).writeAsStringSync('a file, not a folder');
