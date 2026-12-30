@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:bili_core/api.dart' show BiliClient, HTTPRequest, HTTPResponse, HTTPTransport;
 import 'package:bili_core/devlog.dart';
 import 'package:bilifast/shared/image_disk_cache.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter/painting.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -21,10 +22,21 @@ final class _Fetch {
   int size = 100;
   Future<void>? hold;
   Object? error;
+  var _nextAsk = Completer<void>();
+
+  /// Until the [count]th download is out: the stored copy's read before it is real IO, which an event-queue pump
+  /// doesn't wait for under load.
+  Future<void> untilAsked(int count) async {
+    while (asked.length < count) {
+      await _nextAsk.future;
+    }
+  }
 
   Future<Uint8List> call(Uri url, Map<String, String>? headers) async {
     asked.add(url);
     this.headers.add(headers);
+    _nextAsk.complete();
+    _nextAsk = Completer<void>();
     await hold;
     final failure = error;
     if (failure != null) throw failure;
@@ -136,7 +148,13 @@ final class _HttpClient extends http.BaseClient {
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
     sent.add(request);
     await Future<void>.delayed(answerDelay);
-    return http.StreamedResponse(Stream.fromFuture(Future<List<int>>.delayed(bodyDelay, () => body)), HttpStatus.ok);
+    return http.StreamedResponse(_answer(), HttpStatus.ok);
+  }
+
+  /// Its delay starts once listened to, after the time of the headers was taken.
+  Stream<List<int>> _answer() async* {
+    await Future<void>.delayed(bodyDelay);
+    yield body;
   }
 }
 
@@ -236,10 +254,21 @@ void main() {
 
   Future<void> age(File file, Duration by) => file.setLastModified(DateTime.now().subtract(by));
 
-  /// Until the [count]th download is out: the stored copy's read before it is real IO, which an event-queue pump
-  /// doesn't wait for under load.
-  Future<void> untilAsked(int count) async {
-    while (fetch.asked.length < count) {
+  /// Holds a download or a trim back until completed; a test that fails first lets it go, or `settle` in [tearDown]
+  /// would wait for it forever.
+  Completer<void> held() {
+    final release = Completer<void>();
+    addTearDown(() {
+      if (!release.isCompleted) release.complete();
+    });
+    return release;
+  }
+
+  /// Waits for file work the cache starts without awaiting; gives up before the test's own timeout, to say why.
+  Future<void> until(bool Function() landed, String failure) async {
+    final clock = Stopwatch()..start();
+    while (!landed()) {
+      if (clock.elapsed > const Duration(seconds: 20)) fail(failure);
       await Future<void>.delayed(const Duration(milliseconds: 1));
     }
   }
@@ -252,19 +281,24 @@ void main() {
   });
 
   tearDown(() async {
-    for (final cache in caches) {
-      await cache.settle();
+    // A cache that never settles, or only after the timeout, must not reach into the next test: nothing shared is
+    // read past the first wait.
+    final (usedFolder, usedLogs, used) = (folder, logs, [...caches]);
+    caches.clear();
+    for (final cache in used) {
       cache.dispose();
     }
-    caches.clear();
-    Logger.shared.remove(logs);
-    for (final event in logs.events) {
+    for (final cache in used) {
+      await cache.settle();
+    }
+    Logger.shared.remove(usedLogs);
+    for (final event in usedLogs.events) {
       final line = [event.msg, for (final value in event.f.values) '${value.toJson()}'].join(' ');
       for (final part in ['hdslb', 'http', 'SECRET', '/bfs/']) {
         expect(line, isNot(contains(part)), reason: 'no address reaches the log: "$line"');
       }
     }
-    await folder.delete(recursive: true);
+    await usedFolder.delete(recursive: true);
   });
 
   test('a stored picture comes from storage, even after a relaunch, without downloading', () async {
@@ -293,12 +327,11 @@ void main() {
 
   test('asks for one address at once share one download', () async {
     final cache = cacheOf();
-    final release = Completer<void>();
+    final release = held();
     fetch.hold = release.future;
     final first = cache.bytes(_a);
     final second = cache.bytes(_a);
-    await pumpEventQueue();
-    expect(fetch.asked, hasLength(1));
+    await fetch.untilAsked(1);
     release.complete();
     expect(await first, await second);
     expect(fetch.asked, hasLength(1));
@@ -307,7 +340,7 @@ void main() {
   group('storedFile', () {
     test('answers the file only once it is written, sharing the download asked for it', () async {
       final cache = cacheOf();
-      final release = Completer<void>();
+      final release = held();
       fetch.hold = release.future;
       final shown = cache.bytes(_a);
       final stored = cache.storedFile(_a, headers: const {'Referer': 'https://www.bilibili.com'});
@@ -339,10 +372,10 @@ void main() {
       Directory(cache.fileOf(_b).path).createSync();
       expect(await cache.storedFile(_b), isNull);
 
-      final release = Completer<void>();
+      final release = held();
       fetch.hold = release.future;
       final stored = cache.storedFile(_c);
-      await untilAsked(3);
+      await fetch.untilAsked(3);
       await cache.clear();
       release.complete();
       expect(await stored, isNull);
@@ -418,9 +451,11 @@ void main() {
     await age(cache.fileOf(_a), const Duration(hours: 2));
     await age(cache.fileOf(_b), const Duration(hours: 1));
     await cache.bytes(_a);
+    // The touch on a hit is not awaited, and must land before the trim lists the folder.
+    final hourAgo = DateTime.now().subtract(const Duration(hours: 1));
+    await until(() => cache.fileOf(_a).lastModifiedSync().isAfter(hourAgo), 'the hit never touched its file');
     await cache.bytes(_c);
     await cache.settle();
-    // The touch on a hit is not awaited; it lands long before the trim lists the folder.
     expect(cache.fileOf(_a).existsSync(), isTrue);
     expect(cache.fileOf(_b).existsSync(), isFalse);
   });
@@ -582,7 +617,7 @@ void main() {
     });
 
     test("a clear while a trim runs keeps the clear's count", () async {
-      final release = Completer<void>();
+      final release = held();
       var trims = 0;
       final cache = ImageDiskCache(
         folder: folder.path,
@@ -605,9 +640,9 @@ void main() {
     });
 
     test('pictures stored while a trim runs stay in the total, each counted once', () async {
-      final beforeListing = Completer<void>();
+      final beforeListing = held();
       final listed = Completer<void>();
-      final afterListing = Completer<void>();
+      final afterListing = held();
       var trims = 0;
       final cache = ImageDiskCache(
         folder: folder.path,
@@ -679,10 +714,10 @@ void main() {
     await cache.start();
     await cache.bytes(_a);
     await cache.settle();
-    final release = Completer<void>();
+    final release = held();
     fetch.hold = release.future;
     final flying = cache.bytes(_b);
-    await untilAsked(2);
+    await fetch.untilAsked(2);
 
     await cache.clear();
     release.complete();
@@ -730,7 +765,7 @@ void main() {
     test("is handed to the ask that made it, with its size; a stored copy and another ask's download aren't", () async {
       final cache = cacheOf();
       final heard = <PictureDownload>[];
-      final release = Completer<void>();
+      final release = held();
       fetch.hold = release.future;
       final first = cache.bytes(_a, onDownloaded: heard.add);
       final second = cache.bytes(_a, onDownloaded: (_) => fail('it joined the first ask'));
@@ -808,14 +843,16 @@ void main() {
     test('after one stalled, the next ask for that address downloads afresh', () async {
       final client = _Client(HttpStatus.ok, [1, 2, 3])..hold = Completer<void>().future;
       debugNetworkImageHttpClientProvider = () => client;
+      var timeout = const Duration(milliseconds: 50);
       final cache = ImageDiskCache(
         folder: folder.path,
-        fetch: (url, headers) => ImageDiskCache.download(url, headers, timeout: const Duration(milliseconds: 50)),
+        fetch: (url, headers) => ImageDiskCache.download(url, headers, timeout: timeout),
       );
       caches.add(cache);
       await expectLater(cache.bytes(_a), throwsA(isA<TimeoutException>()));
       await cache.settle();
       client.hold = null;
+      timeout = ImageDiskCache.downloadTimeout;
       expect(await cache.bytes(_a), [1, 2, 3]);
       expect(client.asked, hasLength(2));
     });
@@ -898,17 +935,21 @@ void main() {
 
     test(
       'past its timeout the request is cancelled too, as URLSession only gives up on a wait between chunks',
-      () async {
+      () => fakeAsync((async) {
         transport.hold = Completer<void>().future;
         var cancelled = false;
-        final download = session.download(Uri.parse(_a), null, timeout: const Duration(milliseconds: 200));
-        unawaited(transport.sent.single.abort!.then((_) => cancelled = true));
-        await pumpEventQueue();
+        Object? failure;
+        session
+            .download(Uri.parse(_a), null, timeout: const Duration(milliseconds: 200))
+            .then<void>((_) {}, onError: (Object error) => failure = error);
+        transport.sent.single.abort!.then((_) => cancelled = true);
+        async.elapse(const Duration(milliseconds: 199));
         expect(cancelled, isFalse);
-        await expectLater(download, throwsA(isA<TimeoutException>()));
-        await pumpEventQueue();
+        expect(failure, isNull);
+        async.elapse(const Duration(milliseconds: 1));
+        expect(failure, isA<TimeoutException>());
         expect(cancelled, isTrue);
-      },
+      }),
     );
 
     test("a failure on the way is a network failure whose text leaves the address out", () async {
@@ -1052,6 +1093,8 @@ void main() {
     await cache.settle();
     expect(logged('image not stored'), hasLength(1), reason: 'the same reason twice');
 
+    // A failed store's temporary file is deleted without being awaited, which would trip the folder's delete.
+    await until(() => names().isEmpty, 'a failed store left its temporary file');
     // A file where the folder should be: the folder can't be made again.
     folder.deleteSync(recursive: true);
     File(folder.path).writeAsStringSync('a file, not a folder');
