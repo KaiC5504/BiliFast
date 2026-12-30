@@ -1,6 +1,5 @@
 import 'dart:math' as math;
 
-import 'package:flutter/rendering.dart' show BoxHitTestResult, RenderProxyBox;
 import 'package:flutter/widgets.dart';
 
 import '../danmaku/danmaku_layer.dart' show videoPicture;
@@ -8,6 +7,7 @@ import '../shared/theme.dart';
 import '../video/player_session.dart';
 import 'landscape_chrome.dart' show fullScreenStrut, fullScreenText, latinSpacedFromChinese;
 import 'player_notes.dart';
+import 'shared_touch.dart';
 
 /// A note's box and words: 274's at full screen's bottom left, or 307's centred over the video.
 enum NoteLook {
@@ -197,7 +197,7 @@ class _NoteBox extends StatelessWidget {
       label: '${note.text} ${action.label}',
       onTap: onPressed,
       excludeSemantics: true,
-      child: _SharedTouch(
+      child: SharedTouch(
         child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: onPressed, child: box),
       ),
     );
@@ -217,22 +217,5 @@ class _NoteBox extends StatelessWidget {
         ),
       ],
     );
-  }
-}
-
-/// Hit, it lets the touch go on to what lies under it too, so the player's gesture layer under the chrome joins the
-/// arena: a still tap stays the note's, the first in it, while a drag or a hold is the layer's.
-class _SharedTouch extends SingleChildRenderObjectWidget {
-  const _SharedTouch({required super.child});
-
-  @override
-  RenderObject createRenderObject(BuildContext context) => _RenderSharedTouch();
-}
-
-class _RenderSharedTouch extends RenderProxyBox {
-  @override
-  bool hitTest(BoxHitTestResult result, {required Offset position}) {
-    super.hitTest(result, position: position);
-    return false;
   }
 }

@@ -60,7 +60,8 @@ final class ChapterLineLook {
 }
 
 /// 章节 · the chapter playing ›, above the bar's left end (277, ipad/08), opening 章节's panel. Its target is as wide as
-/// the words and a button's height, the words standing [drop] over its bottom.
+/// the words and a button's height, the words standing [drop] over its bottom; only a still tap is its own, a drag or a
+/// hold from it the player's.
 class ChapterLine extends StatelessWidget {
   const ChapterLine({
     super.key,
@@ -86,6 +87,7 @@ class ChapterLine extends StatelessWidget {
     return ChromeTap(
       label: ChapterPanelTheme.title,
       square: false,
+      shared: true,
       onTap: onTap,
       child: Container(
         height: BiliMetrics.chromeButton,

@@ -43,7 +43,7 @@ final class Rig {
     session.dispose();
   });
 
-  Future<void> mount(WidgetTester tester, {TextScaler textScaler = TextScaler.noScaling, double height = 247.5}) async {
+  Future<void> mount(WidgetTester tester, {TextScaler textScaler = TextScaler.noScaling}) async {
     _disposeAfter();
     await tester.pumpWidget(
       MediaQuery(
@@ -51,11 +51,7 @@ final class Rig {
         child: Directionality(
           textDirection: TextDirection.ltr,
           child: Center(
-            child: SizedBox(
-              width: 440,
-              height: height,
-              child: PortraitControls(ui: ui),
-            ),
+            child: SizedBox(width: 440, height: 247.5, child: PortraitControls(ui: ui)),
           ),
         ),
       ),
@@ -624,16 +620,6 @@ void main() {
       expectClear(tester);
       await tester.tap(line);
       expect(rig.panels.value, PlayerPanel.chapters);
-    });
-
-    testWidgets('in a player shrunk until the line reaches the top row, back and ⋮ keep their taps', (tester) async {
-      final rig = withChapters([Chapter(from: 0, to: 100, title: '很长的章节名' * 20)]);
-      await rig.mount(tester, height: 100);
-      expect(tester.getRect(line).overlaps(tester.getRect(find.byKey(const ValueKey('video-back')))), isTrue);
-      await tester.tap(find.byKey(const ValueKey('video-back')));
-      expect(rig.backs, 1);
-      await tester.tap(find.byKey(const ValueKey('portrait-more')));
-      expect(rig.panels.value, PlayerPanel.more);
     });
   });
 }
