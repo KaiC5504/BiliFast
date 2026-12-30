@@ -25,16 +25,16 @@ ROOT = Path(__file__).resolve().parents[1]
 CORE = ROOT / "packages" / "bili_core"
 
 
-def git_path(name: str) -> Path:
-    """Where this checkout keeps a file of its own in git's folder: in a worktree `.git` is a file, not that folder."""
-    result = subprocess.run(["git", "rev-parse", "--git-path", name], cwd=ROOT, capture_output=True, text=True,
-                            encoding="utf-8")
+def git_folder(which: str) -> Path:
+    """git's folder, asked for since `.git` is a file in a worktree: --git-dir is this checkout's own, --git-common-dir
+    the one every worktree shares."""
+    result = subprocess.run(["git", "rev-parse", which], cwd=ROOT, capture_output=True, text=True, encoding="utf-8")
     if result.returncode != 0:
-        raise SystemExit(f"git can't say where {name} belongs: {result.stderr.strip()}")
-    return ROOT / result.stdout.strip()
+        raise SystemExit(f"git can't find its folder for {ROOT}: {result.stderr.strip()}")
+    return (ROOT / result.stdout.strip()).resolve()
 
 
-STAMP = git_path("gate-passed")
+STAMP = git_folder("--git-dir") / "gate-passed"
 
 if sys.stdout.encoding and sys.stdout.encoding.lower() != "utf-8":
     sys.stdout.reconfigure(encoding="utf-8")
