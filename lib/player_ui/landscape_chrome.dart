@@ -423,7 +423,8 @@ class _GiveWay extends StatelessWidget {
 }
 
 /// `01:48/04:01` over the bar's left end, and for a video with chapters ` · 章节 · 2.3 ›` after it (274): the chapter
-/// holding the position, a drag's included, its part opening 章节's panel. The part's target reaches down to the bar.
+/// holding the position, a drag's included, its part opening 章节's panel. The part's target reaches down to the bar;
+/// only a still tap is its own, a drag or a hold from it the player's.
 class _TimeLine extends StatelessWidget {
   const _TimeLine({required this.session, required this.onChapters});
 
@@ -455,6 +456,7 @@ class _TimeLine extends StatelessWidget {
               key: const ValueKey('landscape-chapters'),
               label: '章节',
               square: false,
+              shared: true,
               onTap: onChapters,
               child: _band(_ChapterPart(title: SeekBar.chapterTitle(chapters, position))),
             ),

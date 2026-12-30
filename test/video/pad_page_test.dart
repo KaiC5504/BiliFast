@@ -2247,12 +2247,20 @@ void main() {
     late Finder line;
 
     Future<FakePlayerSession> playing(WidgetTester tester, String place) async {
-      final phone = place == 'the iPhone';
-      line = find.byKey(ValueKey(place == "the iPad's full screen" ? 'pad-chapters' : 'portrait-chapters'));
+      final phone = place.startsWith('the iPhone');
+      line = find.byKey(
+        ValueKey(switch (place) {
+          "the iPad's full screen" => 'pad-chapters',
+          "the iPhone's full screen" => 'landscape-chapters',
+          _ => 'portrait-chapters',
+        }),
+      );
       await host(tester, landscape: !phone, phone: phone);
       await opened(tester);
-      if (place == "the iPad's full screen") {
+      if (place.endsWith('full screen')) {
         orientation.enterLandscape();
+        await tester.pump();
+        if (phone) showAsPhone(tester, landscape: true);
         await frames(tester, 20);
       }
       final session = sessions.single
@@ -2271,7 +2279,7 @@ void main() {
       await back(tester);
     }
 
-    for (final place in ['the iPhone', "the iPad's page", "the iPad's full screen"]) {
+    for (final place in ['the iPhone', "the iPhone's full screen", "the iPad's page", "the iPad's full screen"]) {
       testWidgets('$place: a drag along it seeks, one up or down sets the level, a hold plays at 2×', (tester) async {
         final session = await playing(tester, place);
         final at = tester.getCenter(line);
