@@ -1018,6 +1018,7 @@ void main() {
           }
           ui(tester).chrome.show();
           await frames(tester);
+          await drawAssets(tester);
           final rest = await pixels(tester);
 
           /// How many pixels where [among] holds differ from the page at rest, and how many there are.
