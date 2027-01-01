@@ -47,6 +47,13 @@ void _asPhone(WidgetTester tester, {double ratio = 3}) {
 }
 
 void main() {
+  // A picture one test left loading would stay loading for the next that asks for it.
+  setUp(
+    () => imageCache
+      ..clear()
+      ..clearLiveImages(),
+  );
+
   final card = FeedCard.fromJson(jsonDecode(jsonEncode(feedItem('BV1long', title: '很长很长的标题' * 6, reason: '关注的人赞过'))));
 
   for (final scale in [1.0, 2.0, 3.0]) {

@@ -1980,6 +1980,10 @@ void main() {
 
     testWidgets("with the real precache the first screen's new covers are downloaded once, at the size their cards "
         'ask for', (tester) async {
+      // What the tests before left loading never comes.
+      imageCache
+        ..clear()
+        ..clearLiveImages();
       HomePage.precacheCover = FeedCardView.precacheCover;
       final picture = (await tester.runAsync(_coverPng))!;
       final folder = (await tester.runAsync(() => Directory.systemTemp.createTemp('feed_covers')))!;
@@ -1998,11 +2002,15 @@ void main() {
           if (key.contains('/$bvid.jpg')) value,
       ].fold(0, (sum, count) => sum + count);
       // The slot's own card comes first; the one fading out over it, second.
-      bool drawn(String bvid) =>
-          tester
-              .widget<RawImage>(find.descendant(of: cover(bvid).first, matching: find.byType(RawImage)).first)
-              .image !=
-          null;
+      bool drawn(String bvid) {
+        // Not the placeholder's own picture under it.
+        final picture = find.descendant(
+          of: cover(bvid).first,
+          matching: find.byWidgetPredicate((widget) => widget is Image && widget.image is StoredNetworkImage),
+        );
+        return tester.widget<RawImage>(find.descendant(of: picture, matching: find.byType(RawImage)).first).image !=
+            null;
+      }
 
       Future<void> comes(String bvid) => pumpUntil(
         tester,

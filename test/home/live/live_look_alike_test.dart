@@ -72,15 +72,15 @@ void main() {
       ),
     );
     final context = tester.element(find.byType(Scaffold));
-    var barsCached = false;
-    await tester.runAsync(() async {
-      for (final asset in [LiveArt.watched, LiveArt.liked, LiveArt.coverSwitch, LiveArt.areas]) {
-        await precacheImage(AssetImage(asset), context);
-      }
-      unawaited(precacheImage(const AssetImage(LiveArt.bars), context).then((_) => barsCached = true));
-    });
-    // An animated gif hands out its first frame only from a drawn frame, which runAsync never pumps.
-    await pumpUntil(tester, () => barsCached, "the bars' first frame never came");
+    var cached = false;
+    // The bars, an animated gif, hand out their first frame only from a drawn frame.
+    unawaited(
+      Future.wait([
+        for (final asset in [LiveArt.watched, LiveArt.liked, LiveArt.coverSwitch, LiveArt.areas, LiveArt.bars])
+          precacheImage(AssetImage(asset), context),
+      ]).then((_) => cached = true),
+    );
+    await pumpUntil(tester, () => cached, "the page's pictures never came");
     await settle(tester);
   }
 

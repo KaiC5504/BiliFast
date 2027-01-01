@@ -36,7 +36,8 @@ Future<void> pumpUntil(
   }
 }
 
-/// Lets every picture asked for so far be read or downloaded and decoded, then any fade.
+/// Lets every picture asked for so far be read or downloaded and decoded, then any fade. One an earlier test of the
+/// file left loading never comes, its clock being over: clear the image cache before the test shows anything.
 Future<void> picturesArrive(WidgetTester tester) async {
   await pumpUntil(
     tester,
