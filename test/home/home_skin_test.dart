@@ -32,6 +32,7 @@ import 'package:flutter_test/flutter_test.dart';
 import '../app/fake_keychain.dart';
 import '../me/me_page_support.dart' show FixedSkinModel;
 import '../playback/fakes.dart';
+import '../shared/stored_pictures.dart';
 import '../skin/svga_fixtures.dart' show frame2, movie2, png, sprite2;
 import '../support/look_alike.dart';
 import '../support/stand_in_fonts.dart';
@@ -407,10 +408,11 @@ void main() {
       expectStockTop(tester);
       expect(barArt(), findsNothing);
       expect(find.byType(HomeTabIcon), findsNWidgets(HomeTab.values.length));
-      for (var i = 0; i < 100 && (headArt().evaluate().isEmpty || barArt().evaluate().isEmpty); i++) {
-        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
-        await tester.pump();
-      }
+      await pumpUntil(
+        tester,
+        () => headArt().evaluate().isNotEmpty && barArt().evaluate().isNotEmpty,
+        'the top and the bar never dressed',
+      );
       expect(headArt(), findsOneWidget);
       expect(recommendColour(tester), const Color(0xFFFFFFFF));
       expect(SystemChrome.latestStyle?.statusBarIconBrightness, Brightness.light);

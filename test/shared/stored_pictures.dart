@@ -36,7 +36,8 @@ Future<void> pumpUntil(
   }
 }
 
-/// Lets every picture asked for so far be read or downloaded and decoded, then any fade.
+/// Lets every picture asked for so far be read or downloaded and decoded, then any fade. One an earlier test of the
+/// file left loading never comes, its clock being over: clear the image cache before the test shows anything.
 Future<void> picturesArrive(WidgetTester tester) async {
   await pumpUntil(
     tester,
@@ -45,6 +46,15 @@ Future<void> picturesArrive(WidgetTester tester) async {
   );
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 300));
+}
+
+/// Pumps until every picture [cache] was asked for is in its file: it shows before that, and is answered from memory
+/// meanwhile.
+Future<void> picturesStored(WidgetTester tester, ImageDiskCache cache) async {
+  var settled = false;
+  // Begun in the test's zone, the writes move on only with a pump.
+  unawaited(cache.settle().then((_) => settled = true));
+  await pumpUntil(tester, () => settled, 'the pictures were never stored');
 }
 
 /// Pictures kept as the app keeps them, through [ImageDiskCache.shared] in a temporary folder; every download is
@@ -72,12 +82,7 @@ final class StoredPictures {
   }
 
   /// Until every picture downloaded is in its file: it shows before that, and is answered from memory meanwhile.
-  Future<void> stored(WidgetTester tester) async {
-    var settled = false;
-    // Begun in the test's zone, the writes move on only with a pump.
-    unawaited(_cache.settle().then((_) => settled = true));
-    await pumpUntil(tester, () => settled, 'the pictures were never stored');
-  }
+  Future<void> stored(WidgetTester tester) => picturesStored(tester, _cache);
 
   /// Empties the image cache, puts [ImageDiskCache.shared] back and deletes the folder.
   Future<void> drop(WidgetTester tester) async {
