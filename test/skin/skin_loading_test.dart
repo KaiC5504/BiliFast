@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -11,6 +12,7 @@ import 'package:bilifast/skin/stand_in_gif.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../shared/stored_pictures.dart';
 import 'skin_loading_fixtures.dart';
 
 Future<Uint8List> _png(int width, int height) async {
@@ -144,38 +146,75 @@ void main() {
   });
 
   group('the view', () {
-    Widget host(Widget child, {bool still = false, bool ticking = true}) => MediaQuery(
-      data: MediaQueryData(disableAnimations: still),
-      child: TickerMode(
-        enabled: ticking,
-        child: Directionality(
+    /// [child], and with [beside] that animation playing out of sight, its decodes asked for after [child]'s: once it
+    /// has moved on, a child that wrongly plays has too.
+    Widget host(Widget child, {bool still = false, bool ticking = true, SkinLoadingAnimation? beside}) =>
+        Directionality(
           textDirection: TextDirection.ltr,
-          child: Center(child: child),
-        ),
-      ),
-    );
+          child: Stack(
+            children: [
+              MediaQuery(
+                data: MediaQueryData(disableAnimations: still),
+                child: TickerMode(
+                  enabled: ticking,
+                  child: Center(child: child),
+                ),
+              ),
+              if (beside != null) Offstage(child: SkinLoadingView(animation: beside)),
+            ],
+          ),
+        );
 
     ui.Image shown(WidgetTester tester) => tester.widget<RawImage>(find.byKey(const ValueKey('skin-loading'))).image!;
 
-    /// Lets the codec answer outside the fake clock and builds, a round for each of its steps.
-    Future<void> decode(WidgetTester tester) async {
-      for (var round = 0; round < 3; round++) {
-        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
-        await tester.pump();
-      }
+    // The timers the views set: one as each frame has decoded, for its time. The first frame is decoded off screen, so
+    // nothing else tells when its time starts.
+    var timed = 0;
+    setUp(() => timed = 0);
+
+    Future<void> show(WidgetTester tester, Widget widget) => runZoned(
+      () => tester.pumpWidget(widget),
+      zoneSpecification: ZoneSpecification(
+        createTimer: (self, parent, zone, duration, callback) {
+          timed++;
+          return parent.createTimer(zone, duration, callback);
+        },
+      ),
+    );
+
+    /// Until the animation playing beside shows its next frame.
+    Future<void> besideMovesOn(WidgetTester tester) async {
+      ui.Image drawn() =>
+          tester.widget<RawImage>(find.byKey(const ValueKey('skin-loading'), skipOffstage: false).last).image!;
+      final before = drawn();
+      await pumpUntil(
+        tester,
+        () => !identical(drawn(), before),
+        'the animation beside never moved on',
+        step: const Duration(milliseconds: 100),
+      );
+    }
+
+    /// Shows [widget], its view starting to play, until the first frame has its time.
+    Future<void> play(WidgetTester tester, Widget widget) async {
+      final before = timed;
+      await show(tester, widget);
+      await pumpUntil(tester, () => timed > before, 'the codec never answered');
     }
 
     /// The next frame: its time on the fake clock, then its decode.
     Future<void> step(WidgetTester tester) async {
+      final before = timed;
       await tester.pump(const Duration(milliseconds: 100));
-      await decode(tester);
+      await pumpUntil(tester, () => timed > before, 'the next frame never came at its time');
     }
 
     testWidgets('held, it shows its first frame, contained in its box', (tester) async {
       final animation = await standInLoading(tester);
-      await tester.pumpWidget(host(SkinLoadingView(animation: animation, playing: false)));
-      await decode(tester);
+      await show(tester, host(SkinLoadingView(animation: animation, playing: false), beside: animation));
+      await besideMovesOn(tester);
       await tester.pump(const Duration(seconds: 1));
+      await besideMovesOn(tester);
       expect(identical(shown(tester), animation.first), isTrue);
       expect(tester.getSize(find.byType(SkinLoadingView)), const Size.square(SkinLoadingTheme.size));
       expect(tester.widget<RawImage>(find.byType(RawImage)).fit, BoxFit.contain);
@@ -184,8 +223,7 @@ void main() {
 
     testWidgets('playing, it steps through its frames by their times and loops past the last', (tester) async {
       final animation = await standInLoading(tester);
-      await tester.pumpWidget(host(SkinLoadingView(animation: animation)));
-      await decode(tester);
+      await play(tester, host(SkinLoadingView(animation: animation)));
       expect(identical(shown(tester), animation.first), isTrue, reason: 'the first frame for its own time');
       final first = (await tester.runAsync(() => _pixels(animation.first)))!;
       final seen = <ui.Image>[];
@@ -208,37 +246,37 @@ void main() {
 
     testWidgets('held again, it goes back to its first frame and starts from it', (tester) async {
       final animation = await standInLoading(tester);
-      await tester.pumpWidget(host(SkinLoadingView(animation: animation)));
-      await decode(tester);
+      await play(tester, host(SkinLoadingView(animation: animation)));
       await step(tester);
       await step(tester);
       expect(identical(shown(tester), animation.first), isFalse);
-      await tester.pumpWidget(host(SkinLoadingView(animation: animation, playing: false)));
+      await show(tester, host(SkinLoadingView(animation: animation, playing: false), beside: animation));
       expect(identical(shown(tester), animation.first), isTrue);
+      await besideMovesOn(tester);
       await tester.pump(const Duration(seconds: 1));
-      await decode(tester);
+      await besideMovesOn(tester);
       expect(identical(shown(tester), animation.first), isTrue);
     });
 
     testWidgets('Reduce Motion and a muted ticker hold the first frame', (tester) async {
       final animation = await standInLoading(tester);
       for (final (still, ticking) in [(true, true), (false, false)]) {
-        await tester.pumpWidget(
+        await show(
+          tester,
           host(
             SkinLoadingView(animation: animation),
             still: still,
             ticking: ticking,
+            beside: animation,
           ),
         );
-        await decode(tester);
-        await step(tester);
-        await step(tester);
+        await besideMovesOn(tester);
+        await besideMovesOn(tester);
         expect(identical(shown(tester), animation.first), isTrue, reason: 'still $still, ticking $ticking');
         await tester.pumpWidget(const SizedBox.shrink());
       }
-      await tester.pumpWidget(host(SkinLoadingView(animation: animation), ticking: false));
-      await tester.pumpWidget(host(SkinLoadingView(animation: animation)));
-      await decode(tester);
+      await show(tester, host(SkinLoadingView(animation: animation), ticking: false));
+      await play(tester, host(SkinLoadingView(animation: animation)));
       await step(tester);
       expect(identical(shown(tester), animation.first), isFalse, reason: 'unmuted, it plays');
     });
@@ -247,9 +285,11 @@ void main() {
       final png = (await tester.runAsync(() => _png(90, 120)))!;
       final check = (await tester.runAsync(() => checkSkinLoading(png)))!;
       final animation = check.animation(id: 1, ver: 1, name: 'still')!;
-      await tester.pumpWidget(host(SkinLoadingView(animation: animation)));
-      await decode(tester);
+      await show(tester, host(SkinLoadingView(animation: animation), beside: await standInLoading(tester)));
+      await besideMovesOn(tester);
       await tester.pump(const Duration(seconds: 1));
+      await besideMovesOn(tester);
+      expect(timed, 3, reason: "the one beside's first frame and two more, and none of its own");
       expect(identical(shown(tester), animation.first), isTrue);
       expect(tester.binding.hasScheduledFrame, isFalse);
     });

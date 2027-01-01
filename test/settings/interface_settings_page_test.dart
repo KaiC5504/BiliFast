@@ -12,6 +12,7 @@ import 'package:bilifast/video/player_prefs.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../shared/stored_pictures.dart';
 import '../support/look_alike.dart';
 import '../support/stand_in_fonts.dart';
 import '../video/mixed_lines.dart' show appTheme;
@@ -49,11 +50,7 @@ void main() {
   Future<void> settleWrites(WidgetTester tester, InterfacePrefs prefs) async {
     var done = false;
     unawaited(prefs.settle().then((_) => done = true));
-    for (var turn = 0; turn < 200 && !done; turn++) {
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
-      await tester.pump();
-    }
-    expect(done, isTrue, reason: 'the writes finished');
+    await pumpUntil(tester, () => done, 'the writes never finished');
   }
 
   Future<SettingsWorld> showSettings(WidgetTester tester) async {
