@@ -104,7 +104,7 @@ final class SpaceProfile {
   /// 大会员, whose name draws pink.
   final bool vip;
 
-  /// The 大会员 label's picture (年度大会员, 十年大会员), when it has one.
+  /// A current 大会员's label picture (年度大会员, 十年大会员), when it has one.
   final String? vipLabel;
   final SpaceOfficial official;
 
@@ -148,6 +148,7 @@ final class SpaceProfile {
     final mid = _id(card.map['mid']) ?? (throw const DecodeError('missing mid'));
     final level = card.nested('level_info');
     final vip = card.nested('vip');
+    final isVip = vip?.count('vipStatus', 'status') == 1;
     final verify = card.nested('official_verify');
     final official = switch (asInt(verify?.map['type'])) {
       0 => SpaceOfficial.person,
@@ -166,8 +167,9 @@ final class SpaceProfile {
       level: level?.count('current_level') ?? 0,
       // The app's card marks 硬核会员 with identity 2; the web card's flag is read too, should it ever come.
       seniorMember: asInt(level?.map['identity']) == 2 || card.flag('is_senior_member'),
-      vip: vip?.count('vipStatus', 'status') == 1,
-      vipLabel: _picture(vip?.nested('label')?.text('image')),
+      vip: isVip,
+      // An account without a current 大会员 can come with a greyed label.
+      vipLabel: isVip ? _picture(vip?.nested('label')?.text('image')) : null,
       official: official,
       officialTitle: official == SpaceOfficial.none ? '' : verify?.text('splice_title') ?? '',
       fans: card.count('fans'),
