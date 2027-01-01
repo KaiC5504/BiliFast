@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -18,6 +17,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 
+import '../shared/stored_pictures.dart';
 import '../support/look_alike.dart';
 import '../support/stand_in_fonts.dart';
 import '../support/system_font.dart';
@@ -190,13 +190,10 @@ void main() {
     );
     final drawn = tester.widget<RawImage>(find.descendant(of: network, matching: find.byType(RawImage)));
     expect(drawn.image, isNotNull, reason: "the precache's provider is the card's, already decoded");
+    // A second address would be asked for only once the disk has been read.
+    await picturesArrive(tester);
+    await picturesStored(tester, cache);
     expect(downloads, hasLength(1), reason: 'no second address');
-    var stored = false;
-    unawaited(cache.settle().then((_) => stored = true));
-    for (var i = 0; i < 50 && !stored; i++) {
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
-      await tester.pump();
-    }
     await tester.runAsync(() => folder.delete(recursive: true));
   });
 
@@ -274,20 +271,11 @@ void main() {
       expect(find.byType(CoverPlaceholder), findsOneWidget);
       expect(tester.widget<AnimatedOpacity>(over).opacity, 0, reason: 'the flat official grey while it loads');
 
-      for (var i = 0; i < 30 && tester.widget<AnimatedOpacity>(over).opacity == 0; i++) {
-        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
-        await tester.pump();
-      }
+      await pumpUntil(tester, () => tester.widget<AnimatedOpacity>(over).opacity > 0, 'the cover never came');
       final shown = tester.widget<AnimatedOpacity>(over);
       expect(shown.opacity, 1);
       expect(shown.duration, Duration.zero, reason: 'a late cover pops in, as in 14');
-      // The store's file is written on after the picture shows, and its steps wait on frames.
-      var stored = false;
-      unawaited(cache.settle().then((_) => stored = true));
-      for (var i = 0; i < 50 && !stored; i++) {
-        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
-        await tester.pump();
-      }
+      await picturesStored(tester, cache);
       await tester.runAsync(() => folder.delete(recursive: true));
     });
   });

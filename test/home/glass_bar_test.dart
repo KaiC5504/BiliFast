@@ -33,6 +33,7 @@ import '../app/fake_keychain.dart';
 import '../dynamic/follow_tab/follow_fixtures.dart' show BadgeServices, RecordingFollowBadge, faces, posts;
 import '../me/me_page_support.dart' show FixedSkinModel;
 import '../playback/fakes.dart';
+import '../shared/stored_pictures.dart';
 import '../support/look_alike.dart';
 import '../support/stand_in_fonts.dart';
 import '../video/mixed_lines.dart' show appTheme;
@@ -912,7 +913,7 @@ void main() {
 
         BiliTheme.dark = true;
         await tester.pumpWidget(host());
-        await views.until(tester, () => views.updates.any((update) => update.containsKey('items')));
+        await views.redrawn(tester);
         final updates = views.updates.skip(sent).toList();
         expect(updates, hasLength(2));
         expect(updates.first, state(), reason: "the night's tint at once");
@@ -938,7 +939,7 @@ void main() {
 
         tester.view.devicePixelRatio = scale;
         await tester.pump();
-        await views.until(tester, () => views.updates.any((update) => update.containsKey('items')));
+        await views.redrawn(tester);
         final sent = views.updates.where((update) => update.containsKey('items')).single['items']! as List;
         for (final (i, tab) in HomeTab.values.indexed) {
           final item = sent[i]! as Map;
@@ -1135,18 +1136,16 @@ class _NativeViews {
     expect(const StandardMethodCodec().decodeEnvelope((await reply.future)!), isNull);
   }
 
-  /// Gives the engine real time between frames until [done]: the places' pictures are drawn by it.
-  Future<void> until(WidgetTester tester, bool Function() done) async {
-    for (var i = 0; i < 500 && !done(); i++) {
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 2)));
-      await tester.pump();
-    }
-    expect(done(), isTrue);
-  }
+  /// Waits until the places' pictures, drawn by the engine, have gone to the newest bar in an `update`.
+  Future<void> redrawn(WidgetTester tester) => pumpUntil(
+    tester,
+    () => updates.any((update) => update.containsKey('items')),
+    'the pictures drawn again were never sent',
+  );
 
   /// Waits until [count] views have been asked for, then lets iOS's answer land.
   Future<void> make(WidgetTester tester, {int count = 1}) async {
-    await until(tester, () => calls('create').length >= count);
+    await pumpUntil(tester, () => calls('create').length >= count, 'no view $count was asked for');
     await tester.pump();
     await tester.pump();
   }

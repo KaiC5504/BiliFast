@@ -50,6 +50,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../app/fake_keychain.dart';
 import '../playback/fakes.dart';
+import '../shared/stored_pictures.dart';
 import '../skin/skin_loading_fixtures.dart';
 import '../support/fake_player.dart';
 import '../video/mixed_lines.dart';
@@ -2003,29 +2004,28 @@ void main() {
               .image !=
           null;
 
-      /// Frames, with real time between them for the disk and the decoder.
-      Future<void> run(int rounds, {bool Function()? until}) async {
-        for (var i = 0; i < rounds && !(until?.call() ?? false); i++) {
-          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
-          await tester.pump(const Duration(milliseconds: 5));
-        }
-      }
+      Future<void> comes(String bvid) => pumpUntil(
+        tester,
+        () => card(bvid).evaluate().isNotEmpty,
+        "$bvid's card never came",
+        step: const Duration(milliseconds: 5),
+      );
 
       http.pages[1] = twenty();
       await show(tester);
-      await run(60, until: () => card('BV1c0').evaluate().isNotEmpty);
+      await comes('BV1c0');
       expect(card('BV1c0'), findsOneWidget);
-      await run(10);
+      await picturesArrive(tester);
 
       http.pages[1] = fresh();
       await tapHome(tester);
-      await run(100, until: () => card('BV1n0').evaluate().isNotEmpty);
+      await comes('BV1n0');
       expect(card('BV1n0'), findsOneWidget);
       final screen = firstScreen(tester);
       expect(screen, isNotEmpty);
       expect(coverLines().last.f['of']?.toJson(), screen.length);
 
-      await run(20);
+      await picturesArrive(tester);
       await settle(tester, 10);
       for (final bvid in screen) {
         expect(drawn(bvid), isTrue, reason: '$bvid drawn once in');
@@ -2049,10 +2049,7 @@ void main() {
             if (image.image case StoredNetworkImage(:final box?)) box,
       };
       expect(boxes, {const Size(211, 159)}, reason: "decoded for the cover box's own size");
-      // The store's steps wait on frames as well as on the disk.
-      var stored = false;
-      unawaited(cache.settle().then((_) => stored = true));
-      await run(50, until: () => stored);
+      await picturesStored(tester, cache);
       await tester.runAsync(() => folder.delete(recursive: true));
     });
 
