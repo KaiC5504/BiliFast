@@ -534,12 +534,16 @@ class _LiveRoomPageState extends State<LiveRoomPage> with RouteAware {
                 child: RoomBottomBar(overlays: _overlays, ownFace: ownFace),
               ),
               if (card != null)
-                Positioned.fill(
-                  child: GestureDetector(
-                    key: const ValueKey('live-sc-dim'),
-                    behavior: HitTestBehavior.opaque,
-                    onTap: _overlays.close,
-                    child: const ColoredBox(color: LiveRoomTheme.dim),
+                _modal(
+                  Semantics(
+                    button: true,
+                    label: '关闭',
+                    child: GestureDetector(
+                      key: const ValueKey('live-sc-dim'),
+                      behavior: HitTestBehavior.opaque,
+                      onTap: _overlays.close,
+                      child: const ColoredBox(color: LiveRoomTheme.dim),
+                    ),
                   ),
                 ),
               if (superChats.isNotEmpty)
