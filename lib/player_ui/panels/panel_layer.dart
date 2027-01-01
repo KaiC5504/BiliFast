@@ -522,77 +522,82 @@ class _PanelLayerState extends State<PanelLayer> with TickerProviderStateMixin {
     _queueStrip = !pad && EpisodesPanel.queueStrip(widget.ui.session);
     final frame = _frameOf(shown);
     final light = frame.light && !landscape;
+    final open = widget.ui.panels.value != null;
     return IgnorePointer(
-      ignoring: widget.ui.panels.value == null,
-      child: DefaultTextStyle(
-        style: TextStyle(
-          fontFamily: BiliFonts.family,
-          fontFamilyFallback: BiliFonts.fallback,
-          fontSize: BiliMetrics.panelTitleText,
-          color: light ? BiliColors.text : BiliColors.panelText,
-          decoration: TextDecoration.none,
-        ),
-        child: PanelScope(
-          landscape: landscape,
-          reveal: _motion,
-          pad: pad,
-          // A setState anywhere under a LayoutBuilder lays it out again, which marks it for paint: without a boundary
-          // here, 章节's moving bars would repaint the whole page under the layer 30 times a second.
-          child: RepaintBoundary(
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final size = constraints.biggest;
-                final insets = MediaQuery.paddingOf(context);
-                final content = _content(shown, light: light);
-                return Stack(
-                  children: [
-                    Positioned.fill(
-                      child: Semantics(
-                        button: true,
-                        label: '关闭',
-                        child: GestureDetector(
-                          key: const ValueKey('panel-dismiss'),
-                          behavior: HitTestBehavior.opaque,
-                          onTap: _close,
+      ignoring: !open,
+      // Up, it is modal: VoiceOver reads only it, not the page under it.
+      child: BlockSemantics(
+        blocking: open,
+        child: DefaultTextStyle(
+          style: TextStyle(
+            fontFamily: BiliFonts.family,
+            fontFamilyFallback: BiliFonts.fallback,
+            fontSize: BiliMetrics.panelTitleText,
+            color: light ? BiliColors.text : BiliColors.panelText,
+            decoration: TextDecoration.none,
+          ),
+          child: PanelScope(
+            landscape: landscape,
+            reveal: _motion,
+            pad: pad,
+            // A setState anywhere under a LayoutBuilder lays it out again, which marks it for paint: without a boundary
+            // here, 章节's moving bars would repaint the whole page under the layer 30 times a second.
+            child: RepaintBoundary(
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final size = constraints.biggest;
+                  final insets = MediaQuery.paddingOf(context);
+                  final content = _content(shown, light: light);
+                  return Stack(
+                    children: [
+                      Positioned.fill(
+                        child: Semantics(
+                          button: true,
+                          label: '关闭',
+                          child: GestureDetector(
+                            key: const ValueKey('panel-dismiss'),
+                            behavior: HitTestBehavior.opaque,
+                            onTap: _close,
+                          ),
                         ),
                       ),
-                    ),
-                    if (frame.full)
-                      _full(content)
-                    else if (!landscape && light)
-                      ..._lightSheet(size, insets, frame, content, pad: pad)
-                    else if (!landscape)
-                      ..._sheet(size, insets, frame, content, pad: pad)
-                    else if (frame.column)
-                      _column(size, insets, frame, content)
-                    else
-                      _side(size, insets, frame, content),
-                    Positioned.fill(
-                      child: ValueListenableBuilder(
-                        valueListenable: _cover,
-                        builder: (context, cover, _) => cover ?? const SizedBox.shrink(),
-                      ),
-                    ),
-                    Positioned.fill(
-                      child: ValueListenableBuilder(
-                        valueListenable: _confirm,
-                        builder: (context, request, _) => AnimatedSwitcher(
-                          duration: MediaQuery.disableAnimationsOf(context)
-                              ? Duration.zero
-                              : const Duration(milliseconds: 180),
-                          child: request == null
-                              ? const SizedBox.shrink()
-                              : PanelConfirmDialog(
-                                  key: ValueKey(request),
-                                  request: request,
-                                  dismiss: () => _confirm.value = null,
-                                ),
+                      if (frame.full)
+                        _full(content)
+                      else if (!landscape && light)
+                        ..._lightSheet(size, insets, frame, content, pad: pad)
+                      else if (!landscape)
+                        ..._sheet(size, insets, frame, content, pad: pad)
+                      else if (frame.column)
+                        _column(size, insets, frame, content)
+                      else
+                        _side(size, insets, frame, content),
+                      Positioned.fill(
+                        child: ValueListenableBuilder(
+                          valueListenable: _cover,
+                          builder: (context, cover, _) => cover ?? const SizedBox.shrink(),
                         ),
                       ),
-                    ),
-                  ],
-                );
-              },
+                      Positioned.fill(
+                        child: ValueListenableBuilder(
+                          valueListenable: _confirm,
+                          builder: (context, request, _) => AnimatedSwitcher(
+                            duration: MediaQuery.disableAnimationsOf(context)
+                                ? Duration.zero
+                                : const Duration(milliseconds: 180),
+                            child: request == null
+                                ? const SizedBox.shrink()
+                                : PanelConfirmDialog(
+                                    key: ValueKey(request),
+                                    request: request,
+                                    dismiss: () => _confirm.value = null,
+                                  ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
             ),
           ),
         ),

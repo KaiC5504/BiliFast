@@ -119,6 +119,9 @@ class _LiveFollowingPageState extends State<LiveFollowingPage> with SkinRefreshR
     final model = _model!;
     final list = model.list;
     final inset = MediaQuery.paddingOf(context).bottom;
+    // A SliverLayoutBuilder would know the width too, but it builds the cards again on every scrolled frame.
+    final width = MediaQuery.sizeOf(context).width;
+    final column = (width - LiveTabTheme.followingSide * 2 - LiveTabTheme.followingGap) / 2;
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: look.lightStatus ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
       child: ColoredBox(
@@ -152,26 +155,21 @@ class _LiveFollowingPageState extends State<LiveFollowingPage> with SkinRefreshR
                       else ...[
                         SliverPadding(
                           padding: const EdgeInsets.symmetric(horizontal: LiveTabTheme.followingSide),
-                          sliver: SliverLayoutBuilder(
-                            builder: (context, constraints) {
-                              final column = (constraints.crossAxisExtent - LiveTabTheme.followingGap) / 2;
-                              return SliverGrid(
-                                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                                  crossAxisCount: 2,
-                                  mainAxisSpacing: LiveTabTheme.followingGap,
-                                  crossAxisSpacing: LiveTabTheme.followingGap,
-                                  mainAxisExtent: LiveFollowedCard.height(column),
-                                ),
-                                delegate: SliverChildBuilderDelegate((context, index) {
-                                  final card = list.items[index];
-                                  return LiveFollowedCard(
-                                    key: ValueKey('live-following-card-${card.roomId}'),
-                                    card: card,
-                                    onOpen: (source) => _open(card, source),
-                                  );
-                                }, childCount: list.items.length),
+                          sliver: SliverGrid(
+                            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                              crossAxisCount: 2,
+                              mainAxisSpacing: LiveTabTheme.followingGap,
+                              crossAxisSpacing: LiveTabTheme.followingGap,
+                              mainAxisExtent: LiveFollowedCard.height(column),
+                            ),
+                            delegate: SliverChildBuilderDelegate((context, index) {
+                              final card = list.items[index];
+                              return LiveFollowedCard(
+                                key: ValueKey('live-following-card-${card.roomId}'),
+                                card: card,
+                                onOpen: (source) => _open(card, source),
                               );
-                            },
+                            }, childCount: list.items.length),
                           ),
                         ),
                         SliverToBoxAdapter(child: _footer(list)),

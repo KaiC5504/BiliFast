@@ -247,7 +247,9 @@ class _LiveFullScreenState extends State<LiveFullScreen> {
             Stack(
               children: [
                 Positioned(
-                  left: insets.left + LivePlayerTheme.lockCentre - LivePlayerTheme.lockBox / 2,
+                  left: insets.left > 0
+                      ? insets.left + LivePlayerTheme.lockCentre - LivePlayerTheme.lockBox / 2
+                      : LivePlayerTheme.bareLeft,
                   top: 0,
                   bottom: 0,
                   child: Center(child: _lock()),
@@ -291,6 +293,7 @@ class _LiveFullScreenState extends State<LiveFullScreen> {
     const target = BiliMetrics.chromeButton;
     const half = target / 2;
     void toast() => showToast(context, '暂未开放');
+    final right = insets.right > 0 ? insets.right : LivePlayerTheme.bareRight;
     return Stack(
       children: [
         Positioned(
@@ -349,7 +352,7 @@ class _LiveFullScreenState extends State<LiveFullScreen> {
           ),
         ),
         Positioned(
-          right: insets.right,
+          right: right,
           top: LivePlayerTheme.chipCentre - LivePlayerTheme.chipHeight / 2,
           child: _Chip(key: const ValueKey('live-more-live'), text: '更多直播', chevron: true, onTap: _touch(toast)),
         ),
@@ -359,23 +362,19 @@ class _LiveFullScreenState extends State<LiveFullScreen> {
           child: _BottomRow(controller: controller, overlays: overlays, touch: _touch, toast: toast),
         ),
         Positioned(
-          right: insets.right,
+          right: right,
           bottom: LivePlayerTheme.giftRowCentre - LivePlayerTheme.plusHeight / 2,
           child: _GiftAndPlus(room: room, onTap: _touch(toast)),
         ),
         if (controller.danmakuOn) ...[
           Positioned(
             left: insets.left + LivePlayerTheme.sendLeft,
-            right: insets.right + LivePlayerTheme.sendRight,
+            right: right + LivePlayerTheme.sendRight,
             bottom: LivePlayerTheme.giftRowCentre - LivePlayerTheme.sendHeight / 2,
             child: _SendCapsule(overlays: overlays, toast: _touch(toast)),
           ),
           Positioned(
-            right:
-                insets.right +
-                LivePlayerTheme.giftCentre +
-                LivePlayerTheme.popularityStep -
-                LivePlayerTheme.giftDisc / 2,
+            right: right + LivePlayerTheme.giftCentre + LivePlayerTheme.popularityStep - LivePlayerTheme.giftDisc / 2,
             bottom: LivePlayerTheme.giftRowCentre - LivePlayerTheme.giftDisc / 2,
             child: _Popularity(onTap: _touch(toast)),
           ),

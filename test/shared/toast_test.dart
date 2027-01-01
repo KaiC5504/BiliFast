@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:bilifast/shared/theme.dart';
 import 'package:bilifast/shared/toast.dart';
 import 'package:flutter/rendering.dart';
@@ -33,7 +35,60 @@ Future<void> runOut(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+/// How far the brightest and darkest pixels of [at] stand apart, 0 to 255.
+Future<int> contrast(WidgetTester tester, Rect at) async {
+  final boundary = tester.renderObject<RenderRepaintBoundary>(find.byKey(const ValueKey('shot')));
+  final bytes = (await tester.runAsync(() async {
+    final image = await boundary.toImage(pixelRatio: 3);
+    final data = await image.toByteData();
+    image.dispose();
+    return data!;
+  }))!;
+  final width = (screen.width * 3).round();
+  var low = 255;
+  var high = 0;
+  for (var y = (at.top * 3).round(); y < (at.bottom * 3).round(); y++) {
+    for (var x = (at.left * 3).round(); x < (at.right * 3).round(); x++) {
+      final green = bytes.getUint8((y * width + x) * 4 + 1);
+      low = min(low, green);
+      high = max(high, green);
+    }
+  }
+  return high - low;
+}
+
 void main() {
+  for (final (name, behind) in [('black', BiliColors.videoBackground), ('a white page', const Color(0xFFFFFFFF))]) {
+    testWidgets("its box's edge shows over $name", (tester) async {
+      tester.view
+        ..physicalSize = screen
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      late BuildContext context;
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: const ValueKey('shot'),
+          child: MaterialApp(
+            home: Builder(
+              builder: (inner) {
+                context = inner;
+                return ColoredBox(color: behind, child: const SizedBox.expand());
+              },
+            ),
+          ),
+        ),
+      );
+      showToast(context, '暂未开放');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      final box = tester.getRect(find.byKey(const ValueKey('toast')));
+      // Across the top edge at the middle, clear of the words and the corners.
+      final edge = Rect.fromCenter(center: box.topCenter, width: 20, height: 4);
+      expect(await contrast(tester, edge), greaterThan(30));
+      await runOut(tester);
+    });
+  }
+
   testWidgets('low in the middle of the screen with no keyboard, then gone', (tester) async {
     final context = await mount(tester);
     showToast(context, '最多添加9张图片');

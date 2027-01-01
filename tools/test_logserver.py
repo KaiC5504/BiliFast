@@ -1,6 +1,8 @@
 import io
 import json
+import os
 import pathlib
+import subprocess
 import sys
 import tempfile
 import threading
@@ -113,6 +115,12 @@ class LogServerTests(unittest.TestCase):
         finally:
             sys.stdout = original
         self.assertEqual([line["msg"] for line in self.session_lines("zh")], ["播放开始"])
+
+    def test_help_survives_a_cp1252_console(self):
+        done = subprocess.run([sys.executable, logserver.__file__, "--help"], capture_output=True, timeout=60,
+                              env={**os.environ, "PYTHONIOENCODING": "cp1252"})
+        self.assertEqual(done.returncode, 0, done.stderr.decode("utf-8", "replace"))
+        self.assertIn("开始测试", done.stdout.decode("utf-8"))
 
     def test_unicode_line_separators_do_not_split_an_event(self):
         event = {"t": 1, "seq": 1, "session": "sep", "level": "info", "cat": "app", "msg": "a b c\x85d", "f": {}}

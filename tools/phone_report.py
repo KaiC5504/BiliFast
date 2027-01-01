@@ -59,7 +59,8 @@ def load(path) -> list[dict]:
 
 
 def latest_log(logs: pathlib.Path) -> pathlib.Path | None:
-    files = list(logs.rglob("*.jsonl")) if logs.is_dir() else []
+    """The newest session in the log server's dated folders; logs/traces/ holds copies kept from measurements."""
+    files = list(logs.glob("????-??-??/*.jsonl"))
     return max(files, key=lambda path: path.stat().st_mtime) if files else None
 
 
@@ -958,7 +959,7 @@ def utf8_console():
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("session", nargs="?", type=pathlib.Path, help="a session's .jsonl")
-    parser.add_argument("--latest", action="store_true", help="the newest .jsonl under the main checkout's logs/")
+    parser.add_argument("--latest", action="store_true", help="the newest phone session under the main checkout's logs/")
     parser.add_argument("--turns", action="store_true", help="the turns' timelines instead")
     utf8_console()
     args = parser.parse_args(argv)

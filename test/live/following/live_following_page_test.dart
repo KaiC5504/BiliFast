@@ -8,6 +8,7 @@ import 'package:bilifast/app/app_environment.dart';
 import 'package:bilifast/app/app_scope.dart';
 import 'package:bilifast/app/zoom_back_route.dart';
 import 'package:bilifast/home/feed_model.dart' show FeedModel;
+import 'package:bilifast/home/live/live_cards.dart';
 import 'package:bilifast/home/recent_store.dart';
 import 'package:bilifast/live/fake_live_api.dart';
 import 'package:bilifast/live/following/live_following_page.dart';
@@ -146,6 +147,44 @@ void main() {
     await settle(tester, 20);
     expect(calls.calls.last, 'following page=1');
     expect(calls.calls.length, 4);
+  });
+
+  testWidgets('scrolling builds no card already built', (tester) async {
+    await show(tester, api(total: 40, pages: [LiveCardPage(page: 1, cards: liveCards(40, from: 100), total: 40)]));
+    final position = tester
+        .state<ScrollableState>(find.descendant(of: list, matching: find.byType(Scrollable)))
+        .position;
+    position.jumpTo(200);
+    await settle(tester);
+    final built = tester.elementList(find.byType(LiveFollowedCard)).toSet();
+    final shown = built.length;
+    var again = 0;
+    debugOnRebuildDirtyWidget = (element, _) {
+      if (element.widget is LiveFollowedCard && !built.add(element)) again++;
+    };
+    addTearDown(() => debugOnRebuildDirtyWidget = null);
+    for (var i = 0; i < 300; i++) {
+      position.jumpTo(position.pixels + 1);
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    debugOnRebuildDirtyWidget = null;
+    expect(built.length, greaterThan(shown), reason: 'the cards coming in are counted');
+    expect(again, 0);
+  });
+
+  testWidgets('the cards take the new width when the screen turns', (tester) async {
+    await show(tester, api());
+    addTearDown(tester.view.reset);
+    for (final width in [1194.0, 834.0]) {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = Size(width, 1000);
+      await settle(tester);
+      final column = (width - LiveTabTheme.followingSide * 2 - LiveTabTheme.followingGap) / 2;
+      final card = tester.getSize(find.byType(LiveFollowedCard).first);
+      expect(card.width, moreOrLessEquals(column, epsilon: 0.01));
+      expect(card.height, moreOrLessEquals(LiveFollowedCard.height(column), epsilon: 0.01));
+    }
   });
 
   testWidgets('nobody live says so', (tester) async {

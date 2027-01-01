@@ -42,7 +42,8 @@ class CommittedFontsTest(unittest.TestCase):
         self.assertEqual(advances, {font["head"].unitsPerEm})
 
     def test_the_repos_chinese_is_in_the_font(self):
-        missing = sorted(c for c in standin.repo_han() if ord(c) not in load("StandInSC-Regular.ttf").getBestCmap())
+        cmap = load("StandInSC-Regular.ttf").getBestCmap()
+        missing = sorted(c for c in standin.repo_han() if ord(c) not in cmap)
         self.assertEqual(missing, [], "run uv run tools/make_standin_fonts.py; the test font draws these as boxes")
 
     def test_licences_sit_beside_the_fonts(self):
