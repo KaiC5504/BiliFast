@@ -258,6 +258,21 @@ void main() {
       ]);
     });
 
+    for (final own in [false, true]) {
+      test('only a current 大会员 keeps the label\'s picture, ${own ? 'own' : 'another\'s'} space', () {
+        String? labelOf(Map<String, Object?>? vip) => SpaceProfile.fromJson({
+          'card': {'mid': '10000004', 'vip': ?vip},
+        }, own: own).vipLabel;
+        const label = {'image': 'https://i0.hdslb.com/bfs/vip/made-up/label.png'};
+        expect(labelOf({'vipType': 2, 'vipStatus': 1, 'label': label}), label['image']);
+        expect(labelOf({'type': 2, 'status': 1, 'label': label}), label['image']);
+        expect(labelOf({'vipType': 1, 'vipStatus': 0, 'label': label}), isNull, reason: 'a lapsed 大会员');
+        expect(labelOf({'vipType': 0, 'vipStatus': 0, 'label': label}), isNull, reason: 'never a 大会员');
+        expect(labelOf({'label': label}), isNull, reason: 'no status');
+        expect(labelOf(null), isNull);
+      });
+    }
+
     test('an organisation is verified blue', () async {
       fakeHTTP.routes[spacePath] = (200, SpaceFixtures.profileOrganisation);
       final profile = await client.space(mid: 10000003);
