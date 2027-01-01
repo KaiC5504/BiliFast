@@ -15,6 +15,7 @@ import 'package:bilifast/video/player_prefs.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../shared/stored_pictures.dart';
 import 'settings_fakes.dart';
 
 void main() {
@@ -377,11 +378,7 @@ void main() {
     Future<void> settleWrites(WidgetTester tester) async {
       var done = false;
       unawaited(prefs.settle().then((_) => done = true));
-      for (var turn = 0; turn < 200 && !done; turn++) {
-        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
-        await tester.pump();
-      }
-      expect(done, isTrue, reason: 'the writes finished');
+      await pumpUntil(tester, () => done, 'the writes never finished');
     }
 
     testWidgets('the three are kept in player_prefs.json, and their pages open on them after a reload', (tester) async {

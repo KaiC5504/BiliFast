@@ -910,6 +910,29 @@ void main() {
       await back(tester);
     });
 
+    testWidgets('an open panel takes the page behind it from VoiceOver, until it closes', (tester) async {
+      Set<String> spoken() => {for (final node in find.semantics.byPredicate((_) => true).evaluate()) node.label};
+      await host(tester);
+      pushVideo(const VideoRoute(bvid: bv, cid: p1, start: 0));
+      await opened(tester);
+      sessions.single
+        ..detail = detail(bv)
+        ..changed();
+      await frames(tester);
+      const page = {'关注', '简介'};
+      expect(spoken(), containsAll({...page, '返回'}));
+      for (final panel in [PlayerPanel.more, PlayerPanel.speed, PlayerPanel.danmakuSettings]) {
+        ui(tester).panels.open(panel);
+        await frames(tester);
+        expect(spoken().intersection({...page, '返回'}), isEmpty, reason: panel.name);
+        expect(spoken(), contains('关闭'), reason: panel.name);
+        ui(tester).panels.close();
+        await frames(tester);
+        expect(spoken(), containsAll(page), reason: panel.name);
+      }
+      await back(tester);
+    });
+
     testWidgets('the chrome hides by itself only while playing, not scrubbing and with no panel open', (tester) async {
       await host(tester);
       pushVideo(const VideoRoute(bvid: bv, cid: p1, start: 0));

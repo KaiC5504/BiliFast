@@ -266,10 +266,14 @@ class _LiveSendInputState extends State<LiveSendInput> {
       key: const ValueKey('live-send-input'),
       children: [
         Positioned.fill(
-          child: GestureDetector(
-            key: const ValueKey('live-send-outside'),
-            behavior: HitTestBehavior.opaque,
-            onTap: widget.overlays.close,
+          child: Semantics(
+            button: true,
+            label: '关闭',
+            child: GestureDetector(
+              key: const ValueKey('live-send-outside'),
+              behavior: HitTestBehavior.opaque,
+              onTap: widget.overlays.close,
+            ),
           ),
         ),
         Positioned(

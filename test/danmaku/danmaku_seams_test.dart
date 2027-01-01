@@ -17,6 +17,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../playback/fakes.dart';
+import '../shared/stored_pictures.dart';
 import '../support/fake_player_session.dart';
 
 /// The real store, session and feed wired as the page wires them, over the fake page API and canned segments.
@@ -82,14 +83,6 @@ final class Seam {
     session.dispose();
     rules.dispose();
     feed.dispose();
-  }
-}
-
-/// Runs real time (the feed decodes on isolates) between frames until [done].
-Future<void> until(WidgetTester tester, bool Function() done) async {
-  for (var i = 0; i < 100 && !done(); i++) {
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
-    await tester.pump();
   }
 }
 
@@ -206,7 +199,7 @@ void main() {
       seam = Seam();
       final ui = landscapeUi(seam);
       seam.load();
-      await until(tester, () => seam.feed.timeline != null);
+      await pumpUntil(tester, () => seam.feed.timeline != null, 'the danmaku were never decoded');
       expect(seam.shown(), hasLength(3));
       await showPanels(tester, ui);
       ui.panels.open(PlayerPanel.danmakuSettings);
@@ -218,7 +211,7 @@ void main() {
       await tester.tap(square);
       await tester.pump();
       expect(seam.settings.value.filter.blockScroll, isTrue);
-      await until(tester, () => seam.shown().isEmpty);
+      await pumpUntil(tester, () => seam.shown().isEmpty, 'the danmaku were never filtered');
       expect(seam.shown(), isEmpty);
       await tester.pumpWidget(const SizedBox());
     });
@@ -227,7 +220,7 @@ void main() {
       seam = Seam();
       final ui = landscapeUi(seam);
       seam.load();
-      await until(tester, () => seam.feed.timeline != null);
+      await pumpUntil(tester, () => seam.feed.timeline != null, 'the danmaku were never decoded');
       await showPanels(tester, ui);
       ui.panels.open(PlayerPanel.danmakuList);
       await tester.pumpAndSettle();

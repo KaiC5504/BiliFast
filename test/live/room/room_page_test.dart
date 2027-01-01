@@ -716,6 +716,34 @@ void main() {
     });
   });
 
+  for (final landscape in [false, true]) {
+    testWidgets('an open sheet takes the room behind it from VoiceOver and can be closed from it '
+        '(${landscape ? 'full screen' : 'upright'})', (tester) async {
+      Set<String> spoken() => {for (final node in find.semantics.byPredicate((_) => true).evaluate()) node.label};
+      await pumpRoom(tester, await roomServices(gate: gate), landscape: landscape);
+      final room = landscape ? {'返回', '视频画面'} : {'返回', '关注', '礼物'};
+      expect(spoken(), containsAll(room));
+      final overlays = tester.widget<LivePlayerView>(find.byType(LivePlayerView)).overlays;
+      for (final overlay in [
+        LiveOverlay.more,
+        LiveOverlay.quality,
+        LiveOverlay.danmakuSettings,
+        LiveOverlay.rank,
+        LiveOverlay.send,
+      ]) {
+        overlays.open(overlay);
+        await settle(tester);
+        expect(spoken().intersection(room), isEmpty, reason: overlay.name);
+        final close = find.semantics.byPredicate((node) => const {'关闭', '关闭高能榜'}.contains(node.label));
+        expect(close, findsAtLeast(1), reason: overlay.name);
+        tester.semantics.tap(close.first);
+        await settle(tester);
+        expect(overlays.value, LiveOverlay.none, reason: overlay.name);
+        expect(spoken(), contains(room.last), reason: overlay.name);
+      }
+    });
+  }
+
   group('a wide screen', () {
     testWidgets('lays the room out as the full-screen player with the landscape overlays', (tester) async {
       await pumpRoom(tester, await roomServices(gate: gate), landscape: true);

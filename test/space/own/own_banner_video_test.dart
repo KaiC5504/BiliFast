@@ -10,6 +10,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../shared/stored_pictures.dart';
+
 const _video = 'https://i0.hdslb.com/bfs/garb/made-up/banner.mp4?made=up';
 const _other = 'https://i0.hdslb.com/bfs/garb/made-up/other.mp4';
 const _upos = 'https://upos-hz-mirrorakam.akamaized.net/made-up/banner.mp4?e=made-up';
@@ -324,10 +326,13 @@ void main() {
           ),
         ),
       );
-      for (var i = 0; i < 5; i++) {
-        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
-        await tester.pump();
-      }
+      await pumpUntil(
+        tester,
+        () => find.byType(SkinVideo).evaluate().isNotEmpty,
+        'the kept video was never found on disk',
+      );
+      // On the phone, the native view's answer.
+      await tester.pump();
     }
 
     testWidgets('loops over the still, covering the box, cut about the crop', (tester) async {

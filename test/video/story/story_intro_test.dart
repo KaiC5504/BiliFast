@@ -250,6 +250,29 @@ void main() {
     expect(tester.getRect(heading).top, _top);
   });
 
+  testWidgets('scrolling builds no card already built', (tester) async {
+    final rig = _Rig();
+    await rig.mount(tester, IntroContent(detail: _detail(), related: _cards(20)));
+    bool isCard(Element element) => switch (element.widget.key) {
+      ValueKey(value: ('story-related', int _)) => true,
+      _ => false,
+    };
+    final built = tester.elementList(find.byElementPredicate(isCard)).toSet();
+    final shown = built.length;
+    var again = 0;
+    debugOnRebuildDirtyWidget = (element, _) {
+      if (isCard(element) && !built.add(element)) again++;
+    };
+    addTearDown(() => debugOnRebuildDirtyWidget = null);
+    for (var i = 0; i < 600; i++) {
+      rig.scroll.jumpTo(rig.scroll.offset + 1);
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    debugOnRebuildDirtyWidget = null;
+    expect(built.length, greaterThan(shown), reason: 'the cards coming in are counted');
+    expect(again, 0);
+  });
+
   testWidgets('the list ends with 已经到底了… centred under the last row, clear of the home indicator', (tester) async {
     final rig = _Rig();
     await rig.mount(tester, IntroContent(detail: _detail(), related: _cards(5)));

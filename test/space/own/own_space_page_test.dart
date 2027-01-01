@@ -35,6 +35,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../../app/fake_keychain.dart';
 import '../../playback/fakes.dart';
+import '../../shared/stored_pictures.dart';
 
 /// The fake account's mid, which `openSpace` takes for the account's own.
 const _mid = 1;
@@ -744,6 +745,22 @@ void main() {
     expect(statusStyle(tester), SystemUiOverlayStyle.dark);
   });
 
+  /// [showOwn], then until the picture banner is measured: light ink shows before that too, so only the log tells.
+  Future<void> showMeasured(WidgetTester tester) async {
+    final logs = MemorySink();
+    Logger.shared.add(logs);
+    try {
+      await showOwn(tester);
+      await pumpUntil(
+        tester,
+        () => logs.events.any((event) => event.msg == 'own space status bar'),
+        'the banner was never measured',
+      );
+    } finally {
+      Logger.shared.remove(logs);
+    }
+  }
+
   testWidgets('a picture banner has the status bar light until the bar comes in', (tester) async {
     api.answer = const SpaceProfile(
       mid: _mid,
@@ -788,11 +805,7 @@ void main() {
         tabs: _tabs,
         own: OwnSpace(banner: url, bannerAlignY: alignY),
       );
-      await showOwn(tester);
-      for (var i = 0; i < 10; i++) {
-        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
-        await tester.pump();
-      }
+      await showMeasured(tester);
       expect(statusStyle(tester), style, reason: 'cut at $alignY');
     }
     PaintingBinding.instance.imageCache
@@ -934,11 +947,7 @@ void main() {
       tabs: _tabs,
       own: OwnSpace(banner: url),
     );
-    await showOwn(tester);
-    for (var i = 0; i < 5; i++) {
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
-      await tester.pump();
-    }
+    await showMeasured(tester);
     expect(statusStyle(tester), SystemUiOverlayStyle.light, reason: 'measured: the black picture takes white ink');
     // The measure listens first: it starts as the answer lands, the picture's own once the header is built.
     expect(completer.added, isNotEmpty);

@@ -125,18 +125,9 @@ void main() {
 
   Iterable<LogEvent> lines(String msg) => logs.events.where((event) => event.msg == msg);
 
-  Future<void> drop(WidgetTester tester) => tester.runAsync(() async {
-    await cache.settle();
-    await folder.delete(recursive: true);
-  });
-
-  /// Downloads, decodes and frames, with real time between them for the disk and the decoder.
-  Future<void> arrive(WidgetTester tester, {int rounds = 20}) async {
-    for (var i = 0; i < rounds; i++) {
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
-      await tester.pump();
-    }
-    await tester.pump(const Duration(milliseconds: 300));
+  Future<void> drop(WidgetTester tester) async {
+    await picturesStored(tester, cache);
+    await tester.runAsync(() => folder.delete(recursive: true));
   }
 
   /// [images] at [ratio] device pixels to the point.
@@ -257,7 +248,7 @@ void main() {
       const SizedBox(width: 600, height: 400, child: RemoteImage(_cover, cover: true)),
     ]);
     expect(providers(tester).map((image) => image.url), [_at(100, 100), _at(600, 400)]);
-    await arrive(tester);
+    await picturesArrive(tester);
     expect(painted(tester), everyElement(isNotNull));
     expect(downloads, unorderedEquals([_at(100, 100), _at(600, 400)]));
     await drop(tester);
@@ -275,7 +266,7 @@ void main() {
       (elsewhere, const Size(100, 100)),
       (elsewhere, const Size(200, 150)),
     ]);
-    await arrive(tester);
+    await picturesArrive(tester);
     final [small!, big!] = painted(tester);
     expect((small.width, small.height), (200, 100), reason: '400×200 covering 100×100');
     expect((big.width, big.height), (300, 150), reason: '400×200 covering 200×150');
@@ -308,7 +299,8 @@ void main() {
     final cover = providers(tester).single;
     expect(cover.still, isTrue);
 
-    Future<int> frames(ImageProvider provider) async {
+    /// Counts the frames [provider] hands out until `stop`.
+    ({int Function() shown, VoidCallback stop}) frames(ImageProvider provider) {
       var shown = 0;
       final stream = provider.resolve(ImageConfiguration.empty);
       final listener = ImageStreamListener((info, _) {
@@ -316,17 +308,18 @@ void main() {
         info.dispose();
       });
       stream.addListener(listener);
-      for (var step = 0; step < 10; step++) {
-        // Decoding runs on the engine's real clock; the frame timer on the test's.
-        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
-        await tester.pump(const Duration(milliseconds: 100));
-      }
-      stream.removeListener(listener);
-      return shown;
+      return (shown: () => shown, stop: () => stream.removeListener(listener));
     }
 
-    expect(await frames(cover), 1);
-    expect(await frames(StoredNetworkImage(cover.url, still: false)), greaterThan(1), reason: 'the picture does move');
+    const frame = Duration(milliseconds: 100);
+    final covers = frames(cover);
+    await pumpUntil(tester, () => covers.shown() > 0, 'the cover never came', step: frame);
+    // The same picture moving, begun after it: by its third frame a cover that moved would have shown its second.
+    final moving = frames(StoredNetworkImage(cover.url, still: false));
+    await pumpUntil(tester, () => moving.shown() > 2, 'the picture itself never moved', step: frame);
+    expect(covers.shown(), 1);
+    covers.stop();
+    moving.stop();
     await drop(tester);
   });
 
@@ -373,11 +366,11 @@ void main() {
     String presetOf(String cover, [CoverPreset preset = CoverPreset.feed]) =>
         '${secureImageUrl(cover)}${preset.suffix}';
 
-    Future<void> forgotten(WidgetTester tester, String address) => tester.runAsync(() async {
-      for (var i = 0; i < 50 && cache.fileOf(address).existsSync(); i++) {
-        await Future<void>.delayed(const Duration(milliseconds: 10));
-      }
-    });
+    /// Until the stored copy at [address] is deleted; stored first, as a file still being written isn't there either.
+    Future<void> forgotten(WidgetTester tester, String address) async {
+      await picturesStored(tester, cache);
+      await pumpUntil(tester, () => !cache.fileOf(address).existsSync(), "a stored AVIF that doesn't decode stayed");
+    }
 
     testWidgets('without ImageIO an AVIF preset asks its exact size as JPEG; the webp preset is asked as it is and '
         'decoded only as large as covering its box needs', (tester) async {
@@ -396,7 +389,7 @@ void main() {
         presetOf(_cover, CoverPreset.space),
         'https://i1.hdslb.com/bfs/archive/cover.jpg@384w_216h_1e_1c_85q.webp',
       );
-      await arrive(tester);
+      await picturesArrive(tester);
       final [feed!, space!, related!] = painted(tester);
       expect((feed.width, feed.height), (200, 100), reason: '400×200 covering 100×100');
       expect((space.width, space.height), (200, 100));
@@ -472,7 +465,7 @@ void main() {
         (provider.url, provider.box, provider.preset, provider.jpegFallback),
         (_at(516, 291), const Size(516, 291), CoverPreset.exact, null),
       );
-      await arrive(tester);
+      await picturesArrive(tester);
       expect(painted(tester).single, isNotNull);
       expect(downloads, [_at(516, 291)]);
       expect(decodes, isEmpty);
@@ -486,7 +479,7 @@ void main() {
       await show(tester, [
         for (var i = 0; i < 10; i++) coverBox('$_cover.$i', width: 20, height: 10, preset: CoverPreset.exact),
       ]);
-      await arrive(tester);
+      await picturesArrive(tester);
       expect(downloads, hasLength(10));
       expect(decodes, isEmpty);
       final line = lines('cover downloads').single.f.map((key, value) => MapEntry(key, value.toJson()));
@@ -507,7 +500,7 @@ void main() {
         (CoverPreset.list, presetOf(_cover, CoverPreset.list)),
         (CoverPreset.player, presetOf(_cover, CoverPreset.player)),
       ]);
-      await arrive(tester);
+      await picturesArrive(tester);
       await drop(tester);
     });
 
@@ -526,7 +519,7 @@ void main() {
         avifOn(decode);
         answers[_feedAvif] = answer;
         await show(tester, [_feedCover], ratio: 3);
-        await arrive(tester);
+        await picturesArrive(tester);
         final image = painted(tester).single!;
         expect((image.width, image.height), (400, 200), reason: "the JPEG's decode, no larger than it came");
         expect(providers(tester).single.url, _feedAvif, reason: 'one provider, falling back within');
@@ -558,13 +551,16 @@ void main() {
       }
       await show(tester, [for (final cover in covers) coverBox(cover, width: 60, height: 60)]);
       expect(providers(tester).map((image) => image.url), [for (final cover in covers) presetOf(cover)]);
-      await arrive(tester);
+      await picturesArrive(tester);
       expect(painted(tester), everyElement(isNotNull), reason: 'each shown from its JPEG');
       expect(CoverFormat.shared.avif, isFalse);
       expect(lines('avif off').single.f['failures']?.toJson(), 3);
       await show(tester, [coverBox('$_cover.4', width: 60, height: 60)]);
       expect(providers(tester).single.url, 'https://i1.hdslb.com/bfs/archive/cover.jpg.4@60w_60h_1c_90q.jpg');
-      await arrive(tester);
+      await picturesArrive(tester);
+      for (final cover in covers) {
+        await forgotten(tester, presetOf(cover));
+      }
       await drop(tester);
     });
 
@@ -574,7 +570,7 @@ void main() {
       avifOn(() => null);
       answers[_feedAvif] = _avifBytes;
       await show(tester, [coverBox(_cover)]);
-      await arrive(tester);
+      await picturesArrive(tester);
       final first = painted(tester).single!;
       expect(providers(tester).single.url, _feedAvif);
 
@@ -582,6 +578,7 @@ void main() {
       expect(providers(tester).single.url, _feedAvif, reason: 'the precache and its draw stay one provider');
       expect(painted(tester).single?.isCloneOf(first), isTrue, reason: 'from the memory cache, no reload');
 
+      await forgotten(tester, _feedAvif);
       // The memory cache let it go (iOS's warning, a page coming back): the load skips the AVIF it knows failed.
       PaintingBinding.instance.imageCache
         ..clear()
@@ -591,7 +588,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 50));
       }
       expect(tester.widget<FadeTransition>(find.byType(FadeTransition)).opacity.value, 1, reason: 'no new fade');
-      await arrive(tester);
+      await picturesArrive(tester);
       expect(painted(tester).single, isNotNull);
       expect(downloads, [_feedAvif, _at(100, 100)], reason: 'the AVIF not asked again; the JPEG from storage');
       expect(decodes, hasLength(1), reason: 'ImageIO not asked again');
@@ -613,7 +610,7 @@ void main() {
         }
       });
       await show(tester, [for (final cover in stored) related(cover)]);
-      await arrive(tester);
+      await picturesArrive(tester);
       expect(painted(tester), everyElement(isNotNull));
       expect(downloads, isEmpty);
 
@@ -622,10 +619,10 @@ void main() {
         answers[presetOf(cover, CoverPreset.related)] = avif;
       }
       await show(tester, [for (final cover in covers.take(9)) related(cover)]);
-      await arrive(tester);
+      await picturesArrive(tester);
       expect(lines('cover downloads'), isEmpty);
       await show(tester, [for (final cover in covers) related(cover), for (final cover in covers) space(cover)]);
-      await arrive(tester);
+      await picturesArrive(tester);
       expect(downloads, hasLength(20));
       final logged = [
         for (final line in lines('cover downloads')) line.f.map((key, value) => MapEntry(key, value.toJson())),

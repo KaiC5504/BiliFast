@@ -130,6 +130,11 @@ class PhoneReportTests(unittest.TestCase):
                 path.write_text(json.dumps({"seq": 1, "msg": "x"}) + "\n", encoding="utf-8")
                 os.utime(path, (1_700_000_000 + index, 1_700_000_000 + index))
             self.assertEqual(phone_report.latest_log(logs), newer)
+            trace = logs / "traces" / "2026-10-19-grow" / "grow.jsonl"
+            trace.parent.mkdir(parents=True)
+            trace.write_text(json.dumps({"seq": 1, "msg": "x"}) + "\n", encoding="utf-8")
+            os.utime(trace, (1_700_000_009, 1_700_000_009))
+            self.assertEqual(phone_report.latest_log(logs), newer, "a saved measurement is no phone session")
 
     def test_main_prints_the_report_for_a_file(self):
         out = io.StringIO()

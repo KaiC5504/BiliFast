@@ -8,6 +8,7 @@ import 'package:bilifast/skin/svga_view.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../shared/stored_pictures.dart';
 import '../video/mixed_lines.dart';
 import 'skin_fixtures.dart';
 
@@ -471,10 +472,7 @@ void main() {
       expect(hasHairline(tester), isTrue);
       expect(find.byType(HomeTabIcon), findsNWidgets(HomeTab.values.length));
       expect(labelColour(tester, HomeTab.home), HomeTabBarTheme.selected, reason: 'no skin colour without its picture');
-      for (var i = 0; i < 100 && art().evaluate().isEmpty; i++) {
-        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
-        await tester.pump();
-      }
+      await pumpUntil(tester, () => art().evaluate().isNotEmpty, 'the bar never dressed');
       expect(art(), findsOneWidget);
       expect(find.byType(SkinTabIcon), findsNWidgets(4));
       expect(labelColour(tester, HomeTab.home), const Color(0xFFFFDA76));

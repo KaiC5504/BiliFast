@@ -247,6 +247,9 @@ void main() {
     await frames(tester, 20);
   }
 
+  /// What VoiceOver can reach.
+  Set<String> spoken() => {for (final node in find.semantics.byPredicate((_) => true).evaluate()) node.label};
+
   Future<void> showComments(WidgetTester tester) async {
     await tester.tap(find.byKey(const ValueKey('tab-comments')));
     await frames(tester, 20);
@@ -491,6 +494,28 @@ void main() {
       expect(find.text('立即播放'), findsNothing);
       await back(tester);
     });
+
+    for (final landscape in [true, false]) {
+      testWidgets('an open panel takes the page behind it from VoiceOver, until it closes '
+          '(${landscape ? 'sideways' : 'upright'})', (tester) async {
+        withActions = true;
+        addTearDown(() => withActions = false);
+        await host(tester, landscape: landscape);
+        await opened(tester);
+        final page = {'关注', landscape ? '推荐' : '简介'};
+        expect(spoken(), containsAll({...page, '返回'}));
+        for (final panel in [PlayerPanel.more, PlayerPanel.speed, PlayerPanel.danmakuSettings]) {
+          ui(tester).panels.open(panel);
+          await frames(tester);
+          expect(spoken().intersection({...page, '返回'}), isEmpty, reason: panel.name);
+          expect(spoken(), contains('关闭'), reason: panel.name);
+          ui(tester).panels.close();
+          await frames(tester);
+          expect(spoken(), containsAll(page), reason: panel.name);
+        }
+        await back(tester);
+      });
+    }
 
     testWidgets('on the bar ⋮ opens the ⋮ panel and ‹ leaves the page', (tester) async {
       await host(tester, landscape: false);

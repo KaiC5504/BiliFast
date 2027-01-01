@@ -197,6 +197,8 @@ def on_mac(script: str, kind: str = "build") -> None:
 
 
 def main() -> None:
+    # --help holds Chinese, which Windows' cp1252 can't encode when the output is captured.
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
     phone = commands.add_parser("phone")

@@ -48,6 +48,9 @@ abstract final class BiliColors {
   static const scrim = Color(0x33000000);
   static const toastFill = Color(0xEB000000);
 
+  /// The hairline round a toast's box, which black behind it would swallow; on a white page it doesn't show.
+  static const toastRim = Color(0x4DFFFFFF);
+
   /// How dark the layer behind a panel is once it is fully in, as a share of black.
   static const panelShadeOpacity = 0.86;
   static const panelShade = Color(0xDB000000);
@@ -854,6 +857,7 @@ abstract final class BiliMetrics {
   static const menuIconBox = 24.0;
   static const menuIcon = 20.0;
   static const toastRadius = 16.0;
+  static const toastRim = 0.5;
   static const openingPadding = 28.0;
   static const openingSpinner = 32.0;
   static const recentsTile = 40.0;
@@ -10210,6 +10214,11 @@ abstract final class LivePlayerTheme {
   /// The anchor's name and 点赞 give way past this width; a followed room's capsule ends 12.67 after them.
   static const anchorTextMax = 160.0;
   static const anchorFollowedEnd = 38 / 3;
+
+  /// What sits at the safe area's edge (the lock, 更多直播, 投喂 and the row before it) on a screen with none at its sides,
+  /// an iPad's: in line with ‹ on the left and ⋮ on the right.
+  static const bareLeft = backCentre - backWidth / 2;
+  static const bareRight = moreCentre - moreDot / 2;
 
   /// The 🔓 on the left: a 36.67 square, corners 8, centred 18.67 inside the safe area at mid-height, 22 over the
   /// black edge (235).

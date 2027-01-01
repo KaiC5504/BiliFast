@@ -27,6 +27,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../app/fake_keychain.dart';
 import '../playback/fakes.dart';
+import '../shared/stored_pictures.dart';
 
 /// 87's account: LV5, 年度大会员, B币 2.3 and 硬币 878, wearing a frame.
 const kaiProfile = MeProfile(
@@ -133,15 +134,12 @@ Directory pictureFolder() {
   return folder;
 }
 
-/// Lets 我的 read and decode its skin's picture until it shows, [rounds] at most. Its loading started in the test's
-/// fake time, so each real step (reading, decoding) needs real time and each step after it a pump.
-Future<void> settlePicture(WidgetTester tester, {int rounds = 40}) async {
-  final picture = find.byKey(const ValueKey('me-skin-picture'));
-  for (var i = 0; i < rounds && picture.evaluate().isEmpty; i++) {
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
-    await tester.pump();
-  }
-}
+/// Lets 我的 read and decode its skin's picture until it shows.
+Future<void> settlePicture(WidgetTester tester) => pumpUntil(
+  tester,
+  () => find.byKey(const ValueKey('me-skin-picture')).evaluate().isNotEmpty,
+  "the skin's picture never showed",
+);
 
 /// What a test of 我的 holds on to.
 class MeHarness {

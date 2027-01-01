@@ -13,6 +13,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../shared/stored_pictures.dart';
 import 'me_page_support.dart';
 
 Finder _key(String key) => find.byKey(ValueKey(key));
@@ -316,7 +317,13 @@ void main() {
   testWidgets("logged out: 87's page whatever the skin", (tester) async {
     final picture = await _squarePicture(tester, pictureFolder());
     await showMe(tester, view: const MeLoggedOut(), skin: _skin(picture));
-    await settlePicture(tester, rounds: 20);
+    // Read and decoded all the same, for the login that may follow.
+    await pumpUntil(
+      tester,
+      () => PaintingBinding.instance.imageCache.statusForKey(FileImage(picture)).keepAlive,
+      "the skin's picture was never decoded",
+    );
+    await tester.pump();
     _expectStock(tester, loggedIn: false);
     expect(_textColor(tester, '点击登录'), MeTheme.name);
   });
@@ -337,7 +344,7 @@ void main() {
       tester,
       skin: Skin(equip: skinEquip(), headMyselfVideo: video),
     );
-    await settlePicture(tester, rounds: 5);
+    await picturesArrive(tester);
     _expectStock(tester);
   });
 
@@ -362,7 +369,12 @@ void main() {
       final picture = File('${pictureFolder().path}/head.png');
       write(picture);
       await showMe(tester, skin: _skin(picture));
-      await settlePicture(tester, rounds: 20);
+      await pumpUntil(
+        tester,
+        () => logs.events.any((event) => event.msg == 'skin picture failed'),
+        'the picture never failed',
+      );
+      await tester.pump();
       expect(logs.events.map((event) => event.msg), contains('skin picture failed'));
       _expectStock(tester);
     });

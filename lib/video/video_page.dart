@@ -2278,11 +2278,10 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
                   final area = _WithoutPadding(
                     top: !fullScreen,
                     bottom: !fullScreen,
-                    // An open panel covers the player for VoiceOver too, as landscape's panel does, and so do the
-                    // uploader sheet and the 简介/评论 sheet over 竖屏, whose controls are gone; the picture above the
-                    // latter answers for it.
+                    // The uploader sheet and the 简介/评论 sheet over 竖屏 cover the player for VoiceOver too: its
+                    // controls are gone, and the picture above the latter answers for it.
                     child: ExcludeSemantics(
-                      excluding: _panels.value != null || sheetOver || storyUp,
+                      excluding: sheetOver || storyUp,
                       // Rising, or springing back from an edge swipe, the sheet is still below its top, and the
                       // strip above it would reach the player's gestures (a drag would swipe the feed under it).
                       child: IgnorePointer(
@@ -2457,14 +2456,11 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
                               right: 0,
                               top: top,
                               height: height,
-                              child: ExcludeSemantics(
-                                excluding: _panels.value != null,
-                                child: CollapsedPlayerBar(
-                                  progress: progress,
-                                  onResume: _resume,
-                                  onBack: _back,
-                                  onMore: () => _panels.open(PlayerPanel.more),
-                                ),
+                              child: CollapsedPlayerBar(
+                                progress: progress,
+                                onResume: _resume,
+                                onBack: _back,
+                                onMore: () => _panels.open(PlayerPanel.more),
                               ),
                             ),
                           if (_playback?.queue case final queue? when !_offline)
@@ -2767,17 +2763,14 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
             children: [
               _padArea(area, fullScreen: fullScreen, box: player.height, full: atRest.height),
               if (progress > 0)
-                ExcludeSemantics(
+                Opacity(
                   key: const ValueKey('collapse-bar'),
-                  excluding: _panels.value != null,
-                  child: Opacity(
-                    opacity: 1 - _padGrown,
-                    child: PadPlayerBar(
-                      progress: progress,
-                      onResume: _resume,
-                      onBack: _back,
-                      onMore: () => _panels.open(PlayerPanel.more),
-                    ),
+                  opacity: 1 - _padGrown,
+                  child: PadPlayerBar(
+                    progress: progress,
+                    onResume: _resume,
+                    onBack: _back,
+                    onMore: () => _panels.open(PlayerPanel.more),
                   ),
                 ),
             ],

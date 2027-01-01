@@ -73,6 +73,8 @@ def main() -> int:
     n.add_argument("names", nargs="+")
     v = sub.add_parser("day")
     v.add_argument("values", nargs="+")
+    # --help holds Chinese, which Windows' cp1252 can't encode when the output is captured.
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     args = parser.parse_args()
 
     if args.command == "dump":

@@ -185,9 +185,9 @@ def main():
                         help="speed test plan served at GET /plan (default: tools/speedtest_plan.json)")
     parser.add_argument("--no-bonjour", action="store_true")
     parser.add_argument("--quiet", action="store_true")
-    args = parser.parse_args()
     # Windows consoles default to cp1252 when stdout is redirected, which cannot encode the Chinese UI text.
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    args = parser.parse_args()
     logs = main_checkout() / "logs"
     server = make_server(args.port, logs, args.quiet, args.plan)
     print(f"Writing to {logs}")

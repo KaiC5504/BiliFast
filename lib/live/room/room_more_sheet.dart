@@ -129,10 +129,14 @@ class RoomMoreSheet extends StatelessWidget {
     return Stack(
       children: [
         Positioned.fill(
-          child: GestureDetector(
-            key: const ValueKey('live-more-outside'),
-            behavior: HitTestBehavior.opaque,
-            onTap: onClose,
+          child: Semantics(
+            button: true,
+            label: '关闭',
+            child: GestureDetector(
+              key: const ValueKey('live-more-outside'),
+              behavior: HitTestBehavior.opaque,
+              onTap: onClose,
+            ),
           ),
         ),
         Positioned(

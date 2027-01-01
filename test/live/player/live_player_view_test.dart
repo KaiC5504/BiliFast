@@ -6,6 +6,7 @@ import 'package:bilifast/live/player/live_player_view.dart';
 import 'package:bilifast/live/room/live_overlays.dart';
 import 'package:bilifast/live/room/live_room_model.dart';
 import 'package:bilifast/player/bili_player.dart';
+import 'package:bilifast/player_ui/portrait_controls.dart';
 import 'package:bilifast/shared/theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -42,6 +43,7 @@ void main() {
     WidgetTester tester,
     LiveRig rig, {
     required bool landscape,
+    Size? pad,
     List<String> chips = const ['热门榜', '网游人气第 28'],
     VoidCallback? onBack,
   }) async {
@@ -54,6 +56,13 @@ void main() {
       ..viewPadding = landscape
           ? const FakeViewPadding(left: 62, right: 62, bottom: 21)
           : const FakeViewPadding(top: 62, bottom: 34);
+    if (pad != null) {
+      const insets = FakeViewPadding(top: 24, bottom: 20);
+      tester.view
+        ..physicalSize = pad
+        ..padding = insets
+        ..viewPadding = insets;
+    }
     addTearDown(tester.view.reset);
     final overlays = LiveOverlays();
     addTearDown(overlays.dispose);
@@ -415,6 +424,29 @@ void main() {
       await tester.tapAt(const Offset(478, 220));
       await tester.pump(const Duration(milliseconds: 400));
       expect(_hidden(tester, 'live-play'), isTrue);
+      await finish(tester, rig);
+    });
+
+    testWidgets('on an iPad, with no safe area at its sides, every control keeps off the edges', (tester) async {
+      const pad = Size(1194, 834);
+      final rig = await liveRig();
+      rig.controller.setDanmakuOn(true);
+      await show(tester, rig, landscape: true, pad: pad);
+      await tester.pump(const Duration(seconds: 3));
+      Rect glyph(String key, Type type) => tester.getRect(find.descendant(of: _key(key), matching: find.byType(type)));
+      final left = glyph('live-back', BackGlyph).left;
+      final right = pad.width - glyph('live-more', MoreDots).right;
+      expect(left, greaterThan(10));
+      expect(right, greaterThan(10));
+      expect(tester.getRect(_key('live-lock')).left, closeTo(left, 0.01));
+      expect(pad.width - tester.getRect(_key('live-more-live')).right, closeTo(right, 0.01));
+      expect(pad.width - tester.getRect(_key('live-plus')).right, closeTo(right, 0.01));
+      // The row beside 投喂 moves with it.
+      const step = LivePlayerTheme.popularityStep;
+      final gift = tester.getRect(_key('live-gift'));
+      expect(gift.center.dx - tester.getCenter(_key('live-popularity')).dx, closeTo(step, 0.01));
+      final capsule = tester.getRect(_key('live-full-capsule'));
+      expect(gift.center.dx - capsule.right, closeTo(LivePlayerTheme.sendRight - LivePlayerTheme.giftCentre, 0.01));
       await finish(tester, rig);
     });
 

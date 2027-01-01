@@ -7,6 +7,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../skin/skin_loading_fixtures.dart';
+import 'stored_pictures.dart';
 
 Widget _host(Widget child, {bool still = false}) => MediaQuery(
   data: MediaQueryData(disableAnimations: still),
@@ -136,10 +137,12 @@ void main() {
         indicator(services, RefreshIndicatorMode.refresh, SkinLoadingTheme.size, room: SkinLoadingTheme.size),
       );
       expect(tester.widget<SkinLoadingView>(find.byType(SkinLoadingView)).playing, isTrue);
-      for (var round = 0; round < 3; round++) {
-        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
-        await tester.pump(const Duration(milliseconds: 100));
-      }
+      await pumpUntil(
+        tester,
+        () => !identical(drawn(tester).image, animation.first),
+        'its second frame never came',
+        step: const Duration(milliseconds: 100),
+      );
       expect(identical(drawn(tester).image, animation.first), isFalse, reason: 'its next frames');
 
       skin.shownLoading.value = null;

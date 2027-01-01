@@ -107,7 +107,14 @@ String _url(String file, {String sig = 'old'}) =>
     'https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/1/2/3/$file?sig=$sig&os=cosbv';
 
 final class _Run {
-  _Run(this.dir, this.transport, {RipperConfig? config, int connections = 4, Duration? networkTimeout}) {
+  _Run(
+    this.dir,
+    this.transport, {
+    RipperConfig? config,
+    int connections = 4,
+    Duration? networkTimeout,
+    Duration flushInterval = const Duration(milliseconds: 50),
+  }) {
     downloads = OfflineDownloads(
       transport: transport,
       auto: AutoConcurrency(),
@@ -118,7 +125,7 @@ final class _Run {
       connections: connections,
       pieceBytes: _piece,
       progressInterval: const Duration(milliseconds: 20),
-      flushInterval: const Duration(milliseconds: 50),
+      flushInterval: flushInterval,
       networkTimeout: networkTimeout ?? const Duration(seconds: 20),
       logger: Logger(session: 'test')..add(logs),
     );
@@ -336,7 +343,8 @@ void main() {
     () async {
       final files = _Files({'v.m4s': (size: 2 * 1024 * _kib, key: 0x55), 'a.m4s': (size: 200 * _kib, key: 0x56)});
       files.lieFrom['v.m4s'] = 1024 * _kib;
-      final run = _Run(await _temp(), files);
+      // A write of the ranges would meet the held file before the changed size is seen.
+      final run = _Run(await _temp(), files, flushInterval: const Duration(hours: 1));
       final request = run.request('15');
       // Windows refuses to delete a file another handle holds open.
       final held = await File('${DownloadRanges.rangesPath(request.video.path)}.tmp').open(mode: FileMode.write);

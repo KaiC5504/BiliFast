@@ -78,6 +78,11 @@ class _ToastState extends State<_Toast> with SingleTickerProviderStateMixin {
             decoration: BoxDecoration(
               color: BiliColors.toastFill,
               borderRadius: BorderRadius.circular(BiliMetrics.toastRadius),
+              border: Border.all(
+                color: BiliColors.toastRim,
+                width: BiliMetrics.toastRim,
+                strokeAlign: BorderSide.strokeAlignOutside,
+              ),
             ),
             child: Text(
               widget.message,

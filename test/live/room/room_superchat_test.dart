@@ -41,6 +41,16 @@ void main() {
     await tester.tap(key('live-sc-pill-2'));
     await settle(tester);
     expect(key('live-sc-dim'), findsOneWidget);
+    final close = find.semantics.byLabel('关闭');
+    for (final room in ['返回', '关注', '礼物']) {
+      expect(find.semantics.byLabel(room), findsNothing, reason: 'VoiceOver reads the card, not the room');
+    }
+    tester.semantics.tap(close);
+    await settle(tester);
+    expect(key('live-sc-dim'), findsNothing);
+    expect(find.semantics.byLabel('礼物'), findsOneWidget);
+    await tester.tap(key('live-sc-pill-2'));
+    await settle(tester);
     final card = tester.getRect(key('live-sc-card-2'));
     expect(card.left, LiveRoomTheme.cardSide);
     expect(card.right, 440 - LiveRoomTheme.cardSide);
@@ -52,6 +62,8 @@ void main() {
     await tester.tap(key('live-sc-card-more'));
     await settle(tester);
     expect(key('live-sc-actions'), findsOneWidget);
+    expect(find.semantics.byLabel('更多'), findsNothing, reason: 'the card under it is hidden too');
+    expect(find.semantics.byLabel('取消'), findsOneWidget);
     expect(find.text('管理本条醒目留言'), findsOneWidget);
     for (final row in ['live-sc-manage', 'live-sc-report']) {
       await tester.tap(key(row));

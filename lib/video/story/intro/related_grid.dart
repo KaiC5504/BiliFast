@@ -21,33 +21,30 @@ class RelatedGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final pixels = MediaQuery.devicePixelRatioOf(context);
-    return SliverLayoutBuilder(
-      builder: (context, constraints) {
-        final width = cardWidth(constraints.crossAxisExtent);
-        final cover = Size(width, (width / StoryIntroTheme.coverAspect * pixels).roundToDouble() / pixels);
-        return SliverFixedExtentList.builder(
-          itemExtent: cover.height + StoryIntroTheme.cardBelowCover,
-          itemCount: (cards.length + 1) ~/ 2,
-          itemBuilder: (context, row) => Stack(
-            children: [
-              for (final column in const [0, 1])
-                if (row * 2 + column < cards.length)
-                  Positioned(
-                    left: StoryIntroTheme.gridInset + column * (width + StoryIntroTheme.gridGap),
-                    top: 0,
-                    bottom: 0,
-                    width: width,
-                    child: _Card(
-                      key: ValueKey(('story-related', row * 2 + column)),
-                      card: cards[row * 2 + column],
-                      cover: cover,
-                      onTap: () => onOpen(row * 2 + column),
-                    ),
-                  ),
-            ],
-          ),
-        );
-      },
+    // The sheet is as wide as the screen. A SliverLayoutBuilder would build the cards again on every scrolled frame.
+    final width = cardWidth(MediaQuery.sizeOf(context).width);
+    final cover = Size(width, (width / StoryIntroTheme.coverAspect * pixels).roundToDouble() / pixels);
+    return SliverFixedExtentList.builder(
+      itemExtent: cover.height + StoryIntroTheme.cardBelowCover,
+      itemCount: (cards.length + 1) ~/ 2,
+      itemBuilder: (context, row) => Stack(
+        children: [
+          for (final column in const [0, 1])
+            if (row * 2 + column < cards.length)
+              Positioned(
+                left: StoryIntroTheme.gridInset + column * (width + StoryIntroTheme.gridGap),
+                top: 0,
+                bottom: 0,
+                width: width,
+                child: _Card(
+                  key: ValueKey(('story-related', row * 2 + column)),
+                  card: cards[row * 2 + column],
+                  cover: cover,
+                  onTap: () => onOpen(row * 2 + column),
+                ),
+              ),
+        ],
+      ),
     );
   }
 }

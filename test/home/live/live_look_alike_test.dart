@@ -10,6 +10,7 @@ import 'package:bilifast/shared/theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../shared/stored_pictures.dart';
 import '../../support/look_alike.dart';
 import '../../support/stand_in_fonts.dart';
 import '../../video/mixed_lines.dart' show appTheme;
@@ -71,19 +72,15 @@ void main() {
       ),
     );
     final context = tester.element(find.byType(Scaffold));
-    var barsCached = false;
-    await tester.runAsync(() async {
-      for (final asset in [LiveArt.watched, LiveArt.liked, LiveArt.coverSwitch, LiveArt.areas]) {
-        await precacheImage(AssetImage(asset), context);
-      }
-      unawaited(precacheImage(const AssetImage(LiveArt.bars), context).then((_) => barsCached = true));
-    });
-    // An animated gif hands out its first frame only from a drawn frame, which runAsync never pumps.
-    for (var i = 0; i < 100 && !barsCached; i++) {
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
-      await tester.pump();
-    }
-    expect(barsCached, isTrue);
+    var cached = false;
+    // The bars, an animated gif, hand out their first frame only from a drawn frame.
+    unawaited(
+      Future.wait([
+        for (final asset in [LiveArt.watched, LiveArt.liked, LiveArt.coverSwitch, LiveArt.areas, LiveArt.bars])
+          precacheImage(AssetImage(asset), context),
+      ]).then((_) => cached = true),
+    );
+    await pumpUntil(tester, () => cached, "the page's pictures never came");
     await settle(tester);
   }
 
