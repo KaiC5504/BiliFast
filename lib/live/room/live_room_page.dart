@@ -582,7 +582,7 @@ class _LiveRoomPageState extends State<LiveRoomPage> with RouteAware {
     );
   }
 
-  /// [sheet] over the whole room; VoiceOver reads only it, not the room under it.
+  /// [sheet] over the whole room; VoiceOver reads nothing under it.
   Widget _modal(Widget sheet) => Positioned.fill(child: BlockSemantics(child: sheet));
 
   Widget? _portraitOverlay(BuildContext context, LiveOverlay open) => switch (open) {

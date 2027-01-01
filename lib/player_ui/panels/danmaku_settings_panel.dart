@@ -1112,6 +1112,7 @@ class PanelConfirmDialog extends StatelessWidget {
             child: GestureDetector(
               key: const ValueKey('panel-confirm-dim'),
               behavior: HitTestBehavior.opaque,
+              excludeFromSemantics: true,
               onTap: dismiss,
               child: const ColoredBox(color: DanmakuPanelTheme.dialogDim),
             ),

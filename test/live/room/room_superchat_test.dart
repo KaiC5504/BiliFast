@@ -62,6 +62,8 @@ void main() {
     await tester.tap(key('live-sc-card-more'));
     await settle(tester);
     expect(key('live-sc-actions'), findsOneWidget);
+    expect(find.semantics.byLabel('更多'), findsNothing, reason: 'the card under it is hidden too');
+    expect(find.semantics.byLabel('取消'), findsOneWidget);
     expect(find.text('管理本条醒目留言'), findsOneWidget);
     for (final row in ['live-sc-manage', 'live-sc-report']) {
       await tester.tap(key(row));

@@ -285,6 +285,7 @@ class RoomSuperChatActions extends StatelessWidget {
           child: GestureDetector(
             key: const ValueKey('live-sc-actions-dim'),
             behavior: HitTestBehavior.opaque,
+            excludeFromSemantics: true,
             onTap: onCancel,
             child: const ColoredBox(color: LiveRoomTheme.dim),
           ),
