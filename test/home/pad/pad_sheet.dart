@@ -24,6 +24,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../../app/fake_keychain.dart';
 import '../../playback/fakes.dart';
+import '../../shared/stored_pictures.dart';
 import '../../video/mixed_lines.dart';
 import '../fake_login_gate.dart';
 import '../feed_fakes.dart';
@@ -128,12 +129,11 @@ Future<void> settlePad(WidgetTester tester, [int frames = 20]) async {
   }
 }
 
-/// Frames with real time between them, for pictures to be read and decoded.
-Future<void> settlePictures(WidgetTester tester, [int rounds = 25]) async {
-  for (var i = 0; i < rounds; i++) {
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 15)));
-    await tester.pump(const Duration(milliseconds: 20));
-  }
+/// Until the pictures on screen are drawn and [servePictures]' copies of them written, so its folder can go.
+Future<void> settlePictures(WidgetTester tester) async {
+  await picturesArrive(tester);
+  await picturesStored(tester, ImageDiskCache.shared!);
+  await settlePad(tester, 4);
 }
 
 /// Every network picture answered by a drawn one, light at the top and dark at the bottom, for the test.

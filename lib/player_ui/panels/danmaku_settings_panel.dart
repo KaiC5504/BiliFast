@@ -1104,73 +1104,76 @@ class PanelConfirmDialog extends StatelessWidget {
 
     // Each half's text sits [dialogButtonSpread] from the middle, a little in from the halves' own centres.
     const shift = DanmakuPanelTheme.dialogWidth / 4 - DanmakuPanelTheme.dialogButtonSpread;
-    return Stack(
-      children: [
-        Positioned.fill(
-          child: GestureDetector(
-            key: const ValueKey('panel-confirm-dim'),
-            behavior: HitTestBehavior.opaque,
-            onTap: dismiss,
-            child: const ColoredBox(color: DanmakuPanelTheme.dialogDim),
+    // VoiceOver reads only the question, not the panel under it.
+    return BlockSemantics(
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: GestureDetector(
+              key: const ValueKey('panel-confirm-dim'),
+              behavior: HitTestBehavior.opaque,
+              onTap: dismiss,
+              child: const ColoredBox(color: DanmakuPanelTheme.dialogDim),
+            ),
           ),
-        ),
-        Center(
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () {},
-            child: Container(
-              key: const ValueKey('panel-confirm'),
-              width: DanmakuPanelTheme.dialogWidth,
-              clipBehavior: Clip.antiAlias,
-              decoration: BoxDecoration(
-                color: DanmakuPanelTheme.dialog,
-                borderRadius: BorderRadius.circular(DanmakuPanelTheme.dialogRadius),
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  SizedBox(
-                    height: DanmakuPanelTheme.dialogTitleHeight,
-                    child: Center(
-                      child: Text(
-                        request.title,
-                        style: base.copyWith(
-                          fontSize: DanmakuPanelTheme.dialogTitleText,
-                          fontWeight: FontWeight.w500,
-                          color: DanmakuPanelTheme.dialogText,
+          Center(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () {},
+              child: Container(
+                key: const ValueKey('panel-confirm'),
+                width: DanmakuPanelTheme.dialogWidth,
+                clipBehavior: Clip.antiAlias,
+                decoration: BoxDecoration(
+                  color: DanmakuPanelTheme.dialog,
+                  borderRadius: BorderRadius.circular(DanmakuPanelTheme.dialogRadius),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SizedBox(
+                      height: DanmakuPanelTheme.dialogTitleHeight,
+                      child: Center(
+                        child: Text(
+                          request.title,
+                          style: base.copyWith(
+                            fontSize: DanmakuPanelTheme.dialogTitleText,
+                            fontWeight: FontWeight.w500,
+                            color: DanmakuPanelTheme.dialogText,
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                  Container(height: BiliMetrics.panelHairline, color: DanmakuPanelTheme.dialogDivider),
-                  SizedBox(
-                    height: DanmakuPanelTheme.dialogButtonHeight,
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        button(
-                          request.cancel,
-                          DanmakuPanelTheme.dialogText,
-                          dismiss,
-                          shift,
-                          const ValueKey('panel-confirm-cancel'),
-                        ),
-                        button(
-                          request.confirm,
-                          DanmakuPanelTheme.dialogConfirm,
-                          confirm,
-                          -shift,
-                          const ValueKey('panel-confirm-ok'),
-                        ),
-                      ],
+                    Container(height: BiliMetrics.panelHairline, color: DanmakuPanelTheme.dialogDivider),
+                    SizedBox(
+                      height: DanmakuPanelTheme.dialogButtonHeight,
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          button(
+                            request.cancel,
+                            DanmakuPanelTheme.dialogText,
+                            dismiss,
+                            shift,
+                            const ValueKey('panel-confirm-cancel'),
+                          ),
+                          button(
+                            request.confirm,
+                            DanmakuPanelTheme.dialogConfirm,
+                            confirm,
+                            -shift,
+                            const ValueKey('panel-confirm-ok'),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }

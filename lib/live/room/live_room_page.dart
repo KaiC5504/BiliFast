@@ -456,7 +456,7 @@ class _LiveRoomPageState extends State<LiveRoomPage> with RouteAware {
               onBack: _back,
             ),
           ),
-          if (overlay != null) Positioned.fill(child: overlay),
+          if (overlay != null) _modal(overlay),
         ],
       ),
     );
@@ -563,20 +563,23 @@ class _LiveRoomPageState extends State<LiveRoomPage> with RouteAware {
                   child: RoomSuperChatCard(superChat: card, onMore: () => _superChatMenu.value = true),
                 ),
               if (card != null && _superChatMenu.value)
-                Positioned.fill(
-                  child: RoomSuperChatActions(
+                _modal(
+                  RoomSuperChatActions(
                     onManage: () => toastNotYet(context),
                     onReport: () => toastNotYet(context),
                     onCancel: () => _superChatMenu.value = false,
                   ),
                 ),
-              if (_portraitOverlay(context, open) case final overlay?) Positioned.fill(child: overlay),
+              if (_portraitOverlay(context, open) case final overlay?) _modal(overlay),
             ],
           ),
         );
       },
     );
   }
+
+  /// [sheet] over the whole room; VoiceOver reads only it, not the room under it.
+  Widget _modal(Widget sheet) => Positioned.fill(child: BlockSemantics(child: sheet));
 
   Widget? _portraitOverlay(BuildContext context, LiveOverlay open) => switch (open) {
     LiveOverlay.more => RoomMoreSheet(

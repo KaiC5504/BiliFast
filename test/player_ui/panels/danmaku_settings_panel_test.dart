@@ -444,6 +444,8 @@ void main() {
       await tapKey(tester, 'danmaku-reset');
       final dialog = find.byKey(const ValueKey('panel-confirm'));
       expect(dialog, findsOneWidget);
+      expect(find.semantics.byLabel('关闭'), findsNothing, reason: 'VoiceOver reads only the question');
+      expect(find.semantics.byLabel('我再想想'), findsOneWidget);
       expect(tester.getRect(dialog).center, const Offset(478, 220));
       expect(tester.getSize(dialog).width, DanmakuPanelTheme.dialogWidth);
       expect(find.text('我再想想'), findsOneWidget);
