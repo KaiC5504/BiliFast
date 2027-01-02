@@ -2,7 +2,15 @@ import 'dart:async';
 import 'dart:collection';
 
 import 'package:bili_core/api.dart'
-    show BiliAPIError, BiliHTTPError, BiliNetworkError, PlaySource, StoryItem, VideoCard, VideoDetail;
+    show
+        BiliAPIError,
+        BiliHTTPError,
+        BiliNetworkError,
+        BiliRiskControlError,
+        PlaySource,
+        StoryItem,
+        VideoCard,
+        VideoDetail;
 import 'package:bili_core/devlog.dart';
 import 'package:flutter/foundation.dart';
 
@@ -558,11 +566,12 @@ class StoryList extends StoryFeed {
   static int? _codeOf(Object error) => switch (error) {
     BiliAPIError(:final code) => code,
     BiliHTTPError(:final status) => status,
+    BiliRiskControlError(:final code) => code,
     _ => null,
   };
 
   static bool _riskControl(Object error) => switch (error) {
-    BiliAPIError(code: -352 || -412) || BiliHTTPError(status: 412) => true,
+    BiliAPIError(code: -352 || -412) || BiliHTTPError(status: 412) || BiliRiskControlError() => true,
     _ => false,
   };
 

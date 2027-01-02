@@ -722,6 +722,7 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
     final code = switch (error) {
       BiliAPIError(:final code) => code,
       BiliHTTPError(:final status) => status,
+      BiliRiskControlError(:final code) => code,
       _ => null,
     };
     _logger.warn(LogCategory.api, message, {'bvid': bvid, 'error': '${error.runtimeType}', 'code': ?code});
