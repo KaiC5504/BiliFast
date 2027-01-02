@@ -1,6 +1,6 @@
 # BiliFast Privacy Policy
 
-Last updated: 2026-11-04
+Last updated: 2027-01-02
 
 BiliFast is an unofficial, third-party client for Bilibili, made by one developer for personal use. It is not
 affiliated with or endorsed by Bilibili.
@@ -23,6 +23,10 @@ you or how you use the app.
 As with any Bilibili client, the app talks to Bilibili's own servers to show and play videos, and on your behalf when
 you are logged in: watch history, likes, coins, favourites, follows, comments and danmaku you send, and pictures you
 attach to a comment. Bilibili's own privacy policy covers that data.
+
+On an iPhone, once the official app has confirmed the login, 推荐 also tells Bilibili which of its cards were on screen
+and for how long, which were opened, and how long 推荐 was open, as the official app does. 上报浏览记录 in 设置 →
+首页推荐设置 turns it off.
 
 ## What goes to GitHub
 
@@ -52,7 +56,8 @@ BiliFast 是非官方的第三方哔哩哔哩客户端，与哔哩哔哩无关�
 - **只存在手机上**：登录信息存在 iOS 钥匙串；设置、搜索历史、图片缓存、离线缓存和诊断日志都存在 App 自己的存储里，删除
   App 即全部删除。日志只有你自己导出，或在「开发者」里打开「发送日志到电脑」（发到你自己局域网里的电脑）时才会离开手机。
 - **发给哔哩哔哩的**：和任何 B 站客户端一样，看视频、以及登录后的历史记录、点赞、投币、收藏、关注、评论、弹幕和评论图片，
-  都直接发给哔哩哔哩的服务器，适用哔哩哔哩自己的隐私政策。
+  都直接发给哔哩哔哩的服务器，适用哔哩哔哩自己的隐私政策。在 iPhone 上用官方 App 确认过登录后，推荐还会像官方 App 一样，
+  把看过、点开的卡片和停留时间发给哔哩哔哩，可在「设置 → 首页推荐设置 → 上报浏览记录」里关闭。
 - **发给 GitHub 的**：自签安装的版本每次启动、以及点「检查更新」时，会向 GitHub 查一次有没有新版本。GitHub 能看到你的
   IP 地址，开发者收不到任何信息。
 - **权限**：相册和相机只用于评论配图和保存你截的视频画面；本地网络只用于「发送日志到电脑」；通知只用于自签安装的「到期提醒」，

@@ -1,4 +1,4 @@
-import 'dart:async' show unawaited;
+import 'dart:async' show Timer, unawaited;
 import 'dart:convert';
 import 'dart:math' show Random;
 import 'dart:typed_data';
@@ -14,6 +14,8 @@ import 'bili_hosts.dart';
 import 'comment_models.dart';
 import 'cookie_jar.dart';
 import 'dynamic_models.dart';
+import 'event_frame.dart';
+import 'event_models.dart';
 import 'fav_models.dart';
 import 'feed_models.dart';
 import 'form_encoding.dart';
@@ -64,6 +66,7 @@ part 'bili_client_space.dart';
 part 'bili_client_story.dart';
 part 'bili_client_toview.dart';
 part 'bili_client_video.dart';
+part 'event_log.dart';
 part 'ticket_store.dart';
 
 typedef _Sent = ({HTTPResponse response, double ms});
@@ -125,6 +128,9 @@ final class BiliClient {
 
   /// The iPhone identity's `x-bili-ticket`, given by the app; null leaves the calls without one.
   TicketStore? ticketStore;
+
+  /// The iPhone app's event log, given by the app; null reports nothing.
+  EventLog? eventLog;
 
   /// The cookie every write call must echo back as the `csrf` form field.
   String? get csrf {

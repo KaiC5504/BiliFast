@@ -409,6 +409,34 @@ void main() {
     expect(rejected, ['ACCESS']);
   });
 
+  test("a card's position is its place in the answer, counting all that is dropped before it", () async {
+    http.routes[feedPath] = (
+      200,
+      '''
+{"code":0,"message":"0","ttl":1,"data":{"items":[
+"not a card",
+{"card_goto":"av","param":"90000011","can_play":1,"player_args":{"aid":90000011}},
+null,
+{"card_goto":"ad_av","goto":"av","param":"90000012","can_play":1,"player_args":{"aid":90000012}},
+{"card_goto":"av","param":"90000013","can_play":1,"player_args":{"aid":90000013}},
+{"card_goto":"av","param":"","can_play":1,"title":"no id to decode"},
+{"card_goto":"inline_av_v2","param":"90000014","can_play":1,"player_args":{"aid":90000014}},
+{"card_goto":"av","param":"90000015","can_play":1,"player_args":{"aid":90000015}}
+]}}''',
+    );
+    const small = [(90000011, 2), (90000013, 5)];
+    const big = (90000014, 7);
+    const last = (90000015, 8);
+    for (final (held, places) in [
+      (token, [big, ...small, last]),
+      (iphoneToken, [...small, big, last]),
+    ]) {
+      client.appToken = held;
+      final cards = await client.officialFeed(index: 0, flush: FeedFlush.pull);
+      expect([for (final card in cards) (card.aid, card.mark!.position)], places, reason: '${held.identity}');
+    }
+  });
+
   test('a feed without items is empty', () async {
     http.routes[feedPath] = (200, '{"code":0,"message":"0","ttl":1,"data":{"items":null}}');
     expect(await client.officialFeed(index: 1, flush: FeedFlush.more), isEmpty);
@@ -648,6 +676,40 @@ void main() {
         final changed = iphoneFeed.replaceFirst(from, to);
         expect(changed, isNot(iphoneFeed));
         expect((await cards(changed)).first, isNot(first), reason: from);
+      }
+    });
+
+    test('so is what the card says of itself to the event log', () async {
+      const named =
+          '"dalao_feature":"MADE-UP-FEATURE","pos_rec_unique_id":"MADE-UP-REL","rcmd_reason":"竖屏","player_args"';
+      final answer = iphoneFeed.replaceFirst('"player_args"', named);
+      final first = (await cards(answer)).first;
+      expect((await cards(answer)).first, first);
+      for (final (from, to) in [
+        ('"items":[', '"items":[null,'),
+        ('"param":"90000021"', '"param":"90000099"'),
+        ('large_cover_v9', 'large_cover_v8'),
+        ('"goto":"av"', '"goto":"other"'),
+        ('MADE-UP-FEATURE', 'OTHER'),
+        ('MADE-UP-REL', 'OTHER'),
+      ]) {
+        final changed = answer.replaceFirst(from, to);
+        expect(changed, isNot(answer));
+        final other = (await cards(changed)).first;
+        expect(other, isNot(first), reason: from);
+        expect(other.mark, isNot(first.mark), reason: from);
+      }
+    });
+
+    test("the log's reason is rcmd_reason, or its style's text where it names none", () async {
+      for (final (sent, reason) in [
+        ('"rcmd_reason":"竖屏","rcmd_reason_style":{"text":"5千点赞"}', '竖屏'),
+        ('"rcmd_reason":"","rcmd_reason_style":{"text":"5千点赞"}', '5千点赞'),
+        ('"rcmd_reason_style":{"text":"5千点赞"}', '5千点赞'),
+        ('"rcmd_reason":""', ''),
+      ]) {
+        final changed = iphoneFeed.replaceFirst('"player_args"', '$sent,"player_args"');
+        expect((await cards(changed)).first.mark!.reason, reason, reason: sent);
       }
     });
   });

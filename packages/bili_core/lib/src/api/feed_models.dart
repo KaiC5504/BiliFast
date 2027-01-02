@@ -44,6 +44,7 @@ final class FeedCard {
     this.flowData,
     this.tagId,
     this.ipId,
+    this.mark,
   });
 
   factory FeedCard.fromJson(Object? json) {
@@ -75,7 +76,8 @@ final class FeedCard {
   /// Its counts come as the cover's text ("10.4万", "-"), kept to show as sent. The big card (`inline_av_v2`) has no
   /// top-level bvid (its share_plane does) and names its reason in `rcmd_reason_style`. The iPhone identity's cards
   /// name their track data beside `idx`; the `uri` repeats it, and is read where the card itself doesn't.
-  factory FeedCard.fromOfficial(Object? json) {
+  /// [position] is its place in its own answer, from 1, whatever the app drops before it.
+  factory FeedCard.fromOfficial(Object? json, {int? position}) {
     final object = JsonObject.from(json);
     final link = Uri.tryParse(object.text('uri') ?? '')?.queryParameters ?? const <String, String>{};
     final player = object.nested('player_args');
@@ -88,6 +90,7 @@ final class FeedCard {
     final danmaku = object.text('cover_left_text_2');
     var reason = object.text('rcmd_reason');
     if (reason == null || reason.isEmpty) reason = object.nested('rcmd_reason_style')?.text('text');
+    final sentReason = reason ?? '';
     final markedVertical = reason == '竖屏';
     if (markedVertical || reason != null && reason.isEmpty) reason = null;
     final goto = object.text('card_goto') ?? object.text('goto') ?? 'av';
@@ -129,6 +132,18 @@ final class FeedCard {
       flowData: _filled(object.text('report_flow_data')) ?? _filled(link['report_flow_data']),
       tagId: asInt(args?.map['tid']),
       ipId: asInt(args?.map['ip_id']),
+      mark: position == null
+          ? null
+          : FeedCardMark(
+              position: position,
+              param: object.text('param') ?? '',
+              cardType: object.text('card_type') ?? '',
+              cardGoto: object.text('card_goto') ?? '',
+              goto: object.text('goto') ?? '',
+              reason: sentReason,
+              feature: object.text('dalao_feature') ?? '',
+              relationId: object.text('pos_rec_unique_id') ?? '',
+            ),
     );
   }
 
@@ -191,6 +206,9 @@ final class FeedCard {
   final int? tagId;
   final int? ipId;
 
+  /// How the iPhone app's event log names the card; null on the web feed's.
+  final FeedCardMark? mark;
+
   String get id => bvid;
 
   @override
@@ -217,7 +235,8 @@ final class FeedCard {
       other.trackId == trackId &&
       other.flowData == flowData &&
       other.tagId == tagId &&
-      other.ipId == ipId;
+      other.ipId == ipId &&
+      other.mark == mark;
 
   @override
   int get hashCode => Object.hashAll([
@@ -243,7 +262,54 @@ final class FeedCard {
     flowData,
     tagId,
     ipId,
+    mark,
   ]);
+}
+
+/// The official card's own fields as the answer sent them, which the iPhone app's event log repeats ('' where the card
+/// has none).
+final class FeedCardMark {
+  const FeedCardMark({
+    required this.position,
+    required this.param,
+    required this.cardType,
+    required this.cardGoto,
+    required this.goto,
+    this.reason = '',
+    this.feature = '',
+    this.relationId = '',
+  });
+
+  /// The card's place in its own answer, from 1, ads counted in.
+  final int position;
+  final String param;
+  final String cardType;
+  final String cardGoto;
+  final String goto;
+
+  /// `rcmd_reason`, or `rcmd_reason_style`'s `text` on a card that names it only there.
+  final String reason;
+
+  /// `dalao_feature`.
+  final String feature;
+
+  /// `pos_rec_unique_id`.
+  final String relationId;
+
+  @override
+  bool operator ==(Object other) =>
+      other is FeedCardMark &&
+      other.position == position &&
+      other.param == param &&
+      other.cardType == cardType &&
+      other.cardGoto == cardGoto &&
+      other.goto == goto &&
+      other.reason == reason &&
+      other.feature == feature &&
+      other.relationId == relationId;
+
+  @override
+  int get hashCode => Object.hash(position, param, cardType, cardGoto, goto, reason, feature, relationId);
 }
 
 /// What the official feed's big card (`inline_av_v2` / `large_cover_v9`) adds to a card: its 👍 and count.

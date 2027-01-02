@@ -138,14 +138,14 @@ const _officialFeedHeaders = {
 
 /// Only playable video cards, the big inline one included: ads (`ad_av`, `ad_web_s`, any card [_isAd] names), live
 /// rooms, 番剧, banners and the rest are dropped.
-FeedCard? _officialFeedItem(Object? json) {
+FeedCard? _officialFeedItem(Object? json, int position) {
   if (json is! Map<String, Object?>) return null;
   final object = JsonObject(json);
   final goto = object.text('card_goto') ?? object.text('goto');
   if (!const {'av', 'inline_av_v2'}.contains(goto) || _isAd(json, goto) || asInt(json['can_play']) != 1) {
     return null;
   }
-  return attempt(() => FeedCard.fromOfficial(json));
+  return attempt(() => FeedCard.fromOfficial(json, position: position));
 }
 
 /// An ad's `ad_info` names it (`is_ad`, a creative). A big card placed in an ad slot carries only the slot's fields
@@ -222,7 +222,9 @@ extension BiliClientFeedOfficial on BiliClient {
         : {...pad ? _officialPadFeedQuery : _officialFeedQuery, 'idx': '$index', 'pull': index == 0 ? 'true' : 'false'};
     final envelope = await _officialCall(path, fields, token, (json) {
       _logFeedCardTypes(json);
-      final cards = [for (final card in JsonObject.from(json).lenientList('items', _officialFeedItem)) ?card];
+      var position = 0;
+      final items = JsonObject.from(json).lenientList('items', (item) => _officialFeedItem(item, ++position));
+      final cards = items.nonNulls.toList();
       return pad || iphone ? cards : _bigFirst(cards);
     }, headers: iphone ? const {} : _officialFeedHeaders);
     return _succeeded(envelope) ?? const [];
