@@ -36,7 +36,7 @@ is sent, and the developer receives nothing.
 
 ## Permissions
 
-- Photos: only to attach a picture to a comment, or to save a video screenshot you take.
+- Photos: only to attach a picture to a comment, or to save a picture or a video screenshot.
 - Camera: only to take a picture for a comment.
 - Local network: only for 发送日志到电脑, when you turn it on.
 - Notifications: only on a sideloaded install, for the 到期提醒 the day before its signature expires. The app asks
@@ -60,6 +60,6 @@ BiliFast 是非官方的第三方哔哩哔哩客户端，与哔哩哔哩无关�
   把看过、点开的卡片和停留时间发给哔哩哔哩，可在「设置 → 首页推荐设置 → 上报浏览记录」里关闭。
 - **发给 GitHub 的**：自签安装的版本每次启动、以及点「检查更新」时，会向 GitHub 查一次有没有新版本。GitHub 能看到你的
   IP 地址，开发者收不到任何信息。
-- **权限**：相册和相机只用于评论配图和保存你截的视频画面；本地网络只用于「发送日志到电脑」；通知只用于自签安装的「到期提醒」，
+- **权限**：相册和相机只用于评论配图、保存图片和你截的视频画面；本地网络只用于「发送日志到电脑」；通知只用于自签安装的「到期提醒」，
   在签名到期前一天提醒你，你同意后才会申请。
 - **联系**：https://github.com/KaiC5504/BiliFast/issues
