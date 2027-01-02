@@ -631,7 +631,8 @@ class FavouriteFoldersModel extends ChangeNotifier {
   /// they were asked, otherwise in one call. Null for an empty folder; a failed call throws.
   Future<FavVideo?> firstVideo(FavFolder folder) async {
     var videos = switch (_previews[folder.id]) {
-      PreviewReady(:final videos) => videos,
+      // Removals can empty a card whose folder still holds older videos.
+      PreviewReady(:final videos) when videos.isNotEmpty || folder.count == 0 => videos,
       _ => null,
     };
     if (videos == null) {

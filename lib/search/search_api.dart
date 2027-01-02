@@ -18,6 +18,7 @@ abstract interface class SearchApi {
   /// 综合: the mixed search with default [filters], the video search otherwise. 发布时间's window ends at [asOf], which
   /// the caller keeps the same for every page of one search and 筛选, so a later page doesn't ask a shifted window.
   /// [after] is the last page's [SearchPage.next], and [fromTrackId] the grey word's own when that is what is searched.
+  /// [page] is the website's number, also while [after] is given.
   Future<SearchPage<SearchVideo>> videos(
     String keyword, {
     required int page,

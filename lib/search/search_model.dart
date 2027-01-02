@@ -466,7 +466,7 @@ class SearchModel extends ChangeNotifier {
     final filters = _filters;
     bool current() => !_disposed && lane.generation == load.generation;
     final seen = {for (final row in lane.results.items) key(row)};
-    var number = lane.page + 1;
+    var number = lane.nextPage;
     try {
       var added = <T>[];
       var more = true;
@@ -478,7 +478,7 @@ class SearchModel extends ChangeNotifier {
             if (!current()) return;
           }
         }
-        number = lane.page + 1;
+        number = lane.nextPage;
         final SearchPage<T> page;
         try {
           page = await fetch(number, filters);
@@ -558,11 +558,15 @@ class _Lane<T> {
   SearchResults<T> results = SearchResults<T>();
   int generation = 0;
 
-  /// The last page answered.
+  /// The website's number of the last page asked for.
   int page = 0;
 
   /// That page's [SearchPage.next].
   String? next;
+
+  /// The iPhone app's pages are shorter than the website's, so a website page after one is counted from the rows shown;
+  /// counted from the pages asked, it would skip results.
+  int get nextPage => next == null ? page + 1 : results.items.length ~/ webSearchPageSize + 1;
 
   /// This generation's page, waiting or out.
   _Load? pending;

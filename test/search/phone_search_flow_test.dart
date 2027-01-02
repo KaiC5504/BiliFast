@@ -100,13 +100,13 @@ void main() {
     expect(aids(model), [101, 102, 201]);
     expect(tracks(model), ['TRACK-A', 'TRACK-A', null]);
     expect(_A.asked(http), ['SEARCH', 'SEARCH', 'cookies', 'all']);
-    expect(lastQuery()['page'], '2');
+    expect(lastQuery()['page'], '1', reason: 'two rows shown are not past the first page of twenty');
 
-    http.routes[_all] = (200, _A.webVideos([202], page: 3, pages: 3));
+    http.routes[_all] = (200, _A.webVideos([202], page: 2, pages: 2));
     await model.loadMore();
     expect(aids(model), [101, 102, 201, 202]);
     expect(_A.asked(http), ['SEARCH', 'SEARCH', 'cookies', 'all', 'all']);
-    expect(lastQuery()['page'], '3');
+    expect(lastQuery()['page'], '2');
     expect(model.videos.exhausted, isTrue);
 
     answers = [
@@ -114,6 +114,79 @@ void main() {
     ];
     await search(model, word: '另一个');
     expect(_A.asked(http).last, 'SEARCH', reason: 'the next search starts with the iPhone app again');
+  });
+
+  for (final (results, failing) in [(200, 3), (80, 5)]) {
+    test('of $results results none is lost when the iPhone app fails at page $failing', () async {
+      final all = [for (var i = 0; i < results; i++) 1001 + i];
+      List<int> part(int page, int size) => all.skip((page - 1) * size).take(size).toList();
+      answers = [
+        for (var page = 1; page < failing; page++)
+          _A.framed(_A.page([for (final aid in part(page, 14)) _A.video(aid)], next: 'MARK-$page')),
+        (500, Uint8List(0)),
+      ];
+      final answer = http.answer!;
+      http.answer = (request) {
+        if (request.url.path == _all) {
+          final page = int.parse(http.query(request)['page']!);
+          http.routes[_all] = (200, _A.webVideos(part(page, 20), page: page, pages: results ~/ 20));
+        }
+        return answer(request);
+      };
+      final model = open();
+      await search(model);
+      for (var load = 0; load < 20 && !model.videos.exhausted; load++) {
+        await model.loadMore();
+      }
+      expect(aids(model), all);
+      expect(_A.asked(http).where((call) => call == 'SEARCH'), hasLength(failing));
+    });
+  }
+
+  test('a page both refuse is asked again from the same mark', () async {
+    answers = [
+      _A.framed(_A.page([_A.video(101)], next: 'MARK-1')),
+      (500, Uint8List(0)),
+      _A.framed(_A.page([_A.video(102)])),
+    ];
+    http.routes[_all] = (500, '');
+    final model = open();
+    await search(model);
+    await model.loadMore();
+    expect(aids(model), [101]);
+    expect(model.videos.error, isNotNull);
+    await model.retry();
+    expect(aids(model), [101, 102]);
+    expect(model.videos.exhausted, isTrue);
+    expect(marks(), ['', 'MARK-1', 'MARK-1']);
+  });
+
+  test('a new word starts without the last search’s mark', () async {
+    answers = [
+      for (var i = 0; i < 2; i++) _A.framed(_A.page([_A.video(101)], next: 'MARK-1')),
+    ];
+    final model = open();
+    await search(model);
+    await search(model, word: '另一个');
+    expect(marks(), ['', '']);
+  });
+
+  test("the grey word's track goes with its later pages, and with its first again once 筛选 is taken off", () async {
+    answers = [
+      for (var i = 0; i < 3; i++) _A.framed(_A.page([_A.video(101 + i)], next: 'MARK-$i')),
+    ];
+    final model = open();
+    await search(model, word: '默认词', grey: true);
+    await model.loadMore();
+    model.setFilters(const SearchFilters(order: FilterOrder.newest));
+    await pumpEventQueue();
+    model.setFilters(const SearchFilters());
+    await pumpEventQueue();
+    expect(marks(), ['', 'MARK-0', '']);
+    expect([
+      for (final request in http.requestsTo(_A.searchPath))
+        [for (final pair in _A.sent(request).messages(12)) pair.text(2)],
+    ], everyElement(['WORD-TRACK']));
   });
 
   test('pages without a video are asked on, three a load, and a mark that stays the same ends the search', () async {

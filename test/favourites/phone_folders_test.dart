@@ -102,6 +102,36 @@ void main() {
     expect(http.paths, [phoneFolders]);
   });
 
+  test('播放 asks for the folder once its card has lost all its videos', () async {
+    final folders = model();
+    await folders.start();
+    for (final aid in [11, 12, 13]) {
+      final video = (folders.preview(1000245)! as PreviewReady).videos.first;
+      expect(video.aid, aid);
+      folders.removedFrom(1000245, FavouriteRow.fromFolder(video));
+    }
+    expect(folders.folders[1].count, 2);
+    expect((await folders.firstVideo(folders.folders[1]))?.aid, 21);
+    expect(http.paths, [phoneFolders, webFolderVideos]);
+  });
+
+  test('after 取消收藏 on a video the cards take the covers of the new answer', () async {
+    final folders = model();
+    await folders.start();
+    await allOnScreen(folders);
+    folders.removedEverywhere(11);
+    expect(shown(folders, 1000245), [12, 13]);
+    listed[1] = ListsHttp.folder(
+      1000245,
+      '甲',
+      count: 4,
+      videos: [ListsHttp.video(12), ListsHttp.video(13), ListsHttp.video(16)],
+    );
+    await folders.refreshIfStale();
+    expect(shown(folders, 1000245), [12, 13, 16]);
+    expect(http.paths, [phoneFolders, phoneFolders]);
+  });
+
   test('a pull brings the folders and their new covers by one call more', () async {
     final folders = model();
     await folders.start();
