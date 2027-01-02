@@ -72,7 +72,8 @@ final class PlaybackRequest {
   final TrackChoice choice;
   final PlaybackMode mode;
 
-  /// The Safari User-Agent and Bilibili's Referer, sent with every media request.
+  /// What the player sends with its own requests in direct mode: what the files of [choice] are signed for
+  /// (`BiliClient.mediaHeadersFor`).
   final Map<String, String> mediaHeaders;
 
   /// Where the player will start, for `RipperConfig.primeStart`.

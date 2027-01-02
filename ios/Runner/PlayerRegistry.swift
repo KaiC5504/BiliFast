@@ -274,8 +274,9 @@ final class NativePlayer {
   private func makeItem(url: URL, headers: [String: String]) -> AVPlayerItem {
     var options: [String: Any] = [:]
     if !headers.isEmpty {
-      // In direct mode the media playlists point at the CDN, which refuses requests without the Referer and
-      // User-Agent. AVURLAssetHTTPHeaderFieldsKey is not in the public headers; AVFoundation honours it.
+      // In direct mode the media playlists point at the CDN, which refuses requests without the headers the files are
+      // signed for: the iPhone app's want its User-Agent and no Referer, the website's want both.
+      // AVURLAssetHTTPHeaderFieldsKey is not in the public headers; AVFoundation honours it.
       options["AVURLAssetHTTPHeaderFieldsKey"] = headers
       if let agent = headers["User-Agent"] { options[AVURLAssetHTTPUserAgentKey] = agent }
     }
