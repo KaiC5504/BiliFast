@@ -10,6 +10,7 @@ import '../../app/app_environment.dart';
 import '../../app/app_scope.dart';
 import '../../player_ui/end_screen_portrait.dart' show ShareLink, shareThroughSystem;
 import '../../search/results/video_row.dart' show searchStyle;
+import '../../shared/share_sheet_parts.dart';
 import '../../shared/theme.dart';
 import '../../shared/toast.dart';
 import '../../video/actions/actions_model.dart' show ActionsModel;
@@ -173,33 +174,27 @@ class _ShareSheetRoute extends PopupRoute<_Choice> {
                   top: HotListTheme.sheetTitleCentre - HotListTheme.closeTarget / 2,
                   width: HotListTheme.closeTarget,
                   height: HotListTheme.closeTarget,
-                  child: Semantics(
-                    button: true,
-                    label: '关闭',
+                  child: ShareSheetClose(
+                    key: const ValueKey('hot-share-close'),
+                    ink: HotListTheme.sheetInk,
                     onTap: () => Navigator.of(context).pop(),
-                    excludeSemantics: true,
-                    child: GestureDetector(
-                      key: const ValueKey('hot-share-close'),
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () => Navigator.of(context).pop(),
-                      child: const CustomPaint(painter: _ClosePainter()),
-                    ),
                   ),
                 ),
                 Positioned(
                   left: 0,
                   right: 0,
                   top: HotListTheme.targetIconTop,
-                  height: _Target.height,
+                  height: ShareSheetTarget.height,
                   child: ListView(
                     scrollDirection: Axis.horizontal,
                     physics: const BouncingScrollPhysics(),
                     padding: const EdgeInsets.symmetric(horizontal: HotListTheme.targetsLeft),
                     children: [
                       for (final target in HotShareTarget.values)
-                        _Target(
+                        ShareSheetTarget(
                           key: ValueKey('hot-share-${target.name}'),
                           label: target.label,
+                          ink: HotListTheme.sheetInk,
                           icon: _icon(target),
                           onTap: () => pick(_Share(target)),
                         ),
@@ -216,9 +211,10 @@ class _ShareSheetRoute extends PopupRoute<_Choice> {
                 Positioned(
                   left: HotListTheme.targetsLeft,
                   top: HotListTheme.laterTop,
-                  child: _Target(
+                  child: ShareSheetTarget(
                     key: const ValueKey('hot-share-watch-later'),
                     label: '稍后再看',
+                    ink: HotListTheme.sheetInk,
                     icon: Image.asset(
                       'assets/images/home/hot_share_watch_later.png',
                       width: HotListTheme.targetIcon,
@@ -265,80 +261,6 @@ class _ShareSheetRoute extends PopupRoute<_Choice> {
     Animation<double> secondaryAnimation,
     Widget child,
   ) => child;
-}
-
-/// A target: its 44 icon at the top of a 66 wide slot, its name centred under it.
-class _Target extends StatelessWidget {
-  const _Target({super.key, required this.label, required this.icon, required this.onTap});
-
-  final String label;
-  final Widget icon;
-  final VoidCallback onTap;
-
-  static const _line = HotListTheme.targetLine;
-  static const height = HotListTheme.targetIcon / 2 + HotListTheme.targetLabelBelow + _line / 2;
-
-  @override
-  Widget build(BuildContext context) => Semantics(
-    button: true,
-    label: label,
-    onTap: onTap,
-    excludeSemantics: true,
-    child: GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onTap,
-      child: SizedBox(
-        width: HotListTheme.targetWidth,
-        height: height,
-        child: Stack(
-          children: [
-            Positioned(
-              left: 0,
-              right: 0,
-              top: 0,
-              height: HotListTheme.targetIcon,
-              child: Center(child: icon),
-            ),
-            Positioned(
-              left: -HotListTheme.targetsLeft,
-              right: -HotListTheme.targetsLeft,
-              top: HotListTheme.targetIcon / 2 + HotListTheme.targetLabelBelow - _line / 2,
-              height: _line,
-              child: Text(
-                label,
-                maxLines: 1,
-                textAlign: TextAlign.center,
-                style: searchStyle(HotListTheme.targetText, HotListTheme.sheetInk, line: _line),
-              ),
-            ),
-          ],
-        ),
-      ),
-    ),
-  );
-}
-
-/// ×, centred in its target.
-class _ClosePainter extends CustomPainter {
-  const _ClosePainter();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    const stroke = HotListTheme.closeStroke;
-    // Round caps reach past the ends along the diagonal; pulled in so the ink is the 12 square.
-    const reach = HotListTheme.closeSize / 2 - stroke / 2 / math.sqrt2;
-    final centre = size.center(Offset.zero);
-    final paint = Paint()
-      ..color = HotListTheme.sheetInk
-      ..strokeWidth = stroke
-      ..strokeCap = StrokeCap.round;
-    canvas
-      ..drawLine(centre.translate(-reach, -reach), centre.translate(reach, reach), paint)
-      ..drawLine(centre.translate(reach, -reach), centre.translate(-reach, reach), paint);
-  }
-
-  @override
-  bool shouldRepaint(_ClosePainter oldDelegate) => false;
 }
 
 enum ShareBrand {
