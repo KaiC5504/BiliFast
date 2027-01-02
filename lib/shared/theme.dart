@@ -2370,13 +2370,6 @@ abstract final class CommentTextTheme {
 
   static const viewerBackground = Color(0xFF000000);
   static const viewerText = Color(0xFFFFFFFF);
-  static const viewerCountText = 15.0;
-
-  /// The "2/5" count, below the safe area.
-  static const viewerCountTop = 12.0;
-
-  /// The invisible 关闭 target in the top corner, for VoiceOver; a tap anywhere closes the viewer anyway.
-  static const viewerCloseTarget = 44.0;
   static const viewerFadeIn = Duration(milliseconds: 200);
   static const viewerZoomDuration = Duration(milliseconds: 250);
   static const viewerDoubleTapScale = 2.5;
@@ -2406,11 +2399,18 @@ abstract final class CommentTextTheme {
   static const viewerRowIcon = 24.0;
   static const viewerCloseCentreLeft = 34.0;
   static const viewerMoreCentreRight = 34.0;
-  static const viewerCountRight = 61.0;
+  static const viewerCountRight = 60.0;
+  static const viewerCountText = 12.0;
 
-  /// 查看原图's pill: 22.67 tall, its words 14.67 in from the left; the closing full-width bracket carries its own space.
+  /// The count and ⋮ sit a pixel higher than the row's line.
+  static const viewerRightLift = 1 / 3;
+
+  /// A throw, up or down, takes the row up off the screen at this share of the finger's travel, unfaded (105).
+  static const viewerRowThrow = 0.4;
+
+  /// 查看原图's pill: 22.67 tall, its words 14.33 in from the left; the closing full-width bracket carries its own space.
   static const viewerPillHeight = 68 / 3;
-  static const viewerPillPad = 44 / 3;
+  static const viewerPillPad = 43 / 3;
   static const viewerPillFill = Color(0xFF333333);
   static const viewerPillText = 14.0;
 }

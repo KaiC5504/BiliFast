@@ -2630,10 +2630,10 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('comment-picture-0')));
       await frames(tester);
       expect(find.byType(PictureViewer), findsOneWidget);
-      expect(find.text('1/2'), findsOneWidget);
+      expect(find.text('1 / 2'), findsOneWidget);
       await tester.timedDragFrom(const Offset(300, 478), const Offset(-300, 0), const Duration(milliseconds: 200));
       await frames(tester, 20);
-      expect(find.text('2/2'), findsOneWidget);
+      expect(find.text('2 / 2'), findsOneWidget);
       expect(pager(tester).page, 1, reason: 'the tabs behind it stayed');
       // The tap closes only once the double tap's window (~300 ms) and the fade (200 ms) have passed.
       await tester.tapAt(const Offset(220, 478));

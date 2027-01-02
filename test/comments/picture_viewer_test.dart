@@ -21,6 +21,15 @@ const _top = 62.0;
 
 final class Rig {
   int closes = 0;
+  final sheetOpen = ValueNotifier(false);
+
+  PictureViewer _viewerOf(List<CommentPicture> pictures, int index) => PictureViewer(
+    pictures: pictures,
+    initialIndex: index,
+    sheetOpen: sheetOpen,
+    onClose: () => closes++,
+    original: (_) => null,
+  );
 
   Future<void> mount(
     WidgetTester tester, {
@@ -39,10 +48,7 @@ final class Rig {
           padding: const EdgeInsets.only(top: _top),
           disableAnimations: disableAnimations,
         ),
-        child: Directionality(
-          textDirection: TextDirection.ltr,
-          child: PictureViewer(pictures: pictures, initialIndex: initialIndex, onClose: () => closes++),
-        ),
+        child: Directionality(textDirection: TextDirection.ltr, child: _viewerOf(pictures, initialIndex)),
       ),
     );
   }
@@ -55,20 +61,21 @@ final class Rig {
     await tester.pumpWidget(
       MediaQuery(
         data: MediaQueryData(size: size),
-        child: Directionality(
-          textDirection: TextDirection.ltr,
-          child: PictureViewer(pictures: [picture], initialIndex: 0, onClose: () => closes++),
-        ),
+        child: Directionality(textDirection: TextDirection.ltr, child: _viewerOf([picture], 0)),
       ),
     );
   }
 }
 
 List<String> _urls(WidgetTester tester) => [
-  for (final image in tester.widgetList<Image>(find.byType(Image))) (image.image as NetworkImage).url,
+  for (final image in tester.widgetList<Image>(_drawnImage)) (image.image as NetworkImage).url,
 ];
 
-Finder get _count => find.byWidgetPredicate((widget) => widget is Text && RegExp(r'^\d+/\d+$').hasMatch(widget.data!));
+/// The pictures, without the row's icons.
+Finder get _drawnImage => find.descendant(of: find.byType(PageView), matching: find.byType(Image));
+
+Finder get _count =>
+    find.byWidgetPredicate((widget) => widget is Text && RegExp(r'^\d+ / \d+$').hasMatch(widget.data!));
 
 String? _countText(WidgetTester tester) => tester.widgetList<Text>(_count).map((text) => text.data).firstOrNull;
 
@@ -128,7 +135,9 @@ const _longAddress = 'https://i1.hdslb.com/bfs/new_dyn/long.jpg@1080w.webp';
 Finder get _longBox => find.byWidgetPredicate((widget) => widget is SizedBox && widget.height == 440 * 8000 / 1080);
 
 void main() {
-  testWidgets('opens at the tapped picture on black, fading in, with the count under the safe area', (tester) async {
+  testWidgets('opens at the tapped picture on black, fading in, with the count in the row under the safe area', (
+    tester,
+  ) async {
     final rig = Rig();
     await rig.mount(tester, initialIndex: 1);
     final fade = find.ancestor(of: find.byType(PageView), matching: find.byType(Opacity));
@@ -144,13 +153,13 @@ void main() {
           .color,
       CommentTextTheme.viewerBackground,
     );
-    expect(_countText(tester), '2/3');
+    expect(_countText(tester), '2 / 3');
     final count = tester.widget<Text>(_count);
     expect(count.style?.fontSize, CommentTextTheme.viewerCountText);
     expect(count.style?.color, CommentTextTheme.viewerText);
     expect(count.style?.fontFamily, BiliFonts.family);
-    expect(tester.getTopLeft(_count).dy, _top + CommentTextTheme.viewerCountTop);
-    expect(tester.getCenter(_count).dx, 220);
+    expect(tester.getCenter(_count).dy, moreOrLessEquals(_top + CommentTextTheme.viewerRowCentre, epsilon: 0.5));
+    expect(tester.getTopRight(_count).dx, 440 - CommentTextTheme.viewerCountRight);
   });
 
   testWidgets('under Reduce Motion it is there at once', (tester) async {
@@ -165,7 +174,7 @@ void main() {
     await rig.mount(tester, initialIndex: 1);
     await tester.pumpAndSettle();
     expect(_urls(tester), ['https://i1.hdslb.com/bfs/new_dyn/b.png@1320w_2868h.webp']);
-    expect(tester.widget<Image>(find.byType(Image)).fit, BoxFit.contain);
+    expect(tester.widget<Image>(_drawnImage).fit, BoxFit.contain);
 
     await _swipe(tester, 300);
     expect(_urls(tester), ['https://i1.hdslb.com/bfs/new_dyn/a.jpg@1080w_1920h.webp']);
@@ -179,16 +188,16 @@ void main() {
     final rig = Rig();
     await rig.mount(tester);
     await tester.pumpAndSettle();
-    expect(_countText(tester), '1/3');
+    expect(_countText(tester), '1 / 3');
 
     await _swipe(tester, -300);
-    expect(_countText(tester), '2/3');
+    expect(_countText(tester), '2 / 3');
     await _swipe(tester, -300);
-    expect(_countText(tester), '3/3');
+    expect(_countText(tester), '3 / 3');
     await _swipe(tester, -300);
-    expect(_countText(tester), '3/3');
+    expect(_countText(tester), '3 / 3');
     await _swipe(tester, 300);
-    expect(_countText(tester), '2/3');
+    expect(_countText(tester), '2 / 3');
     expect(rig.closes, 0);
   });
 
@@ -200,7 +209,7 @@ void main() {
 
     await rig.mount(tester, pictures: _pictures, initialIndex: 9);
     await tester.pumpAndSettle();
-    expect(_countText(tester), '3/3');
+    expect(_countText(tester), '3 / 3');
   });
 
   testWidgets('a double tap zooms in around the finger and locks paging; another zooms back out', (tester) async {
@@ -221,7 +230,7 @@ void main() {
     expect(_viewer(tester).panEnabled, isTrue);
 
     await _swipe(tester, -300);
-    expect(_countText(tester), '1/3');
+    expect(_countText(tester), '1 / 3');
 
     await _doubleTap(tester, point);
     await tester.pumpAndSettle();
@@ -229,7 +238,7 @@ void main() {
     expect(_physics(tester), isNull);
     expect(_viewer(tester).panEnabled, isFalse);
     await _swipe(tester, -300);
-    expect(_countText(tester), '2/3');
+    expect(_countText(tester), '2 / 3');
     expect(rig.closes, 0);
   });
 
@@ -258,7 +267,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(_scale(tester), greaterThan(2));
     expect(_scale(tester), lessThanOrEqualTo(CommentTextTheme.viewerMaxScale));
-    expect(_countText(tester), '1/3');
+    expect(_countText(tester), '1 / 3');
     expect(_physics(tester), isA<NeverScrollableScrollPhysics>());
     expect(rig.closes, 0);
   });
@@ -312,10 +321,8 @@ void main() {
       expect(backdrop(tester), closeTo(1 - 160 / (956 / 3), 0.08));
       final scale = tester.widget<Transform>(find.byKey(const ValueKey('picture-shrunk')));
       expect(scale.transform.entry(0, 0), closeTo(1 - 0.4 * 160 / (956 / 3), 0.04), reason: 'z keeps 1');
-      expect(
-        tester.widget<Opacity>(find.ancestor(of: _count, matching: find.byType(Opacity)).first).opacity,
-        lessThan(0.6),
-      );
+      final row = _offsetOf(tester.widget<Transform>(find.byKey(const ValueKey('picture-row-thrown'))));
+      expect(row, offsetMoreOrLessEquals(Offset(0, -0.4 * carried(tester).dy)), reason: 'the row leaves upwards');
       await finger.up();
       await tester.pumpAndSettle();
     });
@@ -340,6 +347,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(rig.closes, 1);
       expect(_offsetOf(tester.widget<Transform>(find.byKey(const ValueKey('picture-thrown')))).dy, -956);
+      expect(tester.getRect(_count).bottom, lessThan(0), reason: 'the row goes up whichever way the picture flies');
     });
 
     testWidgets('a short flick at 1500 pt/s throws it too', (tester) async {
@@ -368,7 +376,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.timedDragFrom(const Offset(400, 478), const Offset(-300, 0), const Duration(milliseconds: 200));
       await tester.pumpAndSettle();
-      expect(_countText(tester), '2/3');
+      expect(_countText(tester), '2 / 3');
       expect(rig.closes, 0);
 
       await _doubleTap(tester, const Offset(220, 478));
@@ -394,7 +402,7 @@ void main() {
     await rig.mount(tester, initialIndex: 1);
     await tester.pumpAndSettle();
     expect(find.bySemanticsLabel('图片 2/3'), findsOneWidget);
-    expect(find.bySemanticsLabel('2/3'), findsNothing);
+    expect(find.bySemanticsLabel('2 / 3'), findsNothing);
     expect(
       tester.getSemantics(find.bySemanticsLabel('关闭')),
       matchesSemantics(label: '关闭', isButton: true, hasTapAction: true),
@@ -431,8 +439,12 @@ void main() {
   group('loading', () {
     const fullAddress = 'https://i1.hdslb.com/bfs/new_dyn/a.jpg@1080w_1920h.webp';
 
-    Finder image(String url) =>
-        find.byWidgetPredicate((widget) => widget is Image && (widget.image as NetworkImage).url == url);
+    Finder image(String url) => find.byWidgetPredicate(
+      (widget) => switch (widget) {
+        Image(image: final NetworkImage image) => image.url == url,
+        _ => false,
+      },
+    );
     double thumbnailOpacity(WidgetTester tester, String url) => tester
         .widget<AnimatedOpacity>(find.ancestor(of: image(url), matching: find.byType(AnimatedOpacity)).first)
         .opacity;
@@ -565,7 +577,7 @@ void main() {
       expect(scrolled.dy, lessThan(-500));
       expect(scrolled.dx, moreOrLessEquals(0));
       expect(_scale(tester), moreOrLessEquals(1));
-      expect(_countText(tester), '1/2');
+      expect(_countText(tester), '1 / 2');
       expect(rig.closes, 0);
 
       await _doubleTap(tester, const Offset(220, 478));
@@ -581,9 +593,9 @@ void main() {
       expect(back.bottom, greaterThanOrEqualTo(956));
 
       await _swipe(tester, -300);
-      expect(_countText(tester), '2/2');
+      expect(_countText(tester), '2 / 2');
       await _swipe(tester, 300);
-      expect(_countText(tester), '1/2');
+      expect(_countText(tester), '1 / 2');
       await tester.tapAt(const Offset(220, 478));
       await tester.pump(kDoubleTapTimeout);
       await tester.pumpAndSettle();
@@ -605,10 +617,7 @@ void main() {
               textDirection: TextDirection.ltr,
               child: Stack(
                 children: [
-                  Positioned.fromRect(
-                    rect: box,
-                    child: PictureViewer(pictures: const [_long], initialIndex: 0, onClose: () {}),
-                  ),
+                  Positioned.fromRect(rect: box, child: Rig()._viewerOf(const [_long], 0)),
                 ],
               ),
             ),
@@ -648,7 +657,7 @@ void main() {
 
     /// Where the picture itself is drawn: contained in the box the viewer gives it.
     Rect drawn(WidgetTester tester, CommentPicture picture) {
-      expect(tester.widget<Image>(find.byType(Image)).fit, BoxFit.contain);
+      expect(tester.widget<Image>(_drawnImage).fit, BoxFit.contain);
       final box = tester.getRect(content());
       final fitted = applyBoxFit(BoxFit.contain, Size(picture.width, picture.height), box.size).destination;
       return Alignment.center.inscribe(fitted, box);
@@ -816,7 +825,8 @@ void main() {
       final wider = await _cache(tester, 'https://i1.hdslb.com/bfs/new_dyn/long.jpg@1080w.webp');
       await rig.mountIn(tester, sideways, _long);
       await tester.pump();
-      expect(tester.widget<RawImage>(find.byType(RawImage)).image, isNotNull);
+      final drawn = find.descendant(of: _drawnImage, matching: find.byType(RawImage));
+      expect(tester.widget<RawImage>(drawn).image, isNotNull);
       wider.finish(await _image(tester));
       await tester.pumpAndSettle();
       _clearImages();

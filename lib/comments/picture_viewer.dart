@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' show lerpDouble;
 
@@ -8,18 +9,38 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 import '../app/form_factor.dart';
+import '../shared/original_picture.dart';
 import '../shared/remote_image.dart';
 import '../shared/theme.dart';
+import '../shared/toast.dart';
 import 'comment_row.dart' show CommentPictures;
+import 'picture_sheet.dart';
+import 'picture_viewer_row.dart';
 
 /// A comment's pictures over the whole box it is given: swipe sideways between them, pinch to zoom, tap or swipe up or
-/// down to close.
+/// down to close. Its row on top has 查看原图 and ⋮.
 class PictureViewer extends StatefulWidget {
-  const PictureViewer({super.key, required this.pictures, required this.initialIndex, required this.onClose});
+  const PictureViewer({
+    super.key,
+    required this.pictures,
+    required this.initialIndex,
+    required this.sheetOpen,
+    required this.onClose,
+    this.original = offeredOriginal,
+  });
 
   final List<CommentPicture> pictures;
   final int initialIndex;
+
+  /// Whether ⋮'s sheet is up. The host's, whose back closes the sheet before the viewer.
+  final ValueNotifier<bool> sheetOpen;
   final VoidCallback onClose;
+
+  /// A picture's original, or null for one shown as it is stored already. The viewer disposes it.
+  final OriginalPicture? Function(CommentPicture picture) original;
+
+  static OriginalPicture? offeredOriginal(CommentPicture picture) =>
+      OriginalPicture.offered(picture) ? OriginalPicture(picture) : null;
 
   @override
   State<PictureViewer> createState() => _PictureViewerState();
@@ -43,6 +64,12 @@ class _PictureViewerState extends State<PictureViewer> with SingleTickerProvider
   /// The box last laid out, which a turn of the screen changes.
   Size? _box;
 
+  /// By place in the list, made as each picture is first shown: they outlive the pages swiped away.
+  final _originals = <int, OriginalPicture?>{};
+
+  OriginalPicture? _originalAt(int index) =>
+      _originals.putIfAbsent(index, () => widget.original(widget.pictures[index]));
+
   int get _start => widget.pictures.isEmpty ? 0 : widget.initialIndex.clamp(0, widget.pictures.length - 1);
 
   @override
@@ -55,6 +82,17 @@ class _PictureViewerState extends State<PictureViewer> with SingleTickerProvider
     _thrown = Offset.zero;
     _thrownAway = false;
     if (_pages.hasClients) _pages.jumpToPage(_index);
+    if (listEquals(oldWidget.pictures, widget.pictures)) return;
+    final old = _originals.values.toList();
+    _originals.clear();
+    final sheetOpen = widget.sheetOpen;
+    // Once this frame has let go of the old pictures, and the sheet's other listeners can rebuild.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      for (final original in old) {
+        original?.dispose();
+      }
+      if (mounted) sheetOpen.value = false;
+    });
   }
 
   @override
@@ -62,6 +100,9 @@ class _PictureViewerState extends State<PictureViewer> with SingleTickerProvider
     _throwCurve?.dispose();
     _throw.dispose();
     _pages.dispose();
+    for (final original in _originals.values) {
+      original?.dispose();
+    }
     super.dispose();
   }
 
@@ -118,6 +159,22 @@ class _PictureViewerState extends State<PictureViewer> with SingleTickerProvider
     return _throw.forward(from: 0).orCancel.catchError((Object _) {});
   }
 
+  Future<void> _loadOriginal(int index) async {
+    final original = _originals[index];
+    final box = _box;
+    if (original == null || box == null || original.stage != OriginalStage.idle) return;
+    final loaded = await original.load(
+      box: box,
+      devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
+      long: isLongPicture(original.picture, box, pad: FormFactor.of(context).isPad),
+    );
+    if (!loaded && mounted && identical(_originals[index], original)) showToast(context, '加载失败');
+  }
+
+  void _openSheet() {
+    if (!_thrownAway) widget.sheetOpen.value = true;
+  }
+
   @override
   Widget build(BuildContext context) =>
       LayoutBuilder(builder: (context, constraints) => _viewer(context, constraints.biggest));
@@ -128,7 +185,6 @@ class _PictureViewerState extends State<PictureViewer> with SingleTickerProvider
       _box = box;
     }
     final pictures = widget.pictures;
-    final top = MediaQuery.paddingOf(context).top;
     final still = MediaQuery.disableAnimationsOf(context);
     final thrown = box.height <= 0
         ? 0.0
@@ -143,90 +199,85 @@ class _PictureViewerState extends State<PictureViewer> with SingleTickerProvider
         duration: CommentTextTheme.viewerFadeIn,
         curve: Curves.easeOut,
         builder: (context, opacity, child) => Opacity(opacity: opacity, child: child),
-        child: GestureDetector(
-          // VoiceOver closes with 关闭; a swipe there would read as a scroll.
-          excludeFromSemantics: true,
-          onVerticalDragStart: throwable ? _grab : null,
-          onVerticalDragUpdate: throwable ? _carry : null,
-          onVerticalDragEnd: throwable ? _letGo : null,
-          onVerticalDragCancel: throwable ? _settleBack : null,
-          child: ColoredBox(
-            color: CommentTextTheme.viewerBackground.withValues(alpha: 1 - thrown),
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                Transform.translate(
-                  key: const ValueKey('picture-thrown'),
-                  offset: _thrown,
-                  child: Transform.scale(
-                    key: const ValueKey('picture-shrunk'),
-                    scale: lerpDouble(1, CommentTextTheme.viewerThrownScale, thrown),
-                    child: PageView.builder(
-                      controller: _pages,
-                      physics: _zoomed ? const NeverScrollableScrollPhysics() : null,
-                      itemCount: pictures.length,
-                      onPageChanged: (index) => setState(() => _index = index),
-                      itemBuilder: (context, index) => _PicturePage(
-                        key: ValueKey((index, pictures[index].url)),
-                        picture: pictures[index],
-                        box: box,
-                        pad: pad,
-                        label: '图片 ${index + 1}/${pictures.length}',
-                        onClose: widget.onClose,
-                        onZoomChanged: (zoomed) => setState(() => _zoomed = zoomed),
-                      ),
-                    ),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            ValueListenableBuilder<bool>(
+              valueListenable: widget.sheetOpen,
+              builder: (context, open, child) => AbsorbPointer(
+                absorbing: open,
+                child: ExcludeSemantics(excluding: open, child: child),
+              ),
+              child: GestureDetector(
+                // VoiceOver closes with 关闭; a swipe there would read as a scroll.
+                excludeFromSemantics: true,
+                onVerticalDragStart: throwable ? _grab : null,
+                onVerticalDragUpdate: throwable ? _carry : null,
+                onVerticalDragEnd: throwable ? _letGo : null,
+                onVerticalDragCancel: throwable ? _settleBack : null,
+                child: ColoredBox(
+                  color: CommentTextTheme.viewerBackground.withValues(alpha: 1 - thrown),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: _layers(box, pad: pad, thrown: thrown),
                   ),
                 ),
-                if (pictures.isEmpty)
-                  GestureDetector(behavior: HitTestBehavior.opaque, excludeFromSemantics: true, onTap: widget.onClose),
-                if (pictures.length > 1)
-                  Positioned(
-                    top: top + CommentTextTheme.viewerCountTop,
-                    left: 0,
-                    right: 0,
-                    child: IgnorePointer(
-                      child: ExcludeSemantics(
-                        child: Opacity(
-                          opacity: 1 - thrown,
-                          child: Text(
-                            '${_index + 1}/${pictures.length}',
-                            key: const ValueKey('picture-count'),
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontFamily: BiliFonts.family,
-                              fontSize: CommentTextTheme.viewerCountText,
-                              fontWeight: FontWeight.w500,
-                              color: CommentTextTheme.viewerText,
-                              fontFeatures: const [FontFeature.tabularFigures()],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                Positioned(
-                  top: top,
-                  left: 0,
-                  width: CommentTextTheme.viewerCloseTarget,
-                  height: CommentTextTheme.viewerCloseTarget,
-                  child: Semantics(
-                    button: true,
-                    label: '关闭',
-                    onTap: widget.onClose,
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      excludeFromSemantics: true,
-                      onTap: widget.onClose,
-                    ),
-                  ),
-                ),
-              ],
+              ),
+            ),
+            if (pictures.isNotEmpty) PictureSheet(open: widget.sheetOpen, picture: pictures[_index]),
+          ],
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _layers(Size box, {required bool pad, required double thrown}) {
+    final pictures = widget.pictures;
+    return [
+      Transform.translate(
+        key: const ValueKey('picture-thrown'),
+        offset: _thrown,
+        child: Transform.scale(
+          key: const ValueKey('picture-shrunk'),
+          scale: lerpDouble(1, CommentTextTheme.viewerThrownScale, thrown),
+          child: PageView.builder(
+            controller: _pages,
+            physics: _zoomed ? const NeverScrollableScrollPhysics() : null,
+            itemCount: pictures.length,
+            onPageChanged: (index) => setState(() => _index = index),
+            itemBuilder: (context, index) => _PicturePage(
+              key: ValueKey((index, pictures[index].url)),
+              picture: pictures[index],
+              original: _originalAt(index),
+              box: box,
+              pad: pad,
+              label: '图片 ${index + 1}/${pictures.length}',
+              onClose: widget.onClose,
+              onZoomChanged: (zoomed) => setState(() => _zoomed = zoomed),
             ),
           ),
         ),
       ),
-    );
+      if (pictures.isEmpty)
+        GestureDetector(behavior: HitTestBehavior.opaque, excludeFromSemantics: true, onTap: widget.onClose),
+      Positioned(
+        top: MediaQuery.paddingOf(context).top,
+        left: 0,
+        right: 0,
+        child: Transform.translate(
+          key: const ValueKey('picture-row-thrown'),
+          offset: Offset(0, -_thrown.dy.abs() * CommentTextTheme.viewerRowThrow),
+          child: PictureViewerRow(
+            index: _index,
+            count: pictures.length,
+            original: pictures.isEmpty ? null : _originalAt(_index),
+            onClose: widget.onClose,
+            onOriginal: () => unawaited(_loadOriginal(_index)),
+            onMore: _openSheet,
+          ),
+        ),
+      ),
+    ];
   }
 }
 
@@ -234,6 +285,7 @@ class _PicturePage extends StatefulWidget {
   const _PicturePage({
     super.key,
     required this.picture,
+    required this.original,
     required this.box,
     required this.pad,
     required this.label,
@@ -242,6 +294,7 @@ class _PicturePage extends StatefulWidget {
   });
 
   final CommentPicture picture;
+  final OriginalPicture? original;
 
   /// The viewer's size.
   final Size box;
@@ -262,7 +315,7 @@ class _PicturePageState extends State<_PicturePage> with SingleTickerProviderSta
   Offset _doubleTapAt = Offset.zero;
   bool _zoomed = false;
 
-  /// Keeps the picture loaded while the [InteractiveViewer] around it is replaced.
+  /// Keeps the picture loaded while the [InteractiveViewer] around it is replaced, and as its original covers it.
   final _image = GlobalKey();
 
   bool get _long => isLongPicture(widget.picture, widget.box, pad: widget.pad);
@@ -340,11 +393,13 @@ class _PicturePageState extends State<_PicturePage> with SingleTickerProviderSta
     final pixels = box * MediaQuery.devicePixelRatioOf(context);
     final picture = widget.picture;
     final long = _long;
-    final image = _LoadingPicture(
-      key: _image,
-      address: viewerAddress(picture, pixels, long: long),
-      thumbnail: _thumbnail,
-      firstScreen: long ? box.height : null,
+    final image = _withOriginal(
+      _LoadingPicture(
+        key: _image,
+        address: viewerAddress(picture, pixels, long: long),
+        thumbnail: _thumbnail,
+        firstScreen: long ? box.height : null,
+      ),
     );
     return Semantics(
       image: true,
@@ -369,6 +424,19 @@ class _PicturePageState extends State<_PicturePage> with SingleTickerProviderSta
               : SizedBox.expand(child: image),
         ),
       ),
+    );
+  }
+
+  /// Inside the [InteractiveViewer], which never hears of the swap: a pinch or a zoom goes on through it.
+  Widget _withOriginal(Widget picture) {
+    final original = widget.original;
+    if (original == null) return picture;
+    return ListenableBuilder(
+      listenable: original,
+      builder: (context, under) => original.stage == OriginalStage.ready
+          ? OriginalPictureView(original: original, box: widget.box, long: _long, transform: _transform, under: under!)
+          : under!,
+      child: picture,
     );
   }
 
