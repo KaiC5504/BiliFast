@@ -99,7 +99,7 @@ class FakePageApi implements PageApi {
 
   /// Says what [uploader] was when asked, so a held answer can be one a 关注 made since has outdated.
   @override
-  Future<UploaderCard> uploaderCard({required int mid}) {
+  Future<UploaderCard> uploaderCard({required int mid, int? pageOf}) {
     final card = uploader;
     return _answer('uploaderCard', 'uploaderCard mid=$mid', () {
       if (card == null) throw const BiliError.api(code: -404, message: '啥都木有');

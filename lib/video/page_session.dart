@@ -633,11 +633,15 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
       // inactive at once, so the ask waits a microtask: a card asks only once a page takes it over, and one released
       // first costs no call.
       _relatedWaiting = requested;
-      scheduleMicrotask(() {
+      void ask() {
         if (_relatedWaiting != requested) return;
         _relatedWaiting = null;
         if (!_disposed && _active && _controller.requestedBvid == requested) _askRelated(requested);
-      });
+      }
+
+      // The iPhone app's page call brings the list too, so the ask lets that call, a few microtasks away, go out first
+      // and waits for its answer.
+      _client.callsAsPhone ? Timer.run(ask) : scheduleMicrotask(ask);
     }
     if (item != null && item != _current) {
       _current = item;
@@ -1219,7 +1223,7 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
         if (_related.firstOrNull case final card? when backgroundNext) {
           _logger.info(LogCategory.ui, 'background autoplay', {'bvid': card.bvid, 'related': true});
           _setEnded(false);
-          _open(card.bvid, followed: true, source: PlaySource.related);
+          _open(card.bvid, followed: true, source: PlaySource.relatedCard(card));
           return;
         }
         _setEnded(true);
@@ -1413,7 +1417,7 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
   @override
   void playRelated(VideoCard card) {
     _setEnded(false);
-    _open(card.bvid, source: PlaySource.related);
+    _open(card.bvid, source: PlaySource.relatedCard(card));
   }
 
   /// Empty when it asked for the login instead.

@@ -34,6 +34,7 @@ import 'official_ticket.dart';
 import 'phone_facts.dart';
 import 'phone_call.dart';
 import 'phone_video_page.dart';
+import 'phone_view.dart';
 import 'play_source.dart';
 import 'popular_models.dart';
 import 'relation_models.dart';
@@ -141,6 +142,8 @@ final class BiliClient {
   bool opensAsPhone = true;
 
   final _phoneCalls = _PhoneCallRecord();
+
+  final _phonePages = KeptPhonePages();
 
   /// The cookie every write call must echo back as the `csrf` form field.
   String? get csrf {

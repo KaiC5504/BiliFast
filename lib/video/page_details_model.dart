@@ -225,7 +225,7 @@ class VideoPageDetailsModel extends ChangeNotifier with WidgetsBindingObserver i
     final video = _video;
     final asked = _actions?.answerStamp;
     try {
-      final card = await _api.uploaderCard(mid: detail.owner.mid);
+      final card = await _api.uploaderCard(mid: detail.owner.mid, pageOf: detail.aid);
       if (_disposed || video != _video) return;
       _uploader = card;
       _actions?.applyUploader(card, asked: asked);
