@@ -13,6 +13,7 @@ import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding, Wi
 
 import '../playback/codec_memory.dart';
 import '../playback/playback_controller.dart';
+import '../playback/stream_answer.dart' show chooseTracks;
 import '../shared/image_disk_cache.dart';
 import '../shared/remote_image.dart' show coverImageUrl, suffixedImageUrl;
 import '../video/player_prefs.dart';
@@ -1057,7 +1058,7 @@ class DiskOfflineLibrary extends OfflineLibrary with WidgetsBindingObserver {
     final memory = codecMemory ?? CodecMemory(logger: logger);
     final order = memory.order(preferred: _preferredCodec());
     final quality = ceiling ?? askQuality;
-    return PlaybackController.choose(dash, quality: quality, codecOrder: order, excluded: memory.failedKinds) ??
+    return chooseTracks(dash, quality: quality, codecOrder: order, excluded: memory.failedKinds) ??
         TrackSelector.choose(dash, quality: quality, codecOrder: order);
   }
 

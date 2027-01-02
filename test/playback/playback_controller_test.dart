@@ -6,6 +6,7 @@ import 'package:bili_core/engine.dart';
 import 'package:bili_core/shared.dart';
 import 'package:bilifast/playback/codec_memory.dart';
 import 'package:bilifast/playback/playback_controller.dart';
+import 'package:bilifast/playback/stream_answer.dart';
 import 'package:bilifast/player/bili_player.dart';
 import 'package:bilifast/player/playback_clock.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -951,27 +952,17 @@ void main() {
     });
 
     test('takes the preferred codec at the highest quality not above the ceiling', () {
-      final choice = PlaybackController.choose(
-        dash,
-        quality: 120,
-        codecOrder: CodecMemory.fallbackOrder,
-        excluded: const {},
-      )!;
+      final choice = chooseTracks(dash, quality: 120, codecOrder: CodecMemory.fallbackOrder, excluded: const {})!;
       expect((choice.video.id, choice.video.codecid), (120, 12));
     });
 
     test('leaves out excluded codec kinds and then unknown ones', () {
-      final choice = PlaybackController.choose(
-        dash,
-        quality: 120,
-        codecOrder: CodecMemory.fallbackOrder,
-        excluded: const {'hevc'},
-      )!;
+      final choice = chooseTracks(dash, quality: 120, codecOrder: CodecMemory.fallbackOrder, excluded: const {'hevc'})!;
       expect((choice.video.id, choice.video.codecid), (120, 7));
     });
 
     test('skips hev1 labels when direct mode cannot rename them', () {
-      final choice = PlaybackController.choose(
+      final choice = chooseTracks(
         dash,
         quality: 120,
         codecOrder: CodecMemory.fallbackOrder,

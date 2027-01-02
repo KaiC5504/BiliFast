@@ -2472,9 +2472,6 @@ class PlaybackController extends ChangeNotifier {
     throw withoutMemory ? PlaybackFailure.noPlayableCodec : PlaybackFailure.unplayable;
   }
 
-  /// For 离线缓存's picks.
-  static const choose = chooseTracks;
-
   bool _picksFlac(Dash dash) => _hiRes && !_flacRefused && !_flacGone && dash.flac != null;
 
   String get _audioKind => _choseFlac ? 'flac' : 'aac';
