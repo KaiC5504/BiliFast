@@ -12,7 +12,10 @@ extension BiliClientPhoneVideo on BiliClient {
     required int cid,
     required int quality,
     required PlaySource source,
-  }) => throw UnimplementedError();
+  }) async {
+    final message = PhonePlayUrl.request(aid: aid, cid: cid, quality: quality, source: source, phone: phoneFacts);
+    return PhonePlayUrl.read(await _phoneCall(PhonePlayUrl.method, message));
+  }
 
   /// `DmSegMobile`: the same message as the website's segment.
   Future<Uint8List> phoneDanmakuSegmentData({
