@@ -25,7 +25,7 @@ StoryList _storyList(PagePlayback playback, {({List<VideoCard> cards, int index}
     host: _PlaybackHost(playback),
     official: official ? client.storyFeed : null,
     related: (bvid) => client.related(bvid: bvid),
-    // The signed view, as the open's own resolve asks it, so the answer stands in for that call.
+    // A play of 竖屏 takes the website's view ([PlaySource.onVideoPage]), so the answer stands in for its open's own call.
     detail: (bvid) async {
       await client.ensureRiskCookies();
       return client.videoDetail(bvid: bvid, source: null);

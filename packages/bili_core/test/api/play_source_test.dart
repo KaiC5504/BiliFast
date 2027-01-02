@@ -44,6 +44,7 @@ void main() {
     };
     for (final MapEntry(key: name, value: (source, from, fromSpmid, spmid)) in table.entries) {
       expect((source.from, source.fromSpmid, source.spmid), (from, fromSpmid, spmid), reason: name);
+      expect(source.onVideoPage, !const {'recommendInline', 'story'}.contains(name), reason: name);
     }
     for (final source in [recommend, PlaySource.recommendInline(card)]) {
       expect((source.trackId, source.flowData), ('track-0001', '{"flow_card_type":"made-up"}'));

@@ -86,6 +86,8 @@ final class PlaySource {
   /// The page the video plays on.
   final String spmid;
 
+  /// Whether the iPhone app asks for the video and its streams by its own calls: it does on the video page alone, never
+  /// for 竖屏 or 推荐's card in place, whose danmaku it asks for all the same.
   bool get onVideoPage => spmid == videoPage;
 
   /// The history report's `source`; null leaves it out, as the official app does for the video page.

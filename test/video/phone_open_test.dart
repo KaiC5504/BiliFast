@@ -442,6 +442,22 @@ void main() {
     expect((view[3], view[5], view[8]), (PlaySource.related.from, PlaySource.related.fromSpmid, 'TRACK-0001'));
   });
 
+  test('后台连播 into a related video sends its track too', () async {
+    final phone = await _Phone.start();
+    final binding = TestWidgetsFlutterBinding.instance;
+    final page = await phone.open(route);
+    await phone.plays();
+    addTearDown(() => binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed));
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    phone.calls();
+    phone.http.dataRoutes[_A.method] = _framed(_A.page(aid: _nextAid));
+    phone.players.last.emit(const StatusChanged(PlayerStatus.ended));
+    await settle();
+    expect(page.playback.bvid, _next);
+    final view = phone.sent(_A.method);
+    expect((view[3], view[5], view[8]), (PlaySource.related.from, PlaySource.related.fromSpmid, 'TRACK-0001'));
+  });
+
   test('a page opened again within 30 s asks its own page call, and shows nothing of the first\'s', () async {
     final phone = await _Phone.start();
     (await phone.open(route)).playback.close();
@@ -470,26 +486,41 @@ void main() {
     });
   }
 
-  test('推荐\'s big card, playing in place, asks the website alone', () async {
-    final phone = await _Phone.start();
-    final card = FeedInlinePlayback(
-      services: phone.services,
-      video: const InlineVideo(bvid: _bv, cid: _A.cid),
-      startAt: () => 0,
-      released: (_) {},
-      source: () => PlaySource.search,
+  for (final (name, source) in [
+    (
+      '推荐\'s big card',
+      const PlaySource(fromSpmid: PlaySource.recommendPage, from: '76', spmid: PlaySource.recommendPage),
+    ),
+    ('动态\'s card, which names no source', null),
+  ]) {
+    test(
+      '$name, playing in place, asks the iPhone app\'s way for ${source == null ? 'nothing' : 'its danmaku alone'}',
+      () async {
+        final phone = await _Phone.start();
+        final card = FeedInlinePlayback(
+          services: phone.services,
+          video: const InlineVideo(bvid: _bv, cid: _A.cid),
+          startAt: () => 0,
+          released: (_) {},
+          source: source == null ? null : () => source,
+        );
+        addTearDown(card.dispose);
+        card.play();
+        await settle();
+        await phone.plays();
+        if (source != null) expect(phone.sent(_danmaku)[10], PlaySource.recommendPage);
+        final calls = phone.calls();
+        expect(calls.where((call) => call == 'view' || call == 'play'), unorderedEquals(['view', 'play']));
+        expect(calls.where(const {'VIEW', 'PLAY', 'DANMAKU', 'ONLINE', 'danmaku'}.contains), [
+          source == null ? 'danmaku' : 'DANMAKU',
+        ]);
+      },
     );
-    addTearDown(card.dispose);
-    card.play();
-    await settle();
-    await phone.plays();
-    final calls = phone.calls();
-    expect(calls, containsAll(['view', 'play']));
-    expect(calls, isNot(anyElement(anyOf('VIEW', 'PLAY', 'DANMAKU', 'ONLINE'))));
-  });
+  }
 
   for (final ahead in [false, true]) {
-    test('竖屏\'s next video plays the iPhone app\'s streams${ahead ? ', loaded ahead too' : ''}', () async {
+    test('竖屏\'s next video plays the website\'s streams, asked once, with the iPhone app\'s danmaku'
+        '${ahead ? ', loaded ahead too' : ''}', () async {
       final phone = await _Phone.start();
       final page = await phone.open(route);
       await phone.plays();
@@ -507,7 +538,14 @@ void main() {
         detail: detail,
       );
       await settle();
-      expect(phone.calls(), allOf(contains('PLAY'), isNot(contains('play'))));
+      await phone.plays(1);
+      expect(phone.sent(_danmaku)[10], PlaySource.verticalPage);
+      expect(phone.engines.single.promoted, hasLength(ahead ? 1 : 0), reason: 'what was loaded ahead is what plays');
+      expect(phone.engines.single.prepared, hasLength(2));
+      expect(phone.calls().where(const {'VIEW', 'PLAY', 'DANMAKU', 'view', 'play', 'danmaku'}.contains), [
+        'play',
+        'DANMAKU',
+      ]);
     });
   }
 }

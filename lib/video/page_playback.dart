@@ -97,7 +97,7 @@ class PagePlayback extends ChangeNotifier implements KeptPlayback {
 
   bool _inline;
 
-  /// What the card's own plays report as; null when they report nothing.
+  /// What the card's own plays report as and its danmaku is asked with; null when they report nothing.
   final PlaySource? _inlineSource;
 
   /// Whether the next open plays once loaded; a 重试 opens as the open it retries did, or playing once the video has
@@ -381,8 +381,11 @@ class PagePlayback extends ChangeNotifier implements KeptPlayback {
       return;
     }
     unawaited(_reporter?.leave());
-    // The official app makes none of these calls for a card playing in place.
-    controller.sourceOf = (bvid) => bvid == _bvid && !_inline ? _source : null;
+    controller.sourceOf = (bvid) => bvid != _bvid
+        ? null
+        : _inline
+        ? _inlineSource
+        : _source;
     unawaited(
       controller.openVideo(
         _bvid,
