@@ -89,6 +89,8 @@ final class SpaceProfile {
     this.defaultTab = SpaceTabKind.contribute,
     this.chips = const [],
     this.orders = const [SpaceOrder.latest, SpaceOrder.mostPlayed],
+    this.hidesFollowing = false,
+    this.hidesFans = false,
     this.own,
   });
 
@@ -135,6 +137,10 @@ final class SpaceProfile {
   final List<SpaceChip> chips;
   final List<SpaceOrder> orders;
 
+  /// The uploader keeps their 关注 or 粉丝 list from others (`setting`'s `disable_following` and `disable_show_fans`).
+  final bool hidesFollowing;
+  final bool hidesFans;
+
   /// What only the account's own space carries, asked with the app token; null for anyone else's.
   final OwnSpace? own;
 
@@ -155,6 +161,7 @@ final class SpaceProfile {
       1 => SpaceOfficial.organisation,
       _ => SpaceOfficial.none,
     };
+    final setting = data.nested('setting');
     final archive = data.nested('archive');
     final tabs = data.lenientList('tab2', (json) => JsonObject.from(json));
     final contribute = tabs.where((tab) => tab.text('param') == 'contribute').firstOrNull;
@@ -187,6 +194,8 @@ final class SpaceProfile {
       },
       chips: contribute?.lenientList('items', _chip) ?? const [],
       orders: orders.isEmpty ? const [SpaceOrder.latest, SpaceOrder.mostPlayed] : orders,
+      hidesFollowing: setting?.count('disable_following') == 1,
+      hidesFans: setting?.count('disable_show_fans') == 1,
       own: own ? _ownSpace(data, card) : null,
     );
   }

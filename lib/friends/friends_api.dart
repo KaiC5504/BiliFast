@@ -1,12 +1,16 @@
 import 'package:bili_core/api.dart';
 
-/// 我的好友's calls: the account's followings and fans with how it stands with each, 搜索我的关注, 关注 and its 分组.
+/// 我的好友's and Ta的好友's calls: anyone's followings and fans with how the account stands with each, 搜索我的关注, who the
+/// account follows too, 关注 and its 分组.
 abstract interface class FriendsApi {
   Future<RelationPage> followings(int mid, {required FollowingOrder order, required int page});
 
   Future<RelationPage> searchFollowings(int mid, String name, {required int page});
 
   Future<RelationPage> fans(int mid, {required int page});
+
+  /// 我们的共同关注: who both the account and [mid] follow.
+  Future<RelationPage> sharedFollowings(int mid, {required int page});
 
   /// 关注 or 取消关注, through the same `/x/relation/modify` as a space's.
   Future<void> follow(int mid, {required bool on});
@@ -33,6 +37,9 @@ class ClientFriendsApi implements FriendsApi {
 
   @override
   Future<RelationPage> fans(int mid, {required int page}) => _client.fans(mid: mid, page: page);
+
+  @override
+  Future<RelationPage> sharedFollowings(int mid, {required int page}) => _client.sharedFollowings(mid: mid, page: page);
 
   @override
   Future<void> follow(int mid, {required bool on}) => _client.follow(mid: mid, on: on);

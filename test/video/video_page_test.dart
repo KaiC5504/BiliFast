@@ -2630,10 +2630,10 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('comment-picture-0')));
       await frames(tester);
       expect(find.byType(PictureViewer), findsOneWidget);
-      expect(find.text('1/2'), findsOneWidget);
+      expect(find.text('1 / 2'), findsOneWidget);
       await tester.timedDragFrom(const Offset(300, 478), const Offset(-300, 0), const Duration(milliseconds: 200));
       await frames(tester, 20);
-      expect(find.text('2/2'), findsOneWidget);
+      expect(find.text('2 / 2'), findsOneWidget);
       expect(pager(tester).page, 1, reason: 'the tabs behind it stayed');
       // The tap closes only once the double tap's window (~300 ms) and the fade (200 ms) have passed.
       await tester.tapAt(const Offset(220, 478));
@@ -2752,6 +2752,26 @@ void main() {
       expect(find.text('给第一个视频'), findsOneWidget, reason: 'the thread bar\'s draft is kept by its root');
       await back(tester);
       await back(tester);
+      await back(tester);
+    });
+
+    testWidgets('another video on the page takes the picture viewer away, its ⋮ sheet up or not', (tester) async {
+      await onComments(tester);
+      final overlays = tester.widget<CommentOverlays>(find.byType(CommentOverlays)).controller;
+      for (final (index, sheet) in [true, false].indexed) {
+        overlays.viewPictures(const [CommentPicture(url: '', width: 100, height: 100)], 0);
+        (overlays.value! as PicturesOverlay).sheetOpen.value = sheet;
+        await frames(tester);
+        expect(find.byType(PictureViewer), findsOneWidget);
+        expect(find.byKey(const ValueKey('picture-sheet')), sheet ? findsOneWidget : findsNothing);
+        sessions.first
+          ..detail = detail('BV1xx411c7mD', aid: 2 + index)
+          ..changed();
+        await frames(tester);
+        expect(model(tester).aid, 2 + index);
+        expect(overlays.value, isNull);
+        expect(find.byType(PictureViewer), findsNothing);
+      }
       await back(tester);
     });
 

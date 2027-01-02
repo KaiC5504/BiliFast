@@ -109,6 +109,7 @@ void main() {
       expect(pictures.pictures.single.url, 'https://i0.hdslb.com/bfs/new_dyn/fake-pic-1.jpg');
       expect(pictures.pictures.single.width, 1080);
       expect(pictures.pictures.single.height, 1350);
+      expect(pictures.pictures.single.sizeKb, 321.5);
       final goods = post.goods!;
       expect(goods.headText, 'UP主的推荐');
       expect(goods.items.map((item) => (item.name, item.cover, item.brief, item.jumpText)), [

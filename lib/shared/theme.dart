@@ -2370,13 +2370,6 @@ abstract final class CommentTextTheme {
 
   static const viewerBackground = Color(0xFF000000);
   static const viewerText = Color(0xFFFFFFFF);
-  static const viewerCountText = 15.0;
-
-  /// The "2/5" count, below the safe area.
-  static const viewerCountTop = 12.0;
-
-  /// The invisible 关闭 target in the top corner, for VoiceOver; a tap anywhere closes the viewer anyway.
-  static const viewerCloseTarget = 44.0;
   static const viewerFadeIn = Duration(milliseconds: 200);
   static const viewerZoomDuration = Duration(milliseconds: 250);
   static const viewerDoubleTapScale = 2.5;
@@ -2398,6 +2391,61 @@ abstract final class CommentTextTheme {
   static const viewerThrowFlick = 700.0;
   static const viewerThrowAway = Duration(milliseconds: 220);
   static const viewerThrowBack = Duration(milliseconds: 250);
+
+  /// The viewer's row (103, 287, 288), its tops from the safe area's: ×, 查看原图 in the middle of the screen, the count
+  /// and ⋮, all centred on one line. The art is 24 square, shadow included.
+  static const viewerRowCentre = 30.0;
+  static const viewerRowTarget = 44.0;
+  static const viewerRowIcon = 24.0;
+  static const viewerCloseCentreLeft = 34.0;
+  static const viewerMoreCentreRight = 34.0;
+  static const viewerCountRight = 60.0;
+  static const viewerCountText = 12.0;
+
+  /// The count and ⋮ sit a pixel higher than the row's line.
+  static const viewerRightLift = 1 / 3;
+
+  /// A throw, up or down, takes the row up off the screen at this share of the finger's travel, unfaded (105).
+  static const viewerRowThrow = 0.4;
+
+  /// 查看原图's pill: 22.67 tall, its words 14.33 in from the left; the closing full-width bracket carries its own space.
+  static const viewerPillHeight = 68 / 3;
+  static const viewerPillPad = 43 / 3;
+  static const viewerPillFill = Color(0xFF333333);
+  static const viewerPillText = 14.0;
+}
+
+/// The picture viewer's ⋮ sheet (104), its tops from the sheet's own: 分享's targets, a rule, then 保存图片.
+abstract final class PictureSheetTheme {
+  static const dim = Color(0x40000000);
+  static Color get fill => BiliColors.card;
+  static Color get ink => tone(0xFF61666D, 0xFFA2A7AE);
+  static const height = 656 / 3;
+  static const radius = 12.0;
+  static const rise = HotListTheme.sheetIn;
+  static const fall = HotListTheme.sheetOut;
+
+  /// 分享, 15 pt and heavy, 16 in, its ink centred 22.17 down; × centred on the same line.
+  static const titleText = 15.0;
+  static const titleLine = 21.0;
+  static const titleWeight = FontWeight.w600;
+  static const titleLeft = 16.0;
+  static const titleCentre = 22.17;
+  static const closeCentreRight = 26.0;
+
+  /// The targets, 66 apart from 12 in, as 热门's.
+  static const targetsLeft = HotListTheme.targetsLeft;
+  static const targetIconTop = 44.0;
+  static const ruleTop = 138.0;
+  static const rule = 1.0;
+  static Color get ruleInk => BiliColors.divider;
+  static const saveTop = 452 / 3;
+
+  /// 保存图片: a 20 × 19.33 glyph on a 44 circle.
+  static Color get saveFill => tone(0xFFF4F4F4, 0xFF2F3134);
+  static Color get saveInk => tone(0xFF757575, 0xFFA2A7AE);
+  static const saveGlyph = Size(20, 58 / 3);
+  static const saveGlyphStroke = 2.0;
 }
 
 /// An upright video's full screen with 竖屏模式设置 off, measured on an official screenshot (430 × 932 pt, 59 above and
@@ -7162,6 +7210,50 @@ abstract final class FriendsTheme {
   static const emptyLine = 22.0;
   static const emptyTextCentre = 169 / 6;
   static Color get emptyInk => BiliColors.secondaryText;
+
+  /// Ta的好友's lists start 1/3 lower than the account's own, on the whole point (317, 318).
+  static const otherTop = 1 / 3;
+
+  /// Another person's row not followed (317, 318): the same pill ringed 1 pt in pink with nothing in it, a 11.33 ＋ of 1
+  /// pt strokes centred 22 in and 13 down, and 13 pt pink 关注 from 32. A row without a pill runs its name and sign to 16
+  /// from the right (318's 我们的共同关注: its ellipses end by 418).
+  static Color get outlineInk => BiliColors.pink;
+  static const outlineWidth = 1.0;
+  static const outlinePlus = 34 / 3;
+  static const outlinePlusCentreX = 22.0;
+  static const outlinePlusCentreY = 13.0;
+  static const outlineTextLeft = 32.0;
+  static const bareTextRight = 16.0;
+
+  /// 共 80.3万 个粉丝 (317): a 40 tall row ending in a 1.33 rule; 14 pt from 12 in, the number in the text's colour 6 from
+  /// the grey words either side.
+  static const fansCountRow = 40.0;
+  static const fansCountInset = 12.0;
+  static const fansCountCentre = 62 / 3;
+  static const fansCountText = 14.0;
+  static const fansCountLine = 20.0;
+  static const fansCountGap = 6.0;
+  static Color get fansCountInk => tone(0xFF61666D, 0xFFA2A7AE);
+  static Color get fansCountNumber => BiliColors.text;
+  static const fansCountRule = 4 / 3;
+  static Color get fansCountRuleInk => BiliColors.divider;
+
+  /// 我们的共同关注 and 全部关注 (318), each under a 10 tall grey band: a 42 and a 40 tall head, 14 pt medium spaced 0.4
+  /// wide, 12 in and centred 17 above the head's end.
+  static const band = 10.0;
+  static Color get bandFill => BiliColors.pageGrey;
+  static const sharedHead = 42.0;
+  static const allHead = 40.0;
+  static const headInset = 12.0;
+  static const headCentreUp = 17.0;
+  static const headText = 14.0;
+  static const headWeight = FontWeight.w500;
+  static const headLine = 20.0;
+  static const headSpacing = 0.4;
+  static Color get headInk => BiliColors.text;
+
+  /// A hidden list (316): 165's picture in its place, Ta关闭了展示关注列表 20 lower than its words.
+  static const hiddenTextCentre = emptyTextCentre + 20;
 
   /// The sheets dim everything under the bar by 30% (166, 167: white reads 178); the bar stays as it is.
   static const sheetDim = Color(0x4D000000);

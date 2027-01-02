@@ -362,10 +362,7 @@ class FakePageApi implements PageApi {
       member: accountMember,
       message: message,
       runs: RichText.runs(message, emotes: _emoteRefs(message), mentions: mentions, links: const {}),
-      pictures: [
-        for (final picture in pictures)
-          CommentPicture(url: picture.url, width: picture.width.toDouble(), height: picture.height.toDouble()),
-      ],
+      pictures: [for (final picture in pictures) picture.asComment],
     );
     if (root == 0) {
       commentList = [comment, ...commentList];
@@ -830,6 +827,7 @@ final class _DemoComments {
       url: 'https://i1.hdslb.com/bfs/archive/0f25a7ea7fc3b6dd99fbd0fc450b040f5f681084.jpg',
       width: 1920,
       height: 1080,
+      sizeKb: 339.4,
     ),
     CommentPicture(
       url: 'https://i1.hdslb.com/bfs/archive/355a71a4759258731ba3e6d6bd942b77d92af83d.jpg@900w_900h_1c.jpg',

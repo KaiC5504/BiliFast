@@ -16,7 +16,7 @@ to Flutter too.
 
 - `ios/Runner/Info.plist`: display name BiliFast, `CFBundleIconName` AppIcon (the cat over the progress bar since 1.5.0, 1024 px, no alpha; the sprinting TV from `design/icon-options/` with its dark-appearance version is the alternate `AppIconTV`, and `AppIconCat` stays for installs that picked the cat before),
   `ITSAppUsesNonExemptEncryption` false, `UIBackgroundModes` [audio], `NSAllowsLocalNetworking` (the in-app 127.0.0.1
-  server), `NSPhotoLibraryAddUsageDescription` 用于把视频截图保存到相册。, `NSPhotoLibraryUsageDescription` and
+  server), `NSPhotoLibraryAddUsageDescription` 用于把视频截图和图片保存到相册。, `NSPhotoLibraryUsageDescription` and
   `NSCameraUsageDescription` (comment pictures), `NSLocalNetworkUsageDescription`
   用于把调试日志发送到你电脑上的日志服务器。, `NSBonjourServices` [`_bilinative-log._tcp`], portrait and both
   landscapes on iPhone plus the four iPad entries upload validation wants, `CADisableMinimumFrameDurationOnPhone` (120 Hz).

@@ -52,6 +52,7 @@ flutter:
     - assets/images/noface.jpeg
     - assets/images/loading/
     - assets/images/card/
+    - assets/images/comments/
     - assets/images/player/
     - assets/images/home/
     - assets/images/dynamic/

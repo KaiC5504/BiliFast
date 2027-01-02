@@ -7,8 +7,9 @@ import 'package:flutter/foundation.dart' show ValueListenable, precisionErrorTol
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
-import '../app/app_environment.dart' show LoggedIn;
+import '../app/app_environment.dart' show LoggedIn, LoggedOut, LoginExpired;
 import '../app/app_scope.dart';
+import '../friends/friends_route.dart';
 import '../shared/theme.dart';
 import '../shared/toast.dart';
 import 'own/own_favourites_tab.dart';
@@ -112,12 +113,13 @@ class _SpacePageState extends State<SpacePage> {
   }
 
   /// A login the environment's `logins` heard is followed there; a gate answering logged in without one still has
-  /// the 关注 state asked again.
-  Future<void> _requestLogin() async {
+  /// the 关注 state asked again. Answers whether the user came back logged in.
+  Future<bool> _requestLogin() async {
     final services = AppScope.of(context);
     final logins = services.environment.logins.value;
     final loggedIn = await services.loginGate.request(context);
     if (loggedIn && mounted && services.environment.logins.value == logins) _loggedIn();
+    return loggedIn;
   }
 
   /// The new account's 关注 for this uploader.
@@ -162,6 +164,24 @@ class _SpacePageState extends State<SpacePage> {
     } else {
       unawaited(_follow!.toggle());
     }
+  }
+
+  /// The uploader's 粉丝 or 关注 list; a toast here when they keep it from others, and the login first when logged out.
+  Future<void> _openFriends(FriendsTab tab) async {
+    final profile = _profile!;
+    final hidden = switch (tab) {
+      FriendsTab.following => profile.hidesFollowing,
+      FriendsTab.fans => profile.hidesFans,
+    };
+    if (hidden) {
+      showToast(context, '由于该用户隐私设置，${tab.label}列表不可见');
+      return;
+    }
+    final account = AppScope.of(context).environment.account;
+    if (account is LoggedOut || account is LoginExpired) {
+      if (!await _requestLogin() || !mounted) return;
+    }
+    await openFriends(context, tab: tab, owner: widget.uploader.mid);
   }
 
   void _unfollow() => unawaited(_follow!.toggle());
@@ -296,6 +316,7 @@ class _SpacePageState extends State<SpacePage> {
               onFollow: _tapFollow,
               onFollowed: _tapFollow,
               onSoon: _soonToast,
+              onFriends: (tab) => unawaited(_openFriends(tab)),
             ),
           ),
         ),
