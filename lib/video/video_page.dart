@@ -2943,6 +2943,7 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
                 cards: _intro.related,
                 state: _intro.relatedState,
                 onRetry: _intro.onRetryRelated,
+                onMore: _intro.onMoreRelated,
                 onOpen: _openRelated,
                 onWatchLater: (card) => unawaited(_watchLater(card)),
               )

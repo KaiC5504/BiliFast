@@ -213,8 +213,7 @@ abstract final class PhoneView {
     return (honor: honor, notice: notice);
   }
 
-  /// A 合集's sections come as one module or as one each. An episode's date comes only as text, so one that isn't a whole
-  /// date ("3天前") leaves the video to the website, except this video's own, which is known.
+  /// A 合集's sections come as one module or as one each. An episode's date comes only as text, except this video's own.
   static UgcSeason? _season(List<_Message> modules, {required int aid, required int pubdate}) {
     final first = modules.firstOrNull;
     if (first == null) return null;
@@ -233,35 +232,49 @@ abstract final class PhoneView {
           SeasonSection(
             id: section.integer(1),
             title: section.text(2),
-            episodes: [
-              for (final episode in section.messages(4))
-                if ((episode.integer(2), episode.integer(3)) case (final video, final cid) when video > 0 && cid > 0)
-                  SeasonEpisode(
-                    aid: video,
-                    bvid: avToBv(video),
-                    cid: cid,
-                    title: episode.text(4),
-                    cover: episode.text(5),
-                    // Every part's seconds together; the part's own stand in.
-                    duration: episode.number(13) ?? episode.message(7)?.integer(3) ?? 0,
-                    pubdate: video == aid ? pubdate : _noon(episode.text(6)),
-                    views: _count(episode.message(8)),
-                    danmaku: _count(episode.message(9)),
-                  ),
-            ],
+            episodes: [for (final episode in section.messages(4)) ?_episode(episode, aid: aid, pubdate: pubdate)],
           ),
       ],
     );
   }
 
-  static final _date = RegExp(r'^(\d{4})年(\d{1,2})月(\d{1,2})日$');
+  /// Null for one without a video or a part to play; [aid]'s own has the moment [pubdate].
+  static SeasonEpisode? _episode(_Message episode, {required int aid, required int pubdate}) {
+    final (video, cid) = (episode.integer(2), episode.integer(3));
+    if (video <= 0 || cid <= 0) return null;
+    final date = video == aid ? (unix: pubdate, text: null) : _published(episode.text(6));
+    return SeasonEpisode(
+      aid: video,
+      bvid: avToBv(video),
+      cid: cid,
+      title: episode.text(4),
+      cover: episode.text(5),
+      // Every part's seconds together; the part's own stand in.
+      duration: episode.number(13) ?? episode.message(7)?.integer(3) ?? 0,
+      pubdate: date.unix,
+      dateText: date.text,
+      views: _count(episode.message(8)),
+      danmaku: _count(episode.message(9)),
+    );
+  }
 
-  /// The phone's own noon of that day, so the page shows the same date.
-  static int _noon(String text) {
-    final match = _date.firstMatch(text);
-    if (match == null) throw const LeftToWebsite('season dates');
-    final [year, month, day] = [for (var group = 1; group <= 3; group++) int.parse(match[group]!)];
-    return DateTime(year, month, day, 12).millisecondsSinceEpoch ~/ 1000;
+  static final _date = RegExp(r'^(\d{4})[年/.-](\d{1,2})[月/.-](\d{1,2})(?!\d)');
+
+  /// "3天前", "昨天 12:30", "1月9日": Chinese and figures, nothing garbled.
+  static final _readable = RegExp(r'^[\d\s:]*[\u4e00-\u9fff][\u4e00-\u9fff\d\s:]*$');
+
+  /// An episode's date text: a whole date as the phone's own noon of that day, so the page shows the same date; any
+  /// other readable one as it came; neither for the rest.
+  static ({int unix, String? text}) _published(String text) {
+    const none = (unix: 0, text: null);
+    final said = text.trim();
+    if (_date.firstMatch(said) case final match?) {
+      final [year, month, day] = [for (var group = 1; group <= 3; group++) int.parse(match[group]!)];
+      final noon = DateTime(year, month, day, 12);
+      // A 13th month would roll over into the next year.
+      return noon.month == month && noon.day == day ? (unix: noon.millisecondsSinceEpoch ~/ 1000, text: null) : none;
+    }
+    return _readable.hasMatch(said) ? (unix: 0, text: said) : none;
   }
 
   /// The music and the topics come apart from the tags, as [chips] of several kinds.

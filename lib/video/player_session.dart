@@ -42,6 +42,7 @@ final class Episode {
     this.cover,
     this.duration,
     this.pubdate,
+    this.dateText,
     this.views,
     this.danmaku,
   });
@@ -59,6 +60,9 @@ final class Episode {
 
   /// Unix seconds.
   final int? pubdate;
+
+  /// The date in the official app's words ("3天前") where [pubdate] isn't known.
+  final String? dateText;
   final int? views;
   final int? danmaku;
 
@@ -72,11 +76,12 @@ final class Episode {
       other.cover == cover &&
       other.duration == duration &&
       other.pubdate == pubdate &&
+      other.dateText == dateText &&
       other.views == views &&
       other.danmaku == danmaku;
 
   @override
-  int get hashCode => Object.hash(bvid, cid, title, current, cover, duration, pubdate, views, danmaku);
+  int get hashCode => Object.hash(bvid, cid, title, current, cover, duration, pubdate, dateText, views, danmaku);
 }
 
 /// What an offline page plays in turn (离线缓存): its cached videos in place of the parts and the 合集, for 选集, ⏭ and
@@ -176,6 +181,9 @@ abstract interface class PlayerSession implements Listenable {
 
   /// Asks for [related] again once it failed.
   void retryRelated();
+
+  /// The reader nears the end of [related]: where it is the iPhone app's short list, the website's others join its end.
+  void moreRelated();
 
   /// A 离线缓存 part playing from the phone on its own page (158): a wide video's row has no 竖屏, ⋮ has no 缓存, and
   /// [episodes] are its [playlist]'s.

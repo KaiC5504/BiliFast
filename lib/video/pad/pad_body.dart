@@ -21,25 +21,32 @@ class PadRelatedColumn extends StatelessWidget {
     required this.onWatchLater,
     this.state = RelatedState.loaded,
     this.onRetry,
+    this.onMore,
   });
 
   final List<VideoCard> cards;
   final RelatedState state;
   final VoidCallback? onRetry;
+
+  /// The reader nears the end of [cards].
+  final VoidCallback? onMore;
   final ValueChanged<VideoCard> onOpen;
   final ValueChanged<VideoCard> onWatchLater;
 
   @override
-  Widget build(BuildContext context) => CustomScrollView(
-    key: const PageStorageKey('pad-related'),
-    primary: true,
-    slivers: [
-      if (cards.isNotEmpty) ...[
-        RelatedSliver(cards: cards, onOpen: onOpen, onWatchLater: onWatchLater, column: true),
-        SliverToBoxAdapter(child: SizedBox(height: MediaQuery.paddingOf(context).bottom + PageTheme.introBottom)),
-      ] else if (_note case final note?)
-        SliverFillRemaining(hasScrollBody: false, child: Center(child: note)),
-    ],
+  Widget build(BuildContext context) => RelatedEndListener(
+    onNear: cards.isEmpty ? null : onMore,
+    child: CustomScrollView(
+      key: const PageStorageKey('pad-related'),
+      primary: true,
+      slivers: [
+        if (cards.isNotEmpty) ...[
+          RelatedSliver(cards: cards, onOpen: onOpen, onWatchLater: onWatchLater, column: true),
+          SliverToBoxAdapter(child: SizedBox(height: MediaQuery.paddingOf(context).bottom + PageTheme.introBottom)),
+        ] else if (_note case final note?)
+          SliverFillRemaining(hasScrollBody: false, child: Center(child: note)),
+      ],
+    ),
   );
 
   Widget? get _note => switch ((state, onRetry)) {

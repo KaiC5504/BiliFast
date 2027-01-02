@@ -11,6 +11,7 @@ import 'package:bilifast/video/page_api.dart';
 import 'package:bilifast/video/page_details_model.dart';
 import 'package:bilifast/video/page_session.dart';
 import 'package:bilifast/video/player_prefs.dart';
+import 'package:bilifast/video/player_session.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../packages/bili_core/test/api/phone_view_answer.dart';
@@ -39,6 +40,7 @@ const _fingerprintId = '00112233445566778899AABBCCDDEEFF202701020304050123456789
 /// A video page's models on one client, as the page has them.
 final class _Page {
   _Page(this.http, {required PlaySource? source, bool phone = true}) {
+    final logger = Logger(session: 'test')..add(logs);
     client = BiliClient(
       transport: http,
       cookies: CookieJar({...Canned.cookies, 'DedeUserID': '7'}),
@@ -76,7 +78,7 @@ final class _Page {
       requestLogin: () {},
       prefs: PlayerPrefs.memory(),
       startTimer: FakeTimers().start,
-      logger: Logger(session: 'test'),
+      logger: logger,
     );
     details = VideoPageDetailsModel(
       session: session,
@@ -91,6 +93,7 @@ final class _Page {
   }
 
   final CannedHttp http;
+  final logs = MemorySink();
   final sources = <PlaySource?>[];
   late final BiliClient client;
   late final PlaybackController controller;
@@ -194,5 +197,190 @@ void main() {
       ),
     );
     expect(shown.session.related.single.title, '网页');
+  });
+
+  test('a recent 合集 episode comes with the official words for its date, and the page stays one call', () async {
+    http.dataRoutes[PhoneViewAnswer.method] = _answer(
+      PhoneViewAnswer.page(
+        modules: [
+          PhoneViewAnswer.season([
+            (
+              '正片',
+              [
+                PhoneViewAnswer.episode(PhoneViewAnswer.aid, PhoneViewAnswer.cid, '第一集', '4小时前'),
+                PhoneViewAnswer.episode(5, 55, '第二集', '3天前'),
+                PhoneViewAnswer.episode(6, 66, '第三集', '2025年1月9日'),
+                PhoneViewAnswer.episode(7, 77, '第四集', ''),
+              ],
+            ),
+          ], total: 4),
+        ],
+      ),
+    );
+    final shown = page();
+    await shown.open();
+    expect(shown.asked, [PhoneViewAnswer.method]);
+    final episodes = shown.session.episodes;
+    expect([for (final episode in episodes) episode.dateText], [null, '3天前', null, null]);
+    expect(episodes.first.pubdate, PhoneViewAnswer.pubdate);
+    expect([for (final episode in episodes) episode.pubdate != null], [true, false, true, false]);
+    expect(shown.session.next, episodes[1]);
+  });
+
+  test('episodes are equal only with the same date text', () {
+    Episode of(String? text) => Episode(bvid: _bv, cid: 1, title: '', current: false, dateText: text);
+    expect(of('3天前'), of('3天前'));
+    expect(of('3天前').hashCode, of('3天前').hashCode);
+    expect(of('3天前'), isNot(of(null)));
+  });
+
+  group('相关视频 past the iPhone app\'s short list', () {
+    List<String> titles(_Page shown) => [for (final card in shown.session.related) card.title];
+    int asks() => http.to(_related).length;
+
+    setUp(() {
+      http.dataRoutes[PhoneViewAnswer.method] = _answer(
+        PhoneViewAnswer.page(
+          related: [
+            PhoneViewAnswer.relatedVideo(501, '官方一', trackId: 'TRACK-0001'),
+            PhoneViewAnswer.relatedVideo(502, '官方二'),
+          ],
+        ),
+      );
+      String card(int aid, String title) => '{"aid":$aid,"bvid":"${avToBv(aid)}","title":"$title"}';
+      http.routes[_related] = (
+        200,
+        '{"code":0,"data":[${[
+          card(601, '网页一'), card(502, '重复'), card(PhoneViewAnswer.aid, '自己'), card(602, '网页二'), //
+          card(601, '又一个'), card(603, '网页三'),
+        ].join(',')}]}',
+      );
+    });
+
+    test('joins its end once the reader gets there, asked for once, without doubles or the video itself', () async {
+      final shown = page();
+      await shown.open();
+      expect(titles(shown), ['官方一', '官方二']);
+      expect(asks(), 0, reason: 'nothing before the end is near');
+      final first = shown.session.related.first;
+      var told = 0;
+      shown.session.addListener(() => told++);
+
+      shown.session
+        ..moreRelated()
+        ..moreRelated();
+      expect(shown.session.relatedState, RelatedState.loaded);
+      expect((titles(shown).length, told), (2, 0), reason: 'the list just ends while they load');
+      await settle();
+      expect(titles(shown), ['官方一', '官方二', '网页一', '网页二', '网页三']);
+      expect(shown.session.related.first, same(first));
+      expect(told, 1);
+      expect(asks(), 1);
+
+      shown.session.moreRelated();
+      await settle();
+      expect(asks(), 1);
+      final line = shown.logs.events.singleWhere((event) => event.msg == 'related more');
+      expect(line.f['count']?.toJson(), 3);
+    });
+
+    test('that brought nothing new leaves the list as it is and isn\'t asked for again', () async {
+      http.routes[_related] = (200, '{"code":0,"data":[]}');
+      final shown = page();
+      await shown.open();
+      final list = shown.session.related;
+      shown.session.moreRelated();
+      await settle();
+      shown.session.moreRelated();
+      await settle();
+      expect(shown.session.related, same(list));
+      expect(asks(), 1);
+    });
+
+    test('that failed leaves the list as it is and is tried again twice, then no more', () async {
+      final good = http.routes[_related]!;
+      http.routes[_related] = (200, '{"code":-352,"message":"https://api.bilibili.com/secret"}');
+      final shown = page();
+      await shown.open();
+      final list = shown.session.related;
+      for (var i = 1; i <= 5; i++) {
+        shown.session.moreRelated();
+        await settle();
+        expect(asks(), i < 3 ? i : 3);
+        expect(shown.session.related, same(list));
+        expect(shown.session.relatedState, RelatedState.loaded);
+      }
+      final lines = [
+        for (final event in shown.logs.events)
+          if (event.msg == 'related more failed') event.f.map((key, value) => MapEntry(key, value.toJson())),
+      ];
+      expect(lines, hasLength(3));
+      expect((lines.first['error'], lines.first['code']), ('BiliAPIError', -352));
+      expect('$lines', isNot(contains('http')));
+
+      http.routes[_related] = good;
+      shown.session.moreRelated();
+      await settle();
+      expect(asks(), 3);
+    });
+
+    test('arrives on the try after a failure', () async {
+      final good = http.routes[_related]!;
+      http.routes[_related] = (200, '{"code":-352}');
+      final shown = page();
+      await shown.open();
+      shown.session.moreRelated();
+      await settle();
+      http.routes[_related] = good;
+      shown.session.moreRelated();
+      await settle();
+      expect(titles(shown), hasLength(5));
+    });
+
+    test('is dropped when another video opened meanwhile, whose own can still be asked for', () async {
+      final shown = page();
+      await shown.open();
+      final gate = http.gates[_related] = Completer<void>();
+      shown.session.moreRelated();
+      await settle();
+      http.dataRoutes[PhoneViewAnswer.method] = _answer(
+        PhoneViewAnswer.page(aid: 700, related: [PhoneViewAnswer.relatedVideo(701, '另一个的')]),
+      );
+      unawaited(shown.controller.openVideo(avToBv(700)));
+      await settle();
+      expect(titles(shown), ['另一个的']);
+      gate.complete();
+      await settle();
+      expect(titles(shown), ['另一个的'], reason: 'the older video\'s are not its');
+      http.gates.remove(_related);
+      shown.session.moreRelated();
+      await settle();
+      expect(titles(shown), ['另一个的', '网页一', '重复', '自己', '网页二', '网页三']);
+      expect(asks(), 2);
+    });
+
+    test('is never asked for where the list was the website\'s to begin with', () async {
+      final shown = page(phone: false);
+      await shown.open();
+      expect(asks(), 1);
+      final list = shown.session.related;
+      shown.session.moreRelated();
+      await settle();
+      expect(asks(), 1);
+      expect(shown.session.related, same(list));
+    });
+
+    test('is not asked for before there is a list', () async {
+      final shown = page();
+      shown.session.moreRelated();
+      final gate = http.gates[PhoneViewAnswer.method] = Completer<void>();
+      await shown.open();
+      shown.session.moreRelated();
+      await settle();
+      expect(asks(), 0);
+      gate.complete();
+      await settle();
+      expect(titles(shown), ['官方一', '官方二']);
+    });
   });
 }

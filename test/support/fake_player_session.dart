@@ -98,6 +98,11 @@ class FakePlayerSession extends ChangeNotifier implements PlayerSession {
   @override
   void retryRelated() => relatedRetries += 1;
 
+  int relatedMores = 0;
+
+  @override
+  void moreRelated() => relatedMores += 1;
+
   @override
   bool offline = false;
 
