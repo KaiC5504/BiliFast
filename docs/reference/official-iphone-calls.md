@@ -44,7 +44,8 @@ Headers:
 | `engine`, `Accept-Charset` | `ignet_http`, `UTF-8`, on the newer calls only |
 | `Content-Type`, on a form | `application/x-www-form-urlencoded`, then `; charset=UTF-8` on the newer calls |
 
-No call has a `Referer`, an `Origin` or a cookie.
+No call BiliFast makes had a `Referer`, an `Origin` or a cookie, but for a space's video list, which comes from a web container; BiliFast
+leaves them out there too: two logins never go in one call.
 
 `<model>` is the marketing name (`iPhone 17 Pro Max`), `<channel>` the store channel (`pink_overseas` on the App
 Store outside China), `<iOS version>` the full one (`27.2.1`). `network/2` was read on Wi-Fi; mobile data's value is not
@@ -252,6 +253,35 @@ hex characters), `from_spmid` and `spmid` `tm.recommend.0.0`, `teenagers_age=16`
 and `action_id`, `source=view_vvoucher`, `goto` empty. Like adds `channel`, `ogv_type=0` and an empty `token`, coin
 `avtype=1` and `teenagers_age=16`.
 
+## 关注, 收藏 and a comment's 点赞 on the video page
+
+- 关注: gRPC `bilibili.relation.interface.v1.RelationInterface/ModifyRelation`, whose field names no public source has: 1 the person, 2 `1` to
+  follow and `2` to undo, 3 `22`, 4 the page's name, 5 a JSON with `entity` `video` and `entity_id` the cid, 6 `from_spmid`, 7 `track_id`, 8 an
+  id of 8 hex digits, one a page. The answer is empty: `grpc-status` 0 alone says it was done. BiliFast sends the video page's `spmid` as 4.
+- 收藏: `POST api.bilibili.com/x/v3/fav/resource/batch-deal` with `resources` (`<aid>:2`), `add_media_ids` (`0` for the default folder),
+  `action_id` and `extra`, a JSON with `spmid` and `from_spmid`; out of every folder by `unfav-all` with `rid`, `type=2`, `action_id`, `spmid`,
+  `from_spmid`. Removing from some folders was not recorded: BiliFast asks the website for it.
+- A comment's 点赞: `POST api.bilibili.com/x/v2/reply/action`, by the newer stack, with `oid`, `type`, `rpid`, `action`, `scene=detail`, `spmid`,
+  `from_spmid`, `track_id`, `channel`, `container_uuid` (a lower-case UUID, one a list) and `scm_action_id` (8 hex digits). The app also names
+  the list's `ordering`, which BiliFast leaves out.
+
+A tap the server answered with a refusal is asked of the website; one that got no answer may have been done and is not repeated.
+
+## Search
+
+- 综合: gRPC `bilibili.polymer.app.search.v1.Search/SearchAll`: 1 the word, 8 the hours from UTC, 10 (1 `20` rows, 2 the last answer's mark), 11
+  the player's fields (as View's 7), 12 pairs, of which `from_trackid` is the grey word's `trackid` when that word is searched. The app also names
+  where the search came from (6), which BiliFast leaves out. Rows are mixed: 37 is a video, with its `bvid` and cid in 6.2. 11.1 is the next page's mark; no
+  second page was recorded. 筛选 and 用户 stay the website's.
+- The grey word: gRPC `bilibili.app.interface.v1.Search/DefaultWords`: 1 `1`, 2 `2` and 5 `tm` at launch; the answer has 1 `trackid`, 3 the text shown, 4 the word.
+- 搜索发现 and 热搜: `GET app.bilibili.com/x/v2/search/square`, a list of groups by `type`: `trending`, `history`, `recommend`.
+
+## 历史记录 and 收藏夹
+
+- 历史记录: gRPC `bilibili.app.interface.v1.History/CursorV2`: 1 the cursor (1 the last row's time, 2 `3`; empty for the first page), 2 `archive`, 4 the
+  player's fields. Its devices are 1 phone, 2 iPad, 3 PC, 4 TV, 5 car, 6 other, 7 Android tablet, not the website's numbers.
+- The account's own folders: `GET api.bilibili.com/x/v3/fav/tab/my_fav`, each with its first three videos. `fid` is the folder's id; `id` is a part of it.
+
 ## Where a play comes from
 
 `from` and `from_spmid` of its reports, with `spmid` the video page's unless named:
@@ -271,8 +301,9 @@ and `action_id`, `source=view_vvoucher`, `goto` empty. Like adds `channel`, `ogv
 | 稍后再看 | `6` | `main.later-watch.0.0` | no |
 | 竖屏, swiped to | `default-value` | the entry page's | yes |
 
-BiliFast's search and 动态 tab come from the website's API, which gives no `track_id`, so their plays send it empty, as does a
-相关视频 card of the website's list.
+A search's videos all carry the answer's own `track_id`; `6` is for a video in an ad's row, which BiliFast never shows. BiliFast's 动态 tab
+comes from the website's API, which gives no `track_id`, so its plays send it empty, as does a 相关视频 card or a search result of the
+website's.
 动态's plays in place are not reported.
 
 In a 收藏 or 稍后再看 queue the videos after the first name their list, and one that follows from 相关视频 names 相关视频. That is
