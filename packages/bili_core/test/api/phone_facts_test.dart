@@ -55,7 +55,10 @@ void main() {
       'iPad14,1': 'iPad mini (6th generation)',
       'iPad15,8': 'iPad (A16)',
       'iPad16,5': 'iPad Pro 13-inch (M4)',
+      'iPad16,9': 'iPad Air 11-inch (M4)',
+      'iPad16,10': 'iPad Air 13-inch (M4)',
       'iPad17,2': 'iPad Pro 11-inch (M5)',
+      'iPad19,1': 'iPad mini (A20 Pro)',
     };
     for (final MapEntry(key: identifier, value: name) in names.entries) {
       expect(phone(identifier).model, name, reason: identifier);

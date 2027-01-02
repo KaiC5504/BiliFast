@@ -72,18 +72,19 @@ void main() {
     expect(changes(), isEmpty);
   }, variant: onIphone);
 
-  for (final (where, platform, pad) in [
-    ('the PC', TargetPlatform.windows, false),
-    ('the iPad', TargetPlatform.iOS, true),
-  ]) {
-    testWidgets('$where, which can\'t make the calls, has no such row', (tester) async {
-      if (pad) {
-        FormFactor.device = FormFactor.pad;
-        addTearDown(() => FormFactor.device = FormFactor.phone);
-      }
-      await DeveloperWorld().show(tester, prefs: prefs, appAuth: StubAppAuth());
-      expect(find.byKey(const ValueKey('dev-codec-memory')), findsOneWidget);
-      expect(row, findsNothing);
-    }, variant: TargetPlatformVariant.only(platform));
-  }
+  testWidgets('the iPad has it too', (tester) async {
+    FormFactor.device = FormFactor.pad;
+    addTearDown(() => FormFactor.device = FormFactor.phone);
+    final world = DeveloperWorld();
+    await world.show(tester, prefs: prefs, appAuth: StubAppAuth());
+    await press(tester, row);
+    expect(on(tester), isFalse);
+    expect(world.environment.client.opensAsPhone, isFalse);
+  }, variant: onIphone);
+
+  testWidgets('the PC, which can\'t make the calls, has no such row', (tester) async {
+    await DeveloperWorld().show(tester, prefs: prefs, appAuth: StubAppAuth());
+    expect(find.byKey(const ValueKey('dev-codec-memory')), findsOneWidget);
+    expect(row, findsNothing);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 }

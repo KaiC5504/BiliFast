@@ -95,8 +95,8 @@ final class _PhoneCallRecord {
   }
 }
 
-/// The iPhone app's own calls, made only by an iPhone that holds its token and names itself ([ticketStore]), each with
-/// the website's call to fall back on.
+/// The iPhone app's own calls, made only by an iPhone or iPad that holds its token and names itself ([ticketStore]),
+/// each with the website's call to fall back on.
 extension BiliClientPhone on BiliClient {
   /// How long an official call may take before the website is asked instead.
   static const patience = Duration(seconds: 4);

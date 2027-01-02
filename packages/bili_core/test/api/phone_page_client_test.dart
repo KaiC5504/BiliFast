@@ -186,7 +186,7 @@ void main() {
     for (final (name, change) in <(String, void Function())>[
       ('on an Android token', () => client.appToken = _token(identity: OfficialIdentity.android)),
       ('without a token', () => client.appToken = null),
-      ('without a ticket store (the PC, the iPad)', () => client.ticketStore = null),
+      ('without a ticket store (the PC)', () => client.ticketStore = null),
       ('with the switch off', () => client.opensAsPhone = false),
     ]) {
       test(name, () async {

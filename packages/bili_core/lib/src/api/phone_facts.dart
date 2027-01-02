@@ -212,9 +212,15 @@ final class PhoneFacts {
     'iPad16,4': 'iPad Pro 11-inch (M4)',
     'iPad16,5': 'iPad Pro 13-inch (M4)',
     'iPad16,6': 'iPad Pro 13-inch (M4)',
+    'iPad16,8': 'iPad Air 11-inch (M4)',
+    'iPad16,9': 'iPad Air 11-inch (M4)',
+    'iPad16,10': 'iPad Air 13-inch (M4)',
+    'iPad16,11': 'iPad Air 13-inch (M4)',
     'iPad17,1': 'iPad Pro 11-inch (M5)',
     'iPad17,2': 'iPad Pro 11-inch (M5)',
     'iPad17,3': 'iPad Pro 13-inch (M5)',
     'iPad17,4': 'iPad Pro 13-inch (M5)',
+    'iPad19,1': 'iPad mini (A20 Pro)',
+    'iPad19,2': 'iPad mini (A20 Pro)',
   };
 }
