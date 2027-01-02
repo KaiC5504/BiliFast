@@ -88,6 +88,7 @@ void main() {
     await tap(tester, 'later-open-BV1test1');
     expect(opened.single.bvid, 'BV1test1');
     expect(opened.single.start, 95);
+    expect(opened.single.source, PlaySource.watchLater);
     expect(opened.single.queue, isNull);
   });
 
@@ -97,6 +98,7 @@ void main() {
     final route = opened.single;
     expect(route.bvid, 'BV1test1');
     expect(route.start, 95);
+    expect(route.source, PlaySource.watchLater);
     final queue = route.queue!;
     expect(queue.kind, QueueKind.watchLater);
     expect(queue.title, '稍后再看');

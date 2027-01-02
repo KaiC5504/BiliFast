@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:bili_core/api.dart';
 import 'package:bilifast/account/login_gate.dart';
+import 'package:bilifast/dynamic/card/dynamic_open.dart';
 import 'package:bilifast/dynamic/fake_dynamic_api.dart';
 import 'package:bilifast/dynamic/follow_tab/follow_parts.dart';
 import 'package:bilifast/dynamic/follow_tab/follow_tab_page.dart';
@@ -14,6 +15,7 @@ import 'package:bilifast/space/own/own_space_page.dart';
 import 'package:bilifast/shared/theme.dart';
 import 'package:bilifast/skin/skin.dart';
 import 'package:bilifast/video/player_prefs.dart';
+import 'package:bilifast/video/video_route.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart' show SemanticsAction;
@@ -314,6 +316,37 @@ void main() {
     await settle(tester);
     expect(find.byKey(const ValueKey('follow-failed')), findsNothing);
     expect(find.text('post p0'), findsOneWidget);
+  });
+
+  testWidgets('a video on 关注, and one in the face sheet, name the 动态 tab as where they were opened from', (
+    tester,
+  ) async {
+    FollowPosts.cardOverride = null;
+    autoplayRules().listAutoplay = AutoplayChoice.off;
+    final opened = <VideoRoute>[];
+    DynamicOpen.video = (context, route) async => opened.add(route);
+    addTearDown(DynamicOpen.reset);
+    const video = DynamicItem(
+      id: 'v1',
+      kind: DynamicKind.video,
+      author: DynamicAuthor(mid: 101, name: '晚风的星星', face: ''),
+      major: DynamicVideo(aid: 1, bvid: 'BV1followtab', title: '投稿', cover: ''),
+    );
+    await showShell(
+      tester,
+      api: FakeDynamicApi(posts: const [video], upList: faces),
+    );
+    await tapTab(tester, HomeTab.follow);
+    await settle(tester);
+    final box = find.byKey(const ValueKey('dynamic-video-BV1followtab'));
+    await tester.tap(box);
+    expect(opened.single.source, PlaySource.dynamicTab);
+
+    await tester.tap(find.byKey(const ValueKey('follow-face-101')));
+    await settle(tester, 12);
+    await tester.tap(find.descendant(of: find.byKey(const ValueKey('face-sheet')), matching: box));
+    expect(opened, hasLength(2));
+    expect(opened.last.source, PlaySource.dynamicTab);
   });
 
   testWidgets('the face sheet: a face opens its posts and loses its dot, another face switches it, ✕ and back close', (

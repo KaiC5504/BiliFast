@@ -77,8 +77,14 @@ final class FavouriteRow {
   VideoRoute get route => routeIn(null);
 
   /// [route], the page playing on through [queue].
-  VideoRoute routeIn(PlayQueue? queue) =>
-      VideoRoute(bvid: bvid, cid: cid, title: title, cover: cover.isEmpty ? null : cover, queue: queue);
+  VideoRoute routeIn(PlayQueue? queue) => VideoRoute(
+    bvid: bvid,
+    cid: cid,
+    title: title,
+    cover: cover.isEmpty ? null : cover,
+    source: PlaySource.favourites,
+    queue: queue,
+  );
 }
 
 abstract final class FavouriteFormat {

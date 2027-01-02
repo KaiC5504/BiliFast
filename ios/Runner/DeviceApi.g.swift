@@ -71,6 +71,115 @@ enum DeviceApiPigeonInternal {
 
     return innerValue is NSNull
   }
+  static func doubleEquals(_ lhs: Double, _ rhs: Double) -> Bool {
+    return (lhs.isNaN && rhs.isNaN) || lhs == rhs
+  }
+
+  static func doubleHash(_ value: Double, _ hasher: inout Hasher) {
+    if value.isNaN {
+      hasher.combine(0x7FF8000000000000)
+    } else {
+      // Normalize -0.0 to 0.0
+      hasher.combine(value == 0 ? 0 : value)
+    }
+  }
+
+  static func deepEquals(_ lhs: Any?, _ rhs: Any?) -> Bool {
+    let cleanLhs = nilOrValue(lhs) as Any?
+    let cleanRhs = nilOrValue(rhs) as Any?
+    switch (cleanLhs, cleanRhs) {
+    case (nil, nil):
+      return true
+
+    case (nil, _), (_, nil):
+      return false
+
+    case (let lhs as AnyObject, let rhs as AnyObject) where lhs === rhs:
+      return true
+
+    case is (Void, Void):
+      return true
+
+    case (let lhsArray, let rhsArray) as ([Double], [Double]):
+      guard lhsArray.count == rhsArray.count else { return false }
+      for (index, element) in lhsArray.enumerated() {
+        if !doubleEquals(element, rhsArray[index]) {
+          return false
+        }
+      }
+      return true
+
+    case (let lhsArray, let rhsArray) as ([Any?], [Any?]):
+      guard lhsArray.count == rhsArray.count else { return false }
+      for (index, element) in lhsArray.enumerated() {
+        if !deepEquals(element, rhsArray[index]) {
+          return false
+        }
+      }
+      return true
+
+    case (let lhsDictionary, let rhsDictionary) as ([AnyHashable: Any?], [AnyHashable: Any?]):
+      guard lhsDictionary.count == rhsDictionary.count else { return false }
+      for (lhsKey, lhsValue) in lhsDictionary {
+        var found = false
+        for (rhsKey, rhsValue) in rhsDictionary {
+          if deepEquals(lhsKey, rhsKey) {
+            if deepEquals(lhsValue, rhsValue) {
+              found = true
+              break
+            } else {
+              return false
+            }
+          }
+        }
+        if !found { return false }
+      }
+      return true
+
+    case (let lhs as Double, let rhs as Double):
+      return doubleEquals(lhs, rhs)
+
+    case (let lhsHashable, let rhsHashable) as (AnyHashable, AnyHashable):
+      return lhsHashable == rhsHashable
+
+    default:
+      return false
+    }
+  }
+
+  static func deepHash(value: Any?, hasher: inout Hasher) {
+    let cleanValue = nilOrValue(value) as Any?
+    if let cleanValue = cleanValue {
+      if let doubleValue = cleanValue as? Double {
+        doubleHash(doubleValue, &hasher)
+      } else if let valueList = cleanValue as? [Any?] {
+        for item in valueList {
+          deepHash(value: item, hasher: &hasher)
+        }
+      } else if let valueList = cleanValue as? [Double] {
+        for item in valueList {
+          doubleHash(item, &hasher)
+        }
+      } else if let valueDict = cleanValue as? [AnyHashable: Any?] {
+        var result = 0
+        for (key, value) in valueDict {
+          var entryKeyHasher = Hasher()
+          deepHash(value: key, hasher: &entryKeyHasher)
+          var entryValueHasher = Hasher()
+          deepHash(value: value, hasher: &entryValueHasher)
+          result = result &+ ((entryKeyHasher.finalize() &* 31) ^ entryValueHasher.finalize())
+        }
+        hasher.combine(result)
+      } else if let hashableValue = cleanValue as? AnyHashable {
+        hasher.combine(hashableValue)
+      } else {
+        hasher.combine(String(describing: cleanValue))
+      }
+    } else {
+      hasher.combine(0)
+    }
+  }
+
 }
 
 private func nilOrValue<T>(_ value: Any?) -> T? {
@@ -115,6 +224,88 @@ enum NativeInterfaceStyle: Int, CaseIterable {
   case dark = 2
 }
 
+/// The phone as the official app's calls name it.
+///
+/// Generated class from Pigeon that represents data sent in messages.
+struct NativePhone: Hashable, CustomStringConvertible {
+  /// `iPhone18,2`.
+  var identifier: String
+  var systemVersion: String
+  /// The kernel's release, `27.2.0`.
+  var darwin: String
+  /// The screen in pixels.
+  var shortEdge: Int64
+  var longEdge: Int64
+  /// The phone's first preferred language, `zh-Hans-CN`; the app's own locale would follow the languages it ships.
+  var language: String
+  var region: String? = nil
+  var timeZone: String
+  /// Bytes.
+  var memory: Int64
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> NativePhone? {
+    let identifier = pigeonVar_list[0] as! String
+    let systemVersion = pigeonVar_list[1] as! String
+    let darwin = pigeonVar_list[2] as! String
+    let shortEdge = pigeonVar_list[3] as! Int64
+    let longEdge = pigeonVar_list[4] as! Int64
+    let language = pigeonVar_list[5] as! String
+    let region: String? = nilOrValue(pigeonVar_list[6])
+    let timeZone = pigeonVar_list[7] as! String
+    let memory = pigeonVar_list[8] as! Int64
+
+    return NativePhone(
+      identifier: identifier,
+      systemVersion: systemVersion,
+      darwin: darwin,
+      shortEdge: shortEdge,
+      longEdge: longEdge,
+      language: language,
+      region: region,
+      timeZone: timeZone,
+      memory: memory
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      identifier,
+      systemVersion,
+      darwin,
+      shortEdge,
+      longEdge,
+      language,
+      region,
+      timeZone,
+      memory,
+    ]
+  }
+  static func == (lhs: NativePhone, rhs: NativePhone) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return DeviceApiPigeonInternal.deepEquals(lhs.identifier, rhs.identifier) && DeviceApiPigeonInternal.deepEquals(lhs.systemVersion, rhs.systemVersion) && DeviceApiPigeonInternal.deepEquals(lhs.darwin, rhs.darwin) && DeviceApiPigeonInternal.deepEquals(lhs.shortEdge, rhs.shortEdge) && DeviceApiPigeonInternal.deepEquals(lhs.longEdge, rhs.longEdge) && DeviceApiPigeonInternal.deepEquals(lhs.language, rhs.language) && DeviceApiPigeonInternal.deepEquals(lhs.region, rhs.region) && DeviceApiPigeonInternal.deepEquals(lhs.timeZone, rhs.timeZone) && DeviceApiPigeonInternal.deepEquals(lhs.memory, rhs.memory)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("NativePhone")
+    DeviceApiPigeonInternal.deepHash(value: identifier, hasher: &hasher)
+    DeviceApiPigeonInternal.deepHash(value: systemVersion, hasher: &hasher)
+    DeviceApiPigeonInternal.deepHash(value: darwin, hasher: &hasher)
+    DeviceApiPigeonInternal.deepHash(value: shortEdge, hasher: &hasher)
+    DeviceApiPigeonInternal.deepHash(value: longEdge, hasher: &hasher)
+    DeviceApiPigeonInternal.deepHash(value: language, hasher: &hasher)
+    DeviceApiPigeonInternal.deepHash(value: region, hasher: &hasher)
+    DeviceApiPigeonInternal.deepHash(value: timeZone, hasher: &hasher)
+    DeviceApiPigeonInternal.deepHash(value: memory, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "NativePhone(identifier: \(String(describing: identifier)), systemVersion: \(String(describing: systemVersion)), darwin: \(String(describing: darwin)), shortEdge: \(String(describing: shortEdge)), longEdge: \(String(describing: longEdge)), language: \(String(describing: language)), region: \(String(describing: region)), timeZone: \(String(describing: timeZone)), memory: \(String(describing: memory)))"
+  }
+}
+
 private class DeviceApiPigeonCodecReader: FlutterStandardReader {
   override func readValue(ofType type: UInt8) -> Any? {
     switch type {
@@ -148,6 +339,8 @@ private class DeviceApiPigeonCodecReader: FlutterStandardReader {
         return NativeInterfaceStyle(rawValue: enumResultAsInt)
       }
       return nil
+    case 134:
+      return NativePhone.fromList(self.readValue() as! [Any?])
     default:
       return super.readValue(ofType: type)
     }
@@ -171,6 +364,9 @@ private class DeviceApiPigeonCodecWriter: FlutterStandardWriter {
     } else if let value = value as? NativeInterfaceStyle {
       super.writeByte(133)
       super.writeValue(value.rawValue)
+    } else if let value = value as? NativePhone {
+      super.writeByte(134)
+      super.writeValue(value.toList())
     } else {
       super.writeValue(value)
     }
@@ -230,6 +426,7 @@ protocol DeviceHostApi {
   /// UIDevice's identifierForVendor, which the official app's watch reports carry; null while iOS has none yet
   /// (before the first unlock after a restart).
   func idfv() throws -> String?
+  func phone() throws -> NativePhone
   /// A sideloaded install's 到期提醒: asks iOS for alert and sound permission (UNUserNotificationCenter); true when
   /// granted. Asked only after the user said 好 in the app's own alert.
   func requestReminderPermission() async throws -> Bool
@@ -494,6 +691,19 @@ class DeviceHostApiSetup {
       }
     } else {
       idfvChannel.setMessageHandler(nil)
+    }
+    let phoneChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.bilifast.DeviceHostApi.phone\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      phoneChannel.setMessageHandler { _, reply in
+        do {
+          let result = try api.phone()
+          reply(wrapResult(result))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      phoneChannel.setMessageHandler(nil)
     }
     /// A sideloaded install's 到期提醒: asks iOS for alert and sound permission (UNUserNotificationCenter); true when
     /// granted. Asked only after the user said 好 in the app's own alert.

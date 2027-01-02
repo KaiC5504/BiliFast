@@ -12,18 +12,22 @@ import 'space_api_test.dart' show androidKey, androidParams, androidUserAgent, s
 
 const iphoneParams = {
   'actionKey': 'appkey',
-  'build': '91800100',
+  'build': '92301100',
   'c_locale': 'zh-Hans_CN',
   'device': 'phone',
   'disable_rcmd': '0',
   'mobi_app': 'iphone',
   'platform': 'ios',
   's_locale': 'zh-Hans_CN',
-  'statistics': '{"appId":1,"version":"9.18.0","abtest":"","platform":1}',
+  'statistics': '{"appId":1,"version":"9.23.1","abtest":"","platform":1}',
 };
 const iphoneUserAgent =
-    'bili-universal/91800100 CFNetwork/1.0 Darwin/27.2.0 os/ios model/iPhone 17 Pro Max mobi_app/iphone '
-    'build/91800100 osVer/27.2 network/2 channel/pink_overseas';
+    'bili-universal/92301100 CFNetwork/1.0 Darwin/27.2.0 os/ios model/iPhone 17 Pro Max mobi_app/iphone '
+    'build/92301100 osVer/27.2 network/2 channel/pink_overseas';
+
+/// The newer calls' ([path]): the phone's locale is the recorded one's here, and the User-Agent names their stack.
+String iphoneAgentOf(String path) =>
+    path == likePath || path == spacePath ? '$iphoneUserAgent request_type/ktor' : iphoneUserAgent;
 
 const likeAnswer = '{"code":0,"message":"0","ttl":1}';
 
@@ -74,7 +78,7 @@ void main() {
   /// One of each kind, in this order: a write, a read, the skin's own envelope, the renewal, and a call without the
   /// account.
   Future<void> callEach(BiliClient client) async {
-    await client.officialLike(aid: 1, on: true);
+    await client.officialLike(aid: 1, on: true, source: PlaySource.unknown);
     await client.ownSpace(mid: 7);
     await client.skin();
     await client.renewAppToken();
@@ -89,12 +93,14 @@ void main() {
       final path = request.url.path;
       expect(fields['appkey'], androidKey, reason: path);
       expect(fields['sign'], signedBy(AppSigner.android, fields), reason: path);
-      expect(request.headers['User-Agent'], androidUserAgent, reason: path);
-      expect(request.headers['bili-http-engine'], 'cronet', reason: path);
-      expect(request.headers['buvid'], 'DEVICE', reason: path);
-      for (final name in ['app-key', 'env', 'session_id', 'Cookie']) {
-        expect(request.headers.containsKey(name), isFalse, reason: '$path $name');
-      }
+      expect(request.headers, {
+        'User-Agent': androidUserAgent,
+        'Referer': 'https://www.bilibili.com/',
+        'Accept': 'application/json',
+        if (request.method == 'POST') 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+        'bili-http-engine': 'cronet',
+        'buvid': 'DEVICE',
+      }, reason: path);
     }
     final [like, own, skin, renew, guest] = http.requests;
     expect(unsigned(like), {...androidParams, 'aid': '1', 'like': '0', 'access_key': 'MADE-UP-ACCESS'});
@@ -116,7 +122,7 @@ void main() {
       expect(fields['appkey'], iphoneKey, reason: path);
       expect(fields['sign'], signedBy(AppSigner.iphone, fields), reason: path);
       expect(fields['sign'], isNot(signedBy(AppSigner.android, fields)), reason: path);
-      expect(request.headers['User-Agent'], iphoneUserAgent, reason: path);
+      expect(request.headers['User-Agent'], iphoneAgentOf(path), reason: path);
       expect(request.headers['app-key'], 'iphone', reason: path);
       expect(request.headers['env'], 'prod', reason: path);
       expect(request.headers['buvid'], 'DEVICE', reason: path);
@@ -126,11 +132,53 @@ void main() {
       }
     }
     final [like, own, skin, renew, guest] = http.requests;
-    expect(unsigned(like), {...iphoneParams, 'aid': '1', 'like': '0', 'access_key': 'MADE-UP-ACCESS'});
+    expect(unsigned(like)..remove('action_id'), {
+      ...iphoneParams,
+      'aid': '1',
+      'like': '0',
+      'from': '',
+      'from_spmid': '',
+      'spmid': 'united.player-video-detail.0.0',
+      'track_id': '',
+      'source': 'view_vvoucher',
+      'goto': '',
+      'channel': 'pink_overseas',
+      'ogv_type': '0',
+      'token': '',
+      'access_key': 'MADE-UP-ACCESS',
+    });
     expect(unsigned(own), {...iphoneParams, 'vmid': '7', 'access_key': 'MADE-UP-ACCESS'});
     expect(unsigned(skin), {...iphoneParams, 'is_free_theme': '0', 'access_key': 'MADE-UP-ACCESS'});
     expect(unsigned(renew), {...iphoneParams, 'refresh_token': 'MADE-UP-REFRESH', 'access_key': 'MADE-UP-ACCESS'});
     expect(unsigned(guest), {...iphoneParams, 'vmid': '8'}, reason: "the held token's identity, without the token");
+  });
+
+  test("the phone's own facts go out, its locale only on the newer calls", () async {
+    final client = makeClient(token: OfficialIdentity.iphone)
+      ..phoneFacts = PhoneFacts.of(
+        identifier: 'iPhone16,1',
+        osVersion: '26.4.1',
+        darwin: '25.4.0',
+        shortEdge: 1179,
+        longEdge: 2556,
+        language: 'en-GB',
+        region: 'SG',
+      );
+    await callEach(client);
+    final [like, own, skin, renew, guest] = http.requests;
+    const agent =
+        'bili-universal/92301100 CFNetwork/1.0 Darwin/25.4.0 os/ios model/iPhone 15 Pro mobi_app/iphone '
+        'build/92301100 osVer/26.4.1 network/2 channel/pink_overseas';
+    for (final request in [like, own, guest]) {
+      expect(request.headers['User-Agent'], '$agent request_type/ktor');
+      expect(sent(request)['s_locale'], 'en_GB');
+      expect(sent(request)['c_locale'], 'zh-Hans_CN');
+      expect(sent(request)['sign'], signedBy(AppSigner.iphone, sent(request)));
+    }
+    for (final request in [skin, renew]) {
+      expect(request.headers['User-Agent'], agent);
+      expect(sent(request)['s_locale'], 'zh-Hans_CN');
+    }
   });
 
   test('with no token held, a call without the account goes out as the identity new logins are made under', () async {
@@ -146,14 +194,14 @@ void main() {
     expect(unsigned(iphone), {...iphoneParams, 'vmid': '8'});
     expect(sent(iphone)['appkey'], iphoneKey);
     expect(sent(iphone)['sign'], signedBy(AppSigner.iphone, sent(iphone)));
-    expect(iphone.headers['User-Agent'], iphoneUserAgent);
+    expect(iphone.headers['User-Agent'], iphoneAgentOf(spacePath));
     expect(iphone.headers['app-key'], 'iphone');
   });
 
   test('without a device id no buvid is sent, under either identity', () async {
     for (final identity in OfficialIdentity.values) {
       final client = makeClient(token: identity)..appBuvid = null;
-      await client.officialLike(aid: 1, on: true);
+      await client.officialLike(aid: 1, on: true, source: PlaySource.unknown);
       expect(http.requests.last.headers.containsKey('buvid'), isFalse, reason: identity.name);
     }
   });
@@ -168,7 +216,10 @@ void main() {
       http.routes[pollPath] = (200, '{"code":0,"message":"0","ttl":1,"data":{$issued}}');
       await expectLater(client.tvPoll('MADE-UP-CODE'), throwsA(isA<BiliDecodingError>()));
       http.routes[likePath] = (200, '{"code":-101,"message":"账号未登录","ttl":1}');
-      await expectLater(client.officialLike(aid: 1, on: true), throwsA(isA<BiliAPIError>()));
+      await expectLater(
+        client.officialLike(aid: 1, on: true, source: PlaySource.unknown),
+        throwsA(isA<BiliAPIError>()),
+      );
       http.routes[likePath] = (200, likeAnswer);
     }
     final log = sink.events.map((event) => event.encode()).join('\n');

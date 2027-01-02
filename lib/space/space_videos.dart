@@ -253,7 +253,12 @@ class _SpaceVideosSliverState extends State<SpaceVideosSliver> {
   }
 
   void _open(SpaceVideo video) {
-    final route = VideoRoute(bvid: video.bvid, title: video.title, cover: video.cover.isEmpty ? null : video.cover);
+    final route = VideoRoute(
+      bvid: video.bvid,
+      title: video.title,
+      cover: video.cover.isEmpty ? null : video.cover,
+      source: PlaySource.space,
+    );
     final open = widget.open;
     if (open != null) {
       open(context, route);

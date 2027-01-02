@@ -150,6 +150,7 @@ void main() {
     expect(opened.single.bvid, 'BV1test3');
     expect(opened.single.cid, 1003);
     expect(opened.single.start, 158);
+    expect(opened.single.source, PlaySource.history);
     await tester.tap(row(2));
     expect(opened.last.start, 0);
   });

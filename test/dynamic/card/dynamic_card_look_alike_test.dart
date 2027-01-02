@@ -208,6 +208,7 @@ void main() {
           RepaintBoundary(
             key: const ValueKey('shot-132-block'),
             child: DynamicRepostBlock(
+              source: PlaySource.dynamicTab,
               detail: true,
               original: post(
                 'o132',

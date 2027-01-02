@@ -48,10 +48,11 @@ PlayerSession pageSession({
 /// What a video page plays, apart from the page: its own controller, the session over it and the watch reports. It
 /// outlives its page while the small window plays it ([PipKeeper]), and the page the restore button pushes takes it
 /// over. What needs a page (the login) goes through the page attached, and does nothing without one. An [inline] one
-/// (推荐's big card) plays muted with its session's rules, watch reports and auto picture in picture off, until a page
-/// attaches and takes it over as it stands. An [offline] one plays 离线缓存 parts from the phone: no 最近打开, its
-/// position kept in the library as well as reported, and Bilibili asked for nothing else but where the part was left.
-/// Without [autoplay] the route's video loads paused (详情页直接播放 off); whatever opens on the page after it plays.
+/// (推荐's big card) plays muted with its session's rules, the page's watch reports and auto picture in picture off,
+/// until a page attaches and takes it over as it stands; its plays on the card are reported apart from the page's, as
+/// [inlineSource]. An [offline] one plays 离线缓存 parts from the phone: no 最近打开, its position kept in the library as
+/// well as reported, and Bilibili asked for nothing else but where the part was left. Without [autoplay] the route's
+/// video loads paused (详情页直接播放 off); whatever opens on the page after it plays.
 class PagePlayback extends ChangeNotifier implements KeptPlayback {
   PagePlayback({
     required this._services,
@@ -59,6 +60,7 @@ class PagePlayback extends ChangeNotifier implements KeptPlayback {
     required this._createSession,
     required this.restorePage,
     this._inline = false,
+    this._inlineSource,
     this._autoplay = true,
     this._storyFeed = pageStoryFeed,
   }) : _bvid = route.bvid,
@@ -94,6 +96,9 @@ class PagePlayback extends ChangeNotifier implements KeptPlayback {
 
   bool _inline;
 
+  /// What the card's own plays report as; null when they report nothing.
+  final PlaySource? _inlineSource;
+
   /// Whether the next open plays once loaded; a 重试 opens as the open it retries did, or playing once the video has
   /// played or the user asked it to.
   bool _autoplay;
@@ -110,6 +115,9 @@ class PagePlayback extends ChangeNotifier implements KeptPlayback {
   VideoDetail? _detail;
   final String? _title;
   PlaySource _source;
+
+  /// The video before and its [source], until the details of the one opened on the page are in.
+  ({String bvid, PlaySource source})? _before;
 
   /// The route's list from the 竖屏 sheet's 相关视频, which the page brought back by the small window opens on again
   /// ([_reopenStory]).
@@ -189,6 +197,10 @@ class PagePlayback extends ChangeNotifier implements KeptPlayback {
     return _story = _storyFeed(this);
   }
 
+  /// Where the video the page's details and actions are for came from. They stay the video's before while another
+  /// loads, and so does this; the watch reports name the new one's from its open.
+  PlaySource get source => _before?.source ?? _source;
+
   /// Where 竖屏 was entered from: the source the video it was entered on had before it; null outside 竖屏.
   PlaySource? get storySource => _storyEntered?.source;
 
@@ -202,17 +214,19 @@ class PagePlayback extends ChangeNotifier implements KeptPlayback {
     final entered = _storyEntered;
     _storyEntered = null;
     if (entered == null) return;
-    final source = _source;
-    if (entered.bvid == _bvid) {
-      _source = entered.source;
-    } else if (source.spmid == PlaySource.verticalPage) {
-      _source = PlaySource(
+    PlaySource onPage(String bvid, PlaySource source) {
+      if (bvid == entered.bvid) return entered.source;
+      if (source.spmid != PlaySource.verticalPage) return source;
+      return PlaySource(
         fromSpmid: source.fromSpmid,
         from: entered.source.from,
         trackId: source.trackId,
         flowData: source.flowData,
       );
     }
+
+    _source = onPage(_bvid, _source);
+    if (_before case (:final bvid, :final source)?) _before = (bvid: bvid, source: onPage(bvid, source));
   }
 
   /// Risk control answered 竖屏's feed: no feed of this playback asks anything again, re-entering 竖屏 included.
@@ -366,16 +380,19 @@ class PagePlayback extends ChangeNotifier implements KeptPlayback {
     _reporter = WatchReporter(
       controller: controller,
       client: services.environment.client,
-      // Inline play reports nothing; taken over mid-play, the reports go on from the schedule it kept.
-      loggedIn: () => !_inline && WatchReporter.canReport(services.environment),
-      onProgress: (bvid, cid, seconds) {
-        if (!_inline) services.recents.recordProgress(bvid: bvid, cid: cid, seconds: seconds);
-      },
+      loggedIn: () => WatchReporter.canReport(services.environment),
+      onProgress: (bvid, cid, seconds) => services.recents.recordProgress(bvid: bvid, cid: cid, seconds: seconds),
       outbox: services.historyOutbox,
       source: () => _source,
       followed: _followed,
+      onCard: _inline,
+      cardSource: _inlineSource,
     );
   }
+
+  /// The card stopped being the one playing ([held]), which ends its play for the reports, or is it again, which is
+  /// another play. The card holds and lifts the controller itself.
+  void holdInline(bool held) => held ? _reporter?.cardStopped() : _reporter?.cardPlays();
 
   /// The library's part [_cid] from the phone, from the route's start, else where the account or the library saw it
   /// stop ([offlineResume]).
@@ -435,7 +452,10 @@ class PagePlayback extends ChangeNotifier implements KeptPlayback {
     // Another part of this video needs no second signed view.
     _view = sameVideo ? controller.video : null;
     _detail = sameVideo ? controller.detail : (detail?.bvid == bvid ? detail : null);
-    if (!sameVideo) _source = source ?? PlaySource.unknown;
+    if (!sameVideo) {
+      _before ??= (bvid: _bvid, source: _source);
+      _source = source ?? PlaySource.unknown;
+    }
     _followed = followed;
     _bvid = bvid;
     _cid = cid;
@@ -487,9 +507,11 @@ class PagePlayback extends ChangeNotifier implements KeptPlayback {
     if (_inline) _takeOver(play: resumeHeld || !heldOnCard);
   }
 
-  /// A page took the card's playback: it goes on where it is, with sound and the page's rules.
+  /// A page took the card's playback: it goes on where it is, with sound and the page's rules. The card's own play
+  /// ends here, and the page's is reported after it.
   void _takeOver({required bool play}) {
     _inline = false;
+    _reporter?.takenOver();
     _session?.active = true;
     final controller = _controller;
     if (controller == null) return;
@@ -589,6 +611,7 @@ class PagePlayback extends ChangeNotifier implements KeptPlayback {
     if (controller == null || _closed) return;
     // Played by any way (the lock screen's ▶ too), a 重试 opens playing.
     if (controller.hasPlayed) _autoplay = true;
+    if (controller.detail?.bvid == _bvid) _before = null;
     final active = controller.pictureInPicture;
     if (active == _pictureInPicture) return;
     _pictureInPicture = active;

@@ -39,8 +39,8 @@ void main() {
 
   group('without the app token', () {
     test('点赞 and 投币 go to the web with the cookies, as before', () async {
-      await api.like(aid: 3, bvid: 'BV1test00001', on: true);
-      await api.coin(aid: 3, bvid: 'BV1test00001', multiply: 2, alsoLike: true);
+      await api.like(aid: 3, bvid: 'BV1test00001', on: true, source: PlaySource.unknown);
+      await api.coin(aid: 3, bvid: 'BV1test00001', multiply: 2, alsoLike: true, source: PlaySource.unknown);
       expect(http.paths, [_webLike, _webCoin]);
       for (final request in http.requests) {
         expect(request.url.host, 'api.bilibili.com');
@@ -60,8 +60,8 @@ void main() {
     setUp(() => client.appToken = _token);
 
     test('点赞, 投币 and 不喜欢 go to the official app\'s calls with the token, never the cookies', () async {
-      await api.like(aid: 3, bvid: 'BV1test00001', on: true);
-      await api.coin(aid: 3, bvid: 'BV1test00001', multiply: 1, alsoLike: false);
+      await api.like(aid: 3, bvid: 'BV1test00001', on: true, source: PlaySource.unknown);
+      await api.coin(aid: 3, bvid: 'BV1test00001', multiply: 1, alsoLike: false, source: PlaySource.unknown);
       await api.dislike(aid: 3, on: true);
       expect(http.paths, [_officialLike, _officialCoin, _officialDislike]);
       for (final request in http.requests) {
@@ -75,6 +75,14 @@ void main() {
         allOf(containsPair('multiply', '1'), containsPair('select_like', '0')),
       );
       expect(form(http.to(_officialDislike).single)['dislike'], '0');
+    });
+
+    test("点赞 and 投币 take the play's source to the official call under the iPhone identity", () async {
+      client.appToken = AppToken.fromJson({..._token.toJson(), 'identity': 'iphone'});
+      await api.like(aid: 3, bvid: 'BV1test00001', on: true, source: PlaySource.search);
+      await api.coin(aid: 3, bvid: 'BV1test00001', multiply: 1, alsoLike: false, source: PlaySource.related);
+      expect(form(http.to(_officialLike).single)['from_spmid'], PlaySource.search.fromSpmid);
+      expect(form(http.to(_officialCoin).single)['from_spmid'], PlaySource.related.fromSpmid);
     });
 
     test('三连 stays on the web, as in PiliPlus', () async {
@@ -91,8 +99,8 @@ void main() {
       client.onAppTokenRejected = (_) => rejected += 1;
       http.routes[_officialLike] = (200, '{"code":-101,"message":"账号未登录","ttl":1}');
       http.routes[_officialCoin] = (200, '{"code":-2,"message":"Access Key错误","ttl":1}');
-      await api.like(aid: 3, bvid: 'BV1test00001', on: true);
-      await api.coin(aid: 3, bvid: 'BV1test00001', multiply: 1, alsoLike: false);
+      await api.like(aid: 3, bvid: 'BV1test00001', on: true, source: PlaySource.unknown);
+      await api.coin(aid: 3, bvid: 'BV1test00001', multiply: 1, alsoLike: false, source: PlaySource.unknown);
       expect(http.paths, [_officialLike, _webLike, _officialCoin, _webCoin]);
       expect(rejected, 2);
     });
@@ -100,7 +108,7 @@ void main() {
     test('any other refusal is the answer: nothing goes to the web', () async {
       http.routes[_officialLike] = (200, '{"code":65006,"message":"已赞过","ttl":1}');
       await expectLater(
-        api.like(aid: 3, bvid: 'BV1test00001', on: true),
+        api.like(aid: 3, bvid: 'BV1test00001', on: true, source: PlaySource.unknown),
         throwsA(const BiliError.api(code: 65006, message: '已赞过')),
       );
       expect(http.paths, [_officialLike]);

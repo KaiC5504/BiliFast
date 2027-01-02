@@ -130,6 +130,7 @@ class HistoryModel {
     cid: item.cid == 0 ? null : item.cid,
     start: item.progress < 0 ? 0 : item.progress.toDouble(),
     title: item.title,
+    source: PlaySource.history,
   );
 
   /// `00:02/07:27` on the cover (hours as `03:40:30`), or 已看完.

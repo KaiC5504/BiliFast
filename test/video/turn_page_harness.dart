@@ -107,6 +107,7 @@ class TurnPage {
               required toast,
               required requestLogin,
               required logins,
+              required playSource,
             }) => FakePageDetails(),
           ),
         ),

@@ -308,7 +308,7 @@ void main() {
     });
 
     testWidgets('+ 关注 follows with the page call, then goes', (tester) async {
-      final host = await pumpCardHost(tester, DynamicRepostBlock(original: original));
+      final host = await pumpCardHost(tester, DynamicRepostBlock(source: PlaySource.dynamicTab, original: original));
       await tester.tap(find.byKey(const ValueKey('dynamic-repost-follow')));
       await tester.pump();
       await tester.pump();
@@ -322,6 +322,7 @@ void main() {
       await pumpCardHost(
         tester,
         DynamicRepostBlock(
+          source: PlaySource.dynamicTab,
           original: post(
             'o2',
             author: const DynamicAuthor(mid: 56, name: '已关注的', face: ''),
@@ -335,6 +336,7 @@ void main() {
       final host = await pumpCardHost(
         tester,
         DynamicRepostBlock(
+          source: PlaySource.dynamicTab,
           original: post('o3', kind: DynamicKind.video, major: _video),
         ),
       );
@@ -349,6 +351,7 @@ void main() {
       final host = await pumpCardHost(
         tester,
         DynamicRepostBlock(
+          source: PlaySource.dynamicTab,
           original: post(
             'o5',
             kind: DynamicKind.draw,
@@ -385,6 +388,7 @@ void main() {
       await pumpCardHost(
         tester,
         DynamicRepostBlock(
+          source: PlaySource.dynamicTab,
           detail: true,
           onOpen: asked.add,
           original: post(
@@ -406,6 +410,7 @@ void main() {
       await pumpCardHost(
         tester,
         DynamicRepostBlock(
+          source: PlaySource.dynamicTab,
           detail: true,
           original: post(
             'o7',
@@ -434,7 +439,8 @@ void main() {
         tester,
         ValueListenableBuilder(
           valueListenable: shown,
-          builder: (context, value, _) => value ? DynamicRepostBlock(original: original) : const SizedBox.shrink(),
+          builder: (context, value, _) =>
+              value ? DynamicRepostBlock(source: PlaySource.dynamicTab, original: original) : const SizedBox.shrink(),
         ),
       );
       host.services.follows.changed(55, following: true);
@@ -477,6 +483,7 @@ void main() {
               ),
             ),
             DynamicRepostBlock(
+              source: PlaySource.dynamicTab,
               key: const ValueKey('alone'),
               original: post(
                 'o10',
@@ -497,6 +504,7 @@ void main() {
       final host = await pumpCardHost(
         tester,
         DynamicRepostBlock(
+          source: PlaySource.dynamicTab,
           original: post(
             'o4',
             kind: DynamicKind.other,
@@ -515,7 +523,7 @@ void main() {
 
   group('the video box', () {
     testWidgets('the cover with its length, plays and danmaku, the TV, and the title under it', (tester) async {
-      await pumpCardHost(tester, const DynamicVideoBox(video: _video));
+      await pumpCardHost(tester, const DynamicVideoBox(source: PlaySource.dynamicTab, video: _video));
       expect(find.text('11:52'), findsOneWidget);
       expect(find.textContaining('47.2万播放', findRichText: true), findsOneWidget);
       expect(find.textContaining('52弹幕', findRichText: true), findsOneWidget);
@@ -528,6 +536,7 @@ void main() {
       await pumpCardHost(
         tester,
         const DynamicVideoBox(
+          source: PlaySource.dynamicTab,
           video: DynamicVideo(aid: 2, bvid: 'BV1x', title: '标题', cover: '', badge: '动态视频'),
           showTitle: false,
         ),
@@ -701,6 +710,7 @@ void main() {
       await tester.tap(find.byKey(ValueKey('dynamic-video-${_video.bvid}')));
       await tester.pump();
       final playback = routes.single.playback!;
+      expect(routes.single.source, PlaySource.dynamicTab);
       // The page moves on to the second part (选集), then lets the video go.
       playback.openOnPage(_video.bvid, cid: 137649200);
       await _settle(tester);
@@ -721,6 +731,31 @@ void main() {
       expect(routes.last.playback, isNull);
       expect(routes.last.cid, 137649200);
       expect(routes.last.start, isNotNull);
+      expect(routes.last.source, PlaySource.dynamicTab);
+      await _tearDown(tester);
+    });
+
+    testWidgets("the card's running playback, taken over by the page, names the list from then on", (tester) async {
+      final setup = await _inlineHost(
+        tester,
+        (inline) => DynamicCard(
+          item: post('1', kind: DynamicKind.video, nodes: const [], major: _video),
+          inline: inline,
+          space: true,
+        ),
+      );
+      setup.inline.shown = true;
+      await _settle(tester);
+      setup.players.single.emit(const StatusChanged(PlayerStatus.playing));
+      await _settle(tester, frames: 4);
+      await tester.tap(find.byKey(ValueKey('dynamic-video-${_video.bvid}')));
+      await tester.pump();
+      final route = setup.host.opened.videos.single;
+      final playback = route.playback!;
+      expect(playback.restartRoute.source, isNot(PlaySource.spaceDynamic), reason: 'the card alone names none');
+      playback.attach(Object(), requestLogin: () {}, source: route.source);
+      expect(playback.restartRoute.source, PlaySource.spaceDynamic);
+      playback.close();
       await _tearDown(tester);
     });
 

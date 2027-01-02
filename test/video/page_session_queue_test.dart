@@ -1,13 +1,15 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:bili_core/api.dart';
+import 'package:bili_core/api.dart' hide VideoPage;
 import 'package:bili_core/devlog.dart';
 import 'package:bili_core/shared.dart';
 import 'package:bilifast/account/keychain_store.dart';
 import 'package:bilifast/account/login_gate.dart';
 import 'package:bilifast/app/app_environment.dart';
 import 'package:bilifast/app/app_scope.dart';
+import 'package:bilifast/app/route_observer.dart';
+import 'package:bilifast/app/swipe_back_route.dart';
 import 'package:bilifast/device/device_controls.dart';
 import 'package:bilifast/device/orientation.dart';
 import 'package:bilifast/device/player_device.dart';
@@ -16,11 +18,13 @@ import 'package:bilifast/playback/playback_controller.dart';
 import 'package:bilifast/player/bili_player.dart';
 import 'package:bilifast/settings/autoplay_policy.dart';
 import 'package:bilifast/video/fake_page_api.dart';
+import 'package:bilifast/video/page_details.dart';
 import 'package:bilifast/video/page_playback.dart';
 import 'package:bilifast/video/page_session.dart';
 import 'package:bilifast/video/player_prefs.dart';
 import 'package:bilifast/video/player_session.dart';
 import 'package:bilifast/video/queue/play_queue.dart';
+import 'package:bilifast/video/video_page.dart';
 import 'package:bilifast/video/video_route.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -29,6 +33,7 @@ import '../app/fake_keychain.dart';
 import '../playback/fakes.dart';
 import '../support/fake_player.dart';
 import '../support/fake_player_session.dart';
+import '../support/fake_video_actions.dart';
 
 /// The canned view: two parts.
 const bv = 'BV1GJ411x7h7';
@@ -84,6 +89,7 @@ void main() {
   late PlayerPrefs prefs;
   late List<String> opened;
   late List<bool> followedOpens;
+  late List<PlaySource?> openSources;
   late PlaybackController controller;
   late MemorySink logs;
   final sessions = <PagePlayerSession>[];
@@ -97,6 +103,7 @@ void main() {
     prefs = PlayerPrefs.memory();
     opened = [];
     followedOpens = [];
+    openSources = [];
     logs = MemorySink();
     final now = DateTime.fromMillisecondsSinceEpoch((Canned.deadline - 1000) * 1000);
     final logger = Logger(session: 'test');
@@ -129,9 +136,10 @@ void main() {
     final session = PagePlayerSession(
       controller: controller,
       client: BiliClient(transport: _Views(http), cookies: CookieJar(Canned.cookies), now: () => now),
-      open: (bvid, {cid, followed = false}) {
+      open: (bvid, {cid, followed = false, source}) {
         opened.add('$bvid ${cid ?? '-'}');
         followedOpens.add(followed);
+        openSources.add(source);
         unawaited(controller.openVideo(bvid, cid: cid));
       },
       isVip: () => false,
@@ -147,9 +155,15 @@ void main() {
     return session;
   }
 
-  PlayQueue makeQueue(List<QueueItem> items, {required String playing, QueueLoader? loader, bool hasMore = false}) {
+  PlayQueue makeQueue(
+    List<QueueItem> items, {
+    required String playing,
+    QueueKind kind = QueueKind.folder,
+    QueueLoader? loader,
+    bool hasMore = false,
+  }) {
     final queue = PlayQueue(
-      kind: QueueKind.folder,
+      kind: kind,
       title: '收藏夹',
       items: items,
       playing: playing,
@@ -582,6 +596,92 @@ void main() {
     expect(makeSession().queue, isNull);
   });
 
+  for (final (kind, source) in [
+    (QueueKind.folder, PlaySource.favourites),
+    (QueueKind.watchLater, PlaySource.watchLater),
+  ]) {
+    group('each video of a ${kind.name} queue is opened from that list', () {
+      test('the next at the end, ⏭, a row and ▶▶; also back from a related video, which names 相关视频', () async {
+        final session = makeSession(
+          makeQueue(
+            [
+              for (final bvid in [a, b, c, d]) _item(bvid),
+            ],
+            playing: a,
+            kind: kind,
+          ),
+        );
+        await controller.openVideo(a);
+        playing();
+        await ended();
+        expect((opened.last, openSources.last), ('$b -', source));
+        await settle();
+        session.playEpisode(session.next!);
+        expect((opened.last, openSources.last), ('$c -', source));
+        await settle();
+        session.playRelated(session.related.first);
+        expect((opened.last, openSources.last), ('$relatedBv -', PlaySource.related));
+        await settle();
+        session.playQueued(_item(a));
+        expect((opened.last, openSources.last), ('$a -', source));
+        await settle();
+        playing();
+        await settle();
+        player.emit(const RemoteCommand(RemoteCommandKind.next));
+        await settle();
+        expect((opened.last, openSources.last), ('$b -', source));
+        expect(opened, hasLength(5));
+      });
+
+      test('a next on a page still to come, at the end and by ▶▶', () async {
+        for (final atEnd in [true, false]) {
+          final gate = Completer<void>();
+          final queue = makeQueue(
+            [_item(a)],
+            playing: a,
+            kind: kind,
+            hasMore: true,
+            loader: (page) async {
+              await gate.future;
+              return (items: [_item(b)], hasMore: false);
+            },
+          );
+          final session = makeSession(queue);
+          await controller.openVideo(a);
+          playing();
+          await settle();
+          expect(session.nextOnLaterPage, isTrue);
+          opened.clear();
+          openSources.clear();
+          if (atEnd) {
+            await ended();
+          } else {
+            player.emit(const RemoteCommand(RemoteCommandKind.next));
+          }
+          gate.complete();
+          await settle();
+          expect((opened.single, openSources.single), ('$b -', source), reason: 'at the end: $atEnd');
+          sessions.remove(session..dispose());
+        }
+      });
+
+      test('another part of its video names none: the video keeps its own', () async {
+        final session = makeSession(makeQueue([_item(bv), _item(a)], playing: bv, kind: kind));
+        await controller.openVideo(bv, cid: p1);
+        session.playEpisode(session.next!);
+        await settle();
+        playing();
+        await settle();
+        player.emit(const RemoteCommand(RemoteCommandKind.previous));
+        await settle();
+        playing();
+        await ended();
+        expect(opened, ['$bv $p2', '$bv $p1', '$bv $p2']);
+        expect(openSources, [null, null, null]);
+      });
+    });
+  }
+
   test("its order changing tells the page, and ⏭ follows it", () async {
     final queue = folderOf([a, b, c], playing: b);
     final session = makeSession(queue);
@@ -597,6 +697,11 @@ void main() {
 
   group("the page's playback", () {
     late AppServices services;
+    late OrientationController orientation;
+    late FakePlayer pagePlayer;
+
+    /// Where the play under way on the page came from, as its reports and 点赞 name it.
+    late PlaySource Function() sourceOf;
 
     Future<void> host(WidgetTester tester) async {
       final savedPrefs = PlayerPrefs.shared;
@@ -610,7 +715,7 @@ void main() {
       final logger = Logger(session: 'test');
       final environment = await AppEnvironment.load(
         keychain: FakeKeychain(const StoredCookies(Canned.cookies)),
-        http: _Views(Canned.http()),
+        http: _Views(Canned.http()..routes[relatedPath] = (200, related)),
         logger: logger,
       );
       await environment.refreshAccount();
@@ -619,7 +724,7 @@ void main() {
         () async => PlaybackController(
           client: environment.client,
           engine: FakeEngine(),
-          player: FakePlayer(),
+          player: pagePlayer = FakePlayer(),
           clock: ManualClock(10000).clock,
           now: () => now,
           startTimer: FakeTimers().start,
@@ -631,13 +736,14 @@ void main() {
         environment: environment,
         playback: playback,
         recents: await RecentStore.load(null, logger: logger),
-        device: PlayerDevice(orientation: OrientationController(), controls: NoDeviceControls()),
+        device: PlayerDevice(orientation: orientation = OrientationController(), controls: NoDeviceControls()),
         loginGate: _NoLogin(),
         pageApi: FakePageApi(),
       );
       await tester.pumpWidget(
         MaterialApp(
           navigatorKey: services.navigator,
+          navigatorObservers: [pageRoutes],
           builder: (context, child) => AppScope(services: services, child: child!),
           home: const SizedBox(),
         ),
@@ -649,6 +755,78 @@ void main() {
         await tester.pump(const Duration(milliseconds: 50));
       }
     }
+
+    PageDetails details({
+      required PlayerSession session,
+      required AppServices services,
+      required void Function(String message) toast,
+      required VoidCallback requestLogin,
+      required Listenable logins,
+      required PlaySource Function() playSource,
+    }) {
+      sourceOf = playSource;
+      return FakePageDetails();
+    }
+
+    void screen(WidgetTester tester, Size size, FakeViewPadding insets) => tester.view
+      ..physicalSize = size
+      ..devicePixelRatio = 1
+      ..padding = insets
+      ..viewPadding = insets;
+
+    /// A real page with the app's own session, as a list opens it.
+    Future<void> openPage(WidgetTester tester, VideoRoute route) async {
+      screen(tester, const Size(440, 956), const FakeViewPadding(top: 62, bottom: 34));
+      addTearDown(tester.view.reset);
+      await host(tester);
+      unawaited(
+        services.navigator.currentState!.push(
+          SwipeBackPageRoute<void>(
+            builder: (_) => VideoPage(route: route, createSession: pageSession, createDetails: details),
+          ),
+        ),
+      );
+      await frames(tester, 20);
+      pagePlayer
+        ..emit(const DurationChanged(100))
+        ..emit(const StatusChanged(PlayerStatus.playing));
+      await frames(tester, 4);
+    }
+
+    Future<void> leave(WidgetTester tester) async {
+      orientation.exitToInline();
+      screen(tester, const Size(440, 956), const FakeViewPadding(top: 62, bottom: 34));
+      await frames(tester, 10);
+      unawaited(services.navigator.currentState!.maybePop());
+      await frames(tester, 20);
+    }
+
+    testWidgets("a folder's page: ⏭ plays its next, which the page's reports and 点赞 name as the folder's", (
+      tester,
+    ) async {
+      final queue = PlayQueue(kind: QueueKind.folder, title: '收藏夹', items: [_item(a), _item(b)], playing: a);
+      await openPage(tester, VideoRoute(bvid: a, start: 0, queue: queue, source: PlaySource.search));
+      expect(sourceOf(), PlaySource.search);
+      orientation.enterLandscape();
+      screen(tester, const Size(956, 440), const FakeViewPadding(left: 62, right: 62, bottom: 21));
+      await frames(tester, 10);
+      await tester.tap(find.byKey(const ValueKey('landscape-next')));
+      await frames(tester, 10);
+      expect(queue.playing, b);
+      expect(sourceOf(), PlaySource.favourites);
+      await leave(tester);
+    });
+
+    testWidgets("the end screen's card plays the related video, named as 相关视频", (tester) async {
+      await openPage(tester, const VideoRoute(bvid: a, start: 0, source: PlaySource.search));
+      pagePlayer.emit(const StatusChanged(PlayerStatus.ended));
+      await frames(tester, 30);
+      expect(sourceOf(), PlaySource.search);
+      await tester.tap(find.byKey(const ValueKey('end-play-now')));
+      await frames(tester, 10);
+      expect(sourceOf(), PlaySource.related);
+      await leave(tester);
+    });
 
     testWidgets("hands its route's queue to the session, keeps it for the small window's page, gives a page started "
         'over a copy, and disposes it with itself', (tester) async {

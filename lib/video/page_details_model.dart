@@ -21,7 +21,8 @@ import '../shared/request_failure.dart';
 /// account's state.
 class VideoPageDetailsModel extends ChangeNotifier with WidgetsBindingObserver implements PageDetails {
   /// [accountChanges] hears the account change and [logins] each login made from the page; after either the relation
-  /// is asked again for this account. [appAuthorized] and [requestAppAuth] are the app token's, for 不喜欢.
+  /// is asked again for this account. [appAuthorized] and [requestAppAuth] are the app token's, for 不喜欢;
+  /// [playSource] says where the video the actions are for came from.
   VideoPageDetailsModel({
     required this._session,
     required this._api,
@@ -32,6 +33,7 @@ class VideoPageDetailsModel extends ChangeNotifier with WidgetsBindingObserver i
     this._appAuthorized,
     this._requestAppAuth,
     this._follows,
+    this._playSource,
     PeriodicTimer? periodic,
     Logger? logger,
     this._accountChanges,
@@ -64,6 +66,7 @@ class VideoPageDetailsModel extends ChangeNotifier with WidgetsBindingObserver i
   final bool Function()? _appAuthorized;
   final Future<bool> Function()? _requestAppAuth;
   final FollowBook? _follows;
+  final PlaySource Function()? _playSource;
   final PeriodicTimer _periodic;
   final Logger _logger;
   final Listenable? _accountChanges;
@@ -178,6 +181,7 @@ class VideoPageDetailsModel extends ChangeNotifier with WidgetsBindingObserver i
       appAuthorized: _appAuthorized,
       requestAppAuth: _requestAppAuth,
       follows: _follows,
+      playSource: _playSource,
       logger: _logger,
     );
     notifyListeners();

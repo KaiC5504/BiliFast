@@ -175,6 +175,22 @@ void main() {
     expect(redirected('https://notbilibili.com/'), isNull);
   });
 
+  test("redirect keeps the account's and the phone's headers on Bilibili hosts only", () {
+    const named = {
+      'authorization': 'identify_v1 made-up',
+      'Buvid': 'made-up',
+      'session_id': 'made-up',
+      'x-bili-ticket': 'made-up',
+      'x-bili-mid': '1',
+      'X-Bili-Metadata-Bin': 'made-up',
+    };
+    Map<String, String> redirected(String url) => ClientHTTPTransport.redirectedRequest(
+      HTTPRequest(url: Uri.parse(url), headers: {...named, 'User-Agent': 'agent'}),
+    ).headers;
+    expect(redirected('https://app.bilibili.com/x'), {...named, 'User-Agent': 'agent'});
+    expect(redirected('https://evil.example/steal'), {'User-Agent': 'agent'});
+  });
+
   test('cookie jar header and parse', () {
     final jar = CookieJar(CookieJar.parse('SESSDATA=abc; buvid3=x=y; empty'));
     expect(jar.value('buvid3'), 'x=y');

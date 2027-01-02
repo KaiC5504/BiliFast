@@ -11,6 +11,7 @@ import 'package:bilifast/comments/comment_row.dart';
 import 'package:bilifast/comments/composer.dart';
 import 'package:bilifast/comments/picture_viewer.dart';
 import 'package:bilifast/comments/thread_view.dart';
+import 'package:bilifast/dynamic/card/dynamic_open.dart';
 import 'package:bilifast/dynamic/card/dynamic_repost.dart';
 import 'package:bilifast/dynamic/card/dynamic_rich_text.dart';
 import 'package:bilifast/dynamic/fake_dynamic_api.dart';
@@ -269,6 +270,25 @@ void main() {
     await frames(tester);
     expect(find.byType(DynamicPostPage), findsNothing);
   });
+
+  for (final (name, id) in const [('its own video', '9002'), ("its original's video", _forwardId)]) {
+    testWidgets('$name names the list the post was opened from, or none', (tester) async {
+      final routes = <VideoRoute>[];
+      DynamicOpen.video = (context, route) async => routes.add(route);
+      addTearDown(DynamicOpen.reset);
+      autoplayRules().listAutoplay = AutoplayChoice.off;
+      final harness = await show(tester, id: id);
+      await tester.tap(key('dynamic-video-BV1GJ411x7h7'));
+      expect(routes.single.source, PlaySource.unknown, reason: 'opened from a message, say');
+      await back(tester, harness);
+
+      unawaited(openDynamicPost(harness.navigator.currentContext!, id: id, source: PlaySource.dynamicTab));
+      await frames(tester);
+      await tester.tap(key('dynamic-video-BV1GJ411x7h7'));
+      expect(routes, hasLength(2));
+      expect(routes.last.source, PlaySource.dynamicTab);
+    });
+  }
 
   testWidgets('‹ and 正在努力加载... alone until the detail answers, then the post, its tabs and its bar', (tester) async {
     final harness = await show(tester, hold: true);

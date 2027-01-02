@@ -1,7 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:bili_core/api.dart' show AppToken, HTTPRequest, OfficialIdentity, PlaySource, VideoCard;
+import 'package:bili_core/api.dart'
+    show AppToken, BiliNetworkError, HTTPRequest, OfficialIdentity, PlaySource, VideoCard;
 import 'package:bili_core/devlog.dart';
 import 'package:bili_core/shared.dart' show ManualClock;
 import 'package:bilifast/account/keychain_store.dart';
@@ -27,6 +28,7 @@ import 'package:bilifast/video/player_session.dart';
 import 'package:bilifast/video/story/story_list.dart';
 import 'package:bilifast/video/video_page.dart';
 import 'package:bilifast/video/video_route.dart';
+import 'package:bilifast/video/watch_reporter.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -92,12 +94,13 @@ void main() {
     required void Function(String message) toast,
     required VoidCallback requestLogin,
     required Listenable logins,
+    required PlaySource Function() playSource,
   }) => FakePageDetails();
 
-  Widget page(VideoRoute route) => VideoPage(
+  Widget page(VideoRoute route, {PageDetailsFactory? details}) => VideoPage(
     route: route,
     createSession: pageSession,
-    createDetails: fakeDetails,
+    createDetails: details ?? fakeDetails,
     openPage: (context, route) async {},
   );
 
@@ -233,40 +236,353 @@ void main() {
     await frames(tester, 20);
   });
 
-  testWidgets('推荐\'s card reports nothing while it plays inline; the page that takes it over names the card', (
-    tester,
-  ) async {
-    await host(tester);
-    final card = FeedInlinePlayback(
-      services: services,
-      video: const InlineVideo(bvid: bv, cid: p1),
-      startAt: () => 0,
-      released: (_) {},
-    );
-    addTearDown(card.dispose);
-    card.play();
-    await frames(tester, 10);
-    final player = players.single;
-    await plays(tester, player, 5);
-    expect(http.to(mobilePath), isEmpty);
-    expect(http.to(webPath), isEmpty);
+  testWidgets(
+    'a card given no source (动态\'s) reports nothing while it plays inline; the page that takes it over does',
+    (tester) async {
+      await host(tester);
+      final card = FeedInlinePlayback(
+        services: services,
+        video: const InlineVideo(bvid: bv, cid: p1),
+        startAt: () => 0,
+        released: (_) {},
+      );
+      addTearDown(card.dispose);
+      card.play();
+      await frames(tester, 10);
+      final player = players.single;
+      await plays(tester, player, 5);
+      expect(http.to(mobilePath), isEmpty);
+      expect(http.to(webPath), isEmpty);
 
-    final navigator = services.navigator.currentState!;
-    final inline = card.handOver()!;
-    unawaited(
-      navigator.push(
+      final navigator = services.navigator.currentState!;
+      final inline = card.handOver()!;
+      unawaited(
+        navigator.push(
+          SwipeBackPageRoute<void>(
+            builder: (_) => page(VideoRoute(bvid: bv, playback: inline, source: recommended)),
+          ),
+        ),
+      );
+      await frames(tester, 20);
+      await plays(tester, player, 6);
+      expectRecommended(starts().single);
+      unawaited(navigator.maybePop());
+      await frames(tester, 20);
+      expectRecommended(ends().single);
+      expect(http.to(webPath), isEmpty);
+    },
+  );
+
+  group('推荐\'s card, its inline plays reported', () {
+    const inlineSource = PlaySource(
+      fromSpmid: 'tm.recommend.0.0',
+      from: '76',
+      trackId: 'TRACK.1.2.3',
+      flowData: '{"flow_card_type":"av"}',
+      spmid: 'tm.recommend.0.0',
+      historySource: 'tianma-inline',
+    );
+
+    Future<FeedInlinePlayback> inlineCard(WidgetTester tester) async {
+      final card = FeedInlinePlayback(
+        services: services,
+        video: const InlineVideo(bvid: bv, cid: p1),
+        source: () => inlineSource,
+        startAt: () => 0,
+        released: (_) {},
+      )..play();
+      addTearDown(card.dispose);
+      await frames(tester, 10);
+      return card;
+    }
+
+    /// Plays on from [from] in steps the clock allows.
+    Future<void> playsOn(WidgetTester tester, double from) async {
+      for (final step in [0.0, 0.8, 1.6]) {
+        await plays(tester, players.last, from + step);
+      }
+    }
+
+    /// The official reports in order, by what each says it is.
+    List<String> order() => [
+      for (final request in http.requests)
+        if (request.url.path == mobilePath)
+          '${form(request)['from']} ${form(request)['start_ts'] == '0' ? 'start' : 'end'}'
+        else if (request.url.path == historyPath)
+          'history ${form(request)['source'] ?? ''}'.trim(),
+    ];
+
+    AppToken token(OfficialIdentity identity) => AppToken(
+      accessToken: 'ACCESS',
+      refreshToken: 'REFRESH',
+      mid: 7,
+      expiresAt: DateTime.utc(2027, 4, 1),
+      identity: identity,
+    );
+
+    void opens(PagePlayback inline) => unawaited(
+      services.navigator.currentState!.push(
         SwipeBackPageRoute<void>(
           builder: (_) => page(VideoRoute(bvid: bv, playback: inline, source: recommended)),
         ),
       ),
     );
-    await frames(tester, 20);
-    await plays(tester, player, 6);
-    expectRecommended(starts().single);
-    unawaited(navigator.maybePop());
-    await frames(tester, 20);
-    expectRecommended(ends().single);
-    expect(http.to(webPath), isEmpty);
+
+    testWidgets('a page taking it over: the card\'s end and place, then the page\'s start, and its own end', (
+      tester,
+    ) async {
+      await host(tester);
+      final card = await inlineCard(tester);
+      expect(order(), isEmpty, reason: 'nothing while it loads');
+      await playsOn(tester, 0);
+      expect(order(), ['76 start']);
+      final gate = http.gates[historyPath] = Completer<void>();
+      opens(card.handOver()!);
+      await frames(tester, 20);
+      await playsOn(tester, 2);
+      expect(order(), ['76 start', '76 end', 'history tianma-inline'], reason: 'the page waits for its answer');
+      gate.complete();
+      await frames(tester, 2);
+      expect(order(), ['76 start', '76 end', 'history tianma-inline', '7 start']);
+      unawaited(services.navigator.currentState!.maybePop());
+      await frames(tester, 20);
+      expect(order(), ['76 start', '76 end', 'history tianma-inline', '7 start', '7 end', 'history']);
+      expectRecommended(ends().last);
+      expect(ends().first['list_play_time'], '2');
+      expect(ends().last['auto_play'], '0');
+      expect(ends().last['session'], isNot(ends().first['session']));
+      expect(http.to(webPath), isEmpty);
+    });
+
+    testWidgets('paused and played again, two plays; taken over while paused, the card adds none', (tester) async {
+      await host(tester);
+      final card = await inlineCard(tester);
+      await playsOn(tester, 0);
+      card.pause();
+      players.single.emit(const StatusChanged(PlayerStatus.paused));
+      await frames(tester, 2);
+      const one = ['76 start', '76 end', 'history tianma-inline'];
+      expect(order(), one);
+      card.play();
+      await playsOn(tester, 1.6);
+      card.pause();
+      players.single.emit(const StatusChanged(PlayerStatus.paused));
+      await frames(tester, 2);
+      expect(order(), [...one, ...one]);
+      expect(starts().map((beat) => beat['session']).toSet(), hasLength(2));
+
+      opens(card.handOver()!);
+      await frames(tester, 20);
+      await playsOn(tester, 3.2);
+      expect(order(), [...one, ...one, '7 start']);
+      unawaited(services.navigator.currentState!.maybePop());
+      await frames(tester, 20);
+    });
+
+    testWidgets('let go, its play ends; stopped before the player came, or with nothing played, nothing goes out', (
+      tester,
+    ) async {
+      await host(tester);
+      final card = await inlineCard(tester);
+      await playsOn(tester, 0);
+      card.release();
+      await frames(tester, 4);
+      expect(order(), ['76 start', '76 end', 'history tianma-inline']);
+
+      http.requests.clear();
+      card
+        ..play()
+        ..pause();
+      await frames(tester, 10);
+      await playsOn(tester, 0);
+      card.release();
+      await frames(tester, 4);
+      expect(order(), isEmpty, reason: 'held when its player came');
+
+      card.play();
+      await frames(tester, 10);
+      players.last.emit(const StatusChanged(PlayerStatus.playing));
+      await frames(tester, 2);
+      card.release();
+      await frames(tester, 4);
+      expect(order(), isEmpty, reason: 'nothing of it was played');
+    });
+
+    testWidgets('a lap ends the play and the loop reports nothing; the page that takes it over starts its own', (
+      tester,
+    ) async {
+      await host(tester);
+      final card = await inlineCard(tester);
+      await playsOn(tester, 0);
+      players.single.emit(const StatusChanged(PlayerStatus.ended));
+      await frames(tester, 2);
+      expect(card.laps, 1);
+      await playsOn(tester, 0);
+      const one = ['76 start', '76 end', 'history tianma-inline'];
+      expect(order(), one);
+      expect(form(http.to(historyPath).single)['progress'], '-1');
+      opens(card.handOver()!);
+      await frames(tester, 20);
+      await playsOn(tester, 2);
+      expect(order(), [...one, '7 start']);
+      unawaited(services.navigator.currentState!.maybePop());
+      await frames(tester, 20);
+    });
+
+    testWidgets('the app\'s own 最近打开 hears nothing of it', (tester) async {
+      await host(tester);
+      services.recents.add(
+        const RecentVideo(bvid: bv, cid: p1, title: '视频', part: '', page: 1, pageCount: 1, progress: 5),
+      );
+      final card = await inlineCard(tester);
+      await playsOn(tester, 0);
+      card.pause();
+      await frames(tester, 2);
+      expect(order(), hasLength(3));
+      card.release();
+      await frames(tester, 2);
+      expect(services.recents.items.singleWhere((item) => item.bvid == bv && item.cid == p1).progress, 5);
+    });
+
+    for (final (name, prepare) in <(String, void Function())>[
+      ('an Android token', () => environment.client.appToken = token(OfficialIdentity.android)),
+      ('no token', () => environment.client.appToken = null),
+      ('the fake account', () => environment.useFakeAccount()),
+    ]) {
+      testWidgets('silent under $name, and nothing is kept for later', (tester) async {
+        await host(tester);
+        prepare();
+        final card = await inlineCard(tester);
+        await playsOn(tester, 0);
+        card.pause();
+        await frames(tester, 2);
+        card.release();
+        await frames(tester, 4);
+        expect(order(), isEmpty);
+        expect(http.to(webPath), isEmpty);
+        expect(services.historyOutbox.plays, isEmpty);
+        expect(services.historyOutbox.reports, isEmpty);
+      });
+    }
+
+    testWidgets('silent while logged out', (tester) async {
+      await host(tester);
+      http.routes[Canned.navPath] = (200, Canned.navLoggedOut);
+      await environment.refreshAccount();
+      expect(WatchReporter.canReport(environment), isFalse);
+      final card = await inlineCard(tester);
+      await playsOn(tester, 0);
+      card.release();
+      await frames(tester, 4);
+      expect(order(), isEmpty);
+      expect(http.to(webPath), isEmpty);
+    });
+
+    testWidgets('an end that gets no answer waits in the app\'s own outbox', (tester) async {
+      await host(tester);
+      final card = await inlineCard(tester);
+      await playsOn(tester, 0);
+      http.errors[mobilePath] = const BiliNetworkError('SocketException');
+      card.release();
+      await frames(tester, 4);
+      final kept = services.historyOutbox.plays.single;
+      expect(kept.report.inline, isTrue);
+      expect(kept.report.source.historySource, 'tianma-inline');
+    });
+  });
+
+  group('the page\'s own 👍', () {
+    late PageDetails details;
+    PageDetails realDetails({
+      required PlayerSession session,
+      required AppServices services,
+      required void Function(String message) toast,
+      required VoidCallback requestLogin,
+      required Listenable logins,
+      required PlaySource Function() playSource,
+    }) => details = pageDetails(
+      session: session,
+      services: services,
+      toast: toast,
+      requestLogin: requestLogin,
+      logins: logins,
+      playSource: playSource,
+    );
+    List<PlaySource> sources() => (services.pageApi as FakePageApi).sources;
+
+    Future<PagePlayback> opened(WidgetTester tester) async {
+      await host(tester);
+      final playback = PagePlayback(
+        services: services,
+        route: const VideoRoute(bvid: bv, cid: p1, start: 0, source: recommended),
+        createSession: pageSession,
+        restorePage: page,
+      )..start();
+      await frames(tester, 10);
+      unawaited(
+        services.navigator.currentState!.push(
+          SwipeBackPageRoute<void>(
+            builder: (_) => page(
+              VideoRoute(bvid: bv, playback: playback, source: recommended),
+              details: realDetails,
+            ),
+          ),
+        ),
+      );
+      await frames(tester, 20);
+      await plays(tester, players.single, 3);
+      return playback;
+    }
+
+    Future<void> close(WidgetTester tester) async {
+      unawaited(services.navigator.currentState!.maybePop());
+      await frames(tester, 20);
+      await tester.pumpWidget(const SizedBox());
+    }
+
+    testWidgets('names the source of the play under way', (tester) async {
+      await opened(tester);
+      await tester.tap(find.byKey(const ValueKey('action-like')));
+      await frames(tester, 2);
+      expect(sources(), [same(recommended)]);
+      await close(tester);
+    });
+
+    testWidgets('while the next video loads, the actions are still the old video\'s, and a like names its source', (
+      tester,
+    ) async {
+      final playback = await opened(tester);
+      http
+        ..routes[Canned.viewPath] = (200, otherView)
+        ..routes[Canned.signedViewPath] = (200, otherView);
+      final gates = [http.gates[Canned.viewPath] = Completer(), http.gates[Canned.signedViewPath] = Completer()];
+      playback.openOnPage(other, source: PlaySource.related);
+      await frames(tester, 4);
+      await details.actions!.toggleLike();
+      await frames(tester, 2);
+      expect(sources(), [same(recommended)]);
+      // Another part of it picked before its details are in.
+      playback.openOnPage(other, cid: p2);
+      await frames(tester, 2);
+      expect(playback.source, same(recommended));
+
+      for (final gate in gates) {
+        gate.complete();
+      }
+      await frames(tester, 10);
+      await details.actions!.toggleLike();
+      await frames(tester, 2);
+      expect(sources(), [same(recommended), same(PlaySource.related)]);
+
+      // A reload empties the details for a moment; the actions are this video's all along.
+      http.gates[Canned.viewPath] = http.gates[Canned.signedViewPath] = Completer();
+      playback.retry();
+      await tester.pump();
+      expect(playback.source, same(PlaySource.related));
+      http.gates[Canned.viewPath]!.complete();
+      await frames(tester, 10);
+      await close(tester);
+    });
   });
 
   testWidgets('another part of the video keeps the source, another video opened on the page has none; an open that '
@@ -452,6 +768,31 @@ void main() {
       playback.close();
       await frames(tester, 4);
       expect(places(), [null, 'story-single']);
+    });
+
+    testWidgets('竖屏 left while the video swiped to still loads: the actions are the entered video\'s, and name its own '
+        'source again', (tester) async {
+      await host(tester);
+      http.routes[relatedPath] = (200, related);
+      final playback = started();
+      await frames(tester, 10);
+      await plays(tester, players.single, 3);
+      final story = playback.beginStory();
+      await frames(tester, 4);
+      serves(otherView);
+      final gate = http.gates[Canned.viewPath] = http.gates[Canned.signedViewPath] = Completer();
+      expect(story.moveNext(), isTrue);
+      await frames(tester, 4);
+      expect(playback.source.spmid, PlaySource.verticalPage);
+      playback.endStory();
+      expect(playback.source, same(recommended));
+
+      gate.complete();
+      await frames(tester, 10);
+      expect(playback.source.spmid, PlaySource.videoPage);
+      expect(playback.source, isNot(same(recommended)));
+      playback.close();
+      await frames(tester, 4);
     });
 
     testWidgets('ending 竖屏 on the entered video gives it back its own source; on a video swiped to, the video page\'s '

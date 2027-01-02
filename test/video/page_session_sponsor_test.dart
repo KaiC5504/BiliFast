@@ -52,7 +52,7 @@ void main() {
   PagePlayerSession makeSession() => PagePlayerSession(
     controller: controller,
     client: client,
-    open: (bvid, {cid, followed = false}) => unawaited(controller.openVideo(bvid, cid: cid)),
+    open: (bvid, {cid, followed = false, source}) => unawaited(controller.openVideo(bvid, cid: cid)),
     isVip: () => false,
     isLoggedIn: () => true,
     requestLogin: () {},

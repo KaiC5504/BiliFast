@@ -131,6 +131,7 @@ void main() {
       _tapRun(tester, text, '视频链接');
       _tapRun(tester, text, '「视频」');
       expect(host.opened.videos.map((route) => route.bvid), ['BV1link00001', 'BV1link00002']);
+      expect(host.opened.videos.map((route) => route.source).toSet(), {PlaySource.unknown}, reason: 'links in text');
       _tapRun(tester, text, '互动抽奖');
       await tester.pump();
       expect(find.byType(RemoteImage), findsWidgets, reason: 'the emote drawn inline');
@@ -359,6 +360,45 @@ void main() {
       expect(_toast('暂未开放'), findsOneWidget);
       await _toastGone(tester);
     });
+
+    for (final (name, space, source) in const [
+      ('the 动态 tab', false, PlaySource.dynamicTab),
+      ("a space's 动态", true, PlaySource.spaceDynamic),
+    ]) {
+      testWidgets('on $name every way to a video, a repost\'s too, and a post\'s page name that list', (tester) async {
+        final repost = post(
+          '3',
+          kind: DynamicKind.forward,
+          original: post('4', kind: DynamicKind.video, major: _video),
+        );
+        final host = await pumpCardHost(
+          tester,
+          Column(
+            children: [
+              DynamicCard(
+                item: post('1', kind: DynamicKind.video, major: _video),
+                space: space,
+              ),
+              DynamicCard(item: post('2'), space: space),
+              DynamicCard(item: repost, space: space),
+            ],
+          ),
+        );
+        final boxes = find.byKey(ValueKey('dynamic-video-${_video.bvid}'));
+        final comments = find.byKey(const ValueKey('dynamic-comment'));
+        await tester.tap(boxes.first);
+        await tester.tap(find.byKey(const ValueKey('dynamic-text-1')));
+        await tester.tap(comments.first);
+        await tester.tap(boxes.last);
+        await tester.tap(find.byKey(const ValueKey('dynamic-repost-text-4')));
+        expect([for (final route in host.opened.videos) route.source], List.filled(5, source));
+        await tester.tap(find.byKey(const ValueKey('dynamic-text-2')));
+        await tester.tap(comments.at(1));
+        await tester.tap(find.byKey(const ValueKey('dynamic-text-3')));
+        expect([for (final opened in host.opened.posts) opened.id], ['2', '2', '3']);
+        expect(host.opened.postSources, List.filled(3, source));
+      });
+    }
 
     testWidgets('the face and the name open the space; the author row shows name, time and action', (tester) async {
       const author = DynamicAuthor(

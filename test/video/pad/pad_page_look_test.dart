@@ -154,6 +154,7 @@ void main() {
               required toast,
               required requestLogin,
               required logins,
+              required playSource,
             }) => FakePageDetails(actions: padActions(), uploader: padUploader, tags: padTags, online: '4000+'),
           ),
         ),

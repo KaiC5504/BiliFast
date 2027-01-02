@@ -26,23 +26,25 @@ const recommended = PlaySource(
   flowData: '{"flow_card_type":"av"}',
 );
 
-WatchReport report({PlaySource source = recommended, bool end = false, int autoPlay = 0}) => WatchReport(
-  aid: 80433022,
-  cid: 137649199,
-  duration: 10,
-  session: session,
-  source: source,
-  spmid: 'united.player-video-detail.0.0',
-  quality: 80,
-  autoPlay: autoPlay,
-  startTs: end ? 1702204161 : 0,
-  playedTime: end ? 8 : 0,
-  actualPlayedTime: end ? 8 : 0,
-  totalTime: end ? 9 : 0,
-  pausedTime: end ? 1 : 0,
-  lastProgress: end ? 7 : 0,
-  maxProgress: end ? 7 : 0,
-);
+WatchReport report({PlaySource source = recommended, bool end = false, int autoPlay = 0, bool inline = false}) =>
+    WatchReport(
+      aid: 80433022,
+      cid: 137649199,
+      duration: 10,
+      session: session,
+      source: source,
+      spmid: source.spmid,
+      quality: 80,
+      inline: inline,
+      autoPlay: autoPlay,
+      startTs: end ? 1702204161 : 0,
+      playedTime: end ? 8 : 0,
+      actualPlayedTime: end ? 8 : 0,
+      totalTime: end ? 9 : 0,
+      pausedTime: end ? 1 : 0,
+      lastProgress: end ? 7 : 0,
+      maxProgress: end ? 7 : 0,
+    );
 
 /// The official iPhone app's watch reports (docs/reference/official-iphone-calls.md, "A play's reports").
 void main() {
@@ -98,7 +100,7 @@ void main() {
     'idfa': '00000000-0000-0000-0000-000000000000',
     'idfv': idfv,
     'teenagers_age': '16',
-    'statistics': '{"appId":1,"version":"9.18.0","abtest":"","platform":1}',
+    'statistics': '{"appId":1,"version":"9.23.1","abtest":"","platform":1}',
     'access_key': 'ACCESS',
   };
 
@@ -108,7 +110,7 @@ void main() {
       final request = http.requestsTo(heartbeatPath).single;
       expect(request.method, 'POST');
       expect(request.url.toString(), 'https://api.bilibili.com$heartbeatPath');
-      expect(request.headers['Content-Type'], 'application/x-www-form-urlencoded; charset=UTF-8');
+      expect(request.headers['Content-Type'], 'application/x-www-form-urlencoded');
       final form = sent(heartbeatPath);
       expectFields(form, {
         ...fixed,
@@ -139,6 +141,41 @@ void main() {
         'max_play_progress_time': '7',
       });
     });
+
+    test(
+      '推荐\'s card playing where it stands: the card\'s page and labels, the time played as the list\'s too',
+      () async {
+        const inline = PlaySource(
+          fromSpmid: 'tm.recommend.0.0',
+          from: '76',
+          trackId: 'TRACK.1.2.3',
+          flowData: '{"flow_card_type":"av"}',
+          spmid: 'tm.recommend.0.0',
+          historySource: 'tianma-inline',
+        );
+        final labels = {
+          ...fixed,
+          'from': '76',
+          'spmid': 'tm.recommend.0.0',
+          'auto_play': '2',
+          'user_status': '1',
+          'is_auto_qn': '1',
+        };
+        await client.mobileHeartbeat(report(source: inline, autoPlay: 2, inline: true));
+        await client.mobileHeartbeat(report(source: inline, autoPlay: 2, inline: true, end: true));
+        expectFields(sent(heartbeatPath), {...labels, 'list_play_time': '0', 'played_time': '0', 'start_ts': '0'});
+        expectFields(sent(heartbeatPath, 1), {
+          ...labels,
+          'list_play_time': '8',
+          'played_time': '8',
+          'actual_played_time': '8',
+          'total_time': '9',
+          'paused_time': '1',
+          'last_play_progress_time': '7',
+          'max_play_progress_time': '7',
+        });
+      },
+    );
 
     test('a play from nowhere known: from and track_id empty, no report_flow_data; no idfv off iOS', () async {
       client.appIdfv = null;
@@ -181,7 +218,7 @@ void main() {
         'device_ts': ts,
         'scene': 'front',
         'teenagers_age': '16',
-        'statistics': '{"appId":1,"version":"9.18.0","abtest":"","platform":1}',
+        'statistics': '{"appId":1,"version":"9.23.1","abtest":"","platform":1}',
         'access_key': 'ACCESS',
       });
       expect(form.containsKey('source'), isFalse);

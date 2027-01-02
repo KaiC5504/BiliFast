@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:bili_core/api.dart';
 import 'package:bili_core/devlog.dart';
@@ -20,6 +21,7 @@ const authCodePath = '/x/passport-tv-login/qrcode/auth_code';
 const pollPath = '/x/passport-tv-login/qrcode/poll';
 const renewPath = '/x/passport-login/oauth2/refresh_token';
 const likePath = '/x/v2/view/like';
+const ticketPath = '/bilibili.api.ticket.v1.Ticket/GetTicket';
 
 // Every value is made up; Canned's account is mid 12345.
 const authCodeReply =
@@ -149,6 +151,7 @@ void main() {
     Future<bool> Function(BuildContext context)? confirm,
     bool isIOS = false,
     Future<String?> Function()? idfv,
+    Future<PhoneFacts> Function()? phone,
   }) async {
     final http = Canned.http(loggedIn: loggedIn)
       ..routes[spiPath] = (200, '{"code":0,"message":"ok","data":{"b_3":"B3","b_4":"B4"}}')
@@ -171,6 +174,7 @@ void main() {
       devicePath: () => devicePath,
       isIOS: isIOS,
       idfv: idfv ?? () async => vendorId,
+      phone: phone,
       pollInterval: const Duration(milliseconds: 100),
       confirmInClient: (page) async {
         if (!harness.clientInstalled) return false;
@@ -193,6 +197,37 @@ void main() {
     );
     return harness = Harness(environment, auth, http, keychain, pages);
   }
+
+  final facts = PhoneFacts.of(
+    identifier: 'iPhone16,1',
+    osVersion: '26.4.1',
+    darwin: '25.4.0',
+    shortEdge: 1179,
+    longEdge: 2556,
+    language: 'en-GB',
+  );
+
+  testWidgets('the calls name the phone itself on iOS, and the recorded one where it is not asked or fails', (
+    tester,
+  ) async {
+    final real = await mount(tester, isIOS: true, loggedIn: false, phone: () async => facts);
+    await real.auth.start();
+    expect(real.environment.client.phoneFacts.model, 'iPhone 15 Pro');
+    expect(
+      events.lines.where((line) => line.contains('"app phone"')).single,
+      allOf(contains('iPhone 15 Pro'), contains('26.4.1'), contains('25.4.0'), contains('en_GB')),
+    );
+    for (final (isIOS, ask) in <(bool, Future<PhoneFacts> Function()?)>[
+      (true, null),
+      (true, () async => throw StateError('no host')),
+      (false, () async => facts),
+    ]) {
+      final other = await mount(tester, isIOS: isIOS, loggedIn: false, phone: ask);
+      await other.auth.start();
+      expect(other.environment.client.phoneFacts, PhoneFacts.recorded);
+    }
+    expect(events.lines.where((line) => line.contains('app phone unreadable')).single, contains('StateError'));
+  });
 
   /// The toast's two seconds, so no timer is left when the test ends.
   Future<void> settle(WidgetTester tester) async {
@@ -418,7 +453,10 @@ void main() {
 
       var changes = 0;
       h.auth.addListener(() => changes++);
-      await expectLater(h.client.officialLike(aid: 1, on: true), throwsA(isA<BiliAPIError>()));
+      await expectLater(
+        h.client.officialLike(aid: 1, on: true, source: PlaySource.unknown),
+        throwsA(isA<BiliAPIError>()),
+      );
       expect(h.auth.authorized, isFalse);
       expect(changes, greaterThan(0));
       await tester.pumpAndSettle();
@@ -429,7 +467,10 @@ void main() {
       await settle(tester);
       expect(h.client.appToken?.accessToken, 'NEW-ACCESS');
 
-      await expectLater(h.client.officialLike(aid: 1, on: true), throwsA(isA<BiliAPIError>()));
+      await expectLater(
+        h.client.officialLike(aid: 1, on: true, source: PlaySource.unknown),
+        throwsA(isA<BiliAPIError>()),
+      );
       await tester.pumpAndSettle();
       expect(h.auth.authorized, isFalse);
       expect(h.keychain.deletes, 2);
@@ -463,7 +504,7 @@ void main() {
       await h.environment.refreshAccount();
       await tester.pumpAndSettle();
 
-      final call = h.client.officialLike(aid: 1, on: true);
+      final call = h.client.officialLike(aid: 1, on: true, source: PlaySource.unknown);
       await tester.pump();
       expect(h.http.to(likePath), hasLength(1), reason: 'signed with the old token');
       renewal.complete();
@@ -939,7 +980,10 @@ void main() {
       final androidId = h.client.appBuvid;
       expect(androidId, matches(androidBuvid), reason: "the held token is the Android app's");
 
-      await expectLater(h.client.officialLike(aid: 1, on: true), throwsA(isA<BiliAPIError>()));
+      await expectLater(
+        h.client.officialLike(aid: 1, on: true, source: PlaySource.unknown),
+        throwsA(isA<BiliAPIError>()),
+      );
       expect(h.client.officialIdentity, OfficialIdentity.iphone);
       expect(h.client.appBuvid, vendorBuvid, reason: 'with no token, calls go out as a new login would');
 
@@ -1050,6 +1094,342 @@ void main() {
     });
   });
 
+  group('the official ticket', () {
+    late String path;
+    late CannedHttp http;
+    late TokenKeychain keychain;
+    late AppEnvironment environment;
+    late TokenAppAuth auth;
+    TokenAppAuth? running;
+
+    void end() {
+      running?.dispose();
+      running = null;
+    }
+
+    BiliClient client() => environment.client;
+
+    /// GetTicket's answer in a plain gRPC frame: an opaque ticket, so it lasts its ttl.
+    Uint8List ticketAnswer(String ticket, {int ttl = 28800}) {
+      List<int> varint(int value) => value < 0x80 ? [value] : [value & 0x7F | 0x80, ...varint(value >>> 7)];
+      final message = [
+        ...[0x0A, ticket.length, ...ticket.codeUnits],
+        ...[0x10, ...varint(DateTime.now().millisecondsSinceEpoch ~/ 1000)],
+        ...[0x18, ...varint(ttl)],
+      ];
+      return Uint8List.fromList([0, 0, 0, 0, message.length, ...message]);
+    }
+
+    setUp(() {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      final folder = Directory.systemTemp.createTempSync('app_auth_ticket');
+      addTearDown(() => folder.deleteSync(recursive: true));
+      addTearDown(end);
+      path = '${folder.path}${Platform.pathSeparator}app_device.json';
+      http = Canned.http(loggedIn: true)
+        ..routes[likePath] = (200, reply(0))
+        ..dataRoutes[ticketPath] = (200, ticketAnswer('FAKE-TICKET'));
+      keychain = TokenKeychain(
+        cookies: Canned.cookies,
+        token: stored(identity: OfficialIdentity.iphone),
+      );
+    });
+
+    Map<String, Object?> deviceFile() => jsonDecode(File(path).readAsStringSync()) as Map<String, Object?>;
+
+    /// Ends the last launch first.
+    Future<void> launch({bool isIOS = true, Future<PhoneFacts> Function()? phone, bool named = true}) async {
+      end();
+      environment = await AppEnvironment.load(
+        keychain: keychain,
+        http: http,
+        webCookies: FakeWebCookies(),
+        logger: logger,
+      );
+      auth = TokenAppAuth(
+        environment: environment,
+        navigator: GlobalKey<NavigatorState>(),
+        devicePath: () => path,
+        isIOS: isIOS,
+        idfv: () async => vendorId,
+        phone: named ? phone ?? () async => facts : null,
+        logger: logger,
+      );
+      running = auth;
+      http.requests.clear();
+      await auth.start();
+    }
+
+    /// A like's own request.
+    Future<HTTPRequest> like() async {
+      try {
+        await client().officialLike(aid: 1, on: true, source: PlaySource.unknown);
+      } on BiliError catch (_) {}
+      return http.to(likePath).last;
+    }
+
+    /// Every call so far, the accountless one made here included: a launch without a token makes no other.
+    Future<void> expectNoTicketUsed(String reason) async {
+      try {
+        await client().space(mid: 1);
+      } on BiliError catch (_) {}
+      if (auth.authorized) await like();
+      await pumpEventQueue();
+      expect(http.requests, isNotEmpty, reason: reason);
+      for (final request in http.requests) {
+        expect(request.url.path, isNot(ticketPath), reason: reason);
+        expect(request.headers, isNot(contains('x-bili-ticket')), reason: reason);
+      }
+    }
+
+    /// The `app token` lines' `ticket`, one a launch.
+    List<Object?> ticketsLogged() => [
+      for (final line in events.lines)
+        if (jsonDecode(line) case {'msg': 'app token', 'f': {'ticket': final Object? ticket}}) ticket,
+    ];
+
+    void expectNoTicketLogged() {
+      final file = deviceFile();
+      expectNoSecretsLogged(['FAKE-TICKET', file['buvid'], file['buvidIphone'], file['fingerprintId']]);
+    }
+
+    test('a launch asks without waiting, keeps it, and the next launch starts with it', () async {
+      final gate = http.gates[ticketPath] = Completer<void>();
+      await launch();
+      expect(http.to(ticketPath), hasLength(1));
+      expect((await like()).headers.containsKey('x-bili-ticket'), isFalse);
+      expect(deviceFile().keys, ['buvid', 'buvidIphone', 'fingerprintId']);
+      gate.complete();
+      await pumpEventQueue();
+      expect((await like()).headers['x-bili-ticket'], 'FAKE-TICKET');
+
+      final file = deviceFile();
+      expect(TicketFingerprint.isValid(file['fingerprintId']! as String), isTrue);
+      expect(file['ticket'], allOf(containsPair('value', 'FAKE-TICKET'), containsPair('mid', 12345)));
+      expect(events.lines.where((line) => line.contains('"ticket ok"')).single, contains('"hours":8'));
+
+      await launch();
+      expect((await like()).headers['x-bili-ticket'], 'FAKE-TICKET');
+      expect(http.to(ticketPath), isEmpty);
+      expect(deviceFile(), file);
+      expectNoTicketLogged();
+    });
+
+    test('a file from before the ticket loads, and keeps its ids', () async {
+      final old = {'buvid': TokenAppAuth.newBuvid(Random(7)), 'buvidIphone': vendorBuvid};
+      File(path).writeAsStringSync(jsonEncode(old));
+      await launch();
+      expect(client().appBuvid, vendorBuvid);
+      final file = deviceFile();
+      expect(file, allOf(containsPair('buvid', old['buvid']), containsPair('buvidIphone', vendorBuvid)));
+      expect(file['fingerprintId'], startsWith(MD5.hex(vendorBuvid).toUpperCase()));
+    });
+
+    test('a damaged ticket or id in the file costs nothing else in it', () async {
+      final old = {'buvid': TokenAppAuth.newBuvid(Random(7)), 'buvidIphone': vendorBuvid};
+      File(path).writeAsStringSync(jsonEncode({...old, 'fingerprintId': 'short', 'ticket': 7}));
+      await launch();
+      expect(client().appBuvid, vendorBuvid);
+      expect(TicketFingerprint.isValid(deviceFile()['fingerprintId']! as String), isTrue);
+      await pumpEventQueue();
+      expect(deviceFile()['ticket'], containsPair('value', 'FAKE-TICKET'));
+    });
+
+    test('nothing is asked off iOS, with an Android token, without a token, or without the phone', () async {
+      final iphoneToken = keychain.token;
+      for (final (reason, start) in <(String, Future<void> Function())>[
+        ('off iOS', () => launch(isIOS: false)),
+        ('no phone asked', () => launch(named: false)),
+        ('the phone unread', () => launch(phone: () async => throw StateError('no host'))),
+        (
+          'no token',
+          () {
+            keychain.token = null;
+            return launch();
+          },
+        ),
+        (
+          'an Android token',
+          () {
+            keychain.token = stored();
+            return launch();
+          },
+        ),
+      ]) {
+        keychain.token = iphoneToken;
+        await start();
+        await expectNoTicketUsed(reason);
+        if (reason != 'no token' && reason != 'an Android token') {
+          expect(deviceFile().keys, ['buvid', 'buvidIphone'], reason: reason);
+        }
+      }
+    });
+
+    test('退出登录 drops it, from the file too', () async {
+      await launch();
+      await environment.refreshAccount();
+      await pumpEventQueue();
+      expect(deviceFile(), contains('ticket'));
+      final id = deviceFile()['fingerprintId'];
+      await environment.logout();
+      await pumpEventQueue();
+      expect(deviceFile(), isNot(contains('ticket')));
+      expect(deviceFile()['fingerprintId'], id, reason: "the install's, not the account's");
+      expect(client().ticketStore?.current(), isNull);
+    });
+
+    test('a rejected token drops it, with one still on its way', () async {
+      await launch();
+      await pumpEventQueue();
+      expect(deviceFile(), contains('ticket'));
+      http.routes[likePath] = (200, reply(-101));
+      await like();
+      await pumpEventQueue();
+      expect(auth.authorized, isFalse);
+      expect(deviceFile(), isNot(contains('ticket')));
+
+      keychain.token = stored(identity: OfficialIdentity.iphone);
+      final gate = http.gates[ticketPath] = Completer<void>();
+      await launch();
+      await like();
+      gate.complete();
+      await pumpEventQueue();
+      expect(http.to(ticketPath), hasLength(1));
+      expect(deviceFile(), isNot(contains('ticket')));
+    });
+
+    test("another account's token starts without the last one's", () async {
+      await launch();
+      await pumpEventQueue();
+      expect(deviceFile()['ticket'], containsPair('mid', 12345));
+      keychain.token = stored(mid: 777, identity: OfficialIdentity.iphone);
+      http.gates[ticketPath] = Completer<void>();
+      await launch();
+      expect((await like()).headers.containsKey('x-bili-ticket'), isFalse);
+      expect(deviceFile(), isNot(contains('ticket')));
+    });
+
+    test('a token gone by the next launch takes it along; one the keychain would not read does not', () async {
+      await launch();
+      await pumpEventQueue();
+      keychain.loadError = StateError('locked');
+      await launch();
+      await expectNoTicketUsed('no token to use it with');
+      expect(deviceFile(), contains('ticket'));
+      keychain
+        ..loadError = null
+        ..token = null;
+      await launch();
+      expect(deviceFile(), isNot(contains('ticket')));
+    });
+
+    test('a file with an id and a ticket already: a phone not asked or unread uses neither', () async {
+      await launch();
+      await pumpEventQueue();
+      final file = deviceFile();
+      expect(file.keys, containsAll(['fingerprintId', 'ticket']));
+      for (final kept in [
+        file,
+        {...file}..remove('ticket'),
+      ]) {
+        for (final (reason, start) in <(String, Future<void> Function())>[
+          ('no phone asked', () => launch(named: false)),
+          ('the phone unread', () => launch(phone: () async => throw StateError('no host'))),
+        ]) {
+          File(path).writeAsStringSync(jsonEncode(kept));
+          await start();
+          expect(auth.identity, OfficialIdentity.iphone);
+          await expectNoTicketUsed(reason);
+          expect(deviceFile(), kept, reason: reason);
+        }
+      }
+    });
+
+    testWidgets('a login made in this launch gets its ticket with the next official call, asked once', (tester) async {
+      final h = await mount(tester, isIOS: true, phone: () async => facts);
+      h.http
+        ..routes[likePath] = (200, reply(0))
+        ..dataRoutes[ticketPath] = (200, ticketAnswer('FAKE-TICKET'));
+      await h.auth.start();
+      await h.environment.refreshAccount();
+      await tester.pumpAndSettle();
+      await tester.tap(authorize);
+      await settle(tester);
+      expect(h.auth.identity, OfficialIdentity.iphone);
+
+      await h.client.officialLike(aid: 1, on: true, source: PlaySource.unknown);
+      await tester.pumpAndSettle();
+      await h.client.officialLike(aid: 1, on: false, source: PlaySource.unknown);
+      expect(h.http.to(likePath).last.headers['x-bili-ticket'], 'FAKE-TICKET');
+      expect(h.http.to(ticketPath), hasLength(1));
+      expectNoSecretsLogged(['FAKE-TICKET']);
+    });
+
+    test('退出登录 at a launch whose keychain would not read takes the kept ticket from the file', () async {
+      for (final named in [true, false]) {
+        keychain.loadError = null;
+        keychain.token = stored(identity: OfficialIdentity.iphone);
+        await launch();
+        await pumpEventQueue();
+        keychain.loadError = StateError('locked');
+        await launch(named: named);
+        await environment.refreshAccount();
+        await pumpEventQueue();
+        expect(deviceFile(), contains('ticket'));
+        await environment.logout();
+        await pumpEventQueue();
+        expect(deviceFile(), isNot(contains('ticket')), reason: 'named: $named');
+      }
+    });
+
+    test("a write that can't be made leaves the last file as it was", () async {
+      await launch();
+      await environment.refreshAccount();
+      await pumpEventQueue();
+      final before = File(path).readAsStringSync();
+      expect(before, contains('FAKE-TICKET'));
+      Directory('$path.new').createSync();
+      await environment.logout();
+      await pumpEventQueue();
+      expect(File(path).readAsStringSync(), before);
+      expect(events.lines.where((line) => line.contains('"app device file not saved"')), hasLength(1));
+    });
+
+    test("the launch's log line tells a kept ticket's hours, one that is due and no store", () async {
+      http.dataRoutes[ticketPath] = (200, ticketAnswer('FAKE-TICKET', ttl: 19830));
+      await launch();
+      expect(ticketsLogged(), ['due'], reason: 'none yet');
+      await pumpEventQueue();
+      await launch();
+      expect(ticketsLogged().last, 5.5);
+      await launch(named: false);
+      expect(ticketsLogged().last, 'off');
+
+      final file = deviceFile();
+      final over = {...file['ticket']! as Map<String, Object?>, 'expires_at': 1};
+      File(path).writeAsStringSync(jsonEncode({...file, 'ticket': over}));
+      await launch();
+      expect(ticketsLogged().last, 'due', reason: 'over');
+      await pumpEventQueue();
+      keychain.token = stored(identity: OfficialIdentity.android);
+      await launch();
+      expect(ticketsLogged().last, 'off', reason: 'an Android token carries none');
+      expect(ticketsLogged(), hasLength(5));
+      expectNoTicketLogged();
+    });
+
+    test('a failed ask leaves the calls and the login as they were', () async {
+      http.errors[ticketPath] = StateError('made-up reason');
+      await launch();
+      await pumpEventQueue();
+      expect((await like()).headers.containsKey('x-bili-ticket'), isFalse);
+      expect(auth.authorized, isTrue);
+      final line = events.lines.where((line) => line.contains('"ticket failed"')).single;
+      expect(line, allOf(contains('"error":"StateError"'), isNot(contains('made-up reason'))));
+      expectNoTicketLogged();
+    });
+  });
+
   group('device id', () {
     test("has PiliPlus's buvid shape", () {
       final id = TokenAppAuth.newBuvid(Random(1));
@@ -1106,6 +1486,12 @@ void main() {
         auth.dispose();
         return environment.client;
       }
+
+      test("its folder is made when there isn't one", () async {
+        path = '${File(path).parent.path}${Platform.pathSeparator}new${Platform.pathSeparator}app_device.json';
+        final id = (await launch()).appBuvid;
+        expect(deviceFile()['buvid'], id);
+      });
 
       test('both are made once and kept', () async {
         final first = (await launch()).appBuvid;

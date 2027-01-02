@@ -1,11 +1,16 @@
 import 'package:bili_core/api.dart';
 import 'package:test/test.dart';
 
-import 'app_signer_test.dart' show fields, makeClient;
+import 'app_signer_test.dart' show fields, makeClient, signedBy;
 import 'fake_http.dart';
+import 'official_identity_test.dart' show iphoneParams;
+import 'space_api_test.dart' show androidParams;
 
 const likePath = '/x/v2/view/like';
 final token = AppToken(accessToken: 'ACCESS', refreshToken: 'REFRESH', mid: 7, expiresAt: DateTime.utc(2027, 4, 1));
+
+/// What signing adds to a call, and `action_id`, which is random.
+const _signing = {'access_key', 'appkey', 'ts', 'sign', 'action_id'};
 
 void main() {
   group('AppToken', () {
@@ -52,7 +57,10 @@ void main() {
   group('official account calls', () {
     test('without a token nothing is sent', () async {
       final http = FakeHTTP();
-      await expectLater(makeClient(http).officialLike(aid: 1, on: true), throwsA(BiliError.noAppToken));
+      await expectLater(
+        makeClient(http).officialLike(aid: 1, on: true, source: PlaySource.unknown),
+        throwsA(BiliError.noAppToken),
+      );
       expect(http.requestsTo(likePath), isEmpty);
     });
 
@@ -62,7 +70,7 @@ void main() {
       final client = makeClient(http)
         ..appToken = token
         ..appBuvid = 'XYDEVICE';
-      await client.officialLike(aid: 1, on: true);
+      await client.officialLike(aid: 1, on: true, source: PlaySource.unknown);
       final request = http.requestsTo(likePath).single;
       expect(request.url.toString(), 'https://app.bilibili.com$likePath');
       final form = fields(request, http);
@@ -83,7 +91,7 @@ void main() {
         ..appToken = token
         ..onAppTokenRejected = rejected.add;
       await expectLater(
-        client.officialLike(aid: 1, on: true),
+        client.officialLike(aid: 1, on: true, source: PlaySource.unknown),
         throwsA(const BiliError.api(code: -101, message: '账号未登录')),
       );
       expect(rejected, ['ACCESS']);
@@ -97,9 +105,9 @@ void main() {
         http.routes[path] = (200, '{"code":0,"message":"0","ttl":1}');
       }
       final client = makeClient(http)..appToken = token;
-      await client.officialLike(aid: 3, on: false);
-      await client.officialCoin(aid: 3, multiply: 2, alsoLike: true);
-      await client.officialCoin(aid: 3, multiply: 1, alsoLike: false);
+      await client.officialLike(aid: 3, on: false, source: PlaySource.unknown);
+      await client.officialCoin(aid: 3, multiply: 2, alsoLike: true, source: PlaySource.unknown);
+      await client.officialCoin(aid: 3, multiply: 1, alsoLike: false, source: PlaySource.unknown);
       await client.officialDislike(aid: 3, on: true);
       await client.officialDislike(aid: 3, on: false);
 
@@ -120,6 +128,100 @@ void main() {
       }
     });
 
+    group('under the iPhone identity', () {
+      const coinPath = '/x/v2/view/coin/add';
+      late FakeHTTP http;
+      late BiliClient client;
+
+      const card = FeedCard(
+        aid: 3,
+        bvid: 'BV1test00003',
+        cid: 30,
+        title: '',
+        cover: '',
+        duration: 1,
+        views: 0,
+        danmaku: 0,
+        ownerName: '',
+        ownerMid: 42,
+        reason: null,
+        isVertical: false,
+        trackId: 'track-0003',
+        flowData: '{"flow_card_type":"made-up"}',
+      );
+
+      setUp(() {
+        http = FakeHTTP();
+        for (final path in [likePath, coinPath]) {
+          http.routes[path] = (200, '{"code":0,"message":"0","ttl":1}');
+        }
+        client = makeClient(http)..appToken = AppToken.fromJson({...token.toJson(), 'identity': 'iphone'});
+      });
+
+      /// The last call to [path], less what every iPhone call carries and its `action_id`, which is checked here.
+      Map<String, String> sent(String path) {
+        final form = fields(http.requestsTo(path).last, http);
+        expect(form['action_id'], matches(RegExp(r'^[0-9A-F]{8}$')));
+        return form..removeWhere((key, _) => iphoneParams.containsKey(key) || _signing.contains(key));
+      }
+
+      const unknownPlay = {
+        'from': '',
+        'from_spmid': '',
+        'spmid': 'united.player-video-detail.0.0',
+        'track_id': '',
+        'source': 'view_vvoucher',
+        'goto': '',
+      };
+      final recommendPlay = {...unknownPlay, 'from': '7', 'from_spmid': 'tm.recommend.0.0', 'track_id': 'track-0003'};
+
+      test('点赞 names the play it was given in, without its flow data', () async {
+        const own = {'aid': '3', 'channel': 'pink_overseas', 'ogv_type': '0', 'token': ''};
+        await client.officialLike(aid: 3, on: true, source: PlaySource.recommend(card));
+        expect(sent(likePath), {...own, 'like': '0', ...recommendPlay});
+        await client.officialLike(aid: 3, on: false, source: PlaySource.unknown);
+        expect(sent(likePath), {...own, 'like': '1', ...unknownPlay});
+      });
+
+      test('投币 names the play it was given in, without its flow data', () async {
+        const own = {'aid': '3', 'avtype': '1', 'teenagers_age': '16'};
+        await client.officialCoin(aid: 3, multiply: 2, alsoLike: true, source: PlaySource.recommend(card));
+        expect(sent(coinPath), {...own, 'multiply': '2', 'select_like': '1', ...recommendPlay});
+        await client.officialCoin(aid: 3, multiply: 1, alsoLike: false, source: PlaySource.unknown);
+        expect(sent(coinPath), {...own, 'multiply': '1', 'select_like': '0', ...unknownPlay});
+      });
+
+      test('every call has an action_id of its own', () async {
+        for (var i = 0; i < 4; i++) {
+          await client.officialLike(aid: 3, on: true, source: PlaySource.unknown);
+          await client.officialCoin(aid: 3, multiply: 1, alsoLike: false, source: PlaySource.unknown);
+        }
+        expect({for (final request in http.requests) fields(request, http)['action_id']}, hasLength(8));
+      });
+
+      test('the signature covers the new fields', () async {
+        await client.officialLike(aid: 3, on: true, source: PlaySource.recommend(card));
+        final form = formFields(http.bodyText(http.requestsTo(likePath).single));
+        expect(form['sign'], signedBy(AppSigner.iphone, form));
+      });
+    });
+
+    test("the Android identity's 点赞 and 投币 name no play", () async {
+      final http = FakeHTTP();
+      const coinPath = '/x/v2/view/coin/add';
+      for (final path in [likePath, coinPath]) {
+        http.routes[path] = (200, '{"code":0,"message":"0","ttl":1}');
+      }
+      final client = makeClient(http)..appToken = token;
+      await client.officialLike(aid: 3, on: true, source: PlaySource.search);
+      await client.officialCoin(aid: 3, multiply: 1, alsoLike: false, source: PlaySource.search);
+      Map<String, String> own(String path) =>
+          fields(http.requestsTo(path).single, http)
+            ..removeWhere((key, _) => androidParams.containsKey(key) || _signing.contains(key));
+      expect(own(likePath), {'aid': '3', 'like': '0'});
+      expect(own(coinPath), {'aid': '3', 'multiply': '1', 'select_like': '0'});
+    });
+
     test('any other refusal leaves the token alone', () async {
       final http = FakeHTTP();
       http.routes[likePath] = (200, '{"code":65006,"message":"已赞过","ttl":1}');
@@ -127,7 +229,10 @@ void main() {
       final client = makeClient(http)
         ..appToken = token
         ..onAppTokenRejected = rejected.add;
-      await expectLater(client.officialLike(aid: 1, on: true), throwsA(isA<BiliAPIError>()));
+      await expectLater(
+        client.officialLike(aid: 1, on: true, source: PlaySource.unknown),
+        throwsA(isA<BiliAPIError>()),
+      );
       expect(rejected, isEmpty);
     });
   });

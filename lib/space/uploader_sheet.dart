@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:bili_core/api.dart' show SpaceProfile;
+import 'package:bili_core/api.dart' show PlaySource, SpaceProfile;
 import 'package:bili_core/logic.dart' show CountFormat;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
@@ -510,7 +510,7 @@ class _UploaderSheetState extends State<UploaderSheet> with SingleTickerProvider
   /// The page's own video opens nothing, as a link to it in 简介 doesn't.
   void _openVideo(String bvid, String title, String cover) {
     if (bvid == widget.playingBvid) return;
-    unawaited(widget.openPage(context, VideoRoute(bvid: bvid, title: title, cover: cover)));
+    unawaited(widget.openPage(context, VideoRoute(bvid: bvid, title: title, cover: cover, source: PlaySource.space)));
   }
 
   void _dragBy(double dy) {

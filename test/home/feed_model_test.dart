@@ -349,7 +349,7 @@ void main() {
         expect(lines('feed page'), hasLength(1), reason: 'the first load only');
 
         now = now.add(const Duration(milliseconds: 1500));
-        await feed.refresh(pulled: true);
+        await feed.refresh(FeedRefreshCause.pull);
         expect(http.asked, [1, 1], reason: 'the release joined the early page');
         expect(bvids(feed), ['BV2', 'BV3', 'BV1']);
         final line = lines('feed covers').last;
@@ -368,7 +368,7 @@ void main() {
       http.gates[1] = Completer<void>();
       feed.pullArmed();
       await pumpEventQueue();
-      final refresh = feed.refresh(pulled: true);
+      final refresh = feed.refresh(FeedRefreshCause.pull);
       await pumpEventQueue();
       expect(bvids(feed), ['BV1']);
       http.gates[1]!.complete();
@@ -400,7 +400,7 @@ void main() {
       feed.pullArmed();
       await pumpEventQueue();
       expect(http.asked, [1, 1], reason: 'within the window: no new call');
-      await feed.refresh(pulled: true);
+      await feed.refresh(FeedRefreshCause.pull);
       expect(http.asked, [1, 1]);
       expect(bvids(feed), ['BV2', 'BV1']);
     });
@@ -434,7 +434,7 @@ void main() {
         feed.pullDisarmed();
       }
       feed.pullArmed();
-      await feed.refresh(pulled: true);
+      await feed.refresh(FeedRefreshCause.pull);
       expect(http.asked, [1]);
       expect(bvids(feed), ['BV1']);
     });
@@ -450,7 +450,7 @@ void main() {
       await feed.refresh();
       expect(bvids(feed), ['BV3', 'BV1']);
       expect(http.asked, [1, 1, 1]);
-      await feed.refresh(pulled: true);
+      await feed.refresh(FeedRefreshCause.pull);
       expect(http.asked, [1, 1, 1, 1], reason: 'nothing held to take');
     });
 
@@ -480,7 +480,7 @@ void main() {
       await pumpEventQueue();
       expect(http.asked, [1]);
       client.appToken = fakeAppToken;
-      await feed.refresh(pulled: true);
+      await feed.refresh(FeedRefreshCause.pull);
       expect(http.officialAsked, [0]);
       expect(bvids(feed), ['BV9']);
       expect(feed.source, FeedSource.official);
@@ -499,7 +499,7 @@ void main() {
       expect(http.asked, [1, 1], reason: 'a failure within the window is not asked again by an arming');
       http.failing.clear();
       http.pages[1] = [feedItem('BV2')];
-      await feed.refresh(pulled: true);
+      await feed.refresh(FeedRefreshCause.pull);
       expect(http.asked, [1, 1, 1]);
       expect(bvids(feed), ['BV2', 'BV1']);
       expect(lines('feed early page failed').single.f.keys, unorderedEquals(['error', 'status']));
@@ -590,7 +590,7 @@ void main() {
       expect(pictureHttp.sent.single.method, 'HEAD');
       feed.pullDisarmed();
       feed.pullArmed();
-      await feed.refresh(pulled: true);
+      await feed.refresh(FeedRefreshCause.pull);
       hold.complete();
       await pumpEventQueue();
       expect(pictureHttp.sent, hasLength(1));
@@ -726,7 +726,7 @@ void main() {
       covers[1].complete(true);
       await pumpEventQueue();
       now = landed.add(const Duration(milliseconds: 900));
-      await feed.refresh(pulled: true);
+      await feed.refresh(FeedRefreshCause.pull);
       expect(done(), hasLength(1), reason: 'one still out');
       now = landed.add(const Duration(milliseconds: 1000));
       covers[2].complete(true);
@@ -908,7 +908,7 @@ void main() {
           till(300);
           async.flushMicrotasks();
           till(releaseMs);
-          unawaited(feed.refresh(pulled: true));
+          unawaited(feed.refresh(FeedRefreshCause.pull));
           async.flushMicrotasks();
           if (swapMs > releaseMs) {
             till(swapMs - 1);
@@ -1274,12 +1274,20 @@ void main() {
     late BiliClient client;
     late DateTime now;
 
-    FeedModel iphone({bool pad = false}) {
+    FeedModel iphone({bool pad = false, int? Function()? quality, int pages = 1}) {
       now = DateTime(2026, 11, 12, 12);
       final logger = Logger(session: 'test')..add(logs);
       client = BiliClient(transport: http, cookies: CookieJar(Canned.cookies), logger: logger)
         ..appToken = fakeIphoneToken;
-      return FeedModel(client: client, logger: logger, pad: () => pad, now: () => now, minimumRefresh: Duration.zero);
+      return FeedModel(
+        client: client,
+        logger: logger,
+        pad: () => pad,
+        now: () => now,
+        quality: quality,
+        refreshPages: () => pages,
+        minimumRefresh: Duration.zero,
+      );
     }
 
     /// Each official request's `idx`, `pull`, `flush` and `open_event`.
@@ -1301,6 +1309,85 @@ void main() {
       expect(asked(), [('0', '1', '0', 'cold'), ('30', '1', '6', ''), ('40', '0', '8', '')]);
       expect(bvids(feed), ['BV3', 'BV4', 'BV1', 'BV2', 'BV5']);
       expect(feed.source, FeedSource.official);
+    });
+
+    test("刚刚看到这里's refresh asks with flush 7, its extra page with more's 8; the next refresh is a 6 again", () async {
+      http.officialNext.addAll([
+        for (var i = 0; i < 6; i++) [officialItem('BV$i', idx: 30 + i)],
+      ]);
+      final feed = iphone(pages: 2);
+      await feed.refresh();
+      await pumpEventQueue();
+      await feed.refresh(FeedRefreshCause.divider);
+      await pumpEventQueue();
+      await feed.refresh();
+      await pumpEventQueue();
+      expect([for (final query in http.officialQueries) query['flush']], ['0', '8', '7', '8', '6', '8']);
+    });
+
+    test('a 刚刚看到这里 tap drops a held early page and asks its own', () async {
+      http.officialNext.addAll([
+        for (var i = 0; i < 3; i++) [officialItem('BV$i', idx: 30 + i)],
+      ]);
+      final feed = iphone();
+      await feed.refresh();
+      feed.pullArmed();
+      await pumpEventQueue();
+      feed.pullDisarmed();
+      await feed.refresh(FeedRefreshCause.divider);
+      expect([for (final query in http.officialQueries) query['flush']], ['0', '6', '7']);
+      expect(bvids(feed), ['BV2', 'BV0']);
+    });
+
+    test("each page names the viewer's 清晰度 as it stands then, 80 while automatic", () async {
+      http.officialNext.addAll([
+        for (var i = 0; i < 3; i++) [officialItem('BV$i', idx: 30 + i)],
+      ]);
+      int? quality;
+      final feed = iphone(quality: () => quality);
+      await feed.refresh();
+      quality = 112;
+      await feed.refresh();
+      quality = 32;
+      await feed.loadMore();
+      expect([for (final query in http.officialQueries) query['qn']], ['80', '112', '32']);
+    });
+
+    test("a held pull's early page names the viewer's 清晰度 too", () async {
+      http.officialNext.addAll([
+        [officialItem('BV1', idx: 30)],
+        [officialItem('BV2', idx: 31)],
+      ]);
+      final feed = iphone(quality: () => 112);
+      await feed.refresh();
+      feed.pullArmed();
+      await pumpEventQueue();
+      expect(bvids(feed), ['BV1'], reason: 'the early page is out of sight');
+      final early = http.officialQueries.last;
+      expect((early['flush'], early['qn']), ('6', '112'));
+    });
+
+    test('不感兴趣, its 反馈 and its 撤销 name the card: its track, its uploader, its tag and its ip', () async {
+      final item = officialItem('BV1', idx: 30, trackId: 'track-0001');
+      item['args'] = {...item['args']! as Map<String, Object?>, 'tid': 17, 'ip_id': 77};
+      http.officialNext.add([item, officialItem('BV2')..['args'] = <String, Object?>{}]);
+      final feed = iphone();
+      await feed.refresh();
+      final [card, bare] = feed.cards;
+      await feed.dislike(card, card.dislike!.video!);
+      await feed.sendReason(card, card.dislike!.repeated!);
+      await feed.undo(card);
+      final [sent, feedback] = http.dislikes;
+      final cancelled = http.cancels.single;
+      for (final query in [sent, feedback, cancelled]) {
+        expect((query['track_id'], query['mid'], query['tag_id'], query['ip_id']), ('track-0001', '7', '17', '77'));
+      }
+      expect((sent['reason_ids'], cancelled['reason_ids'], feedback['feedback_id']), ('1', '1', '19'));
+
+      await feed.dislike(bare, bare.dislike!.video!);
+      for (final key in ['track_id', 'mid', 'tag_id', 'ip_id']) {
+        expect(http.dislikes.last.containsKey(key), isFalse, reason: key);
+      }
     });
 
     test('the card named is the first shown that has an idx', () async {
@@ -1352,7 +1439,7 @@ void main() {
       final feed = iphone();
       final first = feed.refresh();
       await pumpEventQueue();
-      final second = feed.refresh(replace: true);
+      final second = feed.refresh(FeedRefreshCause.account);
       await pumpEventQueue();
       expect(asked(), [('0', '1', '0', 'cold'), ('0', '1', '6', '')]);
       gate.complete();
@@ -1369,7 +1456,7 @@ void main() {
       feed.pullArmed();
       await pumpEventQueue();
       expect(asked(), [('0', '1', '0', 'cold'), ('30', '1', '6', '')]);
-      await feed.refresh(pulled: true);
+      await feed.refresh(FeedRefreshCause.pull);
       expect(asked(), hasLength(2), reason: 'the release joined the early page');
       expect(bvids(feed), ['BV2', 'BV1']);
     });
@@ -1384,7 +1471,7 @@ void main() {
       feed.pullArmed();
       await pumpEventQueue();
       expect(asked(), [('0', '1', '0', 'cold')]);
-      await feed.refresh(pulled: true);
+      await feed.refresh(FeedRefreshCause.pull);
       await feed.refresh();
       expect(asked(), [('0', '1', '0', 'cold'), ('30', '1', '6', '')]);
     });
@@ -1531,7 +1618,7 @@ void main() {
       await feed.refresh();
       expect(feed.dividerAt, 1);
       http.pages[1] = [feedItem('BV3'), feedItem('BV1')];
-      await feed.refresh(replace: true);
+      await feed.refresh(FeedRefreshCause.account);
       expect(bvids(feed), ['BV3', 'BV1']);
       expect(feed.dividerAt, isNull);
       expect([for (final card in feed.newest) card.bvid], ['BV3', 'BV1']);
@@ -1864,7 +1951,7 @@ void main() {
       http.officialPages[1] = items('b', 1);
       model.pullArmed();
       await pumpEventQueue();
-      await model.refresh(pulled: true);
+      await model.refresh(FeedRefreshCause.pull);
       await settled(model);
       expect(http.officialAsked, [0, 0, 1]);
       expect(bvids(model), ['BVa0', 'BVb0', 'BVold0']);
@@ -2024,7 +2111,7 @@ void main() {
           model.pullArmed();
           async.elapse(const Duration(milliseconds: 600));
           expect(http.officialAsked, [0], reason: 'the unseen answer is taken again');
-          unawaited(model.refresh(pulled: true));
+          unawaited(model.refresh(FeedRefreshCause.pull));
           async.flushMicrotasks();
           expect(http.officialAsked, [0, 1, 2], reason: 'the extra pages once let go');
           expect(changes, [

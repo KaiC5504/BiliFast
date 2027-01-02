@@ -1,6 +1,6 @@
 import 'feed_models.dart';
 
-/// Where a video was opened from and the page it plays on, as the official app's watch reports name them.
+/// Where a video was opened from and the page it plays on, as the official app's watch reports, 点赞 and 投币 name them.
 final class PlaySource {
   const PlaySource({
     required this.fromSpmid,
@@ -13,7 +13,7 @@ final class PlaySource {
 
   /// A 推荐 card: the feed's own track id and flow data go back with every report of the play.
   PlaySource.recommend(FeedCard card)
-    : this(fromSpmid: 'tm.recommend.0.0', from: '7', trackId: card.trackId, flowData: card.flowData);
+    : this(fromSpmid: recommendPage, from: '7', trackId: card.trackId, flowData: card.flowData);
 
   /// A video of 竖屏's feed, entered from [entry]: the page 竖屏 was entered from stays the `from_spmid`, the item's
   /// own track data goes back, and the history report names the video 竖屏 was [entered] on apart from the ones
@@ -28,9 +28,43 @@ final class PlaySource {
         historySource: entered ? 'story-single' : 'story-series',
       );
 
+  /// 推荐's big card playing where it stands, which counts as a play of its own.
+  PlaySource.recommendInline(FeedCard card)
+    : this(
+        fromSpmid: recommendPage,
+        from: '76',
+        trackId: card.trackId,
+        flowData: card.flowData,
+        spmid: recommendPage,
+        historySource: 'tianma-inline',
+      );
+
+  /// 相关视频 under the video playing.
+  static const related = PlaySource(fromSpmid: 'united.player-video-detail.relatedvideo.0', from: '2');
+
+  /// A search result. The official app sends 6 from some of them too; what sets those apart is not known.
+  static const search = PlaySource(fromSpmid: 'search.search-result.0.0', from: '3');
+
+  /// A space's videos.
+  static const space = PlaySource(fromSpmid: 'main.space.0.0', from: '66');
+
+  /// A space's 动态.
+  static const spaceDynamic = PlaySource(fromSpmid: 'default-value', from: '6');
+
+  /// The 动态 tab.
+  static const dynamicTab = PlaySource(fromSpmid: 'dt.dt.video.0', from: '6');
+
+  static const history = PlaySource(fromSpmid: 'main.my-history.0.0', from: '64');
+
+  static const favourites = PlaySource(fromSpmid: 'playlist.playlist-detail.0.0', from: '6');
+
+  /// 稍后再看.
+  static const watchLater = PlaySource(fromSpmid: 'main.later-watch.0.0', from: '6');
+
   /// Opened from a place whose `from_spmid` hasn't been read from the official app.
   static const unknown = PlaySource(fromSpmid: '');
 
+  static const recommendPage = 'tm.recommend.0.0';
   static const videoPage = 'united.player-video-detail.0.0';
   static const verticalPage = 'main.ugc-video-detail-vertical.0.0';
 
@@ -46,6 +80,6 @@ final class PlaySource {
   /// The page the video plays on.
   final String spmid;
 
-  /// The history report's `source`; null leaves it out, as for the video page, whose value is not known.
+  /// The history report's `source`; null leaves it out, as the official app does for the video page.
   final String? historySource;
 }

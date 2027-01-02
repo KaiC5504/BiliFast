@@ -64,7 +64,7 @@ const _officialPadFeedQuery = {
   'voice_balance': '0',
 };
 
-/// What the iPhone app 9.18.0 sends beside its common fields, less what changes per page
+/// What the iPhone app 9.23.1 sends beside its common fields, less what follows the page, the phone or the viewer
 /// (docs/reference/official-iphone-calls.md).
 const _iphoneFeedQuery = {
   'auto_refresh_state': '1',
@@ -72,7 +72,7 @@ const _iphoneFeedQuery = {
   'channel': IphoneLabels.channel,
   'client_attr': '1',
   'column': '2',
-  'device_name': IphoneLabels.model,
+  'device_form': 'phone',
   'fnval': '17364',
   'fnver': '0',
   'force_host': '0',
@@ -82,11 +82,8 @@ const _iphoneFeedQuery = {
   'inline_danmu': '2',
   'inline_sound': '1',
   'inline_sound_cold_state': '2',
-  'login_event': '0',
   'network': 'wifi',
-  'player_extra_content': IphoneLabels.screen,
   'player_net': '1',
-  'qn': '120',
   'qn_policy': '0',
   'recsys_mode': '0',
   'soft_fnval': '0',
@@ -100,19 +97,27 @@ const _iphoneFeedQuery = {
 /// iPad's request under the iPhone identity has been read.
 const _iphoneInlineFields = {'autoplay_card', 'inline_danmu', 'inline_sound', 'inline_sound_cold_state'};
 
-/// `flush` is the Android app's `PegasusFlush`: 0 for the launch's first page, 6 for a pull down, 8 for more below.
+/// What `qn` names while the viewer's 清晰度 is automatic.
+const _iphoneAutoQuality = 80;
+
 Map<String, String> _iphoneFeedFields({
   required int index,
   required bool pad,
   required int? firstIdx,
-  required bool cold,
+  required FeedFlush flush,
+  required int? quality,
+  required PhoneFacts phone,
 }) => {
   for (final MapEntry(:key, :value) in _iphoneFeedQuery.entries)
     if (!pad || !_iphoneInlineFields.contains(key)) key: value,
+  'device_name': phone.model,
+  'player_extra_content': phone.screen,
   'idx': '${firstIdx ?? 0}',
   'pull': index == 0 ? '1' : '0',
-  'flush': cold ? '0' : (index == 0 ? '6' : '8'),
-  'open_event': cold ? 'cold' : '',
+  'flush': '${flush.code}',
+  'open_event': flush == FeedFlush.cold ? 'cold' : '',
+  'login_event': flush == FeedFlush.cold ? '2' : '0',
+  'qn': '${quality ?? _iphoneAutoQuality}',
 };
 
 /// The fixed fingerprints and trace id are PiliPlus's placeholders, the same for everyone.
@@ -192,73 +197,76 @@ extension BiliClientFeedOfficial on BiliClient {
   /// [BiliError.noAppToken] and sends nothing: the feed is generic without it. [pad] asks as the iPad does; a big
   /// card that comes anyway keeps the server's place.
   ///
-  /// The iPhone identity asks as its app does: [firstIdx], the `idx` of the list's first card (null with none),
-  /// and [cold] for the launch's first page; [index] 0 is still a pull to refresh. Its answer keeps the server's
-  /// order, the big card already first.
-  Future<List<FeedCard>> officialFeed({required int index, bool pad = false, int? firstIdx, bool cold = false}) async {
+  /// The iPhone identity asks as its app does, naming what the Android one never does: why it asks ([flush]),
+  /// [firstIdx], the `idx` of the list's first card (null with none), and the viewer's own [quality] (null while
+  /// automatic). Its answer keeps the server's order, the big card already first.
+  Future<List<FeedCard>> officialFeed({
+    required int index,
+    required FeedFlush flush,
+    bool pad = false,
+    int? firstIdx,
+    int? quality,
+  }) async {
     const path = '/x/v2/feed/index';
     final token = _officialToken(true);
     final iphone = (token?.identity ?? officialIdentity) == OfficialIdentity.iphone;
     final fields = iphone
-        ? _iphoneFeedFields(index: index, pad: pad, firstIdx: firstIdx, cold: cold)
+        ? _iphoneFeedFields(
+            index: index,
+            pad: pad,
+            firstIdx: firstIdx,
+            flush: flush,
+            quality: quality,
+            phone: phoneFacts,
+          )
         : {...pad ? _officialPadFeedQuery : _officialFeedQuery, 'idx': '$index', 'pull': index == 0 ? 'true' : 'false'};
-    final envelope = await _getEnvelope(
-      path,
-      query: _officialSigned(fields, token),
-      signed: false,
-      host: BiliClient.appAPI,
-      sendCookies: false,
-      extraHeaders: _officialHeaders(iphone ? const {} : _officialFeedHeaders, token),
-      decode: (json) {
-        _logFeedCardTypes(json);
-        final cards = [for (final card in JsonObject.from(json).lenientList('items', _officialFeedItem)) ?card];
-        return pad || iphone ? cards : _bigFirst(cards);
-      },
-    );
-    final checked = _officialChecked(envelope, token);
-    if (checked.code != 0) throw BiliError.api(code: checked.code, message: checked.message ?? '');
-    return checked.data ?? const [];
+    final envelope = await _officialCall(path, fields, token, (json) {
+      _logFeedCardTypes(json);
+      final cards = [for (final card in JsonObject.from(json).lenientList('items', _officialFeedItem)) ?card];
+      return pad || iphone ? cards : _bigFirst(cards);
+    }, headers: iphone ? const {} : _officialFeedHeaders);
+    return _succeeded(envelope) ?? const [];
   }
 
-  /// 不感兴趣 on a 推荐 card: one of [reasonId] (我不想看) or [feedbackId] (反馈).
-  Future<void> feedDislike({required String goto, required int id, int? reasonId, int? feedbackId}) {
-    if ((reasonId == null) == (feedbackId == null)) {
-      throw ArgumentError('feedDislike needs exactly one of reasonId and feedbackId');
-    }
-    return _feedDislikeCall('/x/feed/dislike', goto: goto, id: id, reasonId: reasonId, feedbackId: feedbackId);
-  }
+  /// 不感兴趣 on a 推荐 card, or a 反馈, with [reason], one of those its [FeedCard.dislike] offers.
+  Future<void> feedDislike(FeedCard card, FeedReason reason) => _feedDislikeCall('/x/feed/dislike', card, reason);
 
-  /// Takes a [feedDislike] back; the reason it was sent with may be named.
-  Future<void> feedDislikeCancel({required String goto, required int id, int? reasonId, int? feedbackId}) =>
-      _feedDislikeCall('/x/feed/dislike/cancel', goto: goto, id: id, reasonId: reasonId, feedbackId: feedbackId);
+  /// Takes a [feedDislike] back, naming the reason it was sent with.
+  Future<void> feedDislikeCancel(FeedCard card, FeedReason reason) =>
+      _feedDislikeCall('/x/feed/dislike/cancel', card, reason);
 
-  /// A GET, as PiliPlus sends it, with its `build` and `mobi_app` under the Android identity; the iPhone identity's
-  /// common labels stand as they are. Success carries no data.
-  Future<void> _feedDislikeCall(
-    String path, {
-    required String goto,
-    required int id,
-    required int? reasonId,
-    required int? feedbackId,
-  }) async {
+  /// A GET, whose success carries no data: under the Android identity as PiliPlus sends it, with its `build` and
+  /// `mobi_app`; under the iPhone's with that app's own fields, those the card names none of left out.
+  Future<void> _feedDislikeCall(String path, FeedCard card, FeedReason reason) async {
     final token = _officialToken(true);
     final android = (token?.identity ?? officialIdentity) == OfficialIdentity.android;
-    final envelope = await _getEnvelope(
-      path,
-      query: _officialSigned({
-        'goto': goto,
-        'id': '$id',
-        'reason_id': ?reasonId?.toString(),
-        'feedback_id': ?feedbackId?.toString(),
-        if (android) ...const {'build': '1', 'mobi_app': 'android'},
-      }, token),
-      signed: false,
-      host: BiliClient.appAPI,
-      sendCookies: false,
-      extraHeaders: _officialHeaders(const {}, token),
-      decode: (_) => null,
+    final FeedDislike(:goto, :id) = card.dislike!;
+    final reasonField = switch (reason.kind) {
+      FeedReasonKind.dislike => android ? 'reason_id' : 'reason_ids',
+      FeedReasonKind.feedback => 'feedback_id',
+    };
+    _succeeded(
+      await _officialCall(
+        path,
+        {
+          'goto': goto,
+          'id': '$id',
+          reasonField: '${reason.id}',
+          if (android) ...const {'build': '1', 'mobi_app': 'android'} else ...{
+            'track_id': ?card.trackId,
+            if (card.ownerMid != 0) 'mid': '${card.ownerMid}',
+            'tag_id': ?card.tagId?.toString(),
+            'rid': '0',
+            'ip_id': ?card.ipId?.toString(),
+            'action_id': _newActionId(),
+            'from_spmid': PlaySource.recommendPage,
+            'spmid': PlaySource.recommendPage,
+            'teenagers_age': '16',
+          },
+        },
+        token,
+        (_) => null,
+      ),
     );
-    final checked = _officialChecked(envelope, token);
-    if (checked.code != 0) throw BiliError.api(code: checked.code, message: checked.message ?? '');
   }
 }

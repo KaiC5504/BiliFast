@@ -399,6 +399,7 @@ void main() {
       expect(opened.single.bvid, bvidOf(7000));
       expect(opened.single.start, isNull);
       expect(opened.single.queue, isNull, reason: '视频 opens a video alone');
+      expect(opened.single.source, PlaySource.favourites);
       await tester.tap(find.byKey(const ValueKey('fav-videos-more-7000')));
       await settle(tester);
       expect(find.byKey(const ValueKey('fav-sheet')), findsOneWidget);
@@ -482,6 +483,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('fav-folder-row-7003')));
       final route = opened.single;
       expect(route.bvid, bvidOf(7003));
+      expect(route.source, PlaySource.favourites);
       final queue = route.queue!;
       expect(queue.kind, QueueKind.folder);
       expect((queue.title, queue.creator, queue.total, queue.playing), ('私密的', '测试账号', 65, bvidOf(7003)));

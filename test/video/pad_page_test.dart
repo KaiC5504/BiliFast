@@ -2,7 +2,17 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:bili_core/api.dart'
-    show Chapter, Comment, CommentMember, CommentPicture, TextRun, VideoCard, VideoDetail, VideoOwner, VideoStat;
+    show
+        Chapter,
+        Comment,
+        CommentMember,
+        CommentPicture,
+        PlaySource,
+        TextRun,
+        VideoCard,
+        VideoDetail,
+        VideoOwner,
+        VideoStat;
 import 'package:bili_core/devlog.dart';
 import 'package:bili_core/shared.dart' show ManualClock;
 import 'package:bilifast/account/keychain_store.dart';
@@ -122,6 +132,7 @@ void main() {
     required void Function(String message) toast,
     required VoidCallback requestLogin,
     required Listenable logins,
+    required PlaySource Function() playSource,
   }) => FakePageDetails(actions: withActions ? FakeVideoActions() : null);
 
   /// [systemFont] renders under the stand-ins for the iPad's system font, set once the app's font store has loaded.

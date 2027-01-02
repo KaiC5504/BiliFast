@@ -127,6 +127,7 @@ void main() {
               required toast,
               required requestLogin,
               required logins,
+              required playSource,
             }) => FakePageDetails(),
           ),
         ),

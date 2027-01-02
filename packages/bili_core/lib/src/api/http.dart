@@ -46,8 +46,8 @@ abstract interface class HTTPTransport {
 }
 
 /// The real transport over any `package:http` client, so `cupertino_http` or `cronet_http` can be plugged in.
-/// No cookie store: cookies are managed by CookieJar. Redirects are followed here, not by the client, so the
-/// Cookie header and the body never follow a redirect off Bilibili's hosts.
+/// No cookie store: cookies are managed by CookieJar. Redirects are followed here, not by the client, so neither the
+/// body nor a header that identifies the account or the install follows one off Bilibili's hosts.
 final class ClientHTTPTransport implements HTTPTransport {
   ClientHTTPTransport({http.Client? client, this.timeout = const Duration(seconds: 15), this.maxRedirects = 10})
     : _client = client ?? http.Client();
@@ -60,11 +60,18 @@ final class ClientHTTPTransport implements HTTPTransport {
 
   void close() => _client.close();
 
-  /// The Cookie header is set by hand, so a redirect would otherwise carry it to whatever host it points at.
-  /// A 307/308 also keeps the method and body, which can be a form carrying the csrf token.
+  static const _privateHeaders = {'cookie', 'authorization', 'buvid', 'session_id'};
+
+  static bool _isPrivate(String header) {
+    final name = header.toLowerCase();
+    return _privateHeaders.contains(name) || name.startsWith('x-bili-');
+  }
+
+  /// The headers that identify the account or the install are set by hand, so a redirect would otherwise carry them to
+  /// whatever host it points at. A 307/308 also keeps the method and body, which can be a form carrying the csrf token.
   static HTTPRequest redirectedRequest(HTTPRequest request) {
     if (BiliHosts.isBilibili(request.url.host)) return request;
-    final headers = Map.of(request.headers)..removeWhere((name, _) => name.toLowerCase() == 'cookie');
+    final headers = Map.of(request.headers)..removeWhere((name, _) => _isPrivate(name));
     return HTTPRequest(
       url: request.url,
       headers: headers,

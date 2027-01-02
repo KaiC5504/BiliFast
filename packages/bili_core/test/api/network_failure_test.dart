@@ -6,6 +6,7 @@ import 'package:bili_core/devlog.dart';
 import 'package:test/test.dart';
 
 import 'fake_http.dart';
+import 'official_feed_test.dart' show dislikeCard, notInterested;
 
 final _token = AppToken(accessToken: 'SECRET', refreshToken: 'SECRET-REFRESH', mid: 7, expiresAt: DateTime.utc(2027));
 
@@ -73,9 +74,9 @@ void main() {
     final official = client(transport);
     final failures = <Object>[];
     for (final call in <Future<void> Function()>[
-      () => official.officialFeed(index: 0),
-      () => official.feedDislike(goto: 'av', id: 1, reasonId: 1),
-      () => official.feedDislikeCancel(goto: 'av', id: 1, reasonId: 1),
+      () => official.officialFeed(index: 0, flush: FeedFlush.pull),
+      () => official.feedDislike(dislikeCard(), notInterested),
+      () => official.feedDislikeCancel(dislikeCard(), notInterested),
     ]) {
       await call().then<void>((_) => fail('should have failed'), onError: failures.add);
     }
@@ -100,7 +101,10 @@ void main() {
 
   test('a timeout is a network error named by its type', () async {
     final official = client(_Failing((url) => TimeoutException('no answer from $url')));
-    await expectLater(official.officialFeed(index: 0), throwsA(const BiliError.network('TimeoutException')));
+    await expectLater(
+      official.officialFeed(index: 0, flush: FeedFlush.pull),
+      throwsA(const BiliError.network('TimeoutException')),
+    );
     expect(log.text, isNot(contains('SECRET')));
   });
 
@@ -119,7 +123,7 @@ void main() {
     final official = client(transport);
     final rejected = <String>[];
     official.onAppTokenRejected = rejected.add;
-    final call = official.officialFeed(index: 0);
+    final call = official.officialFeed(index: 0, flush: FeedFlush.pull);
     await Future<void>.delayed(Duration.zero);
     official.appToken = AppToken(accessToken: 'RENEWED', refreshToken: 'R2', mid: 7, expiresAt: DateTime.utc(2028));
     transport.pending.single.complete(

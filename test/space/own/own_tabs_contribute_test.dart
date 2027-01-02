@@ -1,3 +1,4 @@
+import 'package:bili_core/api.dart' show PlaySource;
 import 'package:bilifast/space/fake_space_api.dart';
 import 'package:bilifast/space/own/own_contribute_tab.dart';
 import 'package:bilifast/space/own/own_tab_glyphs.dart';
@@ -74,5 +75,6 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('space-row-BV1owntest1')));
     await settle(tester);
     expect(opened.map((route) => route.bvid), ['BV1owntest1']);
+    expect(opened.single.source, PlaySource.space);
   });
 }

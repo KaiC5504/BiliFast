@@ -101,6 +101,27 @@ final class DeviceHostApiImpl: DeviceHostApi {
     MainActor.assumeIsolated { UIDevice.current.identifierForVendor?.uuidString }
   }
 
+  func phone() throws -> NativePhone {
+    var system = utsname()
+    uname(&system)
+    let pixels = MainActor.assumeIsolated { UIScreen.main.nativeBounds.size }
+    return NativePhone(
+      identifier: ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] ?? Self.text(system.machine),
+      systemVersion: MainActor.assumeIsolated { UIDevice.current.systemVersion },
+      darwin: Self.text(system.release),
+      shortEdge: Int64(min(pixels.width, pixels.height)),
+      longEdge: Int64(max(pixels.width, pixels.height)),
+      language: Locale.preferredLanguages.first ?? Locale.current.identifier,
+      region: Locale.current.region?.identifier,
+      timeZone: TimeZone.current.identifier,
+      memory: Int64(ProcessInfo.processInfo.physicalMemory))
+  }
+
+  /// A C array of characters, as `utsname` holds its fields.
+  private static func text<T>(_ field: T) -> String {
+    withUnsafeBytes(of: field) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+  }
+
   func isPad() throws -> Bool {
     MainActor.assumeIsolated { DeviceChannel.isPad }
   }

@@ -68,6 +68,9 @@ class FakePageApi implements PageApi {
   /// Every call, as its method name with the arguments that matter (`like on=true`, `coin multiply=2 like=true`).
   final List<String> calls = [];
 
+  /// The source each 点赞 and 投币 named, in order.
+  final List<PlaySource> sources = [];
+
   /// A method named here (`like`, `coinBalance`, ...) throws this instead of answering.
   final Map<String, Object> failures = {};
 
@@ -123,9 +126,12 @@ class FakePageApi implements PageApi {
       _answer('onlineCount', 'onlineCount cid=$cid', () => online);
 
   @override
-  Future<void> like({required int aid, required String bvid, required bool on}) => _answer('like', 'like on=$on', () {
-    relationValue = _relation(like: on, dislike: on ? false : relationValue.dislike);
-  });
+  Future<void> like({required int aid, required String bvid, required bool on, required PlaySource source}) {
+    sources.add(source);
+    return _answer('like', 'like on=$on', () {
+      relationValue = _relation(like: on, dislike: on ? false : relationValue.dislike);
+    });
+  }
 
   @override
   Future<TripleResult> triple({required int aid, required String bvid}) => _answer('triple', 'triple', () {
@@ -140,16 +146,24 @@ class FakePageApi implements PageApi {
   });
 
   @override
-  Future<void> coin({required int aid, required String bvid, required int multiply, required bool alsoLike}) =>
-      _answer('coin', 'coin multiply=$multiply like=$alsoLike', () {
-        if (balance < multiply) throw const BiliError.api(code: -104, message: '硬币不足');
-        balance -= multiply;
-        relationValue = _relation(
-          coins: relationValue.coins + multiply,
-          like: alsoLike || relationValue.like,
-          dislike: !alsoLike && relationValue.dislike,
-        );
-      });
+  Future<void> coin({
+    required int aid,
+    required String bvid,
+    required int multiply,
+    required bool alsoLike,
+    required PlaySource source,
+  }) {
+    sources.add(source);
+    return _answer('coin', 'coin multiply=$multiply like=$alsoLike', () {
+      if (balance < multiply) throw const BiliError.api(code: -104, message: '硬币不足');
+      balance -= multiply;
+      relationValue = _relation(
+        coins: relationValue.coins + multiply,
+        like: alsoLike || relationValue.like,
+        dislike: !alsoLike && relationValue.dislike,
+      );
+    });
+  }
 
   @override
   Future<double> coinBalance() => _answer('coinBalance', 'coinBalance', () => balance);

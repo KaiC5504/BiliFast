@@ -30,8 +30,9 @@ import 'queue/play_queue.dart';
 import '../shared/request_failure.dart';
 
 /// Plays another part or video on the same playback: PagePlayback opens it, so its watch reports stay right.
-/// [followed] when it follows the one that just ended on its own, with nobody asking.
-typedef SessionOpen = void Function(String bvid, {int? cid, bool followed});
+/// [followed] when it follows the one that just ended on its own, with nobody asking. [source] is where another video
+/// is opened from, null where that isn't known; another part keeps the video's own.
+typedef SessionOpen = void Function(String bvid, {int? cid, bool followed, PlaySource? source});
 
 typedef PeriodicTimer = Timer Function(Duration period, void Function() tick);
 
@@ -1218,7 +1219,7 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
         if (_related.firstOrNull case final card? when backgroundNext) {
           _logger.info(LogCategory.ui, 'background autoplay', {'bvid': card.bvid, 'related': true});
           _setEnded(false);
-          _open(card.bvid, followed: true);
+          _open(card.bvid, followed: true, source: PlaySource.related);
           return;
         }
         _setEnded(true);
@@ -1260,7 +1261,7 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
     // Played again, or another video asked for, while the page holding the next was on its way.
     if (_disposed || !_active || queue.playing != playing || opening || readout.wantsPlay) return;
     if (item != null) {
-      _playOn(item.bvid, cid: item.cid, background: backgroundNext, queued: true);
+      _playOn(item.bvid, cid: item.cid, background: backgroundNext, from: queue);
       return;
     }
     // Pages left (a failed one, or ones that added no row) mean the list isn't through: it stops there.
@@ -1283,13 +1284,14 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
     _logger.info(LogCategory.ui, 'queue ended', {'cid': current.cid});
   }
 
-  void _playOn(String bvid, {int? cid, required bool background, bool queued = false}) {
+  /// [from] is the queue whose next video [bvid] is, null for another part of the one playing.
+  void _playOn(String bvid, {int? cid, required bool background, PlayQueue? from}) {
     _logger.info(LogCategory.ui, background ? 'background autoplay' : 'autoplay', {
       'bvid': bvid,
       'cid': ?cid,
-      if (queued) 'queue': true,
+      if (from != null) 'queue': true,
     });
-    _open(bvid, cid: cid, followed: true);
+    _open(bvid, cid: cid, followed: true, source: from?.kind.source);
   }
 
   @override
@@ -1377,8 +1379,10 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
     danmaku: item.danmaku,
   );
 
+  /// The queue's item [episode] was made from. A 合集's episode of the same video isn't it: that one is opened from the
+  /// 合集, and names no list.
   QueueItem? _queueItemOf(Episode episode) => switch (_queue?.itemOf(episode.bvid)) {
-    final item? when (item.cid ?? 0) == episode.cid => item,
+    final item? when _queueEpisode(item) == episode => item,
     _ => null,
   };
 
@@ -1387,7 +1391,7 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
   void playQueued(QueueItem item) {
     if (item.bvid == _queue?.playing) return;
     _setEnded(false);
-    _open(item.bvid, cid: item.cid);
+    _open(item.bvid, cid: item.cid, source: _queue?.kind.source);
   }
 
   @override
@@ -1409,7 +1413,7 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
   @override
   void playRelated(VideoCard card) {
     _setEnded(false);
-    _open(card.bvid);
+    _open(card.bvid, source: PlaySource.related);
   }
 
   /// Empty when it asked for the login instead.

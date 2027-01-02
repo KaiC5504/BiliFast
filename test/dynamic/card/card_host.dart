@@ -24,6 +24,9 @@ import '../../video/mixed_lines.dart' show appTheme;
 /// What the card's taps asked for, in order, in place of real pages and the platform.
 final class Opened {
   final posts = <({String id, bool toComments})>[];
+
+  /// The list each of [posts] was opened from.
+  final postSources = <PlaySource>[];
   final videos = <VideoRoute>[];
   final spaces = <int>[];
   final links = <Uri>[];
@@ -113,8 +116,10 @@ Future<CardHost> pumpCardHost(
 
 Opened _record() {
   final opened = Opened();
-  DynamicOpen.post = (context, {required id, item, toComments = false}) async =>
-      opened.posts.add((id: id, toComments: toComments));
+  DynamicOpen.post = (context, {required id, item, toComments = false, source = PlaySource.unknown}) async {
+    opened.posts.add((id: id, toComments: toComments));
+    opened.postSources.add(source);
+  };
   DynamicOpen.video = (context, route) async => opened.videos.add(route);
   DynamicOpen.space = (context, uploader) async => opened.spaces.add(uploader.mid);
   DynamicOpen.browser = (link) async {
