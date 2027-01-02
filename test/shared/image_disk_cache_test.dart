@@ -158,6 +158,64 @@ final class _HttpClient extends http.BaseClient {
   }
 }
 
+/// dart:io's client, answering every request with one body the test feeds.
+final class _Fed extends _Client {
+  _Fed(this._fed, this._length) : super(HttpStatus.ok, const []);
+
+  final Stream<List<int>> _fed;
+  final int _length;
+
+  @override
+  Future<HttpClientRequest> getUrl(Uri url) async => _FedRequest(this);
+}
+
+final class _FedRequest extends _Request {
+  _FedRequest(this._fed) : super(_fed, null);
+
+  final _Fed _fed;
+
+  @override
+  Future<HttpClientResponse> close() async => _FedResponse(_fed._fed, _fed._length);
+}
+
+final class _FedResponse extends _Response {
+  _FedResponse(this._fed, this.contentLength) : super(HttpStatus.ok, const [], Duration.zero);
+
+  final Stream<List<int>> _fed;
+
+  @override
+  final int contentLength;
+
+  @override
+  StreamSubscription<List<int>> listen(
+    void Function(List<int> event)? onData, {
+    Function? onError,
+    void Function()? onDone,
+    bool? cancelOnError,
+  }) => _fed.listen(onData, onError: onError, onDone: onDone, cancelOnError: cancelOnError);
+}
+
+/// URLSession's client, answering with one body the test feeds; an abort ends it, as [http.Abortable] says.
+final class _FedClient extends http.BaseClient {
+  _FedClient(this._fed, this._length);
+
+  final Stream<List<int>> _fed;
+  final int _length;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    final body = StreamController<List<int>>();
+    final fed = _fed.listen(body.add, onDone: body.close);
+    (request as http.Abortable).abortTrigger?.then((_) {
+      fed.cancel();
+      if (body.isClosed) return;
+      body.addError(http.RequestAbortedException(request.url));
+      body.close();
+    });
+    return http.StreamedResponse(body.stream, HttpStatus.ok, contentLength: _length);
+  }
+}
+
 /// Stands in for the iPhone's URLSession: records each request and answers [status] with [body]; while [hold] is
 /// pending, answers wait for it, and [error] is thrown in place of an answer.
 final class _Transport implements HTTPTransport {
@@ -868,6 +926,191 @@ void main() {
       await expectLater(cache.bytes(_b), throwsA(isA<NetworkImageLoadException>()));
       await cache.settle();
       expect(names(), isEmpty);
+    });
+  });
+
+  group('a large picture', () {
+    tearDown(() {
+      ImageDiskCache.session = null;
+      debugNetworkImageHttpClientProvider = null;
+    });
+
+    /// Runs [step] on [async]'s clock, then what it set going: a cancelled stream's future belongs to the real event
+    /// loop, which the fake one doesn't turn.
+    Future<void> on(FakeAsync async, void Function() step) async {
+      async.run((_) => step());
+      for (var turn = 0; turn < 5; turn++) {
+        async.flushMicrotasks();
+        await Future<void>.delayed(Duration.zero);
+      }
+    }
+
+    /// Through dart:io, or the iPhone's session: each with a body fed a chunk at a time.
+    for (final io in [true, false]) {
+      final way = io ? 'dart:io' : 'the picture session';
+
+      (StreamController<List<int>>, bool Function() cancelled) feed(int length) {
+        final body = StreamController<List<int>>();
+        var aborted = false;
+        body.onCancel = () => aborted = true;
+        if (io) {
+          final client = _Fed(body.stream, length);
+          debugNetworkImageHttpClientProvider = () => client;
+        } else {
+          ImageDiskCache.session = PictureSession.over(_FedClient(body.stream, length));
+        }
+        return (body, () => aborted);
+      }
+
+      test('through $way goes on past 30 s while data comes, its progress up to 1', () async {
+        final async = FakeAsync();
+        final heard = <double>[];
+        Uint8List? got;
+        late StreamController<List<int>> body;
+        await on(async, () {
+          body = feed(10).$1;
+          ImageDiskCache.current.ask(_a, onProgress: heard.add).bytes.then((bytes) => got = bytes);
+        });
+        for (var second = 0; second < 100; second += 10) {
+          await on(async, () {
+            async.elapse(const Duration(seconds: 10));
+            body.add([second]);
+          });
+        }
+        expect(got, isNull);
+        await on(async, () => body.close());
+        expect(got, [for (var second = 0; second < 100; second += 10) second]);
+        expect(heard.first, 0.1);
+        expect(heard.last, 1);
+        expect(heard, orderedEquals([...heard]..sort()));
+      });
+
+      test('through $way is given up once 15 s pass without data, and its connection let go', () async {
+        final async = FakeAsync();
+        Object? failure;
+        late StreamController<List<int>> body;
+        late bool Function() cancelled;
+        await on(async, () {
+          (body, cancelled) = feed(10);
+          ImageDiskCache.current.ask(_a).bytes.then<void>((_) {}, onError: (Object error) => failure = error);
+        });
+        await on(async, () => body.add([1]));
+        await on(async, () => async.elapse(const Duration(milliseconds: 14900)));
+        expect(failure, isNull);
+        expect(cancelled(), isFalse);
+        await on(async, () => async.elapse(const Duration(milliseconds: 200)));
+        expect(failure, isA<TimeoutException>());
+        expect(cancelled(), isTrue);
+      });
+
+      test('through $way ends when its last ask is called off, the next starting afresh', () async {
+        final async = FakeAsync();
+        late StreamController<List<int>> body;
+        late bool Function() cancelled;
+        late PictureAsk first;
+        late PictureAsk second;
+        await on(async, () {
+          (body, cancelled) = feed(10);
+          first = ImageDiskCache.current.ask(_a);
+          second = ImageDiskCache.current.ask(_a);
+        });
+        await on(async, () => body.add([1]));
+        await on(async, first.cancel);
+        expect(cancelled(), isFalse, reason: 'the second waits for it');
+        await on(async, second.cancel);
+        expect(cancelled(), isTrue);
+
+        Uint8List? got;
+        await on(async, () {
+          body = feed(1).$1;
+          ImageDiskCache.current.ask(_a).bytes.then((bytes) => got = bytes);
+        });
+        await on(async, () {
+          body
+            ..add([7])
+            ..close();
+        });
+        expect(got, [7]);
+      });
+    }
+
+    test("a list's picture keeps its 30 s limit; an ask that had joined it goes on by itself", () async {
+      final async = FakeAsync();
+      final bodies = <StreamController<List<int>>>[];
+      debugNetworkImageHttpClientProvider = () {
+        final body = StreamController<List<int>>();
+        bodies.add(body);
+        return _Fed(body.stream, 4);
+      };
+      Object? failure;
+      Uint8List? got;
+      await on(async, () {
+        ImageDiskCache.current.bytes(_a).then<void>((_) {}, onError: (Object error) => failure = error);
+        ImageDiskCache.current.ask(_a).bytes.then((bytes) => got = bytes);
+      });
+      expect(bodies, hasLength(1));
+      for (var i = 0; i < 3; i++) {
+        await on(async, () {
+          bodies.single.add([i]);
+          async.elapse(const Duration(seconds: 10));
+        });
+      }
+      expect(failure, isA<TimeoutException>());
+      expect(bodies, hasLength(2));
+      await on(async, () {
+        bodies.last
+          ..add([1, 2, 3, 4])
+          ..close();
+      });
+      expect(got, [1, 2, 3, 4]);
+    });
+
+    test('is stored, and called off is not; a list that waits too keeps the download', () async {
+      final cache = cacheOf();
+      expect(await cache.ask(_a).bytes, hasLength(100));
+      await cache.settle();
+      await cache.ask(_a).bytes;
+      expect(fetch.asked, hasLength(1));
+
+      final release = held();
+      fetch.hold = release.future;
+      final shared = cache.ask(_b);
+      final listed = cache.bytes(_b);
+      shared.cancel();
+      final off = cache.ask(_c);
+      await fetch.untilAsked(3);
+      off.cancel();
+      release.complete();
+      expect(await listed, hasLength(100));
+      await cache.settle();
+      await pumpEventQueue();
+      expect(names(), hasLength(2));
+      expect(cache.fileOf(_c).existsSync(), isFalse);
+      expect(logged('image not stored'), isEmpty);
+    });
+
+    test('coming in keeps the connection counted as open; calling it off does not count as its loss', () async {
+      var now = DateTime(2027);
+      final body = StreamController<List<int>>();
+      final session = PictureSession.over(_FedClient(body.stream, 10), now: () => now);
+      final off = Completer<void>();
+      final download = session.download(Uri.parse(_c), null, timeout: null, abort: off.future);
+      final ended = expectLater(
+        download,
+        throwsA(isA<PictureDownloadException>().having((error) => error.reason, 'reason', 'called off')),
+      );
+      await pumpEventQueue();
+      expect(session.open, isFalse);
+      body.add([1]);
+      await pumpEventQueue();
+      expect(session.open, isTrue);
+      now = now.add(const Duration(seconds: 11));
+      expect(session.open, isFalse);
+      body.add([2]);
+      await pumpEventQueue();
+      off.complete();
+      await ended;
+      expect(session.open, isTrue);
     });
   });
 
