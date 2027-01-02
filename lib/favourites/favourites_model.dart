@@ -165,9 +165,14 @@ abstract class FavouriteRowsModel<C extends Object> extends ChangeNotifier {
   @protected
   void rowCountChanged(int by) {}
 
-  /// The first page, unless logged out (then the page asks for a login without asking Bilibili).
+  /// Whether Bilibili answers the list without an account.
+  @protected
+  bool get opensLoggedOut => false;
+
+  /// The first page, unless it needs an account and there is none (then the page asks for a login without asking
+  /// Bilibili).
   Future<void> start() async {
-    if (!isLoggedIn()) {
+    if (!opensLoggedOut && !isLoggedIn()) {
       _needsLogin = true;
       notify();
       return;
@@ -320,12 +325,17 @@ class FolderVideosModel extends FavouriteRowsModel<FolderCursor> {
     required this.api,
     required FavFolder folder,
     required super.isLoggedIn,
+    this.opensLoggedOut = false,
     this.onRemoved,
     this.pageSize = 20,
     super.logger,
   }) : _info = FavFolderInfo(id: folder.id, title: folder.title, count: folder.count, isPrivate: folder.isPrivate);
 
   final FavouritesApi api;
+
+  /// Somebody else's public folder does; the account's own doesn't.
+  @override
+  final bool opensLoggedOut;
 
   /// Told when [removed] has left the folder for good, with the folder's newest row left, so the folder list can
   /// follow.

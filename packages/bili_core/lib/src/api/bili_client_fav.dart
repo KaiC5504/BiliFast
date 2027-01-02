@@ -4,7 +4,8 @@ part of 'bili_client.dart';
 /// 视频 (every favourite, across folders) has no web call; it is the official app's own list on the same host, sent
 /// with the cookies like the rest. Removing from one folder is `updateFavourites`, making one `createFolder`.
 extension BiliClientFav on BiliClient {
-  /// Page [page] (from 1) of the account's own folders, the default first, with their covers.
+  /// Page [page] (from 1) of [mid]'s folders, the default first, with their covers: all of the account's own, another's
+  /// public ones, none when they are hidden.
   Future<FavFolderListPage> createdFolders({required int mid, int page = 1, int pageSize = 20}) async {
     final answer = await _getIfPresent(
       '/x/v3/fav/folder/created/list',

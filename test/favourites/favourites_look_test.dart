@@ -3,11 +3,13 @@ import 'dart:io';
 import 'package:bili_core/api.dart' show FavFolder;
 import 'package:bilifast/app/app_scope.dart';
 import 'package:bilifast/favourites/fake_favourites_api.dart';
+import 'package:bilifast/favourites/favourites_glyphs.dart';
 import 'package:bilifast/favourites/favourites_page.dart';
 import 'package:bilifast/favourites/folder_more_sheet.dart';
 import 'package:bilifast/favourites/folder_page.dart';
 import 'package:bilifast/favourites/new_folder_page.dart';
 import 'package:bilifast/offline/offline_prefs.dart';
+import 'package:bilifast/shared/action_glyphs.dart';
 import 'package:bilifast/shared/theme.dart';
 import 'package:flutter/cupertino.dart' show CupertinoSwitch;
 import 'package:flutter/material.dart';
@@ -39,8 +41,21 @@ FakeFavouritesApi _api() => FakeFavouritesApi(
   contents: {1: const [], 2: _rows},
 );
 
-/// 我的收藏 as an iPhone 17 Pro Max draws it, under the system font, against 80-84 (px / 3). With BILIFAST_SHOTS naming a
-/// folder outside the repo, the 3× shots are saved there for tools/screen_diff.py.
+/// 312's folder with its words made up: somebody else's, one video and one like.
+FakeFavouritesApi _visitedApi() => FakeFavouritesApi(
+  ownerName: '演示创建人',
+  likes: 1,
+  folders: [favFolder(3, '默认收藏夹', count: 1)],
+  contents: {
+    3: [favVideo(1, title: '演示视频怎么发口令呢？演示视频发口令呢', owner: '演示', duration: 60, play: 177000, danmaku: 0)],
+  },
+);
+
+Widget _visitedPage(FakeFavouritesApi api) =>
+    FolderPage(folder: favFolder(3, '默认收藏夹', count: 1), api: api, creator: '演示创建人');
+
+/// 我的收藏 as an iPhone 17 Pro Max draws it, under the system font, against 80-84, 312 and 313 (px / 3). With
+/// BILIFAST_SHOTS naming a folder outside the repo, the 3× shots are saved there for tools/screen_diff.py.
 void main() {
   Future<void> show(WidgetTester tester, Widget page, FakeFavouritesApi api, {OfflinePrefs? prefs}) async {
     final saved = BiliFonts.family;
@@ -137,6 +152,7 @@ void main() {
     final api = _api();
     await show(tester, FolderPage(folder: favFolder(2, '二次', count: 8, private: true), api: api), api);
     await shoot(tester, '81-favourites-folder-inside-ours');
+    expect(tester.widget<Text>(find.byKey(const ValueKey('fav-folder-title'))).style!.fontWeight, FontWeight.w400);
 
     expect(tester.getTopLeft(find.byKey(const ValueKey('fav-folder-row-7001'))).dy + 12, 220);
     expect(tester.getTopLeft(find.byKey(const ValueKey('fav-folder-row-7002'))).dy + 12, 320);
@@ -164,6 +180,7 @@ void main() {
         FolderMoreArt.autoCache,
         FolderMoreArt.edit,
         FolderMoreArt.delete,
+        FolderMoreArt.report,
       ]) {
         await precacheImage(AssetImage(asset), context);
       }
@@ -228,6 +245,92 @@ void main() {
     expect(toggle.width, closeTo(124 / 3, 0.01));
     expect(toggle.height, closeTo(55 / 3, 0.01));
     expect(tester.getRect(find.byKey(const ValueKey('fav-more-delete'))).bottom, 910);
+  });
+
+  testWidgets('312: somebody else’s folder', (tester) async {
+    final api = _visitedApi();
+    await show(tester, _visitedPage(api), api);
+    await shoot(tester, '312-space-favourites-folder-ours');
+
+    // 312's glass bar ends 116 down, ours 106: everything under it sits 10 higher here.
+    const bar = 10.0;
+    Rect of(String key) => tester.getRect(find.byKey(ValueKey(key)));
+    for (final (key, inkMiddle) in [
+      ('fav-folder-title', 142.67),
+      ('fav-folder-owner', 176.5),
+      ('fav-folder-count', 194.83),
+    ]) {
+      expect(of(key).left, 20, reason: key);
+      expect(of(key).center.dy, closeTo(inkMiddle - bar, 0.34), reason: key);
+    }
+    for (final (key, word, middle) in [
+      ('fav-folder-like', '1', 308.0),
+      ('fav-folder-favourite', '收藏', 358.0),
+      ('fav-folder-share', '分享', 408.0),
+    ]) {
+      expect(of(key).center.dx, middle, reason: key);
+      final label = tester.getCenter(find.descendant(of: find.byKey(ValueKey(key)), matching: find.text(word)));
+      expect(label.dx, closeTo(middle, 0.01), reason: key);
+      expect(label.dy, closeTo(196.17 - bar, 0.51), reason: key);
+    }
+    final folderGlyph = tester.getRect(
+      find.descendant(of: find.byKey(const ValueKey('fav-folder-favourite')), matching: find.byType(FavGlyphIcon)),
+    );
+    expect(folderGlyph.left, closeTo(349.67, 0.01));
+    expect(folderGlyph.right, closeTo(366.33, 0.01));
+    expect(folderGlyph.center.dy, closeTo(174.17 - bar, 0.34));
+    Color ink(String key) => tester
+        .widget<ActionIcon>(find.descendant(of: find.byKey(ValueKey(key)), matching: find.byType(ActionIcon)))
+        .color;
+    final favourite = tester.widget<FavGlyphIcon>(
+      find.descendant(of: find.byKey(const ValueKey('fav-folder-favourite')), matching: find.byType(FavGlyphIcon)),
+    );
+    expect(
+      [ink('fav-folder-like'), favourite.color, ink('fav-folder-share')],
+      everyElement(const Color(0xFF797F87)),
+      reason: '312 draws all three in one ink',
+    );
+    expect(of('fav-folder-row-7001').top + 12, 230 - bar, reason: 'the cover’s top');
+    final title = tester.getRect(find.text('演示视频怎么发口令呢？演示视频发口令呢'));
+    expect(title.width, greaterThanOrEqualTo(266), reason: '19 characters of 14, as on the phone');
+    expect(title.height, lessThan(20), reason: '312’s fits one line');
+    expect(tester.widget<Text>(find.byKey(const ValueKey('fav-folder-title'))).style!.fontWeight, FontWeight.w500);
+    expect(find.byKey(const ValueKey('fav-folder-end')), findsNothing, reason: '312 ends with its last video');
+  });
+
+  testWidgets('313: its ⋮ sheet, with 播放全部 and 缓存全部 over 举报', (tester) async {
+    final api = _visitedApi();
+    await show(tester, _visitedPage(api), api);
+    await tester.tap(find.byKey(const ValueKey('fav-folder-more')));
+    await settle(tester);
+    await precacheMoreArt(tester);
+    await shoot(tester, '313-space-favourites-folder-more-ours');
+
+    // 313's one row makes the sheet start 838 down and its card 857; ours are two rows taller.
+    const ours = 2 * 53.0;
+    Rect of(String key) => tester.getRect(find.byKey(ValueKey(key)));
+    expect(of('fav-more-sheet'), const Rect.fromLTRB(0, 838 - ours, 440, 956));
+    expect(of('fav-more-play').top, 857 - ours);
+    final report = find.byKey(const ValueKey('fav-more-report'));
+    expect(of('fav-more-report'), const Rect.fromLTRB(16, 857, 424, 910));
+    final words = tester.getRect(find.text('举报'));
+    expect(words.left, 60);
+    expect(words.center.dy, closeTo(883.5, 0.34));
+    final icon = tester.getRect(find.descendant(of: report, matching: find.byType(Image)));
+    expect(icon.left, closeTo(33.67, 0.34));
+    expect(icon.right, closeTo(50.33, 0.34));
+    expect(icon.top, closeTo(875.67, 0.34));
+    expect(icon.bottom, closeTo(890.67, 0.51));
+    final chevron = tester.getRect(find.descendant(of: report, matching: find.byType(FavGlyphIcon)));
+    expect(chevron.left, closeTo(399.33, 0.01));
+    expect(chevron.right, closeTo(404.67, 0.01));
+    expect(chevron.center.dy, closeTo(883.67, 0.34));
+    final grabber = tester.getRect(
+      find.byWidgetPredicate(
+        (widget) => widget is Container && widget.constraints == const BoxConstraints.tightFor(width: 30, height: 3),
+      ),
+    );
+    expect(grabber, const Rect.fromLTRB(205, 846 - ours, 235, 849 - ours));
   });
 
   testWidgets('83 and 84: 视频, then its end', (tester) async {

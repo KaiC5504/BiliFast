@@ -3,7 +3,8 @@ import 'package:bili_core/api.dart';
 /// 我的收藏's calls, the website's. 视频 has no web list, so it is the official app's own on the same host
 /// (`/x/v3/fav/tab/fav`), sent with the cookies like the rest.
 abstract interface class FavouritesApi {
-  /// Page [page] (from 1) of the account's own folders, the default first, with their covers.
+  /// Page [page] (from 1) of [mid]'s folders, the default first, with their covers: all of the account's own, another's
+  /// public ones.
   Future<FavFolderListPage> folders({required int mid, int page = 1});
 
   /// Page [page] (from 1) of a folder's videos; a card's covers ask for 3.

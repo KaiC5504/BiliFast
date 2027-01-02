@@ -8,6 +8,7 @@ import 'package:bilifast/app/app_environment.dart';
 import 'package:bilifast/app/app_scope.dart';
 import 'package:bilifast/app/swipe_back_route.dart';
 import 'package:bilifast/dynamic/fake_dynamic_api.dart';
+import 'package:bilifast/favourites/fake_favourites_api.dart';
 import 'package:bilifast/home/recent_store.dart';
 import 'package:bilifast/playback/playback_controller.dart';
 import 'package:bilifast/shared/remote_image.dart';
@@ -17,6 +18,7 @@ import 'package:bilifast/space/space_page.dart';
 import 'package:bilifast/space/uploader_tap.dart';
 import 'package:bilifast/video/fake_page_api.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../app/fake_keychain.dart';
@@ -119,13 +121,31 @@ const _onDynamics = SpaceProfile(
   ],
 );
 
+/// 311: 收藏 last of four tabs, its one folder below.
+const _onFavourites = SpaceProfile(
+  mid: 311,
+  name: '演示小绵羊',
+  face: '',
+  sign: '（测试简介）不会的看收藏！三连私信召唤彩蛋！',
+  level: 4,
+  fans: 70000,
+  following: 1,
+  likes: 389000,
+  tagLines: [SpaceTagLine(text: 'IP属地：四川')],
+  tabs: [
+    ..._threeTabs,
+    SpaceTab(kind: SpaceTabKind.favourite, title: '收藏'),
+  ],
+);
+
 /// The space for [profile] at 3× under the system font, as an iPhone 17 Pro Max draws it, inside a boundary keyed
-/// [_screen]. [dynamics] answers 动态.
+/// [_screen]. [dynamics] answers 动态, [favourites] 收藏.
 Future<void> _show(
   WidgetTester tester,
   SpaceProfile profile, {
   bool following = false,
   FakeDynamicApi? dynamics,
+  FakeFavouritesApi? favourites,
 }) async {
   final saved = BiliFonts.family;
   addTearDown(() => BiliFonts.family = saved);
@@ -157,6 +177,7 @@ Future<void> _show(
     ),
     spaceApi: FakeSpaceApi(profileFor: (_) => profile),
     dynamicApi: dynamics ?? FakeDynamicApi(),
+    favouritesApi: favourites ?? FakeFavouritesApi(),
   );
   BiliFonts.family = BiliFonts.system;
   final navigator = GlobalKey<NavigatorState>();
@@ -190,6 +211,35 @@ Future<void> _show(
 Future<void> _shoot(WidgetTester tester, String name) async {
   final shots = Platform.environment['BILIFAST_SHOTS'];
   if (shots != null) await saveShot(tester, find.byKey(_screen), '$shots/$name-ours.png');
+}
+
+/// The device pixel rows, at 3×, of every run of one colour but white in the
+/// column [x] of [boundary]'s picture, from row [from] up to [to]: its first row, its last and its colour.
+Future<List<(int, int, Color)>> _bands(
+  WidgetTester tester,
+  Finder boundary, {
+  required int x,
+  required int from,
+  required int to,
+}) async {
+  final render = tester.renderObject<RenderRepaintBoundary>(boundary);
+  final runs = <(int, int, Color)>[];
+  await tester.runAsync(() async {
+    final image = await render.toImage(pixelRatio: 3);
+    final bytes = (await image.toByteData())!;
+    for (var y = from; y < to; y++) {
+      final at = (y * image.width + x) * 4;
+      final ink = Color.fromARGB(255, bytes.getUint8(at), bytes.getUint8(at + 1), bytes.getUint8(at + 2));
+      if (ink == const Color(0xFFFFFFFF)) continue;
+      if (runs.isNotEmpty && runs.last.$2 == y - 1 && runs.last.$3 == ink) {
+        runs.last = (runs.last.$1, y, ink);
+      } else {
+        runs.add((y, y, ink));
+      }
+    }
+    image.dispose();
+  });
+  return runs;
 }
 
 Rect _rect(WidgetTester tester, String key) => tester.getRect(find.byKey(ValueKey(key)));
@@ -313,5 +363,43 @@ void main() {
     final pill = _rect(tester, 'space-pill');
     expect(pill.center, offsetMoreOrLessEquals(const Offset(220, 69), epsilon: 0.5));
     expect(pill.width, closeTo(91.33, 1));
+  });
+
+  testWidgets('311: 收藏 pink over its bar, TA创建的收藏夹 and its first row', (tester) async {
+    await _show(
+      tester,
+      _onFavourites,
+      following: true,
+      favourites: FakeFavouritesApi(
+        folders: const [FavFolder(id: 1, title: '默认收藏夹', count: 1, isPrivate: false, contains: false, isDefault: true)],
+      ),
+    );
+    await tester.tap(find.byKey(const ValueKey('space-tab-favourite')));
+    await tester.pumpAndSettle();
+    await _shoot(tester, '311');
+    expect(_rect(tester, 'space-tabs').top, closeTo(1112 / 3, 0.5));
+    expect(
+      _rect(tester, 'space-tab-indicator'),
+      rectMoreOrLessEquals(const Rect.fromLTRB(381, 404.67, 395, 406.67), epsilon: 0.5),
+    );
+    final title = tester.getRect(find.text('TA创建的收藏夹'));
+    expect(title.center.dy, closeTo(435.5, 0.5));
+    expect(title.left, closeTo(36.2, 0.5));
+    final count = _rect(tester, 'own-favourites-count');
+    expect(count.center.dy, closeTo(435.5, 0.5));
+    // The stand-in's TA is wider than San Francisco's kerned pair, which starts the official count at 144.
+    expect(count.left, closeTo(144, 2.5));
+    expect(_rect(tester, 'own-favourites-chevron').center.dy, closeTo(435, 0.5));
+    final row = _rect(tester, 'own-favourites-row-1');
+    expect(row.top, closeTo(1418 / 3, 0.5));
+    expect(row.bottom, closeTo(1637 / 3, 0.5));
+    final name = tester.getRect(find.text('默认收藏夹'));
+    expect(name.left, closeTo(139, 0.5));
+    expect(name.center.dy, closeTo(482.83, 0.5));
+    expect(tester.getRect(find.text('1个内容 · 公开')).center.dy, closeTo(537, 0.5));
+    expect(await _bands(tester, find.byKey(_screen), x: 1300, from: 1290, to: 1800), const [
+      (1379, 1381, Color(0xFFF6F7F8)),
+      (1673, 1675, Color(0xFFF6F7F8)),
+    ], reason: '311’s bands, 459.67-460.67 and 557.67-558.67, with sharp edges');
   });
 }
