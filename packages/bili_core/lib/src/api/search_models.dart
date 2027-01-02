@@ -106,20 +106,23 @@ final class HighlightRun {
 /// The grey word in the empty search field: [showName] is drawn and [keyword] is what 搜索 with the field empty
 /// searches. The shown text can carry a note the keyword doesn't (`某某 ·2小时前更新`).
 final class SearchDefaultWord {
-  const SearchDefaultWord({required this.keyword, required this.showName});
+  const SearchDefaultWord({required this.keyword, required this.showName, this.trackId});
 
   /// A word shown as it is searched.
-  const SearchDefaultWord.plain(String word) : keyword = word, showName = word;
+  const SearchDefaultWord.plain(String word) : keyword = word, showName = word, trackId = null;
 
   final String keyword;
   final String showName;
 
-  @override
-  bool operator ==(Object other) =>
-      other is SearchDefaultWord && other.keyword == keyword && other.showName == showName;
+  /// Goes back with a search of this word; only the iPhone app's answer has one. Never logged.
+  final String? trackId;
 
   @override
-  int get hashCode => Object.hash(keyword, showName);
+  bool operator ==(Object other) =>
+      other is SearchDefaultWord && other.keyword == keyword && other.showName == showName && other.trackId == trackId;
+
+  @override
+  int get hashCode => Object.hash(keyword, showName, trackId);
 
   @override
   String toString() => 'SearchDefaultWord($keyword, $showName)';
@@ -232,6 +235,7 @@ final class SearchVideo {
     required this.danmaku,
     required this.duration,
     required this.published,
+    this.trackId,
   });
 
   factory SearchVideo.fromJson(Object? json) {
@@ -248,11 +252,11 @@ final class SearchVideo {
       title: HighlightedText.parse(object.text('title') ?? ''),
       author: object.text('author') ?? '',
       mid: object.count('mid'),
-      face: _secure(object.text('upic') ?? ''),
-      cover: _secure(object.text('pic') ?? ''),
+      face: securePicture(object.text('upic') ?? ''),
+      cover: securePicture(object.text('pic') ?? ''),
       play: object.count('play'),
       danmaku: object.count('video_review', 'danmaku'),
-      duration: _seconds(object.map['duration']),
+      duration: secondsOf(object.map['duration']),
       published: pubdate > 0 ? DateTime.fromMillisecondsSinceEpoch(pubdate * 1000) : null,
     );
   }
@@ -275,7 +279,13 @@ final class SearchVideo {
   final int duration;
   final DateTime? published;
 
-  static int _seconds(Object? value) {
+  /// The track id of the answer the row came in, which goes back with its play; only the iPhone app's answers have one.
+  /// Never logged.
+  final String? trackId;
+
+  static String securePicture(String url) => _secure(url);
+
+  static int secondsOf(Object? value) {
     final whole = asInt(value);
     if (whole != null) return whole;
     if (value is! String || value.isEmpty) return 0;
@@ -301,10 +311,12 @@ final class SearchVideo {
       other.play == play &&
       other.danmaku == danmaku &&
       other.duration == duration &&
-      other.published == published;
+      other.published == published &&
+      other.trackId == trackId;
 
   @override
-  int get hashCode => Object.hash(aid, bvid, title, author, mid, face, cover, play, danmaku, duration, published);
+  int get hashCode =>
+      Object.hash(aid, bvid, title, author, mid, face, cover, play, danmaku, duration, published, trackId);
 }
 
 /// An uploader row of 用户 (60).
@@ -379,13 +391,22 @@ final class SearchUser {
 
 /// One page of a search; pages count from 1.
 final class SearchPage<T> {
-  const SearchPage({required this.items, required this.page, required this.pages});
+  const SearchPage({required this.items, required this.page, required this.pages, this.next});
 
   final List<T> items;
   final int page;
+
+  /// How many there are, as the website counts them.
   final int pages;
 
-  bool get hasMore => page < pages;
+  /// The iPhone app's mark for the page after this one, '' after the last; null for a page of the website's. Never
+  /// logged.
+  final String? next;
+
+  bool get hasMore => switch (next) {
+    final next? => next.isNotEmpty,
+    null => page < pages,
+  };
 }
 
 /// `order` of a video search (58's 排序方式).
