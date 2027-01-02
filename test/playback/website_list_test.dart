@@ -692,5 +692,47 @@ void main() {
       expect(player.loaded!.startSeconds, closeTo(75, 1e-9));
       expect(engine.released, ['tok1']);
     });
+
+    test('of the website\'s files are the website\'s from then on, and load nothing again', () async {
+      final controller = make();
+      await controller.open(_bv);
+      phoneError = BiliError.http(500);
+      await refresh();
+      phoneError = null;
+      asked.clear();
+      await refresh();
+      expect(asked, [null]);
+      expect(prepared(), ['120 12 phone', '120 12 web']);
+      expect(engine.replaced, hasLength(2));
+    });
+
+    test('of the website\'s files, asked for after a failed range, leave the next failure heard', () async {
+      final controller = make();
+      await controller.open(_bv);
+      phoneError = BiliError.http(500);
+      engine.fatalController.add(const FatalReport(token: 'tok1', message: 'range failed'));
+      await settle();
+      expect(prepared(), ['120 12 phone', '120 12 web']);
+      expect(controller.fellBack, isFalse);
+      engine.fatalController.add(const FatalReport(token: 'tok2', message: 'failed again'));
+      await settle();
+      expect(controller.fellBack, isTrue);
+    });
+  });
+
+  group('a file known to hold hev1 is not prepared for direct mode', () {
+    setUp(() => engine.sourceEntry = 'hev1');
+
+    test('when BTR gives up', () async {
+      final controller = make();
+      await controller.open(_bv);
+      for (var i = 0; i < 2; i++) {
+        engine.fatalController.add(const FatalReport(token: 'tok1', message: 'range failed'));
+        await settle();
+      }
+      expect(controller.fellBack, isTrue);
+      expect(asked, [_source, _source, null]);
+      expect(prepared(), ['120 12 phone', '120 7 web']);
+    });
   });
 }
