@@ -4,7 +4,7 @@ import 'dart:io';
 import 'package:bili_core/api.dart' show CommentPicture;
 import 'package:bili_core/devlog.dart';
 import 'package:bilifast/comments/picture_actions.dart';
-import 'package:bilifast/shared/ios/picture_api.g.dart' show PictureSave;
+import 'package:bilifast/shared/ios/picture_api.g.dart' show PictureSaved;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:share_plus/share_plus.dart';
@@ -12,6 +12,10 @@ import 'package:share_plus/share_plus.dart';
 const _picture = CommentPicture(url: 'https://i0.hdslb.com/bfs/new_dyn/secret-name.gif', width: 400, height: 300);
 const _other = CommentPicture(url: 'https://i0.hdslb.com/bfs/new_dyn/other.gif', width: 400, height: 300);
 const _tapped = Rect.fromLTWH(155, 400, 66, 67);
+const _tappedAgain = Rect.fromLTWH(23, 400, 66, 67);
+
+PictureSaved _saved({bool saved = true, bool converted = false, List<String> errors = const []}) =>
+    PictureSaved(saved: saved, converted: converted, errors: errors);
 
 /// Actions over made-up files: each picture's answer waits for [files] to have one.
 final class _Rig {
@@ -20,7 +24,9 @@ final class _Rig {
   final shared = <(String, String?, Rect)>[];
   final saved = <String>[];
   Object? shareError;
-  Future<PictureSave> Function() saveAnswer = () async => PictureSave.saved;
+  int accessAsks = 0;
+  Future<bool> Function() access = () async => true;
+  Future<PictureSaved> Function() saveAnswer = () async => _saved();
 
   late final actions = PictureActions(
     original: (picture) {
@@ -31,6 +37,10 @@ final class _Rig {
       if (shareError case final error?) throw error;
       shared.add((file.path, mimeType, origin));
     },
+    mayAdd: () {
+      accessAsks++;
+      return access();
+    },
     save: (path) {
       saved.add(path);
       return saveAnswer();
@@ -38,20 +48,25 @@ final class _Rig {
   );
 
   late BuildContext viewer;
+
+  /// What the viewer opens over.
+  late BuildContext page;
   final _shown = ValueNotifier(true);
 
   Future<void> mount(WidgetTester tester) => tester.pumpWidget(
     MaterialApp(
       home: ValueListenableBuilder(
         valueListenable: _shown,
-        builder: (context, shown, _) => shown
-            ? Builder(
-                builder: (context) {
-                  viewer = context;
-                  return const SizedBox.expand();
-                },
-              )
-            : const SizedBox.shrink(),
+        builder: (context, shown, _) {
+          page = context;
+          if (!shown) return const SizedBox.shrink();
+          return Builder(
+            builder: (context) {
+              viewer = context;
+              return const SizedBox.expand();
+            },
+          );
+        },
       ),
     ),
   );
@@ -60,6 +75,12 @@ final class _Rig {
     _shown.value = false;
     await tester.pump();
     expect(viewer.mounted, isFalse);
+  }
+
+  Future<void> openViewer(WidgetTester tester) async {
+    _shown.value = true;
+    await tester.pump();
+    expect(viewer.mounted, isTrue);
   }
 
   void arrive([CommentPicture picture = _picture, String path = '/pictures/a.gif']) =>
@@ -82,6 +103,9 @@ void main() {
   });
   tearDown(() => Logger.shared.remove(sink));
 
+  LogEvent logged() => sink.events.singleWhere((event) => event.msg.startsWith('picture'));
+  Object? field(String name) => logged().f[name]?.toJson();
+
   group('保存图片', () {
     testWidgets('a stored file goes straight to 已保存到相册', (tester) async {
       await rig.mount(tester);
@@ -94,6 +118,7 @@ void main() {
       expect(find.text('已保存到相册'), findsOneWidget);
       await tester.pump(PictureActions.noticeAfter);
       expect(find.text('正在保存…'), findsNothing);
+      expect(sink.events.where((event) => event.msg.startsWith('picture')), isEmpty);
       await _toastGone(tester);
     });
 
@@ -144,13 +169,76 @@ void main() {
       await _toastGone(tester);
     });
 
-    for (final (name, answer, toast) in [
-      ('refused', () async => PictureSave.refused, '请在系统设置中允许访问相册'),
-      ('failed', () async => PictureSave.failed, '保存失败'),
-      ('thrown', () => Future<PictureSave>.error(StateError('no channel')), '保存失败'),
+    testWidgets('kept out of Photos, it says so at once and downloads nothing', (tester) async {
+      rig.access = () async => false;
+      await rig.mount(tester);
+      unawaited(rig.actions.save(rig.viewer, _picture));
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('请在系统设置中允许访问相册'), findsOneWidget);
+      expect(rig.fetched, isEmpty);
+      expect(rig.saved, isEmpty);
+      expect(field('error'), 'refused');
+      await _toastGone(tester);
+
+      unawaited(rig.actions.save(rig.viewer, _picture));
+      await tester.pump();
+      expect(rig.accessAsks, 2, reason: 'the next tap asks again');
+      await _toastGone(tester);
+    });
+
+    testWidgets("while iOS asks, nothing is said or downloaded; 正在保存… comes once it may", (tester) async {
+      final answer = Completer<bool>();
+      rig.access = () => answer.future;
+      await rig.mount(tester);
+      unawaited(rig.actions.save(rig.viewer, _picture));
+      await tester.pump(PictureActions.noticeAfter * 5);
+      unawaited(rig.actions.save(rig.viewer, _picture));
+      await tester.pump();
+      expect(find.byType(Text), findsNothing);
+      expect(rig.fetched, isEmpty);
+      expect(rig.accessAsks, 1, reason: 'the second tap asks nothing');
+
+      answer.complete(true);
+      await tester.pump();
+      expect(rig.fetched, [_picture.url]);
+      expect(find.byType(Text), findsNothing);
+      await tester.pump(PictureActions.noticeAfter);
+      await tester.pump();
+      expect(find.text('正在保存…'), findsOneWidget);
+      rig.arrive();
+      await _toastGone(tester);
+      expect(rig.saved, hasLength(1));
+    });
+
+    for (final (name, answer, toast, log, converted, errors) in [
+      (
+        'refused as it is and as a copy',
+        _saved(saved: false, converted: true, errors: ['PHPhotosErrorDomain 3302', 'PHPhotosErrorDomain 3303']),
+        '保存失败',
+        'picture save failed',
+        true,
+        'PHPhotosErrorDomain 3302, PHPhotosErrorDomain 3303',
+      ),
+      (
+        'refused, with no copy to try',
+        _saved(saved: false, errors: ['PHPhotosErrorDomain 3302']),
+        '保存失败',
+        'picture save failed',
+        false,
+        'PHPhotosErrorDomain 3302',
+      ),
+      (
+        'in as a converted copy',
+        _saved(converted: true, errors: ['PHPhotosErrorDomain 3302']),
+        '已保存到相册',
+        'picture saved converted',
+        true,
+        'PHPhotosErrorDomain 3302',
+      ),
     ]) {
-      testWidgets('$name says $toast', (tester) async {
-        rig.saveAnswer = answer;
+      testWidgets('$name: $toast, and the log says why', (tester) async {
+        rig.saveAnswer = () async => answer;
         await rig.mount(tester);
         unawaited(rig.actions.save(rig.viewer, _picture));
         await tester.pump();
@@ -158,6 +246,27 @@ void main() {
         await tester.pump();
         await tester.pump();
         expect(find.text(toast), findsOneWidget);
+        expect(logged().msg, log);
+        expect(field('converted'), converted);
+        expect(field('errors'), errors);
+        await _toastGone(tester);
+      });
+    }
+
+    for (final (name, broken) in [
+      ('asking', () => rig.access = () => Future.error(StateError('no channel'))),
+      ('saving', () => rig.saveAnswer = () => Future.error(StateError('no channel'))),
+    ]) {
+      testWidgets('an error while $name says 保存失败', (tester) async {
+        broken();
+        await rig.mount(tester);
+        unawaited(rig.actions.save(rig.viewer, _picture));
+        await tester.pump();
+        if (rig.fetched.isNotEmpty) rig.arrive();
+        await tester.pump();
+        await tester.pump();
+        expect(find.text('保存失败'), findsOneWidget);
+        expect(field('error'), 'StateError');
         await _toastGone(tester);
       });
     }
@@ -241,13 +350,13 @@ void main() {
       await tester.pump(PictureActions.noticeAfter);
       await tester.pump();
       expect(find.text('正在加载…'), findsOneWidget);
-      unawaited(rig.actions.share(rig.viewer, _picture, from: _tapped));
+      unawaited(rig.actions.share(rig.viewer, _picture, from: _tappedAgain));
       unawaited(rig.actions.save(rig.viewer, _picture));
       await tester.pump();
       expect(rig.fetched, hasLength(1));
       rig.arrive();
       await _toastGone(tester);
-      expect(rig.shared, hasLength(1));
+      expect(rig.shared.single.$3, _tappedAgain, reason: 'from the last place tapped');
       expect(rig.saved, hasLength(1));
     });
 
@@ -273,6 +382,44 @@ void main() {
       await tester.pumpAndSettle();
       expect(rig.shared, isEmpty);
       expect(find.byType(Text), findsNothing);
+    });
+
+    testWidgets('asked again from the picture opened anew, it opens over that one, from its place', (tester) async {
+      await rig.mount(tester);
+      unawaited(rig.actions.share(rig.viewer, _picture, from: _tapped));
+      await tester.pump();
+      await rig.closeViewer(tester);
+      await rig.openViewer(tester);
+      unawaited(rig.actions.share(rig.viewer, _picture, from: _tappedAgain));
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('正在加载…'), findsOneWidget);
+      expect(rig.fetched, hasLength(1), reason: 'one download');
+      rig.arrive();
+      await _toastGone(tester);
+      expect(rig.shared.single.$3, _tappedAgain);
+
+      unawaited(rig.actions.share(rig.viewer, _picture, from: _tapped));
+      await tester.pump();
+      await rig.closeViewer(tester);
+      await rig.openViewer(tester);
+      unawaited(rig.actions.share(rig.viewer, _picture, from: _tappedAgain));
+      rig.files[_picture.url]!.completeError(Exception('refused'));
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('分享失败'), findsOneWidget, reason: 'the one still there hears of a failure');
+      await _toastGone(tester);
+    });
+
+    testWidgets('the newest to ask gone, the one before it still opens', (tester) async {
+      await rig.mount(tester);
+      unawaited(rig.actions.share(rig.page, _picture, from: _tapped));
+      unawaited(rig.actions.share(rig.viewer, _picture, from: _tappedAgain));
+      await tester.pump();
+      await rig.closeViewer(tester);
+      rig.arrive();
+      await _toastGone(tester);
+      expect(rig.shared.single.$3, _tapped);
     });
 
     testWidgets('dismissing the system sheet is no failure', (tester) async {

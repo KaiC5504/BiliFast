@@ -134,8 +134,6 @@ class _PictureSheetState extends State<PictureSheet> with SingleTickerProviderSt
                   behavior: HitTestBehavior.opaque,
                   excludeFromSemantics: true,
                   onTap: _close,
-                  // Taken here, or the viewer around the sheet would throw its picture away.
-                  onVerticalDragUpdate: (_) {},
                   child: FadeTransition(
                     opacity: _curve,
                     child: const ColoredBox(color: PictureSheetTheme.dim),

@@ -2755,6 +2755,26 @@ void main() {
       await back(tester);
     });
 
+    testWidgets('another video on the page takes the picture viewer away, its ⋮ sheet up or not', (tester) async {
+      await onComments(tester);
+      final overlays = tester.widget<CommentOverlays>(find.byType(CommentOverlays)).controller;
+      for (final (index, sheet) in [true, false].indexed) {
+        overlays.viewPictures(const [CommentPicture(url: '', width: 100, height: 100)], 0);
+        (overlays.value! as PicturesOverlay).sheetOpen.value = sheet;
+        await frames(tester);
+        expect(find.byType(PictureViewer), findsOneWidget);
+        expect(find.byKey(const ValueKey('picture-sheet')), sheet ? findsOneWidget : findsNothing);
+        sessions.first
+          ..detail = detail('BV1xx411c7mD', aid: 2 + index)
+          ..changed();
+        await frames(tester);
+        expect(model(tester).aid, 2 + index);
+        expect(overlays.value, isNull);
+        expect(find.byType(PictureViewer), findsNothing);
+      }
+      await back(tester);
+    });
+
     testWidgets('评论 N shows the video\'s count, then the list\'s once loaded, following a post and a delete', (
       tester,
     ) async {

@@ -1343,8 +1343,9 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
     return actions.following;
   }
 
-  /// Closes the composer, the picture viewer or the delete confirm, else 评论详情. False when none is up. A composer
-  /// that is posting stays: closed, a failed post would never show and its text would be lost with the page.
+  /// Closes the composer, the picture viewer (its open ⋮ sheet first, by itself) or the delete confirm, else 评论详情.
+  /// False when none is up. A composer that is posting stays: closed, a failed post would never show and its text would
+  /// be lost with the page.
   bool _closeComments() {
     if (_commentOverlays.value case final overlay?) {
       if (overlay is! ComposeOverlay || !_drafts.anyPosting) _commentOverlays.close();
