@@ -200,6 +200,39 @@ void main() {
     expect(timeouts(), 0);
   });
 
+  const card = FeedCard(
+    aid: _A.aid,
+    bvid: _A.bvid,
+    cid: _A.cid,
+    title: '',
+    cover: '',
+    duration: 1,
+    views: 0,
+    danmaku: 0,
+    ownerName: '',
+    ownerMid: 1,
+    reason: null,
+    isVertical: false,
+  );
+  for (final (name, source) in [
+    ("竖屏's feed", PlaySource.story(entry: PlaySource.search, entered: false)),
+    ("推荐's card in place", PlaySource.recommendInline(card)),
+  ]) {
+    test('a play of $name asks only for its danmaku as the iPhone app', () async {
+      await client.videoDetail(bvid: _A.bvid, source: source);
+      await client.playURL(bvid: _A.bvid, cid: _A.cid, quality: 80, source: source);
+      await client.danmakuSegmentData(bvid: _A.bvid, cid: _A.cid, index: 1, source: source);
+      expect(http.take(), [_webView, _webPlay, _danmaku]);
+    });
+  }
+
+  test('a play from nowhere asks the website alone', () async {
+    await client.videoDetail(bvid: _A.bvid, source: null);
+    await client.playURL(bvid: _A.bvid, cid: _A.cid, quality: 80, source: null);
+    await client.danmakuSegmentData(bvid: _A.bvid, cid: _A.cid, index: 1, source: null);
+    expect(http.take(), [_webView, _webPlay, _webDanmaku]);
+  });
+
   group('risk control ends it:', () {
     String details(int code) => base64
         .encode(

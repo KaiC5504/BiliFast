@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:bili_core/api.dart';
 import 'package:bili_core/devlog.dart';
 import 'package:bili_core/engine.dart';
 import 'package:bili_core/shared.dart';
@@ -73,6 +74,22 @@ final class ScriptedTransport implements RangeTransport {
 const size = 4 * 1024 * 1024;
 const headerEnd = 1023;
 const segmentLength = 262144;
+
+/// A stream whose answer said that its headers are the bytes through [headerEnd].
+final located = DashStream(
+  id: 80,
+  baseURL: TestEngine.primary,
+  backupURLs: const [],
+  bandwidth: 1,
+  mimeType: 'video/mp4',
+  codecs: 'avc1.640032',
+  codecid: 7,
+  width: 0,
+  height: 0,
+  frameRate: null,
+  initialization: ByteRange(0, 899),
+  indexRange: ByteRange(900, headerEnd),
+);
 
 List<MediaSegment> segments() => [
   for (var index = 0; index < 12; index++)
@@ -164,9 +181,9 @@ void main() {
   test('headers, segments and prefetch', () async {
     final cdn = SimCDN(size: size);
     final session = makeSession(cdn);
-    final headers = await session.loadHeaders(TrackKind.video, through: headerEnd);
+    final headers = await session.loadHead(TrackKind.video, located);
     expect(headers.bytes, bytesOf(cdn, ByteRange(0, 1023)));
-    expect(headers.totalSize, size);
+    expect(headers.total, size);
     session.setSegments(TrackKind.video, segments());
     final first = segments()[0].range;
     expect(await read(session, first), bytesOf(cdn, first));
@@ -180,7 +197,7 @@ void main() {
   test('header bytes are served from memory', () async {
     final cdn = SimCDN(size: size);
     final session = makeSession(cdn);
-    await session.loadHeaders(TrackKind.video, through: headerEnd);
+    await session.loadHead(TrackKind.video, located);
     final before = cdn.requestCount;
     expect(await read(session, ByteRange(0, 99)), bytesOf(cdn, ByteRange(0, 99)));
     expect(cdn.requestCount, before);
@@ -212,7 +229,7 @@ void main() {
   test('reads are checked against the total from the headers', () async {
     final cdn = SimCDN(size: size);
     final session = makeSession(cdn);
-    await session.loadHeaders(TrackKind.video, through: headerEnd);
+    await session.loadHead(TrackKind.video, located);
     session.setSegments(TrackKind.video, segments());
     for (final node in NodeCatalog.overseas) {
       cdn.set(node, const NodeBehavior(totalSize: size + 1));
@@ -229,7 +246,7 @@ void main() {
     final all = segments();
     final transport = ScriptedTransport(SimCDN(size: size));
     final session = makeSession(transport);
-    await session.loadHeaders(TrackKind.video, through: headerEnd);
+    await session.loadHead(TrackKind.video, located);
     session.setSegments(TrackKind.video, all);
     var fatal = 0;
     session.onFatal = (_) => fatal += 1;
@@ -590,10 +607,7 @@ void main() {
     session.close();
     expect(await pending, const RipperError(RipperErrorKind.closed));
     expect(fatal, isFalse);
-    await expectLater(
-      session.loadHeaders(TrackKind.video, through: headerEnd),
-      throwsA(const RipperError(RipperErrorKind.closed)),
-    );
+    await expectLater(session.loadHead(TrackKind.video, located), throwsA(const RipperError(RipperErrorKind.closed)));
   });
 
   test('the AutoConcurrency handler follows the open session only', () {
@@ -931,7 +945,7 @@ void main() {
       final transport = ScriptedTransport(SimCDN(size: size));
       final session = makeSession(transport, config: config);
       addTearDown(session.close);
-      await session.loadHeaders(TrackKind.video, through: headerEnd);
+      await session.loadHead(TrackKind.video, located);
       session.setSegments(TrackKind.video, segments());
       await read(session, segments()[0].range);
       await waitUntil(() => session.isCached(TrackKind.video, segments()[1].range));

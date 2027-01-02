@@ -7,6 +7,9 @@ abstract final class IphoneLabels {
   static const build = '92301100';
   static const version = '9.23.1';
   static const channel = 'pink_overseas';
+
+  /// The stream formats it asks for, in every call that brings streams.
+  static const fnval = 17364;
 }
 
 /// Which official app a call is made as: its signing pair and the labels sent with every call. A token only works

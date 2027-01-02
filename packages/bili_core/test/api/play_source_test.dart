@@ -72,6 +72,12 @@ void main() {
     expect(PlaySource.relatedCard(card(null)), same(PlaySource.related));
   });
 
+  test("竖屏's plays and the ones in place are not on the video page", () {
+    expect([PlaySource.related, PlaySource.unknown].map((source) => source.onVideoPage), everyElement(isTrue));
+    expect(PlaySource.story(entry: PlaySource.related, entered: true).onVideoPage, isFalse);
+    expect(const PlaySource(fromSpmid: '', spmid: PlaySource.recommendPage).onVideoPage, isFalse);
+  });
+
   test("only 竖屏's plays and the ones in place name a history source", () {
     expect(PlaySource.story(entry: PlaySource.search, entered: true).historySource, 'story-single');
     expect(PlaySource.story(entry: PlaySource.search, entered: false).historySource, 'story-series');

@@ -99,6 +99,10 @@ gRPC on `grpc.biliapi.net`, with the ticket call's headers plus `x-bili-ticket`.
 names are the public definitions'; the numbers are what the recording holds. `spmid` is the page the video plays on, `from_spmid`
 the page before.
 
+`View/View` and `PlayViewUnite` went out only for the video page (`spmid` `united.player-video-detail.0.0`), never for 竖屏 nor for
+推荐's card playing in place; `DmSegMobile` went out for all three, each with its own `spmid`. BiliFast does the same and asks the
+website for the other two's page and streams; with no source (离线缓存) it asks the website for the danmaku too.
+
 Risk control refuses with HTTP 412 or the code -352 or -412, in `grpc-status`, `grpc-message`, `grpc-status-details-bin` or the
 View's own error (8); `PlayViewUnite` has no such field. BiliFast then makes none of these calls until the next launch, and nothing it
 was refused is asked of the website by itself. One of these calls still out at the refusal keeps its answer if that comes, but one that

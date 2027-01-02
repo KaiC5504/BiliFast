@@ -4,6 +4,7 @@ import '../shared/protobuf_message.dart';
 import '../shared/protobuf_writer.dart';
 import 'bili_error.dart';
 import 'models.dart';
+import 'official_identity.dart';
 import 'phone_call.dart';
 import 'phone_facts.dart';
 import 'play_source.dart';
@@ -26,16 +27,10 @@ abstract final class PhonePlayUrl {
     required PhoneFacts phone,
   }) {
     final writer = ProtobufWriter()
-      ..bytes(1, ProtobufWriter.of({1: aid, 2: cid, 3: quality, 5: 17364, 8: 1, 10: 1}).data)
+      ..bytes(1, ProtobufWriter.of({1: aid, 2: cid, 3: quality, 5: IphoneLabels.fnval, 8: 1, 10: 1}).data)
       ..string(2, source.spmid);
     if (source.fromSpmid.isNotEmpty) writer.string(3, source.fromSpmid);
-    final pairs = {
-      'short_edge': '${phone.shortEdge}',
-      'long_edge': '${phone.longEdge}',
-      'is_need_view_info': 'true',
-      'is_preview': '0',
-      'room_id': '0',
-    };
+    final pairs = {...phone.edges, 'is_need_view_info': 'true', 'is_preview': '0', 'room_id': '0'};
     for (final MapEntry(:key, :value) in pairs.entries) {
       writer.bytes(4, ProtobufWriter.of({1: key, 2: value}).data);
     }

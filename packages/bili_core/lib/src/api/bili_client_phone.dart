@@ -140,6 +140,20 @@ extension BiliClientPhone on BiliClient {
     }
   }
 
+  /// [_phoneFirst] for the video [aid] opened from [source]; [web]'s alone when either isn't known. The official app
+  /// asks for a page and its streams only on the video page, and for danmaku [onAnyPage].
+  Future<T> _phoneFirstFrom<T>(
+    String name,
+    PlaySource? source,
+    int? aid,
+    Future<T> Function(int aid, PlaySource source) phone,
+    Future<T> Function() web, {
+    bool onAnyPage = false,
+  }) {
+    if (source == null || aid == null || !(onAnyPage || source.onVideoPage)) return web();
+    return _phoneFirst(name, () => phone(aid, source), web);
+  }
+
   /// For a call that was out: none goes out once one was refused, so the refusal came meanwhile.
   void _stopIfRefused() {
     if (_phoneCalls.refusal case final refusal?) throw refusal;

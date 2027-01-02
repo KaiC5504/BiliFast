@@ -1,7 +1,6 @@
-import 'dart:convert';
 import 'dart:typed_data';
 
-import '../danmaku/protobuf_reader.dart';
+import '../shared/protobuf_message.dart';
 import '../shared/protobuf_writer.dart';
 import 'bili_error.dart';
 
@@ -22,15 +21,7 @@ abstract final class PhoneOnlineCall {
 
   /// The number as the website words it ("53", "1000+").
   static String count(Uint8List answer) {
-    final reader = ProtobufReader(answer);
-    var count = '';
-    for (var tag = reader.next(); tag != null; tag = reader.next()) {
-      if (tag case (field: 7, wireType: 2)) {
-        count = utf8.decode(reader.lengthDelimited());
-      } else {
-        reader.skip(tag.wireType);
-      }
-    }
+    final count = ProtobufMessage(answer).text(7);
     if (count.isEmpty) throw const BiliError.decoding('player online: no count');
     return count;
   }

@@ -7,7 +7,7 @@ const _storyFeedQuery = {
   'collection_second_feed_iaa': '1',
   'contain': '0',
   'extra_content': '{"story_video_bg_play_listen":"0"}',
-  'fnval': '17364',
+  'fnval': '${IphoneLabels.fnval}',
   'fnver': '0',
   'force_host': '0',
   'fourk': '1',

@@ -86,6 +86,8 @@ final class PlaySource {
   /// The page the video plays on.
   final String spmid;
 
+  bool get onVideoPage => spmid == videoPage;
+
   /// The history report's `source`; null leaves it out, as the official app does for the video page.
   final String? historySource;
 }

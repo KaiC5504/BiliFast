@@ -226,19 +226,21 @@ final class BiliClient {
     }
   }
 
-  /// [source] is where the play came from: with one the iPhone app's call is tried first, null (a 离线缓存, a probe)
-  /// leaves it to the website's, which offers every codec and says where each stream's index is.
+  /// [source] is where the play came from: for one on the video page the iPhone app's call is tried first. Any other, or
+  /// null (a 离线缓存, a probe), leaves it to the website's, which offers every codec and says where each stream's index
+  /// is.
   Future<PlayURLInfo> playURL({
     required String bvid,
     required int cid,
     required int quality,
     required PlaySource? source,
-  }) {
-    final aid = source == null ? null : bvToAv(bvid);
-    Future<PlayURLInfo> web() => _webPlayURL(bvid: bvid, cid: cid, quality: quality);
-    if (source == null || aid == null) return web();
-    return _phoneFirst('play', () => phonePlayURL(aid: aid, cid: cid, quality: quality, source: source), web);
-  }
+  }) => _phoneFirstFrom(
+    'play',
+    source,
+    bvToAv(bvid),
+    (aid, source) => phonePlayURL(aid: aid, cid: cid, quality: quality, source: source),
+    () => _webPlayURL(bvid: bvid, cid: cid, quality: quality),
+  );
 
   Future<PlayURLInfo> _webPlayURL({required String bvid, required int cid, required int quality}) async {
     final query = {'bvid': bvid, 'cid': '$cid', 'qn': '$quality', 'fnval': '$dashFnval', 'fnver': '0', 'fourk': '1'};

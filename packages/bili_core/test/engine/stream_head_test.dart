@@ -47,9 +47,8 @@ DashStream _stream({ByteRange? initialization, ByteRange? indexRange}) => DashSt
   indexRange: indexRange,
 );
 
-Matcher _found(ByteRange initialization, ByteRange index) => isA<HeadFound>()
-    .having((found) => found.initialization, 'initialization', initialization)
-    .having((found) => found.indexRange, 'indexRange', index);
+Matcher _found(ByteRange initialization, ByteRange index) =>
+    isA<HeadFound>().having((found) => found.ranges, 'ranges', (initialization: initialization, indexRange: index));
 
 Matcher _cut(int through) => isA<HeadCut>().having((cut) => cut.through, 'through', through);
 

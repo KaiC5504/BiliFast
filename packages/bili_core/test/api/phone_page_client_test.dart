@@ -311,6 +311,22 @@ void main() {
       }
     });
 
+    test('when it came after the website was asked instead', () async {
+      final hold = http.holds[_A.method] = Completer<void>();
+      // The wait for the iPhone app's answer is over at once.
+      final detail = await runZoned(
+        open,
+        zoneSpecification: ZoneSpecification(
+          createTimer: (self, parent, zone, duration, run) => parent.createTimer(zone, Duration.zero, run),
+        ),
+      );
+      expect(detail.title, '网页');
+      expect(http.paths, [_A.method, _view]);
+      hold.complete();
+      await pumpEventQueue();
+      await expectFresh();
+    });
+
     for (final (name, change) in <(String, void Function(BiliClient client))>[
       ('another login', (client) => client.cookies.set('SESSDATA', 'another')),
       ('a logout', (client) => client.cookies.set('SESSDATA', '')),

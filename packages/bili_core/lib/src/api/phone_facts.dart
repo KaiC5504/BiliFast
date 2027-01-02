@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 /// A language as iOS names it, in the parts Bilibili's calls carry apart.
 final class PhoneLocale {
   const PhoneLocale({required this.language, this.script, this.region});
@@ -105,8 +107,11 @@ final class PhoneFacts {
   /// Bytes.
   final int? memory;
 
-  /// The feed's `player_extra_content`.
-  String get screen => '{"short_edge":"$shortEdge","long_edge":"$longEdge"}';
+  /// The screen as the player's calls name it.
+  Map<String, String> get edges => {'short_edge': '$shortEdge', 'long_edge': '$longEdge'};
+
+  /// [edges] as the feeds' `player_extra_content`.
+  String get screen => jsonEncode(edges);
 
   static const _names = {
     'iPhone12,1': 'iPhone 11',

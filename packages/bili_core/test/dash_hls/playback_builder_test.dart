@@ -675,31 +675,17 @@ v.m3u8
 }
 
 extension on DashStream {
-  DashStream withInitialization(ByteRange initialization) => copy(initialization: initialization);
+  DashStream withInitialization(ByteRange initialization) =>
+      copyWith(ranges: (initialization: initialization, indexRange: indexRange!));
 
-  DashStream withAddresses(String baseURL, List<String> backupURLs) => copy(baseURL: baseURL, backupURLs: backupURLs);
-
-  DashStream copy({String? baseURL, List<String>? backupURLs, ByteRange? initialization, ByteRange? indexRange}) =>
-      DashStream(
-        id: id,
-        baseURL: baseURL ?? this.baseURL,
-        backupURLs: backupURLs ?? this.backupURLs,
-        bandwidth: bandwidth,
-        mimeType: mimeType,
-        codecs: codecs,
-        codecid: codecid,
-        width: width,
-        height: height,
-        frameRate: frameRate,
-        initialization: initialization ?? this.initialization,
-        indexRange: indexRange ?? this.indexRange,
-      );
+  DashStream withAddresses(String baseURL, List<String> backupURLs) =>
+      copyWith(baseURL: baseURL, backupURLs: backupURLs);
 }
 
 extension on TrackChoice {
   /// The audio stream's init and index ranges taken from [other]'s audio.
   TrackChoice withAudioRanges(TrackChoice other) => TrackChoice(
     video: video,
-    audio: audio.copy(initialization: other.audio.initialization, indexRange: other.audio.indexRange),
+    audio: audio.copyWith(ranges: other.audio.ranges),
   );
 }

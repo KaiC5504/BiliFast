@@ -10,41 +10,33 @@ VideoCard? _relatedItem(Object? json) {
 typedef RelatedVideos = ({List<VideoCard> cards, bool whole});
 
 extension BiliClientVideo on BiliClient {
-  /// One of [bvid] or [aid]. With a [source] the iPhone app's call is tried first, as in [BiliClient.playURL].
-  Future<VideoDetail> videoDetail({String? bvid, int? aid, required PlaySource? source}) {
+  /// One of [bvid] or [aid]. For a [source] on the video page the iPhone app's call is tried first, as in
+  /// [BiliClient.playURL], and its answer's other parts are kept for the asks that follow ([_keptPage]).
+  Future<VideoDetail> videoDetail({String? bvid, int? aid, required PlaySource? source}) async {
     if ((bvid == null) == (aid == null)) throw ArgumentError('videoDetail needs exactly one of bvid and aid');
     final query = bvid != null ? {'bvid': bvid} : {'aid': '$aid'};
-    Future<VideoDetail> web() =>
-        get('/x/web-interface/wbi/view', query: query, signed: true, decode: VideoDetail.fromJson);
-    final id = aid ?? bvToAv(bvid!);
-    return source == null || id == null ? web() : _phoneDetail(id, source: source, web: web);
-  }
-
-  /// The detail of the iPhone app's page call, whose other parts are kept for the asks that follow ([_keptPage]).
-  Future<VideoDetail> _phoneDetail(
-    int aid, {
-    required PlaySource source,
-    required Future<VideoDetail> Function() web,
-  }) async {
-    final ask = _phonePages.ask(aid, login: _pageLogin);
+    PhonePageAsk? ask;
     try {
-      return await _phoneFirst(
+      return await _phoneFirstFrom(
         'view',
-        () async {
+        source,
+        aid ?? bvToAv(bvid!),
+        (aid, source) async {
+          final out = ask = _phonePages.ask(aid, login: _pageLogin);
           final page = await phoneVideoPage(aid: aid, source: source);
-          ask.answered(page, now: now());
+          out.answered(page, now: now());
           return page.detail;
         },
         () {
-          ask.settle();
-          return web();
+          ask?.settle();
+          return get('/x/web-interface/wbi/view', query: query, signed: true, decode: VideoDetail.fromJson);
         },
       );
     } on BiliRiskControlError catch (refusal) {
-      ask.settle(refusal);
+      ask?.settle(refusal);
       rethrow;
     } finally {
-      ask.settle();
+      ask?.settle();
     }
   }
 

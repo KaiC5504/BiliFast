@@ -378,15 +378,8 @@ final class RipperSession {
   /// The size of [track]'s segment playing at [seconds]; null before its segments are known.
   int? segmentBytesAt(TrackKind track, double seconds) => _segmentAtTime(track, seconds)?.range.length;
 
-  Future<TrackHeaders> loadHeaders(TrackKind track, {required int through}) async {
-    final range = ByteRange.of(0, through);
-    if (range == null) throw const RipperError(RipperErrorKind.noNodes);
-    final output = await _readHead(track, range);
-    return _keepHeaders(track, output.bytes, total: output.total, node: output.node);
-  }
-
-  /// [stream]'s headers as [StreamHead.load] finds them, kept as [loadHeaders] keeps them. [seconds] is how long it
-  /// plays.
+  /// [stream]'s headers as [StreamHead.load] finds them, from which reads of those bytes are then answered. [seconds] is
+  /// how long it plays.
   Future<HeadBytes> loadHead(TrackKind track, DashStream stream, {double? seconds}) async {
     var requests = 0;
     var asked = 0;
@@ -415,7 +408,7 @@ final class RipperSession {
   Future<({Uint8List bytes, int total, String node})> _readHead(
     TrackKind track,
     ByteRange range, {
-    bool mayEndEarly = false,
+    required bool mayEndEarly,
   }) async {
     if (_closed) throw const RipperError(RipperErrorKind.closed);
     final resolver = _resolvers[track];
@@ -433,22 +426,20 @@ final class RipperSession {
   }
 
   /// [search] says what finding them took, for a stream that didn't say where they are.
-  TrackHeaders _keepHeaders(
+  void _keepHeaders(
     TrackKind track,
     Uint8List bytes, {
     required int total,
     required String node,
     ({int requests, int bytes})? search,
   }) {
-    final headers = TrackHeaders(bytes: bytes, totalSize: total);
-    _headers[track] = headers;
+    _headers[track] = TrackHeaders(bytes: bytes, totalSize: total);
     _ctx.logger.info(LogCategory.engine, 'headers', {
       'track': track.name,
       'bytes': bytes.length,
       'node': node,
       if (search != null) ...{'requests': search.requests, 'read': search.bytes},
     });
-    return headers;
   }
 
   /// [range] of [track]'s file beside the player's reads, for `fast.mp4`'s index ([PlaybackEngine.prepareFast] and

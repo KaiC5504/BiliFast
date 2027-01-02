@@ -12,10 +12,9 @@ sealed class HeadFinding {
 }
 
 final class HeadFound extends HeadFinding {
-  const HeadFound({required this.initialization, required this.indexRange});
+  const HeadFound(this.ranges);
 
-  final ByteRange initialization;
-  final ByteRange indexRange;
+  final HeadRanges ranges;
 }
 
 /// The bytes stop before the index does: it takes those through [through] to have it.
@@ -60,7 +59,7 @@ abstract final class StreamHead {
       if (box.type == 'sidx') {
         if (moov == null) return const HeadMissing();
         if (box.end > bytes.length) return cut(box.end - 1);
-        return HeadFound(initialization: ByteRange(0, moov.end - 1), indexRange: ByteRange(box.start, box.end - 1));
+        return HeadFound((initialization: ByteRange(0, moov.end - 1), indexRange: ByteRange(box.start, box.end - 1)));
       }
       if (box.type == 'moof' || box.type == 'mdat') return const HeadMissing();
       if (box.type == 'moov') moov = box;
@@ -78,8 +77,8 @@ abstract final class StreamHead {
     double? seconds,
     required Future<HeadBytes> Function(ByteRange range, {required bool mayEndEarly}) fetch,
   }) async {
-    if (stream.indexRange case final index? when stream.located) {
-      return fetch(ByteRange(0, index.end), mayEndEarly: false);
+    if (stream.ranges case (initialization: _, :final indexRange)?) {
+      return fetch(ByteRange(0, indexRange.end), mayEndEarly: false);
     }
     final first = await fetch(ByteRange(0, firstPiece(seconds: seconds) - 1), mayEndEarly: true);
     var head = first;
@@ -94,7 +93,7 @@ abstract final class StreamHead {
       found = find(head.bytes, total: head.total);
     }
     return switch (found) {
-      HeadFound(:final indexRange) => (bytes: head.bytes.sublist(0, indexRange.end + 1), total: head.total),
+      HeadFound(:final ranges) => (bytes: head.bytes.sublist(0, ranges.indexRange.end + 1), total: head.total),
       _ => head,
     };
   }

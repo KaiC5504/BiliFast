@@ -242,27 +242,14 @@ abstract final class PlaybackBuilder {
       throw const PlaybackError(PlaybackErrorKind.noSidx);
     }
     final codecs = CodecText.of(
-      Uint8List.sublistView(fetched.bytes, 0, found.initialization.end + 1),
+      Uint8List.sublistView(fetched.bytes, 0, found.ranges.initialization.end + 1),
       dolbyVision: TrackSelector.codecKind(stream) == 'dolby',
     );
     if (codecs == null) {
       throw PlaybackError(PlaybackErrorKind.codecUnplayable, '${kind.name} codec unreadable in the init segment');
     }
     Logger.shared.info(LogCategory.player, 'codec read', {'track': kind.name, 'codecs': codecs});
-    return DashStream(
-      id: stream.id,
-      baseURL: stream.baseURL,
-      backupURLs: stream.backupURLs,
-      bandwidth: stream.bandwidth,
-      mimeType: stream.mimeType,
-      codecs: codecs,
-      codecid: stream.codecid,
-      width: stream.width,
-      height: stream.height,
-      frameRate: stream.frameRate,
-      initialization: found.initialization,
-      indexRange: found.indexRange,
-    );
+    return stream.copyWith(codecs: codecs, ranges: found.ranges);
   }
 
   /// The largest video segment's bitrate plus the largest audio segment's, never under [average]; null without

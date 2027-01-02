@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:bili_core/api.dart';
 import 'package:bili_core/shared.dart';
 import 'package:test/test.dart';
@@ -174,6 +176,44 @@ void main() {
       PlayURLInfo.fromJson,
     ).data!.dash!;
     expect(dash.video.first.backupURLs, ['https://h/b.m4s']);
+  });
+
+  group('a stream kept on the phone', () {
+    const located =
+        '{"id":80,"baseUrl":"https://h/a.m4s?sig=1","backupUrl":["https://h/b.m4s"],"bandwidth":2000,'
+        '"mimeType":"video/mp4","codecs":"avc1.640032","codecid":7,"width":1920,"height":1080,"frameRate":"29.412",'
+        '"SegmentBase":{"Initialization":"0-900","indexRange":"901-1500"}}';
+
+    test('is written exactly as it is read', () {
+      expect(jsonEncode(DashStream.fromJson(jsonDecode(located)).toJson()), located);
+    });
+
+    test('without its addresses keeps everything else, its ranges included', () {
+      expect(
+        jsonEncode(DashStream.fromJson(jsonDecode(located)).withoutAddresses().toJson()),
+        located.replaceFirst('https://h/a.m4s?sig=1', '').replaceFirst('"https://h/b.m4s"', ''),
+      );
+    });
+
+    test('whose answer named no ranges is written without any', () {
+      const unlocated = DashStream(
+        id: 30280,
+        baseURL: 'https://h/a.m4s',
+        backupURLs: [],
+        bandwidth: 1000,
+        mimeType: 'audio/mp4',
+        codecs: 'mp4a',
+        codecid: 0,
+        width: 0,
+        height: 0,
+        frameRate: null,
+      );
+      expect(
+        jsonEncode(unlocated.toJson()),
+        '{"id":30280,"baseUrl":"https://h/a.m4s","backupUrl":[],"bandwidth":1000,"mimeType":"audio/mp4",'
+        '"codecs":"mp4a","codecid":0,"width":0,"height":0}',
+      );
+    });
   });
 
   group('Hi-Res', () {
