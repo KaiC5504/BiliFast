@@ -1,8 +1,11 @@
+import 'dart:io';
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:bili_core/api.dart' hide RichText;
 import 'package:bilifast/comments/comment_row.dart' show CommentPictures;
 import 'package:bilifast/comments/picture_viewer.dart';
+import 'package:bilifast/shared/image_disk_cache.dart';
 import 'package:bilifast/shared/theme.dart';
 import 'package:flutter/cupertino.dart' show CupertinoActivityIndicator;
 import 'package:flutter/gestures.dart';
@@ -119,6 +122,15 @@ Future<_Load> _cache(WidgetTester tester, String url, {bool loaded = false}) asy
 
 Future<ui.Image> _image(WidgetTester tester) async =>
     (await tester.runAsync(() => createTestImage(width: 4, height: 4)))!;
+
+Future<Uint8List> _solid(int width, int height) async {
+  final recorder = ui.PictureRecorder();
+  Canvas(recorder).drawColor(const Color(0xFF00FF00), BlendMode.src);
+  final image = await recorder.endRecording().toImage(width, height);
+  final png = await image.toByteData(format: ui.ImageByteFormat.png);
+  image.dispose();
+  return png!.buffer.asUint8List();
+}
 
 void _clearImages() {
   PaintingBinding.instance.imageCache
@@ -551,6 +563,56 @@ void main() {
       );
       expect(viewerAddress(_long, pixels, long: false), 'https://i1.hdslb.com/bfs/new_dyn/long.jpg@1080w_2868h.webp');
       expect(viewerAddress(_pictures[2], pixels, long: true), 'https://example.com/c.jpg');
+    });
+
+    group('too tall for one WebP', () {
+      const tall = CommentPicture(url: 'https://i0.hdslb.com/bfs/new_dyn/tall.png', width: 16, height: 40000);
+      final region = RegExp(r'^https://i1\.hdslb\.com/bfs/new_dyn/tall\.png@0-(\d+)-16-(\d+)a_16w\.webp$');
+
+      testWidgets('is asked for in strips near the screen, the spinner over it until they are in', (tester) async {
+        _clearImages();
+        final strips = <int, Uint8List>{};
+        final asked = <String>[];
+        final folder = (await tester.runAsync(() => Directory.systemTemp.createTemp('tall_picture')))!;
+        await tester.runAsync(() async {
+          for (final height in [4094, 4096]) {
+            strips[height] = await _solid(16, height);
+          }
+        });
+        final cache = ImageDiskCache.shared = ImageDiskCache(
+          folder: folder.path,
+          fetch: (url, _) async {
+            asked.add('$url');
+            return strips[int.parse(region.firstMatch('$url')!.group(2)!)]!;
+          },
+        );
+        addTearDown(() => ImageDiskCache.shared = null);
+        final rig = Rig();
+        await rig.mount(tester, pictures: const [tall]);
+        expect(_spinner, findsOneWidget);
+        expect(tester.getCenter(_spinner), const Offset(220, 478));
+        await pumpUntil(tester, () => _spinner.evaluate().isEmpty, 'the strips never came');
+        expect(find.byType(PictureFailedGlyph), findsNothing);
+        expect(asked, everyElement(matches(region)));
+        expect(asked.length, lessThan(3));
+
+        await tester.pumpWidget(const SizedBox());
+        await picturesStored(tester, cache);
+        await tester.runAsync(() => folder.delete(recursive: true));
+      });
+
+      testWidgets('shows the glyph when none of its strips can be had', (tester) async {
+        _clearImages();
+        final stored = await StoredPictures.keep(tester);
+        final rig = Rig();
+        await rig.mount(tester, pictures: const [tall]);
+        final glyph = find.byType(PictureFailedGlyph);
+        await pumpUntil(tester, () => glyph.evaluate().isNotEmpty, 'never failed');
+        expect(_spinner, findsNothing);
+        expect(tester.getCenter(glyph), const Offset(220, 478));
+        await tester.pumpWidget(const SizedBox());
+        await stored.drop(tester);
+      });
     });
 
     testWidgets('a long picture fills the width from its top and scrolls; it still pages, zooms and closes', (

@@ -318,6 +318,9 @@ class _PicturePageState extends State<_PicturePage> with SingleTickerProviderSta
   /// Keeps the picture loaded while the [InteractiveViewer] around it is replaced, and as its original covers it.
   final _image = GlobalKey();
 
+  /// How a picture too tall for one WebP came in: null until its first strips have, or none could.
+  bool? _stripsCame;
+
   bool get _long => isLongPicture(widget.picture, widget.box, pad: widget.pad);
 
   double get _contentHeight =>
@@ -393,13 +396,26 @@ class _PicturePageState extends State<_PicturePage> with SingleTickerProviderSta
     final pixels = box * MediaQuery.devicePixelRatioOf(context);
     final picture = widget.picture;
     final long = _long;
+    final inStrips = long && PictureStrips.needed(picture, pixelWidth: pixels.width);
+    final loading = _LoadingPicture(
+      key: inStrips ? null : _image,
+      address: inStrips ? null : viewerAddress(picture, pixels, long: long),
+      failed: _stripsCame == false,
+      loaded: _stripsCame ?? false,
+      thumbnail: _thumbnail,
+      firstScreen: long ? box.height : null,
+    );
     final image = _withOriginal(
-      _LoadingPicture(
-        key: _image,
-        address: viewerAddress(picture, pixels, long: long),
-        thumbnail: _thumbnail,
-        firstScreen: long ? box.height : null,
-      ),
+      inStrips
+          ? PictureStrips(
+              key: _image,
+              picture: picture,
+              box: box,
+              transform: _transform,
+              onSettled: (came) => setState(() => _stripsCame = came),
+              under: loading,
+            )
+          : loading,
     );
     return Semantics(
       image: true,
@@ -431,13 +447,7 @@ class _PicturePageState extends State<_PicturePage> with SingleTickerProviderSta
   Widget _withOriginal(Widget picture) {
     final original = widget.original;
     if (original == null) return picture;
-    return ListenableBuilder(
-      listenable: original,
-      builder: (context, under) => original.stage == OriginalStage.ready
-          ? OriginalPictureView(original: original, box: widget.box, long: _long, transform: _transform, under: under!)
-          : under!,
-      child: picture,
-    );
+    return OriginalPictureView(original: original, box: widget.box, long: _long, transform: _transform, under: picture);
   }
 
   /// The largest of the list's thumbnails already in the image cache, so it shows at once while the picture loads.
@@ -471,11 +481,8 @@ const _phoneShape = 956 / 440;
 /// `c` keeps the whole picture), or for a [long] one by width alone so it can be read at full width.
 @visibleForTesting
 String viewerAddress(CommentPicture picture, Size pixels, {required bool long}) {
-  final secure = secureImageUrl(picture.url);
-  final uri = Uri.tryParse(secure);
-  if (pixels.isEmpty || uri == null || !uri.host.endsWith('hdslb.com') || uri.hasQuery || uri.path.contains('@')) {
-    return secure;
-  }
+  final secure = cdnOriginalUrl(picture.url);
+  if (secure == null || pixels.isEmpty) return secureImageUrl(picture.url);
   int side(double screen, double own) => (own > 0 ? math.min(screen, own) : screen).ceil();
   if (long) return '$secure@${side(pixels.width, picture.width)}w.webp';
   return '$secure@${side(pixels.width, picture.width)}w_${side(pixels.height, picture.height)}h.webp';
@@ -483,9 +490,19 @@ String viewerAddress(CommentPicture picture, Size pixels, {required bool long}) 
 
 /// The picture fading in over the list's [thumbnail] and a spinner, or a picture glyph if it fails.
 class _LoadingPicture extends StatelessWidget {
-  const _LoadingPicture({super.key, required this.address, required this.thumbnail, this.firstScreen});
+  const _LoadingPicture({
+    super.key,
+    required this.address,
+    required this.thumbnail,
+    required this.loaded,
+    required this.failed,
+    this.firstScreen,
+  });
 
-  final String address;
+  /// Null for a picture drawn in strips over this, which then only waits for them as [loaded] and [failed] say.
+  final String? address;
+  final bool loaded;
+  final bool failed;
   final StoredNetworkImage? thumbnail;
 
   /// A long picture's spinner and glyph sit in the middle of its first screenful, where the viewer opens.
@@ -508,6 +525,16 @@ class _LoadingPicture extends StatelessWidget {
     final still = MediaQuery.disableAnimationsOf(context);
     final fade = still ? Duration.zero : CommentTextTheme.viewerCrossFade;
     final under = thumbnail;
+    final address = this.address;
+    if (address == null) {
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          if (under != null) _thumbnailImage(under),
+          if (failed) _centred(const PictureFailedGlyph()) else if (!loaded) _centred(_spinner),
+        ],
+      );
+    }
     return Image(
       image: StoredNetworkImage(address, headers: BiliClient.mediaHeaders, still: false),
       fit: BoxFit.contain,
@@ -520,41 +547,37 @@ class _LoadingPicture extends StatelessWidget {
         return Stack(
           fit: StackFit.expand,
           children: [
-            if (under != null)
-              AnimatedOpacity(
-                opacity: loading ? 1 : 0,
-                duration: fade,
-                child: Image(
-                  image: under,
-                  fit: BoxFit.contain,
-                  gaplessPlayback: true,
-                  errorBuilder: (context, error, stack) => const SizedBox.shrink(),
-                ),
-              ),
+            if (under != null) AnimatedOpacity(opacity: loading ? 1 : 0, duration: fade, child: _thumbnailImage(under)),
             AnimatedOpacity(opacity: loading ? 0 : 1, duration: fade, curve: Curves.easeOut, child: child),
-            if (loading)
-              _centred(
-                CupertinoActivityIndicator(
-                  color: CommentTextTheme.viewerText,
-                  radius: CommentTextTheme.viewerSpinnerRadius,
-                ),
-              ),
+            if (loading) _centred(_spinner),
           ],
         );
       },
       errorBuilder: (context, error, stack) {
-        _logFailure(error);
+        _logFailure(address, error);
         return _centred(const PictureFailedGlyph());
       },
     );
   }
 
+  static const _spinner = CupertinoActivityIndicator(
+    color: CommentTextTheme.viewerText,
+    radius: CommentTextTheme.viewerSpinnerRadius,
+  );
+
+  static Widget _thumbnailImage(StoredNetworkImage thumbnail) => Image(
+    image: thumbnail,
+    fit: BoxFit.contain,
+    gaplessPlayback: true,
+    errorBuilder: (context, error, stack) => const SizedBox.shrink(),
+  );
+
   /// Once per host and kind of failure, as [RemoteImage] logs; the address itself stays out of the log.
   static final _logged = <String>{};
 
-  void _logFailure(Object error) {
+  void _logFailure(String address, Object error) {
     final host = Uri.tryParse(address)?.host ?? '';
-    final kind = error is NetworkImageLoadException ? '${error.statusCode}' : '${error.runtimeType}';
+    final kind = pictureFailure(error);
     if (!_logged.add('$host $kind')) return;
     Logger.shared.warn(LogCategory.ui, 'comment picture failed', {'host': host, 'error': kind});
   }
