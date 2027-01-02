@@ -11,6 +11,7 @@ import '../shared/byte_range.dart';
 import 'offline_types.dart';
 import 'playback_builder.dart';
 import 'playback_engine.dart';
+import 'stream_head.dart';
 
 /// A finished offline part played from its files through the local server: the same playlists and init fixes as a
 /// BTR playback, every byte read from the phone.
@@ -29,7 +30,10 @@ abstract final class LocalSource {
   static Future<PreparedPlayback> prepare(LocalPlaybackRequest request) async {
     final prepared = await PlaybackBuilder.prepare(
       TrackChoice(video: request.video, audio: request.audio),
-      fetchHeaders: (kind, stream) => _headers(kind, _path(request, kind), through: stream.indexRange!.end),
+      fetchHeaders: (kind, stream) => StreamHead.load(
+        stream,
+        fetch: (range, {required mayEndEarly}) => _headers(kind, _path(request, kind), range, mayEndEarly: mayEndEarly),
+      ),
     );
     _requireMedia(TrackKind.video, request.videoPath, prepared.video);
     _requireMedia(TrackKind.audio, request.audioPath, prepared.audio);
@@ -57,7 +61,7 @@ abstract final class LocalSource {
   static String _path(LocalPlaybackRequest request, TrackKind kind) =>
       kind == TrackKind.video ? request.videoPath : request.audioPath;
 
-  static Future<({Uint8List bytes, int total})> _headers(TrackKind kind, String path, {required int through}) async {
+  static Future<HeadBytes> _headers(TrackKind kind, String path, ByteRange range, {required bool mayEndEarly}) async {
     final RandomAccessFile file;
     try {
       file = await _open(path);
@@ -68,14 +72,16 @@ abstract final class LocalSource {
     }
     try {
       final total = await file.length();
-      final wanted = through + 1;
+      final end = range.end + 1;
+      final wanted = (mayEndEarly ? min(end, total) : end) - range.start;
+      if (range.start > 0) await file.setPosition(range.start);
       final builder = BytesBuilder(copy: false);
       while (builder.length < wanted) {
         final chunk = await file.read(wanted - builder.length);
         if (chunk.isEmpty) break;
         builder.add(chunk);
       }
-      if (builder.length < wanted) throw _unusable(kind, path, 'short', {'size': total, 'needed': wanted});
+      if (builder.length < wanted) throw _unusable(kind, path, 'short', {'size': total, 'needed': end});
       return (bytes: builder.takeBytes(), total: total);
     } on FileSystemException catch (error) {
       throw _unusable(kind, path, _reason(error));

@@ -173,6 +173,14 @@ enum ItemFailureReaction {
   restartOnceThenNextCodec,
 }
 
+/// [BiliClient.playURL]'s shape.
+typedef AskPlayURL = Future<PlayURLInfo> Function({
+  required String bvid,
+  required int cid,
+  required int quality,
+  required PlaySource? source,
+});
+
 /// Plays one video at a time on one player: link → view → playurl → track choice → engine.prepare → player.load,
 /// with BTR and 直连, codec fallback, signed URL refresh, the local server check, stall and seek timing, and the stats
 /// overlay. [openLocal] plays a 离线缓存 part from the phone instead: engine.prepareLocal → player.load, with no call
@@ -195,7 +203,9 @@ class PlaybackController extends ChangeNotifier {
     bool Function()? autoPipAllowed,
     this._tuning = const PlaybackTuning(),
     KeepAwake? keepAwake,
+    @visibleForTesting AskPlayURL? playURL,
   }) : _client = client,
+       _playURL = playURL ?? client.playURL,
        _engine = engine,
        _autoPipAllowed = autoPipAllowed ?? _autoPipSetting,
        _memory = codecMemory ?? CodecMemory(),
@@ -268,6 +278,7 @@ class PlaybackController extends ChangeNotifier {
   bool _engineClosed = false;
   Future<void>? _swapping;
   NodeMode? _nodeMode;
+  final AskPlayURL _playURL;
   final CodecMemory _memory;
   final String _transportName;
   final MonotonicClock _monotonic;
@@ -290,6 +301,10 @@ class PlaybackController extends ChangeNotifier {
   List<QualityOption> _qualities = const [];
   int _selectedQuality;
   VideoCodec _codec;
+
+  /// [_codec] is the user's pick and not only the default, so an answer without it is worth another ask
+  /// ([_websiteWhy]).
+  bool _codecPicked = false;
   bool _hiRes = false;
 
   /// This open's answer carries a FLAC track; kept through a restart of the same part, so the offer doesn't blink.
@@ -363,6 +378,12 @@ class PlaybackController extends ChangeNotifier {
   /// playlists and the file, so its time means nothing.
   bool _firstFrameTimed = true;
   bool _loggedPlayUrl = false;
+
+  /// The answer in hand is the website's: this start's later asks go there too, whose files aren't the iPhone app's.
+  bool _onWebsite = false;
+
+  /// This start asked the website for the list the iPhone app's answer lacked ([_websiteInstead]), once whatever came.
+  bool _askedWebsite = false;
   bool _autoPipSet = false;
 
   /// Off while the page is covered: auto picture in picture belongs to the page on top.
@@ -818,6 +839,7 @@ class PlaybackController extends ChangeNotifier {
       mode: activeMode,
       mediaHeaders: BiliClient.mediaHeaders,
       startSeconds: currentSeconds,
+      durationSeconds: _partSeconds,
     );
     _logger.info(LogCategory.player, 'fast warm', {'to': key.video, 'reason': reason});
     unawaited(
@@ -1525,6 +1547,7 @@ class PlaybackController extends ChangeNotifier {
     _logger.info(LogCategory.ui, 'codec', {'codec': codec.name});
     _dropWarm('codec');
     _codec = codec;
+    _codecPicked = true;
     _notify();
     await _restart(sameChoice: false);
   }
@@ -1830,6 +1853,7 @@ class PlaybackController extends ChangeNotifier {
     }
     final warm = _Warm(bvid: bvid, page: page, detail: known, quality: _selectedQuality, codec: _codec, engine: _engine)
       ..info = answer
+      ..askedWebsite = same && held.askedWebsite
       ..answeredAt = answeredAt;
     _warm = warm;
     final done = _runWarm(warm);
@@ -1852,7 +1876,7 @@ class PlaybackController extends ChangeNotifier {
       var info = warm.info;
       if (info == null) {
         await (warm.cookies ?? _client.ensureRiskCookies());
-        info = await _client.playURL(
+        info = await _playURL(
           bvid: warm.bvid,
           cid: warm.page.cid,
           quality: warm.quality,
@@ -1862,10 +1886,12 @@ class PlaybackController extends ChangeNotifier {
         warm.answeredAt = _now();
       }
       if (warm.dropped) return;
+      if (await _warmFromWebsite(warm, info) case final website?) info = website;
+      if (warm.dropped) return;
       final dash = info.dash;
       // Read as the answer lands, not when the warm began: a page's session sets it just after the open starts.
       final hiRes = warm.hiRes = _hiRes;
-      final hdr = warm.preferHdr = warm.parallel ? preferHdr : _preferHdrAhead;
+      final hdr = warm.preferHdr = _warmsHdr(warm);
       final ceiling = warm.ceiling = _ceilingFor(warm.quality, dash);
       final choice = dash == null
           ? null
@@ -1907,6 +1933,7 @@ class PlaybackController extends ChangeNotifier {
           mode: PlaybackMode.btr,
           mediaHeaders: BiliClient.mediaHeaders,
           startSeconds: warm.start,
+          durationSeconds: duration > 0 ? duration.toDouble() : null,
           warm: !warm.parallel,
         ),
       );
@@ -1937,6 +1964,29 @@ class PlaybackController extends ChangeNotifier {
         ...fields,
       });
     }
+  }
+
+  bool _warmsHdr(_Warm warm) => warm.parallel ? preferHdr : _preferHdrAhead;
+
+  /// [_websiteInstead] for a [warm] that [info] answered.
+  Future<PlayURLInfo?> _warmFromWebsite(_Warm warm, PlayURLInfo info) async {
+    final dash = info.dash;
+    if (dash == null || warm.askedWebsite) return null;
+    final why = _websiteWhy(
+      dash,
+      quality: _ceilingFor(warm.quality, dash),
+      codec: warm.codec,
+      excluded: _memory.failedKinds,
+      skipHEV1: false,
+      preferHdr: _warmsHdr(warm),
+    );
+    if (why == null) return null;
+    warm.askedWebsite = true;
+    final website = await _askWebsite(bvid: warm.bvid, cid: warm.page.cid, quality: warm.quality, why: why);
+    if (website == null) return null;
+    warm.info = website;
+    warm.answeredAt = _now();
+    return website;
   }
 
   static int? _codeOf(Object error) => switch (error) {
@@ -2133,15 +2183,106 @@ class PlaybackController extends ChangeNotifier {
     final video = _video;
     if (page == null || video == null) throw BiliError.invalidLink;
     await _client.ensureRiskCookies();
-    return _client.playURL(
+    return _playURL(
       bvid: video.bvid,
       cid: page.cid,
       quality: _selectedQuality,
-      source: sourceOf?.call(video.bvid),
+      source: _onWebsite ? null : sourceOf?.call(video.bvid),
     );
   }
 
+  /// Whether [dash] is the iPhone app's answer: one codec for each quality, where the website's has up to three.
+  static bool _fromPhone(Dash? dash) => dash != null && dash.video.any((stream) => !stream.located);
+
+  /// Why the website should be asked in place of the iPhone app's [dash]; null when it does, or is the website's.
+  /// Either its streams at [quality] are ones that can't play here (`refused`), or [codec] is the user's pick and
+  /// another would play (`preferred`). The HDR qualities have one codec on the website too.
+  String? _websiteWhy(
+    Dash dash, {
+    required int quality,
+    required VideoCodec codec,
+    required Set<String> excluded,
+    required bool skipHEV1,
+    required bool preferHdr,
+  }) {
+    if (!_fromPhone(dash)) return null;
+    DashStream? pick(Set<String> excluded, {bool skipHEV1 = false}) => choose(
+      dash,
+      quality: quality,
+      codecOrder: const [],
+      excluded: excluded,
+      skipHEV1: skipHEV1,
+      preferHdr: preferHdr,
+    )?.video;
+    final wanted = pick(excluded.intersection(const {'dolby'}));
+    final playable = pick(excluded, skipHEV1: skipHEV1);
+    if (playable == null || playable.id != wanted?.id) return 'refused';
+    final better =
+        _codecPicked &&
+        !excluded.contains(codec.name) &&
+        playable.codecid != codec.codecid &&
+        !TrackSelector.isHdr(playable.id);
+    return better ? 'preferred' : null;
+  }
+
+  /// The website's answer where the iPhone app's [dash] can't give what this start should play; null to go on with
+  /// [dash]. Asked once a start.
+  Future<PlayURLInfo?> _websiteInstead(Dash dash, int current) async {
+    final page = _page;
+    final video = _video;
+    if (_askedWebsite || page == null || video == null) return null;
+    final why = _websiteWhy(
+      dash,
+      quality: _ceilingFor(_selectedQuality, dash),
+      codec: _codec,
+      excluded: {..._memory.failedKinds, ..._rejectedHere},
+      skipHEV1: _skipHEV1,
+      preferHdr: preferHdr,
+    );
+    if (why == null) return null;
+    _askedWebsite = true;
+    final website = await _askWebsite(bvid: video.bvid, cid: page.cid, quality: _selectedQuality, why: why);
+    _ensureCurrent(current);
+    if (website != null) _loggedPlayUrl = false;
+    return website;
+  }
+
+  Future<PlayURLInfo?> _askWebsite({
+    required String bvid,
+    required int cid,
+    required int quality,
+    required String why,
+  }) async {
+    _logger.info(LogCategory.player, 'playurl from the website', {'why': why});
+    try {
+      return await _playURL(bvid: bvid, cid: cid, quality: quality, source: null);
+    } catch (error) {
+      _logger.warn(LogCategory.player, 'no playurl from the website', {
+        'error': '${error.runtimeType}',
+        'code': ?_codeOf(error),
+      });
+      return null;
+    }
+  }
+
+  /// [info] is the answer this start goes on with.
+  Dash? _takeAnswer(PlayURLInfo info) {
+    _qualities = info.qualityOptions;
+    if (!_loggedPlayUrl) {
+      _loggedPlayUrl = true;
+      _logger.info(LogCategory.player, 'playurl', playURLSummary(info));
+    }
+    final dash = info.dash;
+    if (dash == null) return null;
+    _dash = dash;
+    _flacOffered = dash.flac != null && !_flacGone;
+    _onWebsite = !_fromPhone(dash);
+    return dash;
+  }
+
   Future<void> _startPlayback(double time, {required bool autoplay, _Warm? warm, double? startedAt}) async {
+    _onWebsite = false;
+    _askedWebsite = false;
     _resetStart(autoplay: autoplay, startedAt: startedAt);
     await _begin(time, warm: warm);
   }
@@ -2175,18 +2316,18 @@ class PlaybackController extends ChangeNotifier {
     var at = time;
     try {
       final warmed = warm == null ? null : await _warmAnswer(warm, current);
-      final info = warmed ?? await _playUrl();
+      if (warmed != null && warm!.askedWebsite) _askedWebsite = true;
+      var info = warmed ?? await _playUrl();
       _ensureCurrent(current);
-      _qualities = info.qualityOptions;
-      if (!_loggedPlayUrl) {
-        _loggedPlayUrl = true;
-        _logger.info(LogCategory.player, 'playurl', playURLSummary(info));
+      var dash = _takeAnswer(info);
+      if (dash != null) {
+        if (await _websiteInstead(dash, current) case final website?) {
+          info = website;
+          dash = _takeAnswer(website);
+        }
       }
       at = _resumePoint(info) ?? time;
-      final dash = info.dash;
       if (dash == null) throw BiliError.notDash;
-      _dash = dash;
-      _flacOffered = dash.flac != null && !_flacGone;
       final choice = _choose(dash);
       final ready = warm != null && warmed != null && _warmFits(warm, choice, at) ? warm : null;
       if (ready == null) _preconnect(choice);
@@ -2243,7 +2384,8 @@ class PlaybackController extends ChangeNotifier {
     _phase = PlaybackPhase.loading;
     _heldPosition = time;
     try {
-      final choice = _choose(dash);
+      final website = await _websiteInstead(dash, current);
+      final choice = _choose(website == null ? dash : _takeAnswer(website) ?? dash);
       await _prepareAndLoad(choice, time, current);
       _scheduleRefresh(choice, current);
     } catch (error, stack) {
@@ -2401,6 +2543,7 @@ class PlaybackController extends ChangeNotifier {
     final dash = info.dash;
     final video = dash?.video ?? const <DashStream>[];
     return {
+      'via': _fromPhone(dash) ? 'phone' : 'web',
       'accept': info.acceptQuality.join(','),
       'streams': video.map((stream) => '${stream.id}:${stream.codecs}').join(','),
       'videoHosts': hosts(video),
@@ -2429,6 +2572,13 @@ class PlaybackController extends ChangeNotifier {
       ItemFailure.format =>
         servedUnpatchedHEV1 ? ItemFailureReaction.nextCodec : ItemFailureReaction.nextCodecRemembered,
     };
+  }
+
+  /// How long the part plays; null while nothing said so.
+  double? get _partSeconds {
+    final page = _page?.duration ?? 0;
+    final seconds = page > 0 ? page : _dash?.duration ?? 0;
+    return seconds > 0 ? seconds.toDouble() : null;
   }
 
   /// A [warm] holding [choice] gives its source instead of a prepare, unless the local server restarted or the engine
@@ -2463,6 +2613,7 @@ class PlaybackController extends ChangeNotifier {
                     mode: requested,
                     mediaHeaders: BiliClient.mediaHeaders,
                     startSeconds: time,
+                    durationSeconds: _partSeconds,
                   ),
                 );
     } catch (error) {
@@ -3012,6 +3163,7 @@ class PlaybackController extends ChangeNotifier {
           mode: activeMode,
           mediaHeaders: BiliClient.mediaHeaders,
           startSeconds: step.at,
+          durationSeconds: _partSeconds,
         ),
       );
       if (step.dropped) {
@@ -3593,6 +3745,7 @@ class PlaybackController extends ChangeNotifier {
       if (dash != null) {
         _dash = dash;
         _flacOffered = dash.flac != null && !_flacGone;
+        _onWebsite = !_fromPhone(dash);
       }
       _qualities = info.qualityOptions;
       _notify();
@@ -3615,7 +3768,11 @@ class PlaybackController extends ChangeNotifier {
         return;
       }
       refreshed = TrackChoice(video: video, audio: audio);
-      if (activeMode == PlaybackMode.btr) {
+      // The iPhone app's call failed this time and the website answered: its files are other ones, which can't stand in
+      // for those being read.
+      final sameFiles = video.located == choice.video.located;
+      if (!sameFiles) _refreshingAfterFatal = false;
+      if (activeMode == PlaybackMode.btr && sameFiles) {
         await _engine.replaceUrls(token, TrackKind.video, primary: video.baseURL, backups: video.backupURLs);
         await _engine.replaceUrls(token, TrackKind.audio, primary: audio.baseURL, backups: audio.backupURLs);
         if (current != _epoch || token != _token) return;
@@ -3632,7 +3789,7 @@ class PlaybackController extends ChangeNotifier {
       if (current == _epoch && token == _token) _scheduleRefresh(choice, current, retry: true);
       return;
     }
-    _logger.info(LogCategory.player, 'urls refreshed, reloading direct', {'at': currentSeconds});
+    _logger.info(LogCategory.player, 'urls refreshed, reloading', {'at': currentSeconds, 'mode': modeLabel});
     _choice = refreshed;
     await _reload(current);
   }
@@ -4151,6 +4308,9 @@ final class _Warm {
   late final Future<void> done;
   PlayURLInfo? info;
   DateTime? answeredAt;
+
+  /// As [PlaybackController]'s `_askedWebsite`, for this answer.
+  bool askedWebsite = false;
   TrackChoice? choice;
   double start = 0;
   PreparedSource? source;

@@ -239,6 +239,7 @@ void main() {
           initialization: ByteRange(0, 31),
           indexRange: ByteRange(32, _headerEnd),
         ),
+        initRange: ByteRange(0, 31),
         mediaUrl: '',
         headers: headers,
         totalSize: cdn.content.length,

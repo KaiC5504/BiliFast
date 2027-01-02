@@ -60,6 +60,7 @@ final class PlaybackRequest {
     required this.mode,
     required this.mediaHeaders,
     this.startSeconds = 0,
+    this.durationSeconds,
     this.warm = false,
   });
 
@@ -76,6 +77,10 @@ final class PlaybackRequest {
 
   /// Where the player will start, for `RipperConfig.primeStart`.
   final double startSeconds;
+
+  /// How long the part plays, when it is known: it sizes the first read of a stream that doesn't say where its index
+  /// is.
+  final double? durationSeconds;
 
   /// BTR only: the video the user may move to next, loaded while another plays ([PlaybackEngine.promote]). It stays
   /// out of the app-wide connection count and the stats, takes a few connections, never hurries, and primes its start

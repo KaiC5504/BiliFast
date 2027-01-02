@@ -775,10 +775,7 @@ final class _EngineHost {
     try {
       final prepared = await PlaybackBuilder.prepare(
         choice,
-        fetchHeaders: (kind, stream) async {
-          final headers = await session.loadHeaders(kind, through: stream.indexRange!.end);
-          return (bytes: headers.bytes, total: headers.totalSize);
-        },
+        fetchHeaders: (kind, stream) => session.loadHead(kind, stream, seconds: request.durationSeconds),
       );
       if (_disposed) throw const RipperError(RipperErrorKind.closed);
       session
@@ -853,7 +850,12 @@ final class _EngineHost {
     try {
       prepared = await PlaybackBuilder.within(
         seconds,
-        (cancel) => PlaybackBuilder.prepareDirect(request.choice, transport: transport, cancel: cancel),
+        (cancel) => PlaybackBuilder.prepareDirect(
+          request.choice,
+          transport: transport,
+          seconds: request.durationSeconds,
+          cancel: cancel,
+        ),
         cancel: _root,
       );
     } on CandidateTimeout {
@@ -1024,10 +1026,7 @@ final class _EngineHost {
         unlink = cancel.onCancel(session.close);
         final prepared = await PlaybackBuilder.prepare(
           choice,
-          fetchHeaders: (kind, stream) async {
-            final headers = await session.loadHeaders(kind, through: stream.indexRange!.end);
-            return (bytes: headers.bytes, total: headers.totalSize);
-          },
+          fetchHeaders: (kind, stream) => session.loadHead(kind, stream, seconds: request.durationSeconds),
         );
         session
           ..setSegments(TrackKind.video, prepared.video.segments)
@@ -1037,7 +1036,12 @@ final class _EngineHost {
         final transport = _directTransport ??= _boot.transportFactory();
         final prepared = await PlaybackBuilder.within(
           _options.directPrepareSeconds,
-          (token) => PlaybackBuilder.prepareDirect(choice, transport: transport, cancel: token),
+          (token) => PlaybackBuilder.prepareDirect(
+            choice,
+            transport: transport,
+            seconds: request.durationSeconds,
+            cancel: token,
+          ),
           cancel: cancel,
         );
         input = (

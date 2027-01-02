@@ -6,6 +6,7 @@ import '../api/models.dart';
 import '../api/track_selector.dart';
 import '../dash_hls/box_reader.dart';
 import '../dash_hls/codec_mapper.dart';
+import '../dash_hls/codec_text.dart';
 import '../dash_hls/init_segment_fixer.dart';
 import '../dash_hls/playlist_builder.dart';
 import '../dash_hls/sidx_parser.dart';
@@ -16,18 +17,22 @@ import '../shared/byte_range.dart';
 import '../shared/media_segment.dart';
 import 'cancel.dart';
 import 'playback_engine.dart';
+import 'stream_head.dart';
 import 'transport.dart';
 
 final class PreparedTrack {
   const PreparedTrack({
     required this.stream,
+    required this.initRange,
     required this.mediaUrl,
     required this.headers,
     required this.totalSize,
     required this.segments,
   });
 
+  /// Located, with its codec's full text, whatever the answer said of it.
   final DashStream stream;
+  final ByteRange initRange;
 
   /// Direct mode only: the address that answered the header request, used as the player's media URI.
   /// BTR mode fills in the stream's baseURL and never reads it; the engine picks its own nodes.
@@ -37,8 +42,6 @@ final class PreparedTrack {
   final Uint8List headers;
   final int totalSize;
   final List<MediaSegment> segments;
-
-  ByteRange get initRange => stream.initialization!;
 }
 
 final class PreparedPlayback {
@@ -72,7 +75,8 @@ typedef _Fetched = ({Uint8List bytes, int total, String url});
 /// The playlists name each other relatively (`v.m3u8`, `a.m3u8`), so they resolve against the master's URL on the
 /// local server.
 abstract final class PlaybackBuilder {
-  /// Both tracks' headers are fetched at once, as in direct mode, so the modes start on equal terms.
+  /// Both tracks' headers are fetched at once, as in direct mode, so the modes start on equal terms. [fetchHeaders]
+  /// answers as [StreamHead.load] does.
   /// Throws [PlaybackError], or what [fetchHeaders] throws.
   static Future<PreparedPlayback> prepare(
     TrackChoice choice, {
@@ -90,18 +94,20 @@ abstract final class PlaybackBuilder {
 
   /// Direct mode: each track plays from whichever of its addresses answered the header request first;
   /// each address gets [candidateSeconds] before the next is tried. Throws [PlaybackError], or
-  /// [CancelledException] once [cancel] is cancelled.
+  /// [CancelledException] once [cancel] is cancelled. [seconds] is how long the part plays, for
+  /// [StreamHead.firstPiece].
   static Future<PreparedPlayback> prepareDirect(
     TrackChoice choice, {
     required RangeTransport transport,
+    double? seconds,
     double candidateSeconds = 6,
     CancelToken? cancel,
   }) async {
     final group = CancelToken(cancel);
     try {
       final (video, audio) = await _both(
-        _directHeaders(choice.video, transport, candidateSeconds, group),
-        _directHeaders(choice.audio, transport, candidateSeconds, group),
+        _directHeaders(choice.video, transport, candidateSeconds, group, seconds),
+        _directHeaders(choice.audio, transport, candidateSeconds, group, seconds),
         onVideoError: group.cancel,
       );
       return _assemble(choice, (kind, _) => kind == TrackKind.video ? video : audio);
@@ -181,8 +187,10 @@ abstract final class PlaybackBuilder {
   }
 
   static PreparedPlayback _assemble(TrackChoice choice, _Fetched Function(TrackKind kind, DashStream stream) fetch) {
-    (PreparedTrack, bool) track(TrackKind kind, DashStream stream) {
-      final fetched = fetch(kind, stream);
+    (PreparedTrack, bool) track(TrackKind kind, DashStream asked) {
+      final fetched = fetch(kind, asked);
+      final stream = _located(kind, asked, fetched);
+      final initRange = stream.initialization;
       final segments = SidxParser.parse(fetched.bytes, absoluteStart: 0);
       if (segments == null) {
         _unusable(kind, 'sidx missing or not flat');
@@ -190,7 +198,7 @@ abstract final class PlaybackBuilder {
       }
       // InitSegmentFixer reports a buffer without moov as unchanged, and the playlist's
       // EXT-X-MAP must be served whole from these bytes.
-      if (!_hasCompleteMoov(fetched.bytes, initRange: stream.initialization!)) {
+      if (initRange == null || !_hasCompleteMoov(fetched.bytes, initRange: initRange)) {
         _unusable(kind, 'no complete moov in init range');
         throw const PlaybackError(PlaybackErrorKind.noSidx);
       }
@@ -209,6 +217,7 @@ abstract final class PlaybackBuilder {
       }
       final prepared = PreparedTrack(
         stream: stream,
+        initRange: initRange,
         mediaUrl: fetched.url,
         headers: headers,
         totalSize: fetched.total,
@@ -221,6 +230,38 @@ abstract final class PlaybackBuilder {
     final (audio, _) = track(TrackKind.audio, choice.audio);
     final sourceEntry = rewrote ? 'hev1' : InitSegmentFixer.sampleEntry(video.headers);
     return PreparedPlayback(video: video, audio: audio, rewroteHEV1: rewrote, sourceEntry: sourceEntry);
+  }
+
+  /// [stream] as the website would have described it: where its init segment and index are, and its codec's full text,
+  /// both read from the file's head.
+  static DashStream _located(TrackKind kind, DashStream stream, _Fetched fetched) {
+    if (stream.located) return stream;
+    final found = StreamHead.find(fetched.bytes, total: fetched.total);
+    if (found is! HeadFound) {
+      _unusable(kind, 'no sidx after the moov in the first ${fetched.bytes.length} bytes');
+      throw const PlaybackError(PlaybackErrorKind.noSidx);
+    }
+    final codecs = CodecText.of(
+      Uint8List.sublistView(fetched.bytes, 0, found.initialization.end + 1),
+      dolbyVision: TrackSelector.codecKind(stream) == 'dolby',
+    );
+    if (codecs == null) {
+      throw PlaybackError(PlaybackErrorKind.codecUnplayable, '${kind.name} codec unreadable in the init segment');
+    }
+    return DashStream(
+      id: stream.id,
+      baseURL: stream.baseURL,
+      backupURLs: stream.backupURLs,
+      bandwidth: stream.bandwidth,
+      mimeType: stream.mimeType,
+      codecs: codecs,
+      codecid: stream.codecid,
+      width: stream.width,
+      height: stream.height,
+      frameRate: stream.frameRate,
+      initialization: found.initialization,
+      indexRange: found.indexRange,
+    );
   }
 
   /// The largest video segment's bitrate plus the largest audio segment's, never under [average]; null without
@@ -281,17 +322,15 @@ abstract final class PlaybackBuilder {
     };
   }
 
-  /// One plain request per address, Bilibili's own first, then its backups; the first that answers
-  /// with the whole range wins. Some accounts get a primary that refuses everything (403) next to
+  /// Bilibili's own address first, then its backups; the first that answers with the stream's whole head wins. Some accounts get a primary that refuses everything (403) next to
   /// working backups on the same host.
   static Future<_Fetched> _directHeaders(
     DashStream stream,
     RangeTransport transport,
     double candidateSeconds,
     CancelToken cancel,
+    double? seconds,
   ) async {
-    final range = ByteRange.of(0, stream.indexRange!.end);
-    if (range == null) throw const PlaybackError(PlaybackErrorKind.noSidx);
     final candidates = [stream.baseURL, ...stream.backupURLs];
     var refused = 0;
     for (final address in candidates) {
@@ -300,7 +339,12 @@ abstract final class PlaybackBuilder {
         if (url == null) throw const RipperError(RipperErrorKind.invalidURL);
         final fetched = await within(
           candidateSeconds,
-          (token) => _wholeRange(url, range, transport, token),
+          (token) => StreamHead.load(
+            stream,
+            seconds: seconds,
+            fetch: (range, {required mayEndEarly}) =>
+                _wholeRange(url, range, transport, token, mayEndEarly: mayEndEarly),
+          ),
           cancel: cancel,
         );
         Logger.shared.info(LogCategory.player, 'direct source', {
@@ -323,23 +367,29 @@ abstract final class PlaybackBuilder {
     throw const PlaybackError(PlaybackErrorKind.noSource);
   }
 
-  static Future<({Uint8List bytes, int total})> _wholeRange(
+  static Future<HeadBytes> _wholeRange(
     Uri url,
     ByteRange range,
     RangeTransport transport,
-    CancelToken cancel,
-  ) async {
+    CancelToken cancel, {
+    required bool mayEndEarly,
+  }) async {
     final response = await transport.fetch(url, range, cancel: cancel);
     final contentRange = ContentRange.parse(response.headers['content-range']);
     final total = contentRange?.total;
-    if (cancel.isCancelled || response.status != 206 || contentRange?.range != range || total == null) {
+    if (cancel.isCancelled ||
+        response.status != 206 ||
+        contentRange == null ||
+        total == null ||
+        !contentRange.answers(range, mayEndEarly: mayEndEarly)) {
       // A body nobody reads keeps its connection busy.
       response.body.listen(null).cancel().ignore();
       cancel.throwIfCancelled();
       throw RipperError.badResponse(response.status);
     }
     final bytes = await _collect(response.body, cancel);
-    if (bytes.length != range.length) throw RipperError.lengthMismatch(got: bytes.length, expected: range.length);
+    final expected = contentRange.range.length;
+    if (bytes.length != expected) throw RipperError.lengthMismatch(got: bytes.length, expected: expected);
     return (bytes: bytes, total: total);
   }
 

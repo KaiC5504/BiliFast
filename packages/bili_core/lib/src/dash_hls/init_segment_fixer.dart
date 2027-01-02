@@ -80,10 +80,12 @@ abstract final class InitSegmentFixer {
   }
 
   /// The type of the first sample entry in the first moov, or null when there is none.
-  static String? sampleEntry(Uint8List bytes) {
+  static String? sampleEntry(Uint8List bytes) => firstEntry(bytes)?.type;
+
+  static BoxHeader? firstEntry(Uint8List bytes) {
     final moov = BoxReader.boxes(bytes, from: 0, to: bytes.length).where((box) => box.type == 'moov').firstOrNull;
     if (moov == null) return null;
-    return _sampleEntries(bytes, moov).entries.firstOrNull?.type;
+    return _sampleEntries(bytes, moov).entries.firstOrNull;
   }
 
   static final _hvc1 = ascii.encode('hvc1');
