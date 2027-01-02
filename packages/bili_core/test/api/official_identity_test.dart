@@ -21,6 +21,23 @@ const iphoneParams = {
   's_locale': 'zh-Hans_CN',
   'statistics': '{"appId":1,"version":"9.23.1","abtest":"","platform":1}',
 };
+
+/// What a space's own call adds to them, from the recorded phone.
+const iphoneSpaceParams = {
+  'qn': '116',
+  'qn_policy': '0',
+  'fnval': '17364',
+  'fnver': '0',
+  'force_host': '0',
+  'fourk': '1',
+  'soft_fnval': '0',
+  'player_net': '1',
+  'player_extra_content': '{"short_edge":"1320","long_edge":"2868"}',
+  'voice_balance': '1',
+  'client_attr': '1',
+  'channel': 'pink_overseas',
+  'statistics': '{"appId":1,"platform":1,"version":"9.23.1"}',
+};
 const iphoneUserAgent =
     'bili-universal/92301100 CFNetwork/1.0 Darwin/27.2.0 os/ios model/iPhone 17 Pro Max mobi_app/iphone '
     'build/92301100 osVer/27.2 network/2 channel/pink_overseas';
@@ -147,10 +164,14 @@ void main() {
       'token': '',
       'access_key': 'MADE-UP-ACCESS',
     });
-    expect(unsigned(own), {...iphoneParams, 'vmid': '7', 'access_key': 'MADE-UP-ACCESS'});
+    expect(unsigned(own), {...iphoneParams, ...iphoneSpaceParams, 'vmid': '7', 'access_key': 'MADE-UP-ACCESS'});
     expect(unsigned(skin), {...iphoneParams, 'is_free_theme': '0', 'access_key': 'MADE-UP-ACCESS'});
     expect(unsigned(renew), {...iphoneParams, 'refresh_token': 'MADE-UP-REFRESH', 'access_key': 'MADE-UP-ACCESS'});
-    expect(unsigned(guest), {...iphoneParams, 'vmid': '8'}, reason: "the held token's identity, without the token");
+    expect(unsigned(guest), {
+      ...iphoneParams,
+      ...iphoneSpaceParams,
+      'vmid': '8',
+    }, reason: "the held token's identity, without the token");
   });
 
   test("the phone's own facts go out, its locale only on the newer calls", () async {
@@ -181,6 +202,40 @@ void main() {
     }
   });
 
+  test("a space's videos go out with the iPhone app's own constants; an Android token's as before", () async {
+    const path = '/x/v2/space/archive/cursor';
+    for (final identity in OfficialIdentity.values) {
+      final client = makeClient(token: identity);
+      for (final next in [null, '900']) {
+        // No route answers it: the request is what counts.
+        await expectLater(client.spaceVideos(mid: 8, order: SpaceOrder.latest, next: next), throwsA(isA<BiliError>()));
+      }
+    }
+    final [android, _, iphone, later] = http.requestsTo(path);
+    const asked = {'vmid': '8', 'ps': '20', 'order': 'pubdate', 'sort': 'desc'};
+    expect(unsigned(android), {...androidParams, ...asked, 'qn': '80'});
+    final expected = {
+      ...iphoneParams,
+      ...asked,
+      'qn': '32',
+      'qn_policy': '1',
+      'fnval': '66512',
+      'fnver': '0',
+      'force_host': '0',
+      'fourk': '1',
+      'player_net': '1',
+      'voice_balance': '1',
+      'client_attr': '0',
+      'channel': 'pink_overseas',
+      'statistics': '{"appId":1,"platform":1,"version":"9.23.1"}',
+    };
+    expect(unsigned(iphone), expected);
+    expect(unsigned(later), {...expected, 'aid': '900'});
+    for (final name in ['Cookie', 'Origin', 'Referer', 'sec-fetch-site']) {
+      expect(iphone.headers[name], isNull, reason: name);
+    }
+  });
+
   test('with no token held, a call without the account goes out as the identity new logins are made under', () async {
     await makeClient().space(mid: 8);
     await makeClient(login: OfficialIdentity.iphone).space(mid: 8);
@@ -191,7 +246,7 @@ void main() {
     expect(android.headers['User-Agent'], androidUserAgent);
     expect(android.headers.containsKey('app-key'), isFalse);
 
-    expect(unsigned(iphone), {...iphoneParams, 'vmid': '8'});
+    expect(unsigned(iphone), {...iphoneParams, ...iphoneSpaceParams, 'vmid': '8'});
     expect(sent(iphone)['appkey'], iphoneKey);
     expect(sent(iphone)['sign'], signedBy(AppSigner.iphone, sent(iphone)));
     expect(iphone.headers['User-Agent'], iphoneAgentOf(spacePath));
