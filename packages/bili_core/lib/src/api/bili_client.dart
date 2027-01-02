@@ -34,6 +34,7 @@ import 'official_ticket.dart';
 import 'phone_facts.dart';
 import 'phone_call.dart';
 import 'phone_play_url.dart';
+import 'phone_small_calls.dart';
 import 'phone_video_page.dart';
 import 'play_source.dart';
 import 'popular_models.dart';

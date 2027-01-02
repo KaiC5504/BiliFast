@@ -55,6 +55,7 @@ import '../space/space_api.dart';
 import '../video/history_outbox.dart';
 import '../video/page_api.dart';
 import '../video/pip_keeper.dart';
+import '../video/player_prefs.dart';
 import '../watch_later/watch_later_api.dart';
 import 'app_environment.dart';
 
@@ -280,6 +281,7 @@ class AppServices {
        danmakuSettings = danmakuSettings ?? DanmakuSettingsStore.memory() {
     this.blockRules =
         blockRules ?? BlockRuleStore(api: this.pageApi, isLoggedIn: () => environment.account is LoggedIn);
+    if (!PlayerPrefs.shared.opensAsPhone) environment.client.opensAsPhone = false;
     _account = environment.account;
     environment.addListener(_accountChanged);
     environment.logins.addListener(_loggedIn);

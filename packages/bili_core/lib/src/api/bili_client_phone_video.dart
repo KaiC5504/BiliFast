@@ -23,8 +23,12 @@ extension BiliClientPhoneVideo on BiliClient {
     required int cid,
     required int index,
     required PlaySource source,
-  }) => throw UnimplementedError();
+  }) => _phoneCall(
+    PhoneDanmakuCall.method,
+    PhoneDanmakuCall.message(aid: aid, cid: cid, index: index, spmid: source.spmid),
+  );
 
   /// `PlayerOnline`.
-  Future<String> phoneOnlineCount({required int aid, required int cid}) => throw UnimplementedError();
+  Future<String> phoneOnlineCount({required int aid, required int cid}) async =>
+      PhoneOnlineCall.count(await _phoneCall(PhoneOnlineCall.method, PhoneOnlineCall.message(aid: aid, cid: cid)));
 }
