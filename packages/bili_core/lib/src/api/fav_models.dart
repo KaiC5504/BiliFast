@@ -41,8 +41,8 @@ final class FavFolderListPage {
   /// Each folder's cover by its id: the one picked for it, else its newest video's. A folder without one is absent.
   final Map<int, String> covers;
 
-  /// The newest three videos of each folder by its id, as the iPhone app's own list brings them; a folder absent here is
-  /// asked for its own.
+  /// The newest three videos of each folder by its id, as the iPhone app's own list brings them; a folder absent here
+  /// is asked for its own.
   final Map<int, List<FavVideo>> previews;
 
   /// The folders in all, whatever the page holds; 0 when the answer leaves it out.

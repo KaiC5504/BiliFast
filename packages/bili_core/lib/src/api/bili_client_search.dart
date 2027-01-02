@@ -8,10 +8,10 @@ const _searchAllPath = '/x/web-interface/wbi/search/all/v2';
 const _searchTypePath = '/x/web-interface/wbi/search/type';
 const _hotWordCount = 10;
 
-/// What the website's search page sends with every page of results.
 /// Rows in a page of the website's searches.
 const webSearchPageSize = 20;
 
+/// What the website's search page sends with every page of results.
 const _searchPageQuery = {'page_size': '$webSearchPageSize', 'platform': 'pc', 'web_location': '1430654'};
 
 /// 搜索发现 is the app's; with fewer of the Android app's parameters it answers -400.
@@ -182,8 +182,8 @@ extension BiliClientSearch on BiliClient {
   /// 综合 without filters, its video rows only. The iPhone app's `SearchAll` is asked for the first page, and for a later
   /// one while [after] hands back the last page's [SearchPage.next]; the website's page of that number otherwise, or
   /// when that fails, and then for the rest of the search, its pages having no mark. [fromTrackId] is
-  /// [SearchDefaultWord.trackId] when the grey word is what is searched. [page] is always the website's number: after the
-  /// iPhone app's shorter pages, the one the next row falls in.
+  /// [SearchDefaultWord.trackId] when the grey word is what is searched. [page] is always the website's number: after
+  /// the iPhone app's shorter pages, the one the next row falls in.
   Future<SearchPage<SearchVideo>> searchAll({
     required String keyword,
     int page = 1,

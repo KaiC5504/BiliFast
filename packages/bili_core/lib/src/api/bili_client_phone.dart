@@ -57,7 +57,7 @@ final class _PhoneCallRecord {
     if (identical(_trial, attempt)) _trial = null;
   }
 
-  /// For a tap that timed out, which its user waited for and nobody repeats: the next one is the website's.
+  /// For a tap that timed out or got an unclear answer, which nobody repeats: the next one is the website's.
   void leave(String call) => _failures[call] = most;
 
   /// The server answered, whatever it said.
@@ -167,9 +167,11 @@ extension BiliClientPhone on BiliClient {
         ..._phoneFailure(error),
       });
       if (!_refusedTap(error)) {
-        if (_timedOut(error)) {
+        final timedOut = _timedOut(error);
+        // A lost connection says nothing about the call, and risk control has ended them all already.
+        if (timedOut || error is! BiliNetworkError && error is! BiliRiskControlError) {
           _phoneCalls.leave(name);
-          _logGivenUp(name, 'timeout');
+          _logGivenUp(name, timedOut ? 'timeout' : 'unclear answer');
         }
         rethrow;
       }
@@ -187,12 +189,16 @@ extension BiliClientPhone on BiliClient {
   /// Whether [error] says that a tap was not done. A server's own fault or an answer that can't be read doesn't.
   static bool _refusedTap(Object error) => switch (error) {
     BiliHTTPError(:final status) => status >= 400 && status < 500,
-    BiliAPIError(:final code) || PhoneCallRefused(:final int code) => code > -500 || code < -599,
-    // Unknown, deadline exceeded, internal and unavailable are the server's faults.
-    PhoneCallRefused(:final status) => status != null && !const {0, 2, 4, 13, 14}.contains(status),
+    BiliAPIError(:final code) || PhoneCallRefused(:final int code) => !_serverFault(code),
+    // Cancelled, unknown, deadline exceeded, aborted, internal, unavailable and data loss leave it open.
+    PhoneCallRefused(:final int status) =>
+      !const {0, 1, 2, 4, 10, 13, 14, 15}.contains(status) && !_serverFault(status),
     BiliNoAppTokenError() => true,
     _ => false,
   };
+
+  /// Bilibili's codes for its own faults.
+  static bool _serverFault(int code) => code <= -500 && code >= -599;
 
   /// [call], one of the app's REST calls: risk control's refusal ends every call of the iPhone app's, as [_phoneCall]'s
   /// does.

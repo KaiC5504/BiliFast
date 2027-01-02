@@ -105,8 +105,8 @@ abstract final class PhoneFolders {
     }
   }
 
-  /// The newest videos of a folder of [count], known by their form: no public source names the key they come under. Null
-  /// when they aren't as many as a folder's own page would begin with.
+  /// The newest videos of a folder of [count], known by their form: no public source names the key they come under.
+  /// Null when they aren't as many as a folder's own page would begin with.
   static List<FavVideo>? _preview(JsonObject folder, int count) {
     if (count == 0) return const [];
     final videos = folder.map.values.whereType<List<Object?>>().where(

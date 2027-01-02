@@ -154,7 +154,8 @@ final class BiliClient {
   /// The iPhone app's event log, given by the app; null reports nothing.
   EventLog? eventLog;
 
-  /// Whether the iPhone app's own calls are made where they can be; off leaves everything they stand for to the website's.
+  /// Whether the iPhone app's own calls are made where they can be; off leaves everything they stand for to the
+  /// website's.
   bool opensAsPhone = true;
 
   final _phoneCalls = _PhoneCallRecord();

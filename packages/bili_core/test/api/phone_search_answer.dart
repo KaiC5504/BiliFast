@@ -16,8 +16,8 @@ abstract final class PhoneSearchAnswer {
   static const squarePath = '/x/v2/search/square';
   static const spiPath = '/x/frontend/finger/spi';
 
-  /// What the website's calls and the iPhone app's (in capitals) are called in a test's list; the signing keys' own call
-  /// is left out of it.
+  /// What the website's calls and the iPhone app's (in capitals) are called in a test's list; the signing keys' own
+  /// call is left out of it.
   static const names = {
     searchPath: 'SEARCH',
     defaultPath: 'WORD',

@@ -178,6 +178,12 @@ void main() {
         });
       }
 
+      test('an HTTP refusal: the website is asked', () async {
+        http.phone = (request) => _Http.answer(request, status: 404);
+        await tap.send(client, _source);
+        expect(http.paths, ['phone ${tap.phone}', 'web ${tap.web}']);
+      });
+
       for (final (name, error) in <(String, Exception)>[
         ('timed out', TimeoutException('made up')),
         ('a lost connection', const SocketException('made up')),
@@ -195,7 +201,7 @@ void main() {
         ('a server\'s error', 200, 13, '{"code":-500,"message":"made up"}'),
         ('an answer that can\'t be read', 200, 0, '{"code":'),
       ]) {
-        test('$name: it may have been done, so nothing else is asked', () async {
+        test('$name: it may have been done, so nothing else is asked, and the next tap is the website\'s', () async {
           http.phone = (request) => _Http.isGrpc(request)
               ? _Http.answer(
                   request,
@@ -205,6 +211,9 @@ void main() {
               : _Http.answer(request, status: status, body: utf8.encode(body ?? ''));
           await expectLater(tap.send(client, _source), throwsA(anything));
           expect(http.paths, ['phone ${tap.phone}']);
+          http.asked.clear();
+          await tap.send(client, _source);
+          expect(http.paths, ['web ${tap.web}']);
         });
       }
 
@@ -305,6 +314,24 @@ void main() {
         await client.follow(mid: _mid, on: true, source: _source, cid: _cid, pageId: _page);
       }
       expect(http.paths, List.filled(4, 'phone $_relation'), reason: 'none counts as a failure');
+    });
+  }
+
+  for (final headers in const [
+    <String, String>{},
+    {'grpc-status': '1'},
+    {'grpc-status': '2'},
+    {'grpc-status': '10'},
+    {'grpc-status': '15'},
+    {'grpc-status': '-500'},
+    {'grpc-status': '-504'},
+    {'grpc-status': '-599'},
+    {'grpc-status': '2', 'grpc-message': '-504'},
+  ]) {
+    test('关注 answered with nothing but $headers may have been done', () async {
+      http.phone = (request) => _Http.answer(request, headers: headers);
+      await expectLater(_taps.first.send(client, _source), throwsA(anything));
+      expect(http.paths, ['phone $_relation']);
     });
   }
 

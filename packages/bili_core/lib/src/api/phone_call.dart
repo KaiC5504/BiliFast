@@ -6,7 +6,8 @@ import 'app_token.dart';
 import 'official_identity.dart';
 import 'phone_facts.dart';
 
-/// An official answer that is whole but leaves what was asked to the website, [why] in fixed words. The call itself worked.
+/// An official answer that is whole but leaves what was asked to the website, [why] in fixed words. The call itself
+/// worked.
 final class LeftToWebsite implements Exception {
   const LeftToWebsite(this.why);
 
