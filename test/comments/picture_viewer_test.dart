@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:bili_core/api.dart' hide RichText;
@@ -10,6 +9,7 @@ import 'package:bilifast/shared/image_disk_cache.dart';
 import 'package:bilifast/shared/theme.dart';
 import 'package:flutter/cupertino.dart' show CupertinoActivityIndicator;
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -173,6 +173,30 @@ void main() {
     expect(count.style?.fontFamily, BiliFonts.family);
     expect(tester.getCenter(_count).dy, moreOrLessEquals(_top + CommentTextTheme.viewerRowCentre, epsilon: 0.5));
     expect(tester.getTopRight(_count).dx, 440 - CommentTextTheme.viewerCountRight);
+  });
+
+  testWidgets("the status bar is light over a page whose own is dark", (tester) async {
+    Widget page({required bool viewing}) => MediaQuery(
+      data: const MediaQueryData(
+        size: Size(440, 956),
+        padding: EdgeInsets.only(top: _top),
+      ),
+      child: Directionality(
+        textDirection: TextDirection.ltr,
+        child: AnnotatedRegion<SystemUiOverlayStyle>(
+          value: SystemUiOverlayStyle.dark,
+          child: Stack(fit: StackFit.expand, children: [if (viewing) Rig()._viewerOf(_pictures, 0)]),
+        ),
+      ),
+    );
+    tester.view.padding = const FakeViewPadding(top: _top);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(page(viewing: false));
+    await tester.pump();
+    expect(SystemChrome.latestStyle?.statusBarBrightness, SystemUiOverlayStyle.dark.statusBarBrightness);
+    await tester.pumpWidget(page(viewing: true));
+    await tester.pumpAndSettle();
+    expect(SystemChrome.latestStyle?.statusBarBrightness, SystemUiOverlayStyle.light.statusBarBrightness);
   });
 
   testWidgets('under Reduce Motion it is there at once', (tester) async {
@@ -605,6 +629,10 @@ void main() {
       testWidgets('shows the glyph when none of its strips can be had', (tester) async {
         _clearImages();
         final stored = await StoredPictures.keep(tester);
+        ImageDiskCache.shared = ImageDiskCache(
+          folder: '',
+          fetch: (url, _) async => throw NetworkImageLoadException(statusCode: 404, uri: url),
+        );
         final rig = Rig();
         await rig.mount(tester, pictures: const [tall]);
         final glyph = find.byType(PictureFailedGlyph);
@@ -923,8 +951,12 @@ void main() {
     ) async {
       const tall = CommentPicture(url: 'https://i0.hdslb.com/bfs/new_dyn/tall.png', width: 16, height: 40000);
       _clearImages();
-      // Bytes that are no strip: none comes, and the glyph stays.
       final stored = await StoredPictures.keep(tester);
+      // No strip comes, nor the scaled picture in their place, and the glyph stays.
+      ImageDiskCache.shared = ImageDiskCache(
+        folder: '',
+        fetch: (url, _) async => throw NetworkImageLoadException(statusCode: 404, uri: url),
+      );
       final rig = Rig();
       await rig.mountIn(tester, upright, tall);
       await pumpUntil(tester, () => _spinner.evaluate().isEmpty, 'never settled');

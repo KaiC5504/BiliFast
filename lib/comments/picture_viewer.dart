@@ -6,6 +6,7 @@ import 'package:bili_core/api.dart' hide RichText;
 import 'package:bili_core/devlog.dart';
 import 'package:flutter/cupertino.dart' show CupertinoActivityIndicator;
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:flutter/widgets.dart';
 
 import '../app/form_factor.dart';
@@ -194,39 +195,43 @@ class _PictureViewerState extends State<PictureViewer> with SingleTickerProvider
     // A long picture's vertical drags scroll it, so only a tap closes it.
     final throwable =
         !_zoomed && !_thrownAway && pictures.isNotEmpty && !isLongPicture(pictures[_index], box, pad: pad);
-    return BlockSemantics(
-      child: TweenAnimationBuilder<double>(
-        tween: Tween(begin: still ? 1 : 0, end: 1),
-        duration: CommentTextTheme.viewerFadeIn,
-        curve: Curves.easeOut,
-        builder: (context, opacity, child) => Opacity(opacity: opacity, child: child),
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            ValueListenableBuilder<bool>(
-              valueListenable: widget.sheetOpen,
-              builder: (context, open, child) => AbsorbPointer(
-                absorbing: open,
-                child: ExcludeSemantics(excluding: open, child: child),
-              ),
-              child: GestureDetector(
-                // VoiceOver closes with 关闭; a swipe there would read as a scroll.
-                excludeFromSemantics: true,
-                onVerticalDragStart: throwable ? _grab : null,
-                onVerticalDragUpdate: throwable ? _carry : null,
-                onVerticalDragEnd: throwable ? _letGo : null,
-                onVerticalDragCancel: throwable ? _settleBack : null,
-                child: ColoredBox(
-                  color: CommentTextTheme.viewerBackground.withValues(alpha: 1 - thrown),
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: _layers(box, pad: pad, thrown: thrown),
+    // Light on the black, whatever the page under it has: a post's is dark by day.
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light,
+      child: BlockSemantics(
+        child: TweenAnimationBuilder<double>(
+          tween: Tween(begin: still ? 1 : 0, end: 1),
+          duration: CommentTextTheme.viewerFadeIn,
+          curve: Curves.easeOut,
+          builder: (context, opacity, child) => Opacity(opacity: opacity, child: child),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              ValueListenableBuilder<bool>(
+                valueListenable: widget.sheetOpen,
+                builder: (context, open, child) => AbsorbPointer(
+                  absorbing: open,
+                  child: ExcludeSemantics(excluding: open, child: child),
+                ),
+                child: GestureDetector(
+                  // VoiceOver closes with 关闭; a swipe there would read as a scroll.
+                  excludeFromSemantics: true,
+                  onVerticalDragStart: throwable ? _grab : null,
+                  onVerticalDragUpdate: throwable ? _carry : null,
+                  onVerticalDragEnd: throwable ? _letGo : null,
+                  onVerticalDragCancel: throwable ? _settleBack : null,
+                  child: ColoredBox(
+                    color: CommentTextTheme.viewerBackground.withValues(alpha: 1 - thrown),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: _layers(box, pad: pad, thrown: thrown),
+                    ),
                   ),
                 ),
               ),
-            ),
-            if (pictures.isNotEmpty) PictureSheet(open: widget.sheetOpen, picture: pictures[_index]),
-          ],
+              if (pictures.isNotEmpty) PictureSheet(open: widget.sheetOpen, picture: pictures[_index]),
+            ],
+          ),
         ),
       ),
     );
