@@ -29,6 +29,13 @@ final class StreamAnswer {
 
   bool get fromPhone => holdsPhoneFiles(info.dash);
 
+  /// Whether the video is 8K by its [detail] and no stream here is: the iPhone app's call never asks for it.
+  bool misses8K(VideoDetail? detail) =>
+      fromPhone &&
+      detail != null &&
+      max(detail.width, detail.height) >= 7680 &&
+      info.dash!.video.every((stream) => stream.id != StreamAnswers.id8K);
+
   /// Whether [dash] is the iPhone app's: one codec for each quality, where the website's has up to three.
   static bool holdsPhoneFiles(Dash? dash) => dash != null && dash.video.any((stream) => !stream.located);
 }
@@ -38,7 +45,7 @@ final class StreamAnswer {
 final class StreamAnswers {
   StreamAnswers({required this._client, required this._memory, required this._logger, required this._now});
 
-  static const _id8K = 127;
+  static const id8K = 127;
 
   final BiliClient _client;
   final CodecMemory _memory;
@@ -84,7 +91,7 @@ final class StreamAnswers {
 
   /// Why the website should be asked in place of the iPhone app's [answer]; null when that one does, or is the
   /// website's. Either its streams at [quality] are ones that can't play here (`refused`), or it leaves out the 8K that
-  /// [quality] would take and [detail] says the video has (`8k`): the iPhone app's call never asks for it.
+  /// [quality] would take and [detail] says the video has (`8k`).
   String? websiteWhy(
     StreamAnswer answer, {
     required int quality,
@@ -106,11 +113,8 @@ final class StreamAnswers {
     final wanted = pick(excluded.intersection(const {'dolby'}));
     final playable = pick(excluded, skipHEV1: skipHEV1);
     if (playable == null || playable.id != wanted?.id) return 'refused';
-    final misses8K = quality >= _id8K && _is8K(detail) && dash.video.every((stream) => stream.id != _id8K);
-    return misses8K ? '8k' : null;
+    return quality >= id8K && answer.misses8K(detail) ? '8k' : null;
   }
-
-  static bool _is8K(VideoDetail? detail) => detail != null && max(detail.width, detail.height) >= 7680;
 
   /// The answer to go on with: the website's when [answer] is the iPhone app's and there is a [why] to leave it, else
   /// [answer] itself, as when the website has none to give. Asked once an answer and the ones that renew it.

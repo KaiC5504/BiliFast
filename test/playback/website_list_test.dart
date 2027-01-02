@@ -565,6 +565,10 @@ void main() {
       final lower = make();
       await lower.openVideo(_bv);
       expect(asked(), ['phone']);
+      expect([for (final option in lower.qualities) option.id], [127, 120, 80], reason: '清晰度 still offers the 8K');
+      expect(lower.qualities, same(lower.qualities));
+      await lower.setQuality(127);
+      expect(asked(), ['phone', 'phone', 'web']);
 
       phoneGives(PhoneStreams.info({127: 12, 120: 12}));
       http.requests.clear();

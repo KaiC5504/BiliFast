@@ -291,6 +291,7 @@ class PlaybackController extends ChangeNotifier {
   VideoView? _video;
   VideoPage? _page;
   List<QualityOption> _qualities = const [];
+  ({List<QualityOption> without, List<QualityOption> all})? _with8K;
   int _selectedQuality;
   VideoCodec _codec;
   bool _hiRes = false;
@@ -471,7 +472,20 @@ class PlaybackController extends ChangeNotifier {
   bool get isLocal => _local != null;
   VideoView? get video => _video;
   VideoPage? get page => _page;
-  List<QualityOption> get qualities => _qualities;
+
+  /// What 清晰度 offers: the answer's own, and the 8K only the website's list names, which a pick of it asks for. The same
+  /// list until the answer changes.
+  List<QualityOption> get qualities {
+    final offered = _qualities;
+    if (offered.any((option) => option.id == StreamAnswers.id8K) || !(_answer?.misses8K(_detail) ?? false)) {
+      return offered;
+    }
+    final known = _with8K;
+    if (known != null && identical(known.without, offered)) return known.all;
+    final all = [const QualityOption(id: StreamAnswers.id8K, name: '超高清 8K'), ...offered];
+    _with8K = (without: offered, all: all);
+    return all;
+  }
 
   /// The current part's playurl answer: its streams, for 缓存's size estimates.
   Dash? get dash => _dash;
