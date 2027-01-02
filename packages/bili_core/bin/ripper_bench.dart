@@ -19,6 +19,7 @@
 
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:bili_core/api.dart';
 import 'package:bili_core/dash_hls.dart';
@@ -417,7 +418,8 @@ final class Bench {
   /// single one is null when it is not comparable (no URL answered, or the node cut the response).
   Future<({double? single, double ripper})> compare(DashStream video) async {
     final target = options.megabytes << 20;
-    final singleRange = ByteRange(video.indexRange!.end + 1, video.indexRange!.end + target);
+    final start = (video.indexRange?.end ?? -1) + 1;
+    final singleRange = ByteRange(start, start + target - 1);
     var singleBytes = 0;
     var singleStatus = 0;
     var singleSeconds = 0.0;
@@ -456,7 +458,7 @@ final class Bench {
     final EngineSnapshot stats;
     try {
       final clock = Stopwatch()..start();
-      final headers = await ripper.session.loadHeaders(TrackKind.video, through: video.indexRange!.end);
+      final headers = await ripper.session.loadHead(TrackKind.video, video);
       final segments = SidxParser.parse(headers.bytes, absoluteStart: 0);
       if (segments == null) throw const BiliError.decoding('no sidx');
       ripper.session.setSegments(TrackKind.video, segments);
@@ -510,15 +512,15 @@ final class Bench {
   /// medians, or null when no seek finished.
   Future<({double firstMiB, double whole})?> coldSeeks(DashStream video, SeededGenerator generator) async {
     final probe = _open(video);
-    final TrackHeaders headers;
+    final ({Uint8List bytes, int total}) headers;
     try {
-      headers = await probe.session.loadHeaders(TrackKind.video, through: video.indexRange!.end);
+      headers = await probe.session.loadHead(TrackKind.video, video);
     } finally {
       probe.close();
     }
     final segments = SidxParser.parse(headers.bytes, absoluteStart: 0);
     if (segments == null || segments.isEmpty) throw const BiliError.decoding('no sidx');
-    final total = headers.totalSize;
+    final total = headers.total;
     final (low, high) = coldSeekSpan(total);
     say(
       'cold seeks: ${options.seeks} x ${mib(seekBytes)} MiB, seed $seed, hurry ${options.hurry ? 'on' : 'off'}, '
@@ -532,7 +534,7 @@ final class Bench {
       final label = 'seek ${index + 1}/${options.seeks} at ${mib(seek.range.start)} MiB';
       final cold = _open(video);
       try {
-        await cold.session.loadHeaders(TrackKind.video, through: video.indexRange!.end);
+        await cold.session.loadHead(TrackKind.video, video);
         cold.session
           ..setSegments(TrackKind.video, segments)
           ..updatePlayhead(seconds: seek.segment.startTime, rate: 1);
@@ -616,7 +618,7 @@ final class Bench {
     );
     try {
       final opened = Stopwatch()..start();
-      final headers = await session.loadHeaders(TrackKind.video, through: video.indexRange!.end);
+      final headers = await session.loadHead(TrackKind.video, video);
       final segments = SidxParser.parse(headers.bytes, absoluteStart: 0);
       if (segments == null || segments.isEmpty) throw const BiliError.decoding('no sidx');
       session.setSegments(TrackKind.video, segments);
@@ -624,7 +626,7 @@ final class Bench {
         '${options.swift ? 'swift settings' : 'app settings${options.off.isEmpty ? '' : ' without ${options.off.join(', ')}'}'}, seeks: ${options.seeks}, seed ${options.seed}, headers ${_f2(_seconds(opened))} s, '
         '${segments.length} segments, median ${mib(_medianSize(segments))} MiB each',
       );
-      final plan = coldSeekPlan(segments, total: headers.totalSize, count: options.seeks + 1, generator: generator);
+      final plan = coldSeekPlan(segments, total: headers.total, count: options.seeks + 1, generator: generator);
       final firstBytes = <double>[];
       final firstSegments = <double>[];
       final pairs = <double>[];

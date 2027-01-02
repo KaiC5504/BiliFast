@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:math';
 import 'dart:typed_data';
 
+import '../api/models.dart';
 import '../devlog/log_event.dart';
 import '../devlog/logger.dart';
 import '../shared/byte_range.dart';
@@ -21,6 +22,7 @@ import 'playback_engine.dart';
 import 'range_downloader.dart';
 import 'resolver.dart';
 import 'ripper_config.dart';
+import 'stream_head.dart';
 import 'transport.dart';
 
 final class TrackHeaders {
@@ -377,25 +379,74 @@ final class RipperSession {
   int? segmentBytesAt(TrackKind track, double seconds) => _segmentAtTime(track, seconds)?.range.length;
 
   Future<TrackHeaders> loadHeaders(TrackKind track, {required int through}) async {
+    final range = ByteRange.of(0, through);
+    if (range == null) throw const RipperError(RipperErrorKind.noNodes);
+    final output = await _readHead(track, range);
+    return _keepHeaders(track, output.bytes, total: output.total, node: output.node);
+  }
+
+  /// [stream]'s headers as [StreamHead.load] finds them, kept as [loadHeaders] keeps them. [seconds] is how long it
+  /// plays.
+  Future<HeadBytes> loadHead(TrackKind track, DashStream stream, {double? seconds}) async {
+    var requests = 0;
+    var asked = 0;
+    var node = '';
+    final head = await StreamHead.load(
+      stream,
+      seconds: seconds,
+      fetch: (range, {required mayEndEarly}) async {
+        final output = await _readHead(track, range, mayEndEarly: mayEndEarly);
+        requests += 1;
+        asked += output.bytes.length;
+        node = output.node;
+        return (bytes: output.bytes, total: output.total);
+      },
+    );
+    _keepHeaders(
+      track,
+      head.bytes,
+      total: head.total,
+      node: node,
+      search: stream.located ? null : (requests: requests, bytes: asked),
+    );
+    return head;
+  }
+
+  Future<({Uint8List bytes, int total, String node})> _readHead(
+    TrackKind track,
+    ByteRange range, {
+    bool mayEndEarly = false,
+  }) async {
     if (_closed) throw const RipperError(RipperErrorKind.closed);
     final resolver = _resolvers[track];
-    final range = ByteRange.of(0, through);
-    if (resolver == null || range == null) throw const RipperError(RipperErrorKind.noNodes);
+    if (resolver == null) throw const RipperError(RipperErrorKind.noNodes);
     final AttemptOutput output;
     try {
-      output = await _downloader.meta(range, resolver, cancel: _root);
+      output = await _downloader.meta(range, resolver, mayEndEarly: mayEndEarly, cancel: _root);
     } on CancelledException {
       if (_closed) throw const RipperError(RipperErrorKind.closed);
       rethrow;
     }
     final total = output.total;
     if (total == null) throw const RipperError.badResponse(206);
-    final headers = TrackHeaders(bytes: output.bytes, totalSize: total);
+    return (bytes: output.bytes, total: total, node: NodeCatalog.nodeKey(output.url));
+  }
+
+  /// [search] says what finding them took, for a stream that didn't say where they are.
+  TrackHeaders _keepHeaders(
+    TrackKind track,
+    Uint8List bytes, {
+    required int total,
+    required String node,
+    ({int requests, int bytes})? search,
+  }) {
+    final headers = TrackHeaders(bytes: bytes, totalSize: total);
     _headers[track] = headers;
     _ctx.logger.info(LogCategory.engine, 'headers', {
       'track': track.name,
-      'bytes': output.bytes.length,
-      'node': NodeCatalog.nodeKey(output.url),
+      'bytes': bytes.length,
+      'node': node,
+      if (search != null) ...{'requests': search.requests, 'read': search.bytes},
     });
     return headers;
   }

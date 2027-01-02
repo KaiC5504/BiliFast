@@ -25,8 +25,14 @@ final class RangeDownloader {
   final assigner = PrimaryAssigner();
 
   /// BTR `downloadStartupRange`: init and index in one request, raced over up to three nodes
-  /// started 0, 120 and 300 ms apart; rounds as for pieces.
-  Future<AttemptOutput> meta(ByteRange range, Resolver resolver, {CancelToken? cancel}) async {
+  /// started 0, 120 and 300 ms apart; rounds as for pieces. With [mayEndEarly] a file shorter than [range] answers
+  /// with all it has.
+  Future<AttemptOutput> meta(
+    ByteRange range,
+    Resolver resolver, {
+    bool mayEndEarly = false,
+    CancelToken? cancel,
+  }) async {
     final started = ctx.clock.nowMs();
     Object lastError = const RipperError(RipperErrorKind.noNodes);
     for (var round = 0; round < ctx.config.pieceRounds; round++) {
@@ -35,7 +41,7 @@ final class RangeDownloader {
       if (candidates.isEmpty && round > 0) candidates = resolver.ordered(pieceIndex: round).take(3).toList();
       if (candidates.isEmpty) break;
       try {
-        return await _firstSuccess(candidates, range, resolver, cancel);
+        return await _firstSuccess(candidates, range, resolver, cancel, mayEndEarly: mayEndEarly);
       } catch (error) {
         if (cancel?.isCancelled ?? false) throw const CancelledException();
         lastError = error;
@@ -85,8 +91,9 @@ final class RangeDownloader {
     List<String> candidates,
     ByteRange range,
     Resolver resolver,
-    CancelToken? cancel,
-  ) {
+    CancelToken? cancel, {
+    required bool mayEndEarly,
+  }) {
     const delays = [0.0, 120.0, 300.0];
     final race = CancelToken(cancel);
     final result = Completer<AttemptOutput>();
@@ -105,6 +112,7 @@ final class RangeDownloader {
           priority: 220,
           queueClass: QueueClass.critical,
           cancel: race,
+          mayEndEarly: mayEndEarly,
         );
         if (winner == null) {
           winner = output;
