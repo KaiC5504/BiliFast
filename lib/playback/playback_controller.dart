@@ -842,7 +842,7 @@ class PlaybackController extends ChangeNotifier {
     final request = PlaybackRequest(
       choice: target,
       mode: activeMode,
-      mediaHeaders: BiliClient.mediaHeaders,
+      mediaHeaders: _headersFor(target),
       startSeconds: currentSeconds,
       durationSeconds: _partSeconds,
     );
@@ -1962,7 +1962,7 @@ class PlaybackController extends ChangeNotifier {
         PlaybackRequest(
           choice: choice,
           mode: PlaybackMode.btr,
-          mediaHeaders: BiliClient.mediaHeaders,
+          mediaHeaders: _headersFor(choice),
           startSeconds: warm.start,
           durationSeconds: duration > 0 ? duration.toDouble() : null,
           warm: !warm.parallel,
@@ -1982,6 +1982,7 @@ class PlaybackController extends ChangeNotifier {
     } catch (error) {
       warm.failure = 'failed';
       if (warm.answer == null) warm.error = error;
+      warm.unusable = _unusableFile(error) && !(warm.tookFlac && _flacRefusal(error));
       if (warm.parallel) _noteRefusal(error, warm.open);
       fields['error'] = '${error.runtimeType}';
       if (StreamAnswers.codeOf(error) case final code?) fields['code'] = code;
@@ -2084,11 +2085,7 @@ class PlaybackController extends ChangeNotifier {
       if (warm.source == null || warmed == null) return warm.failure ?? 'failed';
       if (_memory.failedKinds.contains(TrackSelector.codecKind(warmed.video))) return 'refused';
       if (warm.tookFlac != _choseFlac) return 'hiRes';
-      final same =
-          warmed.video.baseURL == choice.video.baseURL &&
-          warmed.video.codecid == choice.video.codecid &&
-          warmed.audio.baseURL == choice.audio.baseURL;
-      if (!same) return 'streams';
+      if (!_sameStreams(warmed, choice)) return 'streams';
       return warm.parallel && (warm.start - at).abs() > 1 ? 'start' : null;
     }
 
@@ -2096,6 +2093,9 @@ class PlaybackController extends ChangeNotifier {
     if (miss != null) _missed(warm, miss);
     return miss == null;
   }
+
+  static bool _sameStreams(TrackChoice a, TrackChoice b) =>
+      a.video.baseURL == b.video.baseURL && a.video.codecid == b.video.codecid && a.audio.baseURL == b.audio.baseURL;
 
   void _missed(_Warm warm, String why) {
     if (warm.parallel) {
@@ -2264,6 +2264,9 @@ class PlaybackController extends ChangeNotifier {
     return !identical(await _goOnWith(answer, current, why: 'unusable'), answer);
   }
 
+  static Map<String, String> _headersFor(TrackChoice choice) =>
+      BiliClient.mediaHeadersFor(Uri.tryParse(choice.video.baseURL));
+
   static bool _allLocated(TrackChoice choice) => choice.video.located && choice.audio.located;
 
   /// [error] says the file itself can't be used: no index where one should be, or every address refused.
@@ -2329,7 +2332,10 @@ class PlaybackController extends ChangeNotifier {
       at = _resumePoint(answer.info) ?? time;
       final dash = answer.info.dash;
       if (dash == null) throw BiliError.notDash;
-      final choice = _choose(dash);
+      var choice = _choose(dash);
+      if (warm case _Warm(unusable: true, choice: final tried?) when _sameStreams(tried, choice)) {
+        if (await _leavePhoneFiles(choice, current)) choice = _choose(_dash!);
+      }
       final ready = warm != null && warmed != null && _warmFits(warm, choice, at) ? warm : null;
       if (ready == null) _preconnect(choice);
       await _prepareAndLoad(choice, at, current, warm: ready);
@@ -2592,7 +2598,7 @@ class PlaybackController extends ChangeNotifier {
                   PlaybackRequest(
                     choice: choice,
                     mode: requested,
-                    mediaHeaders: BiliClient.mediaHeaders,
+                    mediaHeaders: _headersFor(choice),
                     startSeconds: time,
                     durationSeconds: _partSeconds,
                   ),
@@ -3152,7 +3158,7 @@ class PlaybackController extends ChangeNotifier {
         PlaybackRequest(
           choice: step.choice,
           mode: activeMode,
-          mediaHeaders: BiliClient.mediaHeaders,
+          mediaHeaders: _headersFor(step.choice),
           startSeconds: step.at,
           durationSeconds: _partSeconds,
         ),
@@ -4339,6 +4345,9 @@ final class _Warm {
 
   /// The playurl call's own error, for [PlaybackController.warm] to throw.
   Object? error;
+
+  /// Its prepare found that the file of [choice] can't be used.
+  bool unusable = false;
 
   /// Let go: a source still on its way is released as it lands.
   bool dropped = false;

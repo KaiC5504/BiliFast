@@ -54,7 +54,8 @@ final class PlayerSource {
   final Uri? video;
   final Uri? audio;
 
-  /// Sent with every request that leaves the phone (direct mode): User-Agent and Referer.
+  /// Sent with every request that leaves the phone (direct mode): the User-Agent, and the Referer where the
+  /// files want one.
   final Map<String, String> headers;
   final double startSeconds;
   final bool autoplay;
