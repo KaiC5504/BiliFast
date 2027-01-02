@@ -10,6 +10,7 @@ import 'package:bilifast/account/app_auth.dart';
 import 'package:bilifast/account/app_auth_prompt.dart';
 import 'package:bilifast/account/keychain_store.dart';
 import 'package:bilifast/app/app_environment.dart';
+import 'package:bilifast/video/player_prefs.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -111,6 +112,17 @@ class Events implements LogSink {
   @override
   void receive(LogEvent event) => lines.add(event.encode());
 }
+
+/// What the launch gave the event log it made.
+typedef MadeEventLog = ({
+  EventLog log,
+  BiliClient client,
+  String fingerprintId,
+  DateTime firstLaunch,
+  int serial,
+  void Function(int next) onSerial,
+  bool Function() wanted,
+});
 
 class Harness {
   Harness(this.environment, this.auth, this.http, this.keychain, this.pages);
@@ -1101,6 +1113,7 @@ void main() {
     late AppEnvironment environment;
     late TokenAppAuth auth;
     TokenAppAuth? running;
+    late List<MadeEventLog> eventLogs;
 
     void end() {
       running?.dispose();
@@ -1133,6 +1146,7 @@ void main() {
         cookies: Canned.cookies,
         token: stored(identity: OfficialIdentity.iphone),
       );
+      eventLogs = [];
     });
 
     Map<String, Object?> deviceFile() => jsonDecode(File(path).readAsStringSync()) as Map<String, Object?>;
@@ -1153,6 +1167,34 @@ void main() {
         isIOS: isIOS,
         idfv: () async => vendorId,
         phone: named ? phone ?? () async => facts : null,
+        makeEventLog:
+            (
+              client, {
+              required fingerprintId,
+              required firstLaunch,
+              required serial,
+              required onSerial,
+              required wanted,
+            }) {
+              final log = EventLog(
+                client,
+                fingerprintId: fingerprintId,
+                firstLaunch: firstLaunch,
+                serial: serial,
+                onSerial: onSerial,
+                wanted: wanted,
+              );
+              eventLogs.add((
+                log: log,
+                client: client,
+                fingerprintId: fingerprintId,
+                firstLaunch: firstLaunch,
+                serial: serial,
+                onSerial: onSerial,
+                wanted: wanted,
+              ));
+              return log;
+            },
         logger: logger,
       );
       running = auth;
@@ -1198,7 +1240,7 @@ void main() {
       await launch();
       expect(http.to(ticketPath), hasLength(1));
       expect((await like()).headers.containsKey('x-bili-ticket'), isFalse);
-      expect(deviceFile().keys, ['buvid', 'buvidIphone', 'fingerprintId']);
+      expect(deviceFile().keys, ['buvid', 'buvidIphone', 'fingerprintId', 'firstLaunch']);
       gate.complete();
       await pumpEventQueue();
       expect((await like()).headers['x-bili-ticket'], 'FAKE-TICKET');
@@ -1427,6 +1469,196 @@ void main() {
       final line = events.lines.where((line) => line.contains('"ticket failed"')).single;
       expect(line, allOf(contains('"error":"StateError"'), isNot(contains('made-up reason'))));
       expectNoTicketLogged();
+    });
+
+    group('the first launch', () {
+      test("is the moment the id was made, and every later launch's", () async {
+        final before = DateTime.now().millisecondsSinceEpoch;
+        await launch();
+        final ms = deviceFile()['firstLaunch']! as int;
+        expect(ms, inInclusiveRange(before, DateTime.now().millisecondsSinceEpoch));
+        expect(eventLogs.last.firstLaunch.millisecondsSinceEpoch, ms);
+        final told = TicketFingerprint.madeAt(eventLogs.last.fingerprintId)!.millisecondsSinceEpoch;
+        expect(ms - told, inInclusiveRange(0, 999), reason: "the id's digits are the same moment, to the second");
+
+        await launch();
+        expect(eventLogs.last.firstLaunch.millisecondsSinceEpoch, ms);
+        expect(deviceFile()['firstLaunch'], ms);
+      });
+
+      test("is the kept moment, whatever zone the id's digits are read in now", () async {
+        await launch();
+        // As after a flight: the id's digits, read here, are hours from the moment kept.
+        final kept = (deviceFile()['firstLaunch']! as int) - const Duration(hours: 7).inMilliseconds;
+        File(path).writeAsStringSync(jsonEncode({...deviceFile(), 'firstLaunch': kept}));
+        await launch();
+        expect(eventLogs.last.firstLaunch.millisecondsSinceEpoch, kept);
+        expect(deviceFile()['firstLaunch'], kept);
+      });
+
+      test('missing or broken, it is read from the id once and kept', () async {
+        await launch();
+        await pumpEventQueue();
+        final id = TicketFingerprint.make(buvid: vendorBuvid, madeAt: DateTime(2026, 12, 30, 9, 8, 7));
+        final file = {...deviceFile(), 'fingerprintId': id}..remove('firstLaunch');
+        final made = DateTime(2026, 12, 30, 9, 8, 7).millisecondsSinceEpoch;
+        for (final broken in <Object?>[null, 0, -3, 1.5, '12', true, <Object>[], 8640000000000001]) {
+          File(path).writeAsStringSync(jsonEncode({...file, 'firstLaunch': ?broken}));
+          await launch();
+          expect(eventLogs.last.firstLaunch.millisecondsSinceEpoch, made, reason: '$broken');
+          expect(deviceFile(), {...file, 'firstLaunch': made}, reason: '$broken');
+        }
+      });
+
+      test('an id that says no time leaves it at this launch, kept from then on', () async {
+        await launch();
+        // Month 13 in the digits, with the check byte moved by as much.
+        final id = TicketFingerprint.make(buvid: vendorBuvid, madeAt: DateTime(2026, 10, 30, 9, 8, 7));
+        final check = (int.parse(id.substring(62), radix: 16) + 3) & 0xFF;
+        final odd =
+            '${id.substring(0, 36)}13${id.substring(38, 62)}${check.toRadixString(16).padLeft(2, '0').toUpperCase()}';
+        expect((TicketFingerprint.isValid(odd), TicketFingerprint.madeAt(odd)), (true, null));
+        File(path).writeAsStringSync(jsonEncode({...deviceFile(), 'fingerprintId': odd}..remove('firstLaunch')));
+        final before = DateTime.now().millisecondsSinceEpoch;
+        await launch();
+        final ms = eventLogs.last.firstLaunch.millisecondsSinceEpoch;
+        expect(ms, inInclusiveRange(before, DateTime.now().millisecondsSinceEpoch));
+        expect(eventLogs.last.fingerprintId, odd);
+        await launch();
+        expect(eventLogs.last.firstLaunch.millisecondsSinceEpoch, ms);
+      });
+    });
+
+    group('the event log', () {
+      test("is made with the phone's facts on iOS only, under the ticket's id", () async {
+        await launch();
+        final made = eventLogs.single;
+        expect(client().eventLog, same(made.log));
+        expect(made.client, same(client()));
+        expect(made.fingerprintId, deviceFile()['fingerprintId']);
+
+        for (final (reason, start) in <(String, Future<void> Function())>[
+          ('off iOS', () => launch(isIOS: false)),
+          ('no phone asked', () => launch(named: false)),
+          ('the phone unread', () => launch(phone: () async => throw StateError('no host'))),
+        ]) {
+          eventLogs.clear();
+          await start();
+          expect(client().eventLog, isNull, reason: reason);
+          expect(eventLogs, isEmpty, reason: reason);
+        }
+      });
+
+      test('numbers from 1, and a next launch from where the last one said', () async {
+        await launch();
+        expect(eventLogs.last.serial, 1);
+        expect(deviceFile(), isNot(contains('eventSerial')));
+        eventLogs.last.onSerial(101);
+        expect(deviceFile()['eventSerial'], 101);
+        eventLogs.last.onSerial(201);
+
+        await launch();
+        expect(eventLogs.last.serial, 201);
+        expect(deviceFile()['eventSerial'], 201);
+      });
+
+      test('a number that cannot be written is refused each time, and the last one kept stays', () async {
+        await launch();
+        final onSerial = eventLogs.last.onSerial..call(101);
+        final blocked = Directory('$path.new')..createSync();
+        for (var i = 0; i < 2; i++) {
+          expect(() => onSerial(201), throwsStateError, reason: 'try $i');
+        }
+        blocked.deleteSync();
+        // Any other write of the file keeps the number that was written, not the refused one.
+        await environment.refreshAccount();
+        await environment.logout();
+        await pumpEventQueue();
+        expect(deviceFile(), allOf(isNot(contains('ticket')), containsPair('eventSerial', 101)));
+        onSerial(201);
+        expect(deviceFile()['eventSerial'], 201);
+      });
+
+      test('a broken number in the file starts at 1 again and costs nothing else in it', () async {
+        await launch();
+        await pumpEventQueue();
+        final file = deviceFile();
+        for (final broken in <Object?>[0, -3, 1.5, '12', true, null, <Object>[]]) {
+          File(path).writeAsStringSync(jsonEncode({...file, 'eventSerial': broken}));
+          await launch();
+          expect(eventLogs.last.serial, 1, reason: '$broken');
+          expect(eventLogs.last.fingerprintId, file['fingerprintId'], reason: '$broken');
+          expect((await like()).headers['x-bili-ticket'], 'FAKE-TICKET', reason: '$broken');
+        }
+      });
+
+      test('its number outlives every other write of the file, and a launch without a log', () async {
+        final gate = http.gates[ticketPath] = Completer<void>();
+        await launch();
+        eventLogs.last.onSerial(101);
+        expect(deviceFile(), isNot(contains('ticket')));
+        gate.complete();
+        await pumpEventQueue();
+        expect(deviceFile(), allOf(contains('ticket'), containsPair('eventSerial', 101)));
+
+        await environment.refreshAccount();
+        await environment.logout();
+        await pumpEventQueue();
+        expect(deviceFile(), allOf(isNot(contains('ticket')), containsPair('eventSerial', 101)));
+
+        // A file short of an id is written at once, here by a launch with no log.
+        File(path).writeAsStringSync(jsonEncode(deviceFile()..remove('buvid')));
+        await launch(named: false);
+        expect(deviceFile(), allOf(contains('buvid'), containsPair('eventSerial', 101)));
+        await launch();
+        expect(eventLogs.last.serial, 101);
+      });
+
+      testWidgets('its number outlives a declined confirm', (tester) async {
+        File(path).writeAsStringSync('{"eventSerial":101}');
+        final h = await mount(tester, devicePath: path, isIOS: true, phone: () async => facts);
+        await tester.runAsync(h.auth.start);
+        await h.environment.refreshAccount();
+        await tester.pumpAndSettle();
+        await tester.tap(cancel);
+        await tester.pumpAndSettle();
+        expect(deviceFile(), allOf(containsPair('authDeclined', true), containsPair('eventSerial', 101)));
+      });
+
+      test('follows 上报浏览记录 as it changes', () async {
+        final saved = PlayerPrefs.shared;
+        addTearDown(() => PlayerPrefs.shared = saved);
+        PlayerPrefs.shared = PlayerPrefs.memory(logger: logger);
+        await launch();
+        final wanted = eventLogs.last.wanted;
+        expect(wanted(), isTrue);
+        PlayerPrefs.shared.feedReports = false;
+        expect(wanted(), isFalse);
+        PlayerPrefs.shared.feedReports = true;
+        expect(wanted(), isTrue);
+      });
+
+      test("ends with the app's login, and writes nothing after", () async {
+        await launch();
+        final made = eventLogs.last..onSerial(101);
+        end();
+        expect(client().eventLog, isNull);
+        made.onSerial(201);
+        expect(deviceFile()['eventSerial'], 101);
+      });
+
+      test('neither its number nor the id is logged', () async {
+        await launch();
+        eventLogs.last.onSerial(918273645);
+        await pumpEventQueue();
+        await launch();
+        await environment.refreshAccount();
+        await environment.logout();
+        await pumpEventQueue();
+        expect(events.lines, isNotEmpty);
+        expect(events.lines.where((line) => line.contains('918273645')), isEmpty);
+        expectNoTicketLogged();
+      });
     });
   });
 

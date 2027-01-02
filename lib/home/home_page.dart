@@ -35,6 +35,7 @@ import 'avatar_page.dart';
 import 'feed_big_card.dart';
 import 'feed_card.dart';
 import 'feed_divider.dart';
+import 'feed_exposure.dart';
 import 'feed_inline_player.dart';
 import 'feed_model.dart';
 import 'home_header.dart';
@@ -85,6 +86,12 @@ class HomePage extends StatefulWidget {
   @visibleForTesting
   static Duration feedMinimumRefresh = FeedModel.minimumRefresh;
 
+  /// Counts 推荐's cards for the client's event log; tests put a log and a clock of their own in.
+  @visibleForTesting
+  static FeedExposure Function(BiliClient client) feedExposure = _eventLogExposure;
+
+  static FeedExposure _eventLogExposure(BiliClient client) => FeedExposure(log: FeedEventLog(client));
+
   @override
   State<HomePage> createState() => _HomePageState();
 }
@@ -122,6 +129,12 @@ class _HomePageState extends State<HomePage> {
   /// Whether the app token was held when last heard, so a new one can bring the official 推荐 and a lost one take it
   /// away.
   bool _authorized = false;
+
+  /// The app the held token belongs to, when last heard.
+  OfficialIdentity? _identity;
+
+  /// A token was lost since the last one came: official cards still standing are the lost one's.
+  bool _tokenLost = false;
 
   /// The refresh of 推荐 running, from the first load, an account change, a pull, 首页 or 重试; a pull or a tap while
   /// it runs waits on it instead of asking again.
@@ -176,6 +189,7 @@ class _HomePageState extends State<HomePage> {
     _environment.addListener(_accountChanged);
     _accountChanged();
     _authorized = _services.appAuth.authorized;
+    _identity = _services.appAuth.identity;
     _services.appAuth.addListener(_authChanged);
     unawaited(_loadSearchWord());
     final link = widget.initialLink;
@@ -258,13 +272,20 @@ class _HomePageState extends State<HomePage> {
 
   /// A token that arrives after 推荐 came from the website (at launch the stored one may land after the first load,
   /// or the confirm was just given) brings the official feed in its place. One lost (rejected, another account's,
-  /// 退出登录) takes the official cards away, as they were that token's.
+  /// 退出登录) takes the official cards away, as they were that token's; one of another app (重新授权) does both.
   void _authChanged() {
     final authorized = _services.appAuth.authorized;
     final gained = authorized && !_authorized;
     final lost = !authorized && _authorized;
+    final identity = _services.appAuth.identity;
+    final moved = authorized && !gained && identity != _identity;
     _authorized = authorized;
-    if (gained && _feed?.source != FeedSource.official) {
+    _identity = identity;
+    if (lost) _tokenLost = true;
+    // Again as the next token comes: an answer on its way when the old one went may have landed since.
+    if (lost || moved || gained && _tokenLost) _grid.currentState?.lapse();
+    if (moved || gained && (_tokenLost || _feed?.source != FeedSource.official)) {
+      _tokenLost = false;
       unawaited(_refreshFeed(FeedRefreshCause.account));
     } else if (lost && _feed?.source == FeedSource.official) {
       // 退出登录 drops the token just before the account hears of it, and the account's refresh is the one wanted:
@@ -318,7 +339,10 @@ class _HomePageState extends State<HomePage> {
     unawaited(_visit(Navigator.of(context).push(page)));
   }
 
-  void _openSearch() => unawaited(_visit(openSearchPage(context, placeholder: _searchWord)));
+  void _openSearch() {
+    _grid.currentState?.opens(FeedExposure.searchPage);
+    unawaited(_visit(openSearchPage(context, placeholder: _searchWord)));
+  }
 
   /// 首页's tap reloads the page on screen.
   void _reload() {
@@ -764,10 +788,19 @@ class _FeedGridState extends State<_FeedGrid> with SingleTickerProviderStateMixi
     autoplay: InlineAutoplay.home,
   );
 
+  late final _exposure = HomePage.feedExposure(AppScope.of(context).environment.client);
+  late final _watch = FeedExposureWatch(_exposure);
+
   @override
   void initState() {
     super.initState();
     _attach(widget.feed);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _watch.route = ModalRoute.of(context);
   }
 
   @override
@@ -783,10 +816,26 @@ class _FeedGridState extends State<_FeedGrid> with SingleTickerProviderStateMixi
   void dispose() {
     _detach(widget.feed);
     _inline.dispose();
+    _watch.dispose();
     _incoming.dispose();
     _handOff.dispose();
     _scroll.dispose();
     super.dispose();
+  }
+
+  /// The header opens [page] over 推荐.
+  void opens(String page) => _exposure.opens(page);
+
+  void lapse() => _exposure.lapse();
+
+  void _openTapped(FeedCard card, ZoomSource source) {
+    _exposure.tapped(card);
+    widget.onOpen(card, source);
+  }
+
+  Future<void> _openBigTapped(FeedCard card, PagePlayback? playback, double? start) {
+    _exposure.tapped(card);
+    return widget.onOpenBig(card, playback, start);
   }
 
   void _attach(FeedModel feed) => feed
@@ -920,6 +969,7 @@ class _FeedGridState extends State<_FeedGrid> with SingleTickerProviderStateMixi
     if (coming != null && identical(widget.feed.refreshed, coming.fresh)) {
       _coming = null;
       _handOffFrom(coming.going, widget.feed.newest);
+      _exposure.refreshed(widget.feed.newest);
       handOff = true;
     } else if (coming != null && identical(cards, coming.old)) {
       // A 不感兴趣 or 撤销 before the swap, read now: by the swap the refresh has dropped every one.
@@ -992,6 +1042,10 @@ class _FeedGridState extends State<_FeedGrid> with SingleTickerProviderStateMixi
             ? metrics.pixels.clamp(metrics.minScrollExtent, metrics.maxScrollExtent)
             : metrics.pixels;
       }
+      // The list going back to the top, or bouncing there, brings no card up from below.
+      if (notification is ScrollUpdateNotification && !_toTop && metrics.pixels > metrics.minScrollExtent) {
+        _exposure.scrolled();
+      }
       _loadMoreNearEnd(notification.metrics);
       // Only once the scroll has come to rest: a big card dragged half off plays on until the finger lets go.
       if (notification is ScrollEndNotification) _inline.settleSoon();
@@ -1017,6 +1071,12 @@ class _FeedGridState extends State<_FeedGrid> with SingleTickerProviderStateMixi
     return _staggerStep * math.min(_batch++, _staggerSteps);
   }
 
+  Widget _entrance(FeedCard card, {required Duration? delay, required Widget child}) => _Entrance(
+    key: ValueKey('feed-card-${card.bvid}'),
+    delay: delay,
+    child: FeedExposureMark(watch: _watch, card: card, counts: widget.feed.dislikeOf(card) == null, child: child),
+  );
+
   /// [cards] from [from] up to [to], none of them big. A hand-off fades the cards [going] out over the top batch alone,
   /// in the slots they held (a small card over a small one); under 刚刚看到这里 they already stand in their new places.
   Widget _cardGrid(
@@ -1037,8 +1097,8 @@ class _FeedGridState extends State<_FeedGrid> with SingleTickerProviderStateMixi
           final enter = !still && _entered.add(card.bvid);
           final handOff = going != null && slot < _handOffSlots;
           final gone = handOff && slot < going.length && !_isBig(going[slot].card) ? going[slot] : null;
-          return _Entrance(
-            key: ValueKey('feed-card-${card.bvid}'),
+          return _entrance(
+            card,
             delay: enter ? _nextStagger() : null,
             child: _HandOffSlot(
               incoming: handOff ? _incoming : null,
@@ -1054,7 +1114,7 @@ class _FeedGridState extends State<_FeedGrid> with SingleTickerProviderStateMixi
                     ),
               child: FeedCardView(
                 card: card,
-                onOpen: (source) => widget.onOpen(card, source),
+                onOpen: (source) => _openTapped(card, source),
                 onWatchLater: () => widget.onWatchLater(card),
                 dislike: feed.dislikeOf(card),
                 onDislike: (reason) => widget.onDislike(card, reason),
@@ -1085,8 +1145,8 @@ class _FeedGridState extends State<_FeedGrid> with SingleTickerProviderStateMixi
     return SliverList(
       delegate: SliverChildBuilderDelegate((context, _) {
         final enter = !still && _entered.add(card.bvid);
-        return _Entrance(
-          key: ValueKey('feed-card-${card.bvid}'),
+        return _entrance(
+          card,
           delay: enter ? _nextStagger() : null,
           child: _HandOffSlot(
             incoming: handOff ? _incoming : null,
@@ -1103,7 +1163,7 @@ class _FeedGridState extends State<_FeedGrid> with SingleTickerProviderStateMixi
             child: FeedBigCardView(
               card: card,
               host: _inline,
-              onOpen: (playback, start) => widget.onOpenBig(card, playback, start),
+              onOpen: (playback, start) => _openBigTapped(card, playback, start),
               onWatchLater: () => widget.onWatchLater(card),
               dislike: feed.dislikeOf(card),
               onDislike: (reason) => widget.onDislike(card, reason),
@@ -1155,9 +1215,16 @@ class _FeedGridState extends State<_FeedGrid> with SingleTickerProviderStateMixi
     batch(0, divider, first: true, last: false);
     slivers.add(
       SliverToBoxAdapter(
-        child: FeedDivider(
-          key: const ValueKey('feed-divider'),
-          onTap: () => unawaited(reload(FeedRefreshCause.divider)),
+        child: FeedExposureMark(
+          watch: _watch,
+          counts: cards.first.mark != null,
+          child: FeedDivider(
+            key: const ValueKey('feed-divider'),
+            onTap: () {
+              if (cards.first.mark != null) _exposure.barTapped();
+              unawaited(reload(FeedRefreshCause.divider));
+            },
+          ),
         ),
       ),
     );
@@ -1175,6 +1242,7 @@ class _FeedGridState extends State<_FeedGrid> with SingleTickerProviderStateMixi
     _inline.shown = _ticking && (ModalRoute.isCurrentOf(context) ?? true);
     // Under a dressed bar the feed runs to the screen's bottom; its end stays above the bar's row.
     final inset = _inset = MediaQuery.paddingOf(context).bottom;
+    _watch.built(ticking: _ticking, inset: inset);
     final pad = _pad = FormFactor.of(context).isPad;
     _built = _feedShown();
     _rebuilt = true;
@@ -1265,6 +1333,7 @@ class _FeedGridState extends State<_FeedGrid> with SingleTickerProviderStateMixi
                         child: ExpiryBanner(model: sideload, padding: bannerPadding, radius: bannerRadius),
                       ),
                       ReleaseBanner(model: sideload, padding: bannerPadding, radius: bannerRadius),
+                      FeedExposureProbe(watch: _watch),
                       if (cards.isEmpty)
                         SliverFillRemaining(
                           hasScrollBody: false,

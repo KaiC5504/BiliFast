@@ -11,6 +11,7 @@ import '../app/app_environment.dart';
 import '../device/ios/device_api.g.dart';
 import '../playback/playback_setup.dart' show supportFilePath;
 import '../shared/toast.dart';
+import '../video/player_prefs.dart';
 import 'app_auth_client.dart';
 import 'app_auth_prompt.dart';
 import '../shared/request_failure.dart';
@@ -99,8 +100,20 @@ String? appDevicePath() => supportFilePath('app_device.json');
 Future<String?> hostIdfv() => DeviceHostApi().idfv();
 
 /// The ticket's id ([TicketFingerprint]) is null until a launch that read the phone's own facts, which the ticket's
-/// request needs.
-typedef _DeviceIds = ({String android, String iphone, String? fingerprint});
+/// request needs; beside one, the first launch is never null.
+typedef _DeviceIds = ({String android, String iphone, String? fingerprint, DateTime? firstLaunch});
+
+/// [EventLog.new]'s own shape.
+typedef EventLogMaker = EventLog Function(
+  BiliClient client, {
+  required String fingerprintId,
+  required DateTime firstLaunch,
+  required int serial,
+  required void Function(int next) onSerial,
+  required bool Function() wanted,
+});
+
+bool _feedReportsWanted() => PlayerPrefs.shared.feedReports;
 
 /// The phone's: the token in the keychain's app-token item (its JSON, expiry included), set on
 /// [AppEnvironment.client]. A launch only compares dates; the one renewal call goes out within
@@ -119,6 +132,8 @@ class TokenAppAuth extends ChangeNotifier implements AppAuth {
     bool? isIOS,
     this.idfv = hostIdfv,
     this.phone,
+    this.reportsWanted = _feedReportsWanted,
+    this.makeEventLog = EventLog.new,
     DateTime Function()? now,
     this.pollInterval = const Duration(seconds: 1),
     Logger? logger,
@@ -144,8 +159,14 @@ class TokenAppAuth extends ChangeNotifier implements AppAuth {
   /// Asked on iOS only; null while iOS has none.
   final Future<String?> Function() idfv;
 
-  /// Asked on iOS only; null leaves the calls naming [PhoneFacts.recorded], and without a ticket, as the iPad's do.
+  /// Asked on iOS only; null leaves the calls naming [PhoneFacts.recorded], and without a ticket or an event log, as
+  /// the iPad's do.
   final Future<PhoneFacts> Function()? phone;
+
+  /// 首页推荐设置's 上报浏览记录, read as each event comes.
+  final bool Function() reportsWanted;
+
+  final EventLogMaker makeEventLog;
 
   /// Between the polls once the user is back, the first of which should find the token.
   final Duration pollInterval;
@@ -202,6 +223,9 @@ class TokenAppAuth extends ChangeNotifier implements AppAuth {
   /// What the device file keeps, so a launch's first calls carry a ticket.
   OfficialTicket? _ticket;
 
+  /// The event log's next number, the install's own; null until the log has asked to keep one.
+  int? _eventSerial;
+
   BiliClient get _client => environment.client;
 
   @override
@@ -224,9 +248,17 @@ class TokenAppAuth extends ChangeNotifier implements AppAuth {
     await _namePhone();
     await _readDeviceFile(vendorId);
     _nameDevice();
-    final fingerprint = _ids?.fingerprint;
-    if (_phoneNamed && fingerprint != null && !_disposed) {
+    final (fingerprint, firstLaunch) = (_ids?.fingerprint, _ids?.firstLaunch);
+    if (_phoneNamed && fingerprint != null && firstLaunch != null && !_disposed) {
       _client.ticketStore = TicketStore(_client, fingerprintId: fingerprint, saved: _ticket, onChanged: _keepTicket);
+      _client.eventLog = makeEventLog(
+        _client,
+        fingerprintId: fingerprint,
+        firstLaunch: firstLaunch,
+        serial: _eventSerial ?? 1,
+        onSerial: _keepEventSerial,
+        wanted: reportsWanted,
+      );
     }
     var token = await _stored();
     if (_disposed) return;
@@ -428,6 +460,16 @@ class TokenAppAuth extends ChangeNotifier implements AppAuth {
     _saveDeviceFile();
   }
 
+  /// Throws when it can't be written, as [EventLog.new] asks: the next launch would use its numbers again.
+  void _keepEventSerial(int next) {
+    if (_disposed || next == _eventSerial) return;
+    final kept = _eventSerial;
+    _eventSerial = next;
+    if (_saveDeviceFile()) return;
+    _eventSerial = kept;
+    throw StateError('event number not kept');
+  }
+
   /// The kept one too, which a launch that couldn't read the phone holds without a store.
   void _dropTicket() {
     _client.ticketStore?.clear();
@@ -508,6 +550,7 @@ class TokenAppAuth extends ChangeNotifier implements AppAuth {
         'os': facts.osVersion,
         'darwin': facts.darwin,
         'locale': '${facts.locale}',
+        'points': '${facts.shortPoints}x${facts.longPoints}',
       });
     } catch (error) {
       _logger.warn(LogCategory.app, 'app phone unreadable', {'error': '${error.runtimeType}'});
@@ -525,14 +568,16 @@ class TokenAppAuth extends ChangeNotifier implements AppAuth {
     }
   }
 
-  /// Sets the device ids, the last ticket and whether the confirm was turned down. An id the file lacks (the
-  /// iPhone's, in a file from before the iPhone identity) is made and kept: the iPhone's from [vendorId] that once,
-  /// never again, so the feed goes on learning one device whatever iOS answers later.
+  /// Sets the device ids, the first launch, the last ticket, the event log's number and whether the confirm was turned
+  /// down. An id the file lacks (the iPhone's, in a file from before the iPhone identity) is made and kept: the
+  /// iPhone's from [vendorId] that once, never again, so the feed goes on learning one device whatever iOS answers
+  /// later.
   Future<void> _readDeviceFile(String? vendorId) async {
     final path = devicePath();
     String? android;
     String? iphone;
     String? fingerprint;
+    DateTime? firstLaunch;
     if (path != null) {
       try {
         final file = File(path);
@@ -544,6 +589,9 @@ class TokenAppAuth extends ChangeNotifier implements AppAuth {
           iphone = _shaped(fields[_iphoneField], _iphoneBuvidShape);
           final kept = fields[_fingerprintField];
           if (kept is String && TicketFingerprint.isValid(kept)) fingerprint = kept;
+          firstLaunch = _instant(fields[_firstLaunchField]);
+          final serial = fields[_eventSerialField];
+          if (serial is int && serial >= 1) _eventSerial = serial;
           _ticket = OfficialTicket.fromJson(fields[_ticketField]);
         }
       } catch (error) {
@@ -551,28 +599,44 @@ class TokenAppAuth extends ChangeNotifier implements AppAuth {
       }
     }
     final iphoneId = iphone ?? newIphoneBuvid(idfv: vendorId);
+    final now = _now();
+    final id = fingerprint ?? (_phoneNamed ? TicketFingerprint.make(buvid: iphoneId, madeAt: now.toLocal()) : null);
     final ids = _ids = (
       android: android ?? newBuvid(),
       iphone: iphoneId,
-      fingerprint:
-          fingerprint ?? (_phoneNamed ? TicketFingerprint.make(buvid: iphoneId, madeAt: _now().toLocal()) : null),
+      fingerprint: id,
+      // The id's own digits name no zone, so they are read once, for a file that lacks the moment itself.
+      firstLaunch: id == null
+          ? firstLaunch
+          : firstLaunch ?? (fingerprint == null ? null : TicketFingerprint.madeAt(fingerprint)) ?? now,
     );
-    if (android == null || iphone == null || ids.fingerprint != fingerprint) _saveDeviceFile();
+    if (android == null || iphone == null || id != fingerprint || ids.firstLaunch != firstLaunch) _saveDeviceFile();
   }
+
+  /// The moment [ms] names, null when it can't be one.
+  static DateTime? _instant(Object? ms) =>
+      ms is int && ms > 0 && ms <= _lastInstant ? DateTime.fromMillisecondsSinceEpoch(ms) : null;
+
+  /// The last a [DateTime] holds.
+  static const _lastInstant = 8640000000000000;
 
   static String? _shaped(Object? id, RegExp shape) => id is String && shape.hasMatch(id) ? id : null;
 
   static const _androidField = 'buvid';
   static const _iphoneField = 'buvidIphone';
   static const _fingerprintField = 'fingerprintId';
+  static const _firstLaunchField = 'firstLaunch';
   static const _ticketField = 'ticket';
+  static const _eventSerialField = 'eventSerial';
   static const _declinedField = 'authDeclined';
 
   Map<String, Object> _deviceFile(_DeviceIds ids) => {
     _androidField: ids.android,
     _iphoneField: ids.iphone,
     _fingerprintField: ?ids.fingerprint,
+    _firstLaunchField: ?ids.firstLaunch?.millisecondsSinceEpoch,
     _ticketField: ?_ticket?.toJson(),
+    _eventSerialField: ?_eventSerial,
     if (_declined) _declinedField: true,
   };
 
@@ -583,19 +647,21 @@ class TokenAppAuth extends ChangeNotifier implements AppAuth {
   }
 
   /// Written at once: it rarely changes and the file is small. Swapped in whole: the ids are made once, and a write
-  /// cut short would lose them.
-  void _saveDeviceFile() {
+  /// cut short would lose them. False when it wasn't written.
+  bool _saveDeviceFile() {
     final ids = _ids;
     final path = devicePath();
-    if (ids == null || path == null) return;
+    if (ids == null || path == null) return false;
     try {
       final next = File('$path.new');
       next.parent.createSync(recursive: true);
       next
         ..writeAsStringSync(jsonEncode(_deviceFile(ids)), flush: true)
         ..renameSync(path);
+      return true;
     } catch (error) {
       _logger.warn(LogCategory.app, 'app device file not saved', {'error': '${error.runtimeType}'});
+      return false;
     }
   }
 
@@ -624,6 +690,9 @@ class TokenAppAuth extends ChangeNotifier implements AppAuth {
 
   @override
   void dispose() {
+    // First, while a number it hands over is still kept.
+    _client.eventLog?.dispose();
+    _client.eventLog = null;
     _disposed = true;
     environment.removeListener(_accountChanged);
     environment.logins.removeListener(_loggedIn);

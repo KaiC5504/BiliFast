@@ -19,7 +19,9 @@ export 'src/api/comment_models.dart'
         UploadedPicture;
 export 'src/api/cookie_jar.dart';
 export 'src/api/dynamic_models.dart';
+export 'src/api/event_models.dart';
 export 'src/api/fav_models.dart';
+export 'src/api/feed_events.dart';
 export 'src/api/feed_models.dart';
 export 'src/api/guarded_transport.dart';
 export 'src/api/http.dart';

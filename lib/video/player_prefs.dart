@@ -100,6 +100,7 @@ class PlayerPrefs {
   AutoplayChoice _listAutoplay = AutoplayChoice.always;
   bool _bigCardSound = false;
   FeedRefreshSize _feedRefreshSize = FeedRefreshSize.one;
+  bool _feedReports = true;
   bool _verticalFullScreen = true;
   bool _autoPip = true;
   bool _backgroundListen = true;
@@ -186,6 +187,10 @@ class PlayerPrefs {
   /// 首页推荐设置's 每次刷新数量 (170): how many official pages a 推荐 refresh asks for.
   FeedRefreshSize get feedRefreshSize => _feedRefreshSize;
   set feedRefreshSize(FeedRefreshSize value) => _set(() => _feedRefreshSize = value);
+
+  /// 首页推荐设置's 上报浏览记录: Bilibili is told which 推荐 cards were seen, for how long, and tapped.
+  bool get feedReports => _feedReports;
+  set feedReports(bool value) => _set(() => _feedReports = value);
 
   /// 竖屏模式设置 (173)'s 竖屏视频全屏用竖屏模式播放: off, an upright video's full screen has the ordinary controls,
   /// upright, with no feed to swipe.
@@ -301,6 +306,7 @@ class PlayerPrefs {
     _listAutoplay = named('listAutoplay', AutoplayChoice.values) ?? _listAutoplay;
     _bigCardSound = pick<bool>('bigCardSound') ?? _bigCardSound;
     _feedRefreshSize = named('feedRefreshSize', FeedRefreshSize.values) ?? _feedRefreshSize;
+    _feedReports = pick<bool>('feedReports') ?? _feedReports;
     _verticalFullScreen = pick<bool>('verticalFullScreen') ?? _verticalFullScreen;
     _autoPip = pick<bool>('autoPip') ?? _autoPip;
     _backgroundListen = pick<bool>('backgroundListen') ?? _backgroundListen;
@@ -344,6 +350,7 @@ class PlayerPrefs {
     if (_listAutoplay != AutoplayChoice.always) 'listAutoplay': _listAutoplay.name,
     if (_bigCardSound) 'bigCardSound': true,
     if (_feedRefreshSize != FeedRefreshSize.one) 'feedRefreshSize': _feedRefreshSize.name,
+    if (!_feedReports) 'feedReports': false,
     if (!_verticalFullScreen) 'verticalFullScreen': false,
     if (!_autoPip) 'autoPip': false,
     if (!_backgroundListen) 'backgroundListen': false,

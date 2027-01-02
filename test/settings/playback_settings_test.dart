@@ -72,6 +72,11 @@ void main() {
   void expectValue(String key, String value) =>
       expect(find.descendant(of: row(key), matching: find.text(value)), findsOneWidget);
 
+  List<String> logged(MemorySink logs) => [
+    for (final event in logs.events.where((event) => event.msg == 'settings playback'))
+      '${event.f['key']?.toJson()}=${event.f['value']?.toJson()}',
+  ];
+
   testWidgets('设置 has 首页推荐设置 and 播放设置 in their own section', (tester) async {
     await show(tester);
     expectValue('settings-home-feed', '双列/Wi-Fi/免流/移动网络下自动播放');
@@ -142,6 +147,58 @@ void main() {
       }
       expect(toast, findsNothing);
       expect(prefs.toJson()['feedRefreshSize'], 'three', reason: 'what the file keeps');
+    });
+
+    testWidgets('上报浏览记录 starts on, sits after 每次刷新数量, moves the ✓ and keeps each choice', (tester) async {
+      final sink = MemorySink();
+      Logger.shared.add(sink);
+      addTearDown(() => Logger.shared.remove(sink));
+      await open(tester);
+      final sections = [
+        for (final label in ['每次刷新数量', '上报浏览记录（优化推荐）', '首页推荐自动刷新']) tester.getRect(find.text(label)).top,
+      ];
+      expect(sections, orderedEquals([...sections]..sort()));
+      for (final (key, title) in [('home-feed-reports-on', '开启'), ('home-feed-reports-off', '关闭')]) {
+        expect(find.descendant(of: row(key), matching: find.text(title)), findsOneWidget);
+      }
+      expect(checkOf('home-feed-reports-on'), findsOneWidget);
+      expect(checkOf('home-feed-reports-off'), findsNothing);
+
+      await tap(tester, 'home-feed-reports-off');
+      expect(prefs.feedReports, isFalse);
+      expect(prefs.toJson()['feedReports'], isFalse, reason: 'what the file keeps');
+      expect(checkOf('home-feed-reports-on'), findsNothing);
+      expect(checkOf('home-feed-reports-off'), findsOneWidget);
+      await tap(tester, 'home-feed-reports-off');
+
+      await tap(tester, 'home-feed-reports-on');
+      expect(prefs.feedReports, isTrue);
+      expect(checkOf('home-feed-reports-on'), findsOneWidget);
+      expect(checkOf('home-feed-reports-off'), findsNothing);
+      expect(toast, findsNothing);
+      expect(logged(sink), ['feedReports=false', 'feedReports=true']);
+    });
+
+    testWidgets('no 上报浏览记录 on the iPad, which tells nothing', (tester) async {
+      tester.view
+        ..physicalSize = const Size(834, 1194) * 2
+        ..devicePixelRatio = 2;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(MaterialApp(home: HomeFeedSettingsPage(prefs: prefs)));
+      expect(find.text('每次刷新数量'), findsOneWidget);
+      expect(row('home-feed-reports-on'), findsNothing);
+      expect(find.text('上报浏览记录（优化推荐）'), findsNothing);
+    });
+
+    testWidgets('a saved 上报浏览记录 关闭 loads', (tester) async {
+      final folder = Directory.systemTemp.createTempSync('feed_reports');
+      addTearDown(() => folder.deleteSync(recursive: true));
+      final path = '${folder.path}${Platform.pathSeparator}prefs.json';
+      File(path).writeAsStringSync('{"feedReports":false}');
+      prefs = (await tester.runAsync(() => PlayerPrefs.load(path)))!;
+      await open(tester);
+      expect(checkOf('home-feed-reports-off'), findsOneWidget);
+      expect(checkOf('home-feed-reports-on'), findsNothing);
     });
 
     testWidgets('自动模式 and 关闭 are what 首页 does; 竖屏模式, 开启 and 首页单双列切换 toast and change nothing', (tester) async {
@@ -335,11 +392,6 @@ void main() {
       await tap(tester, key);
       await tester.pumpAndSettle();
     }
-
-    List<String> logged(MemorySink logs) => [
-      for (final event in logs.events.where((event) => event.msg == 'settings playback'))
-        '${event.f['key']?.toJson()}=${event.f['value']?.toJson()}',
-    ];
 
     final real = {
       'other-viewers': ('playback-other', 'showViewers', () => prefs.showViewers),
