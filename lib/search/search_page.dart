@@ -212,7 +212,7 @@ class _SearchPageState extends State<SearchPage> with SingleTickerProviderStateM
   }
 
   void _openVideo(SearchVideo video) {
-    final route = VideoRoute(bvid: video.bvid, title: video.title.text, cover: video.cover);
+    final route = VideoRoute(bvid: video.bvid, title: video.title.text, cover: video.cover, source: PlaySource.search);
     final open = widget.openVideo;
     if (open != null) {
       open(context, route);

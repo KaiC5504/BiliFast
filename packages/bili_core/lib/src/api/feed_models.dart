@@ -1,6 +1,25 @@
 import 'bvid.dart';
 import 'json.dart';
 
+/// Why a page of the official feed is asked for, sent as `flush`: the Android app's `PegasusFlush`.
+enum FeedFlush {
+  /// The launch's first page.
+  cold(0),
+
+  /// A pull to refresh, or 首页's tap.
+  pull(6),
+
+  /// 刚刚看到这里's tap.
+  divider(7),
+
+  /// More below.
+  more(8);
+
+  const FeedFlush(this.code);
+
+  final int code;
+}
+
 final class FeedCard {
   const FeedCard({
     required this.aid,
@@ -23,6 +42,8 @@ final class FeedCard {
     this.idx,
     this.trackId,
     this.flowData,
+    this.tagId,
+    this.ipId,
   });
 
   factory FeedCard.fromJson(Object? json) {
@@ -106,6 +127,8 @@ final class FeedCard {
       idx: asInt(object.map['idx']),
       trackId: _filled(object.text('track_id')) ?? _filled(link['trackid']),
       flowData: _filled(object.text('report_flow_data')) ?? _filled(link['report_flow_data']),
+      tagId: asInt(args?.map['tid']),
+      ipId: asInt(args?.map['ip_id']),
     );
   }
 
@@ -159,10 +182,14 @@ final class FeedCard {
   /// The official feed's own position number for the card, which the next request names; null on the web feed's.
   final int? idx;
 
-  /// The official feed's `track_id` and `report_flow_data`, sent back with the reports of a play opened from the
-  /// card; null on the web feed's.
+  /// The official feed's `track_id` and `report_flow_data`, sent back with what is done from the card (its plays'
+  /// reports, 点赞, 投币, 不感兴趣); null on the web feed's.
   final String? trackId;
   final String? flowData;
+
+  /// The official feed's `args.tid` and `args.ip_id`, which its 不感兴趣 sends back; null on the web feed's.
+  final int? tagId;
+  final int? ipId;
 
   String get id => bvid;
 
@@ -188,7 +215,9 @@ final class FeedCard {
       other.ownerFace == ownerFace &&
       other.idx == idx &&
       other.trackId == trackId &&
-      other.flowData == flowData;
+      other.flowData == flowData &&
+      other.tagId == tagId &&
+      other.ipId == ipId;
 
   @override
   int get hashCode => Object.hashAll([
@@ -212,6 +241,8 @@ final class FeedCard {
     idx,
     trackId,
     flowData,
+    tagId,
+    ipId,
   ]);
 }
 
@@ -249,8 +280,8 @@ int parseCountText(String? text) {
   return (double.parse(match[1]!) * scale).round();
 }
 
-/// Which of ⋮'s lists a reason came from: 我不想看 (`dislike`, sent as `reason_id`) or 反馈 (`feedback`, sent as
-/// `feedback_id`).
+/// Which of ⋮'s lists a reason came from: 我不想看 (`dislike`, sent as `reason_id`, or `reason_ids` by the iPhone
+/// identity) or 反馈 (`feedback`, sent as `feedback_id`).
 enum FeedReasonKind { dislike, feedback }
 
 final class FeedReason {

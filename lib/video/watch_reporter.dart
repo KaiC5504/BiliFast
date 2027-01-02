@@ -23,6 +23,11 @@ import 'history_outbox.dart';
 /// history report. The outbox keeps the running play's end report as it would be, every 15 s of play and on pause,
 /// so a play the app is killed in still reaches Bilibili. While the client holds no iPhone token any more, the web
 /// heartbeat goes out for that open after all. [onProgress] hears the same positions either way.
+///
+/// Made [onCard], the open starts on a card that plays where it stands: an official play of its own, named by
+/// [cardSource], or nothing without one. Never the web heartbeat, and [onProgress] hears nothing. Its start report
+/// waits until something has been played, so a card passed by sends nothing. The card stopping ([cardStopped]) or the
+/// video finishing ends its play, and its loops report nothing. From [takenOver] on the open is the page's.
 class WatchReporter {
   WatchReporter({
     required PlaybackController controller,
@@ -32,6 +37,8 @@ class WatchReporter {
     this._outbox,
     this._source,
     this._followed = false,
+    this._onCard = false,
+    this._cardSource,
     this._now = DateTime.now,
     Logger? logger,
   }) : _controller = controller,
@@ -62,11 +69,11 @@ class WatchReporter {
     final log = logger ?? Logger.shared;
     return PlaySender(
       mid: token.mid,
-      end: (play) => _reported(log, 'end', () {
+      end: (play) => _reported(log, 'end', inline: play.report.inline, () {
         _checkToken(client, play.mid);
         return client.mobileHeartbeat(play.report);
       }, played: play.report.playedTime),
-      history: (play) => _reported(log, 'history', () {
+      history: (play) => _reported(log, 'history', inline: play.report.inline, () {
         _checkToken(client, play.mid);
         return client.historyReport(
           aid: play.report.aid,
@@ -99,12 +106,18 @@ class WatchReporter {
   final bool Function() _loggedIn;
   final HistoryOutbox? _outbox;
 
-  /// Where the page was opened from. Asked as a play starts, not as the reporter is made: the page that takes
-  /// 推荐's card over names it only when it attaches.
+  /// Where the page was opened from. Asked as its play starts: the page that takes a card over names it only when it
+  /// attaches.
   final PlaySource Function()? _source;
 
   /// The open followed the video before it on its own (自动连播, 后台连播).
   final bool _followed;
+
+  /// The card's until a page takes the open over ([takenOver]).
+  bool _onCard;
+
+  /// What the card's own plays report as; null when they report nothing.
+  final PlaySource? _cardSource;
   final DateTime Function() _now;
 
   /// The open was made under an iPhone token. Only such an open sends the official reports, and only while the
@@ -122,7 +135,7 @@ class WatchReporter {
   HeartbeatSchedule _schedule = HeartbeatSchedule();
   bool _started = false;
 
-  /// The finished heartbeat went out; a later mark at the end position would overwrite it.
+  /// The video finished, which a page's heartbeat has said; a later mark at the end position would overwrite it.
   bool _finishedSent = false;
   PlayerStatus _status = PlayerStatus.idle;
 
@@ -135,6 +148,9 @@ class WatchReporter {
   /// played again after its end (重播, a loop) is another play.
   _Play? _play;
   bool _played = false;
+
+  /// The card's video finished and loops; no play begins until the card is stopped and plays again.
+  bool _cardOver = false;
 
   /// Where the official plays are kept: the app's outbox, or one of its own when made without.
   late final HistoryOutbox _plays = _outbox ?? HistoryOutbox.memory(logger: _logger, now: _now);
@@ -198,15 +214,38 @@ class WatchReporter {
     if (_left) return _sending;
     _left = true;
     final item = _item;
-    final position = _isCurrent ? _controller.currentSeconds : _position;
-    if (item != null && _started && !_finishedSent) _send(item, _schedule.mark(position: position));
-    if (_play case final play?) {
-      play.watch.tick(position: position, playing: false);
-      _endPlay(finished: false);
-    }
+    if (_isCurrent) _position = _controller.currentSeconds;
+    if (item != null && _started && !_finishedSent) _send(item, _schedule.mark(position: _position));
+    _stopPlay();
     unawaited(_events.cancel());
     if (_official) _controller.removeListener(_controllerChanged);
     return _sending;
+  }
+
+  /// The card stopped being the one playing: its play ends here. None begins while the controller is held.
+  void cardStopped() {
+    if (_isCurrent) _position = _controller.currentSeconds;
+    _stopPlay();
+  }
+
+  /// The card is the one playing again, which is another play.
+  void cardPlays() {
+    _cardOver = false;
+    _finishedSent = false;
+  }
+
+  /// A page took the card over: the card's play ends here, and what plays from here on is the page's.
+  void takenOver() {
+    if (!_onCard) return;
+    cardStopped();
+    _onCard = false;
+  }
+
+  void _stopPlay() {
+    final play = _play;
+    if (play == null) return;
+    _tick(play, playing: false);
+    _endPlay(finished: false);
   }
 
   ({String bvid, int cid})? _playing() {
@@ -219,6 +258,7 @@ class WatchReporter {
 
   /// One after another, so a late answer never reorders the history Bilibili keeps.
   void _send(({String bvid, int cid}) item, int played) {
+    if (_onCard) return;
     final duration = _controller.page?.duration ?? 0;
     onProgress?.call(item.bvid, item.cid, played == HeartbeatSchedule.finished ? duration : played);
     if (!_loggedIn() || _officialNow()) return;
@@ -258,6 +298,7 @@ class WatchReporter {
   }
 
   void _playStatus(PlayerStatus status) {
+    if (_onCard && status == PlayerStatus.ended) _cardOver = true;
     final play = _play;
     if (play == null) {
       if (status == PlayerStatus.playing) _beginPlay();
@@ -269,12 +310,11 @@ class WatchReporter {
       case PlayerStatus.paused:
         _playPaused();
       case PlayerStatus.ended:
-        play.watch
-          ..tick(position: _position, playing: false)
-          ..ended();
+        _tick(play, playing: false);
+        play.watch.ended();
         _endPlay(finished: true);
       case PlayerStatus.buffering:
-        play.watch.tick(position: _position, playing: false);
+        _tick(play, playing: false);
       case PlayerStatus.idle || PlayerStatus.loading:
         break;
     }
@@ -284,9 +324,8 @@ class WatchReporter {
   void _playPaused() {
     final play = _play;
     if (play == null) return;
-    play.watch
-      ..tick(position: _position, playing: false)
-      ..paused();
+    _tick(play, playing: false);
+    play.watch.paused();
     _keepPlay(play);
   }
 
@@ -296,7 +335,12 @@ class WatchReporter {
   /// a playing controller.
   void _controllerChanged() {
     if (_isCurrent && _controller.phase == PlaybackPhase.playing) return;
-    _play?.watch.tick(position: _position, playing: false);
+    if (_play case final play?) _tick(play, playing: false);
+  }
+
+  void _tick(_Play play, {required bool playing}) {
+    play.watch.tick(position: _position, playing: playing);
+    if (!play.announced && _loggedIn() && play.watch.totals.playedTime > 0) _announce(play);
   }
 
   void _playTick() {
@@ -307,11 +351,13 @@ class WatchReporter {
       if (playing) _beginPlay();
       return;
     }
-    play.watch.tick(position: _position, playing: playing);
+    _tick(play, playing: playing);
     if (play.watch.totals.playedTime - play.keptAt >= _keepEvery) _keepPlay(play);
   }
 
   void _beginPlay() {
+    final onCard = _onCard;
+    if (onCard && (_cardSource == null || _cardOver || _controller.autoplayHeld)) return;
     final video = _controller.video;
     final page = _controller.page;
     final token = _client.appToken;
@@ -323,15 +369,22 @@ class WatchReporter {
       cid: page.cid,
       duration: page.duration,
       session: [for (var i = 0; i < 32; i++) _random.nextInt(16).toRadixString(16)].join(),
-      source: _source?.call() ?? PlaySource.unknown,
-      autoPlay: _followed && !_played ? 99 : 0,
+      source: (onCard ? _cardSource : _source?.call()) ?? PlaySource.unknown,
+      inline: onCard,
+      autoPlay: onCard ? 2 : (_followed && !_played ? 99 : 0),
       watch: WatchSession(now: _now)..started(_position),
     );
     _played = true;
+    if (!onCard) _announce(play);
+  }
+
+  /// The play's start report.
+  void _announce(_Play play) {
+    play.announced = true;
     final report = _reportOf(play, null);
     _sending = _sending
         .then(
-          (_) => _reported(_logger, 'start', () {
+          (_) => _reported(_logger, 'start', inline: play.inline, source: play.source, () {
             _checkToken(_client, play.mid);
             return _client.mobileHeartbeat(report);
           }),
@@ -341,18 +394,19 @@ class WatchReporter {
   }
 
   void _keepPlay(_Play play) {
-    if (!_loggedIn()) return;
+    if (!play.announced || !_loggedIn()) return;
     final totals = play.watch.totals;
     play.keptAt = totals.playedTime;
     _plays.keepPlay(_pending(play, totals, finished: false));
   }
 
   /// The play is over: its end report and the history report go out through the outbox, after any older play still
-  /// waiting there, and stay in it while they get no answer.
+  /// waiting there, and stay in it while they get no answer. One whose start report never went out sends nothing.
   void _endPlay({required bool finished}) {
     final play = _play;
     if (play == null) return;
     _play = null;
+    if (!play.announced) return;
     final outbox = _plays;
     if (!_loggedIn()) {
       outbox.dropPlay(play.session);
@@ -392,12 +446,27 @@ class WatchReporter {
       maxProgress: totals?.maxProgress ?? 0,
       quality: play.quality,
       autoPlay: play.autoPlay,
+      inline: play.inline,
     );
   }
 
-  /// One line per report: its kind and how it went (the error's type and Bilibili's code, never its text), and an
-  /// end report's seconds played. The error goes on to the caller.
-  static Future<void> _reported(Logger logger, String kind, Future<void> Function() send, {int? played}) async {
+  /// One line per report: its kind and how it went (the error's type and Bilibili's code, never its text), a start's
+  /// [source] by its fixed words (never its track data), an end's seconds played, and a card's own play named as
+  /// such. The error goes on to the caller.
+  static Future<void> _reported(
+    Logger logger,
+    String kind,
+    Future<void> Function() send, {
+    required bool inline,
+    PlaySource? source,
+    int? played,
+  }) async {
+    final about = <String, Object>{
+      'from': ?source?.from,
+      'from_spmid': ?source?.fromSpmid,
+      'played': ?played,
+      if (inline) 'inline': true,
+    };
     try {
       await send();
     } catch (error) {
@@ -409,11 +478,11 @@ class WatchReporter {
           BiliHTTPError(:final status) => status,
           _ => null,
         },
-        'played': ?played,
+        ...about,
       });
       rethrow;
     }
-    logger.info(LogCategory.api, 'watch report', {'kind': kind, 'ok': true, 'played': ?played});
+    logger.info(LogCategory.api, 'watch report', {'kind': kind, 'ok': true, ...about});
   }
 }
 
@@ -426,6 +495,7 @@ final class _Play {
     required this.duration,
     required this.session,
     required this.source,
+    required this.inline,
     required this.autoPlay,
     required this.watch,
   });
@@ -436,11 +506,17 @@ final class _Play {
   final int duration;
   final String session;
   final PlaySource source;
+
+  /// A card's own play, and it stays one after a page has taken the card over.
+  final bool inline;
   final int autoPlay;
   final WatchSession watch;
 
   /// The quality last seen playing, 0 before any.
   int quality = 0;
+
+  /// Its start report went out.
+  bool announced = false;
 
   /// The seconds played when the outbox last kept it.
   int keptAt = 0;

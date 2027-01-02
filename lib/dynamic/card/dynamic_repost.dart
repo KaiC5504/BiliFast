@@ -26,6 +26,7 @@ class DynamicRepostBlock extends StatefulWidget {
     this.detail = false,
     this.space = false,
     this.onOpen,
+    required this.source,
   });
 
   final DynamicItem original;
@@ -37,6 +38,9 @@ class DynamicRepostBlock extends StatefulWidget {
 
   /// Opens the viewer at one of the original's pictures; [showDynamicPictures] over everything when null.
   final void Function(int index)? onOpen;
+
+  /// The list the original's video is opened from.
+  final PlaySource source;
 
   /// An original Bilibili no longer has: no author, only the words saying so.
   static bool deleted(DynamicItem original) => original.author.mid <= 0;
@@ -98,10 +102,10 @@ class _DynamicRepostBlockState extends State<DynamicRepostBlock> {
   void _open() {
     if (DynamicRepostBlock.deleted(_original)) return;
     if (_original.major case final DynamicVideo video) {
-      unawaited(_video.currentState?.open() ?? openDynamicVideo(context, video));
+      unawaited(_video.currentState?.open() ?? openDynamicVideo(context, video, source: widget.source));
       return;
     }
-    unawaited(openDynamicItem(context, _original));
+    unawaited(openDynamicItem(context, _original, source: widget.source));
   }
 
   void _openAuthor() {
@@ -266,6 +270,7 @@ class _DynamicRepostBlockState extends State<DynamicRepostBlock> {
         video: video,
         inline: widget.inline,
         titleTop: widget.detail ? DynamicCardTheme.repostDetailTitleTop : DynamicCardTheme.titleTop,
+        source: widget.source,
       ),
     ),
     DynamicPictures(:final pictures) when pictures.length == 1 => Padding(

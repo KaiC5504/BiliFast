@@ -272,7 +272,7 @@ void main() {
           cookies: CookieJar(Canned.cookies),
           logger: Logger(session: 'test'),
         ),
-        open: (bvid, {cid, followed = false}) => opened.add('$bvid $cid'),
+        open: (bvid, {cid, followed = false, source}) => opened.add('$bvid $cid'),
         isVip: () => false,
         isLoggedIn: () => false,
         requestLogin: () {},
@@ -560,7 +560,7 @@ void main() {
         final session = offlinePageSession(22)(
           controller: controller,
           services: services,
-          open: (bvid, {cid, followed = false}) => opened.add('$bvid $cid'),
+          open: (bvid, {cid, followed = false, source}) => opened.add('$bvid $cid'),
           onSeeked: (_) {},
           requestLogin: () {},
           willPlay: () {},

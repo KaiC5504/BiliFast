@@ -52,7 +52,7 @@ final class VideoRoute {
   final PagePlayback? playback;
   final bool offline;
 
-  /// Where the page was opened from, for the official watch reports.
+  /// Where the page was opened from, as the official calls name it.
   final PlaySource source;
 
   final CommentFocus? comment;

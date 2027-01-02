@@ -1,6 +1,7 @@
 import 'dart:async';
 
-import 'package:bili_core/api.dart' show Comment, CommentMember, TextRun, VideoCard, VideoDetail, VideoOwner, VideoStat;
+import 'package:bili_core/api.dart'
+    show Comment, CommentMember, PlaySource, TextRun, VideoCard, VideoDetail, VideoOwner, VideoStat;
 import 'package:bili_core/devlog.dart';
 import 'package:bili_core/shared.dart' show ManualClock;
 import 'package:bilifast/account/keychain_store.dart';
@@ -73,6 +74,7 @@ void main() {
     required void Function(String message) toast,
     required VoidCallback requestLogin,
     required Listenable logins,
+    required PlaySource Function() playSource,
   }) => FakePageDetails();
 
   void screen(WidgetTester tester, Size size, FakeViewPadding insets) {

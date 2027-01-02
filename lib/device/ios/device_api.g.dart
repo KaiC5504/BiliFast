@@ -36,6 +36,66 @@ List<Object?> wrapResponse({Object? result, PlatformException? error, bool empty
   return <Object?>[error.code, error.message, error.details];
 }
 
+bool _deepEquals(Object? a, Object? b) {
+  if (identical(a, b)) {
+    return true;
+  }
+  if (a is double && b is double) {
+    if (a.isNaN && b.isNaN) {
+      return true;
+    }
+    return a == b;
+  }
+  if (a is List && b is List) {
+    return a.length == b.length && a.indexed.every(((int, dynamic) item) => _deepEquals(item.$2, b[item.$1]));
+  }
+  if (a is Map && b is Map) {
+    if (a.length != b.length) {
+      return false;
+    }
+    for (final MapEntry<Object?, Object?> entryA in a.entries) {
+      bool found = false;
+      for (final MapEntry<Object?, Object?> entryB in b.entries) {
+        if (_deepEquals(entryA.key, entryB.key)) {
+          if (_deepEquals(entryA.value, entryB.value)) {
+            found = true;
+            break;
+          } else {
+            return false;
+          }
+        }
+      }
+      if (!found) {
+        return false;
+      }
+    }
+    return true;
+  }
+  return a == b;
+}
+
+int _deepHash(Object? value) {
+  if (value is List) {
+    return Object.hashAll(value.map(_deepHash));
+  }
+  if (value is Map) {
+    int result = 0;
+    for (final MapEntry<Object?, Object?> entry in value.entries) {
+      result += (_deepHash(entry.key) * 31) ^ _deepHash(entry.value);
+    }
+    return result;
+  }
+  if (value is double && value.isNaN) {
+    // Normalize NaN to a consistent hash.
+    return 0x7FF8000000000000.hashCode;
+  }
+  if (value is double && value == 0.0) {
+    // Normalize -0.0 to 0.0 so they have the same hash code.
+    return 0.0.hashCode;
+  }
+  return value.hashCode;
+}
+
 enum NativeOrientationMask { portrait, landscape, landscapeLeft, landscapeRight }
 
 enum NativeDeviceOrientation { portrait, portraitUpsideDown, landscapeLeft, landscapeRight, faceUp, faceDown, unknown }
@@ -45,6 +105,96 @@ enum NativeInterfaceOrientation { portrait, landscapeLeft, landscapeRight, unkno
 enum NativeNetwork { wifi, cellular, none }
 
 enum NativeInterfaceStyle { system, light, dark }
+
+/// The phone as the official app's calls name it.
+class NativePhone {
+  NativePhone({
+    required this.identifier,
+    required this.systemVersion,
+    required this.darwin,
+    required this.shortEdge,
+    required this.longEdge,
+    required this.language,
+    this.region,
+    required this.timeZone,
+    required this.memory,
+  });
+
+  /// `iPhone18,2`.
+  String identifier;
+
+  String systemVersion;
+
+  /// The kernel's release, `27.2.0`.
+  String darwin;
+
+  /// The screen in pixels.
+  int shortEdge;
+
+  int longEdge;
+
+  /// The phone's first preferred language, `zh-Hans-CN`; the app's own locale would follow the languages it ships.
+  String language;
+
+  String? region;
+
+  String timeZone;
+
+  /// Bytes.
+  int memory;
+
+  List<Object?> _toList() {
+    return <Object?>[identifier, systemVersion, darwin, shortEdge, longEdge, language, region, timeZone, memory];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static NativePhone decode(Object result) {
+    result as List<Object?>;
+    return NativePhone(
+      identifier: result[0]! as String,
+      systemVersion: result[1]! as String,
+      darwin: result[2]! as String,
+      shortEdge: result[3]! as int,
+      longEdge: result[4]! as int,
+      language: result[5]! as String,
+      region: result[6] as String?,
+      timeZone: result[7]! as String,
+      memory: result[8]! as int,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! NativePhone || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(identifier, other.identifier) &&
+        _deepEquals(systemVersion, other.systemVersion) &&
+        _deepEquals(darwin, other.darwin) &&
+        _deepEquals(shortEdge, other.shortEdge) &&
+        _deepEquals(longEdge, other.longEdge) &&
+        _deepEquals(language, other.language) &&
+        _deepEquals(region, other.region) &&
+        _deepEquals(timeZone, other.timeZone) &&
+        _deepEquals(memory, other.memory);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'NativePhone(identifier: $identifier, systemVersion: $systemVersion, darwin: $darwin, shortEdge: $shortEdge, longEdge: $longEdge, language: $language, region: $region, timeZone: $timeZone, memory: $memory)';
+  }
+}
 
 class _PigeonCodec extends StandardMessageCodec {
   const _PigeonCodec();
@@ -68,6 +218,9 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is NativeInterfaceStyle) {
       buffer.putUint8(133);
       writeValue(buffer, value.index);
+    } else if (value is NativePhone) {
+      buffer.putUint8(134);
+      writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
     }
@@ -91,6 +244,8 @@ class _PigeonCodec extends StandardMessageCodec {
       case 133:
         final value = readValue(buffer) as int?;
         return value == null ? null : NativeInterfaceStyle.values[value];
+      case 134:
+        return NativePhone.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
     }
@@ -379,6 +534,24 @@ class DeviceHostApi {
       isNullValid: true,
     );
     return pigeonVar_replyValue as String?;
+  }
+
+  Future<NativePhone> phone() async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.bilifast.DeviceHostApi.phone$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as NativePhone;
   }
 
   /// A sideloaded install's 到期提醒: asks iOS for alert and sound permission (UNUserNotificationCenter); true when

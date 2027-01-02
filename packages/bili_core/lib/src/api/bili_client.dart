@@ -1,3 +1,4 @@
+import 'dart:async' show unawaited;
 import 'dart:convert';
 import 'dart:math' show Random;
 import 'dart:typed_data';
@@ -16,6 +17,7 @@ import 'dynamic_models.dart';
 import 'fav_models.dart';
 import 'feed_models.dart';
 import 'form_encoding.dart';
+import 'grpc_frame.dart';
 import 'http.dart';
 import 'json.dart';
 import 'link_parser.dart';
@@ -25,6 +27,8 @@ import 'me_models.dart';
 import 'message_models.dart';
 import 'models.dart';
 import 'official_identity.dart';
+import 'official_ticket.dart';
+import 'phone_facts.dart';
 import 'play_source.dart';
 import 'popular_models.dart';
 import 'relation_models.dart';
@@ -32,6 +36,7 @@ import 'search_models.dart';
 import 'skin_models.dart';
 import 'space_models.dart';
 import 'story_models.dart';
+import 'ticket_call.dart';
 import 'video_models.dart';
 import 'watch_later_models.dart';
 import 'wbi.dart';
@@ -59,6 +64,7 @@ part 'bili_client_space.dart';
 part 'bili_client_story.dart';
 part 'bili_client_toview.dart';
 part 'bili_client_video.dart';
+part 'ticket_store.dart';
 
 typedef _Sent = ({HTTPResponse response, double ms});
 
@@ -110,8 +116,15 @@ final class BiliClient {
   /// The iPhone identity's `session_id` header, one per launch.
   late final String appSessionId = [for (var i = 0; i < 8; i++) _random.nextInt(16).toRadixString(16)].join();
 
-  /// iOS's identifierForVendor, sent with the iPhone identity's watch reports; null elsewhere.
+  /// The phone the iPhone identity's calls name.
+  PhoneFacts phoneFacts = PhoneFacts.recorded;
+
+  /// iOS's identifierForVendor, sent with the iPhone identity's watch reports and in its ticket's request; null
+  /// elsewhere.
   String? appIdfv;
+
+  /// The iPhone identity's `x-bili-ticket`, given by the app; null leaves the calls without one.
+  TicketStore? ticketStore;
 
   /// The cookie every write call must echo back as the `csrf` form field.
   String? get csrf {
@@ -312,7 +325,7 @@ final class BiliClient {
     String host = api,
     String? referer,
     bool sendCookies = true,
-    Map<String, String> extraHeaders = const {},
+    Map<String, String?> extraHeaders = const {},
     required JsonDecode<T> decode,
   }) async {
     final sent = await _send(
@@ -338,7 +351,7 @@ final class BiliClient {
     String? referer,
     required String host,
     bool cookies = true,
-    Map<String, String> extraHeaders = const {},
+    Map<String, String?> extraHeaders = const {},
     required JsonDecode<T> decode,
   }) async {
     final sent = await _send(
@@ -398,10 +411,21 @@ final class BiliClient {
 
   static final _nsError = RegExp(r'\[domain=([\w.]+), code=(-?\d+)\]');
 
-  /// The transport's failure as [BiliNetworkError], logged under [path]. Only the error's type and an NSError's
-  /// domain and code, which cupertino_http writes into its message, are kept: `package:http`'s errors end with the
-  /// request's URL, query and all, so the error itself never leaves here. An [Error] is a bug, not the network, and
-  /// goes on as it is.
+  /// The transport's [error]. Only its type and an NSError's domain and code, which cupertino_http writes into its
+  /// message, are kept: `package:http`'s errors end with the request's URL, query and all.
+  static BiliNetworkError _networkFailure(Exception error) {
+    final ns = _nsError.firstMatch('$error');
+    return BiliNetworkError('${error.runtimeType}', domain: ns?[1], code: ns == null ? null : int.parse(ns[2]!));
+  }
+
+  static Map<String, Object> _networkFields(BiliNetworkError failure) => {
+    'error': failure.type,
+    'domain': ?failure.domain,
+    'code': ?failure.code,
+  };
+
+  /// The transport's failure as [BiliNetworkError], logged under [path]; the error itself never leaves here. An
+  /// [Error] is a bug, not the network, and goes on as it is.
   Future<HTTPResponse> _sendOver(HTTPRequest request, String path) async {
     try {
       return await _transport.send(request);
@@ -413,13 +437,8 @@ final class BiliClient {
         _logger.error(LogCategory.api, path, {'error': '${error.runtimeType}'});
         rethrow;
       }
-      final ns = _nsError.firstMatch('$error');
-      final failure = BiliNetworkError(
-        '${error.runtimeType}',
-        domain: ns?[1],
-        code: ns == null ? null : int.parse(ns[2]!),
-      );
-      _logger.error(LogCategory.api, path, {'error': failure.type, 'domain': ?failure.domain, 'code': ?failure.code});
+      final failure = _networkFailure(error);
+      _logger.error(LogCategory.api, path, _networkFields(failure));
       Error.throwWithStackTrace(failure, stack);
     }
   }
@@ -427,7 +446,8 @@ final class BiliClient {
   /// Logs the path only: the query and form can carry the csrf token or a comment the user typed.
   /// `sendCookies: false` is for the app API: no session cookies, no csrf field (its calls carry a signature and
   /// an access token instead), and no 412 retry, since fresh fingerprint cookies would not be sent anyway.
-  /// [extraHeaders] add to the website's and win over them, as the official app's User-Agent does.
+  /// [extraHeaders] add to the website's and win over them, as the official app's User-Agent does; a null leaves the
+  /// website's out.
   Future<_Sent> _send({
     required String method,
     required String path,
@@ -440,18 +460,19 @@ final class BiliClient {
     String? referer,
     required String accept,
     bool sendCookies = true,
-    Map<String, String> extraHeaders = const {},
+    Map<String, String?> extraHeaders = const {},
     Duration? timeout,
     bool retried = false,
   }) async {
     Uint8List? body;
     var sentQuery = query;
-    final headers = {
+    final named = {
       'User-Agent': userAgent,
       'Referer': referer ?? BiliClient.referer,
       'Accept': accept,
       ...extraHeaders,
     };
+    final headers = {for (final MapEntry(:key, :value) in named.entries) key: ?value};
     if (json != null) {
       if (sendCookies) {
         final token = csrf;
@@ -472,7 +493,7 @@ final class BiliClient {
       }
       if (file == null) {
         body = FormEncoding.encode(fields);
-        headers['Content-Type'] = 'application/x-www-form-urlencoded; charset=UTF-8';
+        headers.putIfAbsent('Content-Type', () => 'application/x-www-form-urlencoded; charset=UTF-8');
       } else {
         final boundary = _boundary();
         body = _multipart(fields, file, boundary);

@@ -24,6 +24,7 @@ import 'comments/emote_store.dart';
 import 'danmaku/danmaku_settings_store.dart';
 import 'device/ios/device_api.g.dart' show DeviceHostApi;
 import 'device/launch_form_factor.dart';
+import 'device/phone_facts.dart';
 import 'device/orientation.dart';
 import 'device/player_device.dart';
 import 'devtools/crash_log.dart';
@@ -167,7 +168,7 @@ Future<void> main(List<String> args) async {
       ? FakeAppAuth()
       : Platform.isWindows
       ? NoAppAuth()
-      : TokenAppAuth(environment: environment, navigator: navigator);
+      : TokenAppAuth(environment: environment, navigator: navigator, phone: phoneFactsFor(formFactor.kind));
   final device = PlayerDevice.platform();
   applyTurnTakeover(device.orientation, PlayerPrefs.shared);
   PhoneFrame.follow(device.orientation);

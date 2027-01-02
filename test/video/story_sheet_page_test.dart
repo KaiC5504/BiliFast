@@ -123,6 +123,7 @@ void main() {
     required void Function(String message) toast,
     required VoidCallback requestLogin,
     required Listenable logins,
+    required PlaySource Function() playSource,
   }) => FakePageDetails();
 
   StoryFeed pageFeed(PagePlayback playback) {

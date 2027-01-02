@@ -108,6 +108,7 @@ void main() {
     await settle(tester);
     expect(routes.single.bvid, 'BV1search12');
     expect(routes.single.title, '测试视频标题 12');
+    expect(routes.single.source, PlaySource.search);
     expect(find.text('视频页 BV1search12'), findsOneWidget);
 
     navigator.currentState!.pop();

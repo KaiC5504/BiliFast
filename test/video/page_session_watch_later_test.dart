@@ -92,7 +92,7 @@ void main() {
     session = createPageSession(
       controller: controller,
       services: services,
-      open: (bvid, {cid, followed = false}) {},
+      open: (bvid, {cid, followed = false, source}) {},
       requestLogin: () {},
       prefs: PlayerPrefs.memory(),
     ) as PagePlayerSession;

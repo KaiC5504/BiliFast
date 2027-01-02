@@ -87,6 +87,7 @@ final class PendingPlay {
       maxProgress: json['max']! as int,
       quality: json['quality']! as int,
       autoPlay: json['auto_play']! as int,
+      inline: json['inline'] as bool? ?? false,
     ),
     finished: json['finished']! as bool,
     at: DateTime.fromMillisecondsSinceEpoch(json['at']! as int),
@@ -137,6 +138,7 @@ final class PendingPlay {
     'max': report.maxProgress,
     'quality': report.quality,
     'auto_play': report.autoPlay,
+    if (report.inline) 'inline': true,
     'finished': finished,
     'reported': reported,
     if (strikes > 0) 'strikes': strikes,
@@ -272,10 +274,11 @@ class HistoryOutbox {
       if (!_running.contains(play.report.session)) play,
   ]..sort((a, b) => a.at.compareTo(b.at));
 
-  /// A report of the part is waiting or on its way: what this phone saw of it is newer than anything Bilibili has.
+  /// A report of the part is waiting or on its way: what this phone saw of it is newer than anything Bilibili has. A
+  /// card's inline play doesn't count, since the app's own places never hear of one.
   bool holds(String bvid, int cid) {
     if ((_inFlight[(bvid, cid)] ?? 0) > 0) return true;
-    if (_plays.values.any((play) => play.report.cid == cid && !_expired(play.at))) return true;
+    if (_plays.values.any((play) => play.report.cid == cid && !play.report.inline && !_expired(play.at))) return true;
     final report = _held[bvid];
     return report != null && report.cid == cid && !_expired(report.at);
   }

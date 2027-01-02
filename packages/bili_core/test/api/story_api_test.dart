@@ -68,7 +68,7 @@ const everyPage = {
   'server_name': '',
   'soft_fnval': '0',
   'sp_id': '',
-  'statistics': '{"appId":1,"platform":1,"version":"9.18.0"}',
+  'statistics': '{"appId":1,"platform":1,"version":"9.23.1"}',
   'teenagers_age': '16',
   'video_mode': '1',
   'voice_balance': '1',
@@ -156,8 +156,7 @@ void main() {
       await client.storyFeed(aid: 1, cid: 2, page: 1, entry: entry);
       expect(http.requestsTo(storyPath).single.headers, {
         'User-Agent': iphoneUserAgent,
-        'Referer': BiliClient.referer,
-        'Accept': 'application/json',
+        'Accept': '*/*',
         'app-key': 'iphone',
         'env': 'prod',
         'buvid': 'XYDEVICE',

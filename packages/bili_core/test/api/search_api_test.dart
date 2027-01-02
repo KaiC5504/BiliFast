@@ -134,7 +134,7 @@ void main() {
       final request = only(recommendPath);
       expect(request.url.host, 'app.bilibili.com');
       expect(fakeHTTP.query(request), {
-        'build': '91800100',
+        'build': '92301100',
         'channel': 'pink_overseas',
         'c_locale': 'zh-Hans_CN',
         'mobi_app': 'iphone',
@@ -165,7 +165,7 @@ void main() {
       expect(fakeHTTP.query(android)['mobi_app'], 'android');
       expect(fakeHTTP.query(android)['build'], '8430300');
       expect(fakeHTTP.query(iphone)['mobi_app'], 'iphone');
-      expect(fakeHTTP.query(iphone)['build'], '91800100');
+      expect(fakeHTTP.query(iphone)['build'], '92301100');
       for (final request in [android, iphone]) {
         expect(request.url.toString(), isNot(contains('MADE-UP')));
         for (final name in ['access_key', 'appkey', 'sign', 'ts']) {

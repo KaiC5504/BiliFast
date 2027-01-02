@@ -238,6 +238,7 @@ void main() {
     await settle(tester);
     expect(opened.map((route) => route.bvid), ['BV1owntest3']);
     expect(opened.single.title, '测试视频 3');
+    expect(opened.single.source, PlaySource.space);
   });
 
   testWidgets('收藏’s 更多 goes to 收藏, 追番’s to 追番; the other 更多 say 暂未开放', (tester) async {

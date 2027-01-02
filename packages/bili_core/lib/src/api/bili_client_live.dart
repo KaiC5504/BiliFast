@@ -16,8 +16,8 @@ const _liveAndroidFields = {
   'scale': '2',
 };
 
-/// The iPhone identity's model and scale; no capture of its live calls backs them.
-const _liveIphoneFields = {'device_name': IphoneLabels.model, 'scale': '3'};
+/// The iPhone identity's scale, sent with its model; no capture of its live calls backs them.
+const _liveIphoneFields = {'scale': '3'};
 
 const _liveAppFields = {'fnval': '912', 'https_url_req': '1', 'network': 'wifi'};
 
@@ -330,20 +330,19 @@ extension BiliClientLive on BiliClient {
   }) async {
     final token = appToken;
     final iphone = (token?.identity ?? officialIdentity) == OfficialIdentity.iphone;
-    final envelope = await _getEnvelope(
+    final envelope = await _officialCall(
       path,
-      query: _officialSigned({
-        ...iphone ? _liveIphoneFields : _liveAndroidFields,
+      {
+        ...iphone ? {..._liveIphoneFields, 'device_name': phoneFacts.model} : _liveAndroidFields,
         ..._liveAppFields,
         if (relation && token != null) 'relation_page': '1',
         ...fields,
-      }, token),
-      signed: false,
+      },
+      token,
+      decode,
       host: BiliClient.liveAPI,
-      sendCookies: false,
-      extraHeaders: _officialHeaders(iphone ? const {} : _liveAndroidHeaders, token),
-      decode: decode,
+      headers: iphone ? const {} : _liveAndroidHeaders,
     );
-    return _checked(_officialChecked(envelope, token));
+    return _checked(envelope);
   }
 }

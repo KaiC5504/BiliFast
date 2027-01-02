@@ -19,7 +19,7 @@ final class ProtobufError implements Exception {
   String toString() => wireType == null ? 'ProtobufError.${kind.name}' : 'ProtobufError.${kind.name}($wireType)';
 }
 
-/// Just enough protobuf to read Bilibili's danmaku replies without a package.
+/// Just enough protobuf to read Bilibili's messages without a package.
 final class ProtobufReader {
   ProtobufReader(this._data);
 

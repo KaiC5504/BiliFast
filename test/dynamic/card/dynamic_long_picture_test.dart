@@ -193,7 +193,10 @@ void main() {
     });
 
     testWidgets("a wide one takes the plain post's lone wide frame, centred, no label", (tester) async {
-      await pumpCardHost(tester, DynamicRepostBlock(original: _repost(const [_wide]).original!));
+      await pumpCardHost(
+        tester,
+        DynamicRepostBlock(source: PlaySource.dynamicTab, original: _repost(const [_wide]).original!),
+      );
       final block = tester.getRect(find.byKey(const ValueKey('dynamic-repost-block')));
       final frame = tester.getRect(_frame);
       expect(frame.left - block.left, DynamicCardTheme.gutter);
@@ -204,7 +207,10 @@ void main() {
     });
 
     testWidgets('136: two or more keep the sideways row, a long one at its shape with no label', (tester) async {
-      await pumpCardHost(tester, DynamicRepostBlock(original: _repost(const [_long, _tall]).original!));
+      await pumpCardHost(
+        tester,
+        DynamicRepostBlock(source: PlaySource.dynamicTab, original: _repost(const [_long, _tall]).original!),
+      );
       expect(find.byKey(const ValueKey('dynamic-picture-strip')), findsOneWidget);
       expect(tester.getSize(_frame).height, DynamicCardTheme.repostStrip);
       expect(tester.getSize(_frame).width, closeTo(DynamicCardTheme.repostStrip * 1080 / 7000, 0.01));
@@ -215,7 +221,12 @@ void main() {
       final asked = <int>[];
       await pumpCardHost(
         tester,
-        DynamicRepostBlock(detail: true, onOpen: asked.add, original: _repost(const [_long]).original!),
+        DynamicRepostBlock(
+          source: PlaySource.dynamicTab,
+          detail: true,
+          onOpen: asked.add,
+          original: _repost(const [_long]).original!,
+        ),
       );
       final block = tester.getRect(find.byKey(const ValueKey('dynamic-repost-block')));
       final frame = tester.getRect(_frame);

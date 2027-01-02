@@ -184,36 +184,32 @@ void main() {
             route: const VideoRoute(bvid: _bv, cid: 12, start: 0),
             createSession: makeSession,
             createDetails:
-                ({required session, required services, required toast, required requestLogin, required logins}) =>
-                    FakePageDetails(
-                      actions: FakeVideoActions(likeCount: 4533, coinCount: 61, favCount: 443, shareCount: 613),
-                      uploader: const UploaderCard(
-                        mid: 1,
-                        name: '学院派野路子',
-                        face: '',
-                        fans: 171,
-                        videos: 93,
-                        isVip: false,
-                        following: false,
-                        official: OfficialKind.none,
-                      ),
-                      tags: [
-                        const VideoTag(id: 1, name: '2026VCTCN晋升赛', kind: VideoTagKind.topic),
-                        for (final (i, name) in [
-                          '康康',
-                          'EDG',
-                          '电子竞技',
-                          'FPS',
-                          '无畏契约',
-                          'zmjjkk',
-                          '解说奶爸',
-                          '冠军',
-                          '瓦',
-                        ].indexed)
-                          VideoTag(id: 10 + i, name: name, kind: VideoTagKind.normal),
-                      ],
-                      online: '6',
-                    ),
+                ({
+                  required session,
+                  required services,
+                  required toast,
+                  required requestLogin,
+                  required logins,
+                  required playSource,
+                }) => FakePageDetails(
+                  actions: FakeVideoActions(likeCount: 4533, coinCount: 61, favCount: 443, shareCount: 613),
+                  uploader: const UploaderCard(
+                    mid: 1,
+                    name: '学院派野路子',
+                    face: '',
+                    fans: 171,
+                    videos: 93,
+                    isVip: false,
+                    following: false,
+                    official: OfficialKind.none,
+                  ),
+                  tags: [
+                    const VideoTag(id: 1, name: '2026VCTCN晋升赛', kind: VideoTagKind.topic),
+                    for (final (i, name) in ['康康', 'EDG', '电子竞技', 'FPS', '无畏契约', 'zmjjkk', '解说奶爸', '冠军', '瓦'].indexed)
+                      VideoTag(id: 10 + i, name: name, kind: VideoTagKind.normal),
+                  ],
+                  online: '6',
+                ),
           ),
         ),
       ),

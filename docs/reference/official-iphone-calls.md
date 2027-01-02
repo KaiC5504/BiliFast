@@ -1,8 +1,9 @@
 # The official iPhone app's calls
 
-What the official iPhone app (9.18.0, build 91800100) sends, read from its own traffic on 2026-11-12: field names,
-fixed values and timing. Ids, tokens and anything per account or per device are left out; where one is needed its
-form is given. BiliFast's iPhone identity (`OfficialIdentity.iphone`) sends these.
+What the official iPhone app sends, read from its own traffic: 9.18.0 on 2026-11-12 and 9.23.1 (build 92301100) on
+2027-01-02. Field names, fixed values and timing; where the two differ, this is 9.23.1. Ids, tokens and anything per
+account or per device are left out; where one is needed its form is given. BiliFast's iPhone identity
+(`OfficialIdentity.iphone`) sends these.
 
 ## Signing
 
@@ -19,13 +20,14 @@ Fields:
 | Field | Value |
 |---|---|
 | `actionKey` | `appkey` |
-| `build` | `91800100` |
-| `c_locale`, `s_locale` | `zh-Hans_CN` |
+| `build` | `92301100` |
+| `c_locale` | `zh-Hans_CN` |
+| `s_locale` | `zh-Hans_CN`, or the phone's own locale on the newer calls (below) |
 | `device` | `phone` |
 | `mobi_app` | `iphone` |
 | `platform` | `ios` |
 | `disable_rcmd` | `0` |
-| `statistics` | `{"appId":1,"platform":1,"version":"9.18.0"}` (the feed), `{"appId":1,"version":"9.18.0","abtest":"","platform":1}` (reports) |
+| `statistics` | `{"appId":1,"platform":1,"version":"9.23.1"}` (the feed), `{"appId":1,"version":"9.23.1","abtest":"","platform":1}` (reports) |
 | `access_key` | the token, on account calls |
 | `appkey`, `ts`, `sign` | as above |
 
@@ -33,15 +35,62 @@ Headers:
 
 | Header | Value |
 |---|---|
-| `User-Agent` | `bili-universal/91800100 CFNetwork/1.0 Darwin/27.2.0 os/ios model/<model> mobi_app/iphone build/91800100 osVer/<iOS version> network/2 channel/<channel>` |
+| `User-Agent` | `bili-universal/92301100 CFNetwork/1.0 Darwin/<kernel release> os/ios model/<model> mobi_app/iphone build/92301100 osVer/<iOS version> network/2 channel/<channel>`, then ` request_type/ktor` on the newer calls |
 | `app-key` | `iphone` |
 | `env` | `prod` |
 | `buvid` | the device id: `Y`, then three characters, then 32 upper-case hex characters (36 in all), the Android id's rule with a one-letter prefix: an MD5 in upper case, preceded by its characters 2, 12 and 22 |
-| `session_id` | 8 lower-case hex characters, one per launch |
+| `session_id` | 7 or 8 lower-case hex characters, one per launch (BiliFast's are 8) |
+| `Accept` | `*/*`; like (`/x/v2/view/like`) `application/json` |
+| `engine`, `Accept-Charset` | `ignet_http`, `UTF-8`, on the newer calls only |
+| `Content-Type`, on a form | `application/x-www-form-urlencoded`, then `; charset=UTF-8` on the newer calls |
+
+No call has a `Referer`, an `Origin` or a cookie.
 
 `<model>` is the marketing name (`iPhone 17 Pro Max`), `<channel>` the store channel (`pink_overseas` on the App
-Store outside China). The app also sends `x-bili-ticket`, `x-bili-trace-id`, `x-bili-mid`, `guestid` and a few
-`x-bili-*-bin` headers; 推荐 answers 0 without any of them.
+Store outside China), `<iOS version>` the full one (`27.2.1`). `network/2` was read on Wi-Fi; mobile data's value is not
+known. The app also sends `x-bili-ticket` and `x-bili-mid` (below), and `x-bili-trace-id`, `x-bili-aurora-eid`, `guestid`,
+region headers and `x-bili-locale-bin`, which BiliFast doesn't.
+
+### The newer calls
+
+The app's calls leave through two networking stacks. The newer one's carry ` request_type/ktor`, the `engine` and
+`Accept-Charset` headers and the phone's own locale in `s_locale` (`<language>_<region>`): 推荐, like, a space and its
+videos. The others (nearly all heartbeats, history reports, 竖屏's feed, 不感兴趣, coin, favourites, search) have none of
+these and a fixed `s_locale`. A few heartbeats left by the newer stack; BiliFast sends all of them as the older one does.
+
+## The ticket: `bilibili.api.ticket.v1.Ticket/GetTicket`
+
+`x-bili-ticket` is a JWT (HS256; `exp`, `iat`, `plt`, `buvid`) good for about 8 hours, sent with nearly every call, and
+`x-bili-mid` the account's id beside it. 推荐 answers without them. A call refused while it carried a ticket (-101, -2,
+HTTP 401 or 403) BiliFast sends once more without it. One refused by risk control (-352, -412, HTTP 412) it doesn't
+send again. Either way the ticket is dropped and no new one asked for within the hour.
+
+gRPC over `grpc.biliapi.net`: `application/grpc`, a 5-byte header, a gzip body, `te: trailers`. The request:
+
+| Field | Value |
+|---|---|
+| 1, twice | the context, a key (1) and its value (2): `x-exbadbasket`, empty, then `x-fingerprint`, a protobuf of the phone's facts |
+| 2 | the key id, `ec01` |
+| 3 | HMAC-SHA256 over the decoded `x-bili-device-bin` header, then each context key and value in order |
+
+The HMAC key is the same for everyone and known from several open projects. The answer: 1 the ticket, 2 `created_at`,
+3 `ttl`, 4 an empty context.
+
+Its headers: `authorization: identify_v1 <token>`, `buvid`, `x-bili-mid`, and protobufs in base64:
+- `x-bili-device-bin`: 1 `1`, 2 the build, 3 the buvid, 4 `iphone`, 5 `ios`, 6 `phone`, 7 the channel, 8 `Apple`, 9 the
+  model, 10 the iOS version, 13 the app version, 14 a 64-character device fingerprint id.
+- `x-bili-metadata-bin`: 1 the token, 2 `iphone`, 3 `phone`, 4 the build, 5 the channel, 6 the buvid, 7 `ios`.
+- `x-bili-fawkes-req-bin`: 1 `iphone`, 2 `prod`, 3 the session id. `x-bili-locale-bin`: 1 the app's locale, 2 the phone's,
+  4 the time zone, 5 its offset. `x-bili-network-bin`: 1 `1` on Wi-Fi.
+
+`x-fingerprint`, the fields that could be told apart: 1 `iOS`, 2 `1`, 3 the iOS version, 4 the time in ms, 5 a zero IDFA,
+6 the IDFV, 7 the model, 8 `Apple`, 12 and 22 `false`, 14 `zh-Hans-CN`, 16 `WIFI`, 17 the region, 18 `Darwin`, 19 the memory,
+20 `localhost`, 23 `1`, 24 and 25 the app's version and build, 26 the account, 27 the channel, 30 the fingerprint id. BiliFast
+sends these and leaves the rest out, with field 16 of `x-bili-device-bin` (the `guestid`) and the `x-bili-restriction-bin`
+header.
+
+The fingerprint id: 32 upper-case hex characters, the local time it was made (`yyyyMMddHHmmss`), 16 more hex characters, and
+the sum of the 31 bytes before it, modulo 256.
 
 ## 推荐: `GET app.bilibili.com/x/v2/feed/index`
 
@@ -51,30 +100,68 @@ Beside the common fields:
 |---|---|
 | `idx` | `0` with no cards, otherwise the `idx` of the list's first card (cards come in descending `idx`), for a refresh and for more below alike |
 | `pull` | `1` for a refresh, `0` for more below |
-| `flush` | `0` on the launch's first page, `6` for a pull down, `8` for more below (the Android app's `PegasusFlush`) |
+| `flush` | `0` on the launch's first page, `6` for a pull down, `7` for a tap on 刚刚看到这里, `8` for more below, `20` when 推荐 renews itself (BiliFast doesn't) |
 | `open_event` | `cold` on the launch's first page, otherwise empty |
-| `login_event` | `0` |
+| `login_event` | `2` on the launch's first page, otherwise `0` |
 | `auto_refresh_state` | `1` |
 | `autoplay_card` | `11` |
 | `channel` | the store channel |
 | `client_attr` | `1` |
 | `column` | `2` |
+| `device_form` | `phone` |
 | `device_name` | the model |
 | `fnval`, `fnver`, `force_host`, `fourk` | `17364`, `0`, `0`, `1` |
 | `guidance`, `https_url_req` | `0`, `0` |
 | `inline_danmu`, `inline_sound`, `inline_sound_cold_state` | `2`, `1`, `2` |
 | `network`, `player_net` | `wifi`, `1` |
 | `player_extra_content` | `{"short_edge":"1320","long_edge":"2868"}` (the screen in pixels) |
-| `qn`, `qn_policy` | `120`, `0` |
+| `qn`, `qn_policy` | the viewer's own quality (`80`, `116`; BiliFast sends `80` on 自动), `0` |
 | `recsys_mode`, `soft_fnval`, `video_mode`, `voice_balance`, `window_size_type` | `0`, `0`, `1`, `1`, `1` |
 
 Left out on purpose: `ad_extra`, `banner_hash` and the `splash_*` fields, which belong to ads and the launch screen.
-Load-more's `idx` and `flush` come from the Android app's code; the capture holds refreshes only.
+首页's tap was not read; BiliFast sends a pull's `6` for it.
 
 The answer's cards are as the Android identity's (`card_goto`, `card_type`, `player_args`, `args`, `three_point_v2`
 and the rest), with the big card (`inline_av_v2`) first. Each video card also carries `idx` (a number), `track_id`
 (a string) and `report_flow_data` (a JSON string); its `uri` repeats the last two as `trackid` and
 `report_flow_data`.
+
+不感兴趣 (`GET /x/feed/dislike`): `goto`, `id`, `reason_ids` (the chosen reason's id; several are joined by `#`), `track_id`,
+`mid` (the uploader), `tag_id` (the card's `args.tid`), `rid=0`, `ip_id` (the card's `args.ip_id`), `action_id` (8 upper-case
+hex characters), `from_spmid` and `spmid` `tm.recommend.0.0`, `teenagers_age=16`. Taking it back (`GET
+/x/feed/dislike/cancel`) sends the same fields with a new `action_id`. 反馈's form was not read; BiliFast sends its reason as
+`feedback_id` with the other fields the same.
+
+## Like and coin
+
+`POST /x/v2/view/like` and `/x/v2/view/coin/add` name the play they are given in: `from`, `from_spmid`, `spmid`, `track_id`,
+and `action_id`, `source=view_vvoucher`, `goto` empty. Like adds `channel`, `ogv_type=0` and an empty `token`, coin
+`avtype=1` and `teenagers_age=16`.
+
+## Where a play comes from
+
+`from` and `from_spmid` of its reports, with `spmid` the video page's unless named:
+
+| Opened from | `from` | `from_spmid` | `track_id` |
+|---|---|---|---|
+| 推荐 card | `7` | `tm.recommend.0.0` | yes |
+| 推荐's big card, playing in place | `76` | `tm.recommend.0.0`, `spmid` the same | yes |
+| 相关视频 | `2` | `united.player-video-detail.relatedvideo.0` | yes |
+| Search | `3` or `6` | `search.search-result.0.0` | yes |
+| A space's videos | `66` | `main.space.0.0` | no |
+| A space's 动态 | `6` | `default-value` | no |
+| The 动态 tab | `6` | `dt.dt.video.0` | yes |
+| The 动态 tab, playing in place | `7130` | `dt.dt.video.0`, `spmid` the same | yes |
+| History | `64` | `main.my-history.0.0` | no |
+| Favourites | `6` | `playlist.playlist-detail.0.0` | no |
+| 稍后再看 | `6` | `main.later-watch.0.0` | no |
+| 竖屏, swiped to | `default-value` | the entry page's | yes |
+
+BiliFast's 相关视频, search and 动态 tab come from the website's API, which gives no `track_id`, so their plays send it empty.
+动态's plays in place are not reported.
+
+In a 收藏 or 稍后再看 queue the videos after the first name their list, and one that follows from 相关视频 names 相关视频. That is
+a reading of the table, not recorded.
 
 ## A play's reports
 
@@ -125,6 +212,10 @@ A signed form (`application/x-www-form-urlencoded`), the common fields and:
 | `teenagers_age` | `16` | same |
 | `polaris_action_id` | 8 upper-case hex characters, new for each report | same |
 
+The big card playing in place is a play of its own: `auto_play=2`, `user_status=1`, `is_auto_qn=1`, `list_play_time` the
+seconds played in the end report, and a history report with `source=tianma-inline`. Opening its page ends it and starts
+another. BiliFast sends its start heartbeat only once something has played.
+
 In the capture an 8 s play of a 10 s video ended with `played_time=8`, `actual_played_time=8`, `total_time=8`,
 `last_play_progress_time=7`, `max_play_progress_time=7`. The end report's `extra` also names the stream's file,
 which is left out. The answer is a small JSON with `code` 0.
@@ -133,8 +224,8 @@ which is left out. The answer is a small JSON with `code` 0.
 
 A signed form, the common fields and: `aid`, `cid`, `type=3`, `sub_type=0`, `epid=0`, `sid=0`, `progress` (seconds,
 `-1` for a video watched to its end), `duration`, `start_ts` (when the play began), `device_ts` (now), `scene=front`,
-`teenagers_age=16`, and `source`. The capture shows `source` only for 竖屏 (`story-single`, `story-series`); the
-video page's value is not known, so BiliFast leaves `source` out.
+`teenagers_age=16`, and `source`. `source` goes only with 竖屏 (`story-single`,
+`story-series`) and plays in place (`tianma-inline`, `dynamic-inline`); the video page's plays leave it out.
 
 ## 竖屏's feed: `GET app.bilibili.com/x/v2/feed/index/story`
 

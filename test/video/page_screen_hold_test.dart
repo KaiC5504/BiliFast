@@ -76,7 +76,7 @@ void main() {
       session = PagePlayerSession(
         controller: controller,
         client: client,
-        open: (bvid, {cid, followed = false}) {},
+        open: (bvid, {cid, followed = false, source}) {},
         isVip: () => false,
         isLoggedIn: () => true,
         requestLogin: () {},

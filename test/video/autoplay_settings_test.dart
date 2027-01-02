@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:bili_core/api.dart' show VideoCard;
+import 'package:bili_core/api.dart' show PlaySource, VideoCard;
 import 'package:bili_core/devlog.dart';
 import 'package:bili_core/shared.dart' show ManualClock;
 import 'package:bilifast/account/keychain_store.dart';
@@ -92,6 +92,7 @@ void main() {
     required void Function(String message) toast,
     required VoidCallback requestLogin,
     required Listenable logins,
+    required PlaySource Function() playSource,
   }) => FakePageDetails();
 
   late VideoPageOpener openPage;

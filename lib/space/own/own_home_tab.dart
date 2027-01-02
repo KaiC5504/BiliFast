@@ -53,7 +53,12 @@ class OwnHomeSliver extends StatelessWidget {
   }
 
   void _openVideo(BuildContext context, SpaceVideo video) {
-    final route = VideoRoute(bvid: video.bvid, title: video.title, cover: video.cover.isEmpty ? null : video.cover);
+    final route = VideoRoute(
+      bvid: video.bvid,
+      title: video.title,
+      cover: video.cover.isEmpty ? null : video.cover,
+      source: PlaySource.space,
+    );
     final open = this.open;
     if (open != null) {
       open(context, route);

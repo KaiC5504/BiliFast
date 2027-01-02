@@ -10,6 +10,7 @@ import 'package:bilifast/app/app_scope.dart';
 import 'package:bilifast/app/phone_frame.dart';
 import 'package:bilifast/app/swipe_back_route.dart';
 import 'package:bilifast/dynamic/card/dynamic_card.dart';
+import 'package:bilifast/dynamic/card/dynamic_open.dart';
 import 'package:bilifast/dynamic/fake_dynamic_api.dart';
 import 'package:bilifast/home/recent_store.dart';
 import 'package:bilifast/playback/playback_controller.dart';
@@ -19,6 +20,7 @@ import 'package:bilifast/space/fake_space_api.dart';
 import 'package:bilifast/space/space_page.dart';
 import 'package:bilifast/space/uploader_tap.dart';
 import 'package:bilifast/video/fake_page_api.dart';
+import 'package:bilifast/video/video_route.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -709,6 +711,30 @@ void main() {
     final fill = tester.widget<DecoratedSliver>(find.byType(DecoratedSliver));
     expect((fill.decoration as BoxDecoration).color, BiliColors.softGrey);
     expect(key('space-dynamics-end'), findsOneWidget);
+  });
+
+  testWidgets("a video in a space's 动态 names it as where it was opened from", (tester) async {
+    final opened = <VideoRoute>[];
+    DynamicOpen.video = (context, route) async => opened.add(route);
+    addTearDown(DynamicOpen.reset);
+    await show(
+      tester,
+      dynamicApi: FakeDynamicApi(
+        posts: const [
+          DynamicItem(
+            id: '9201',
+            kind: DynamicKind.video,
+            author: DynamicAuthor(mid: _mid, name: '演示UP主', face: ''),
+            major: DynamicVideo(aid: 1, bvid: 'BV1spacedyn1', title: '投稿', cover: ''),
+          ),
+        ],
+      ),
+    );
+    await tester.tap(key('space-tab-dynamic'));
+    await frames(tester);
+    await tester.tap(key('dynamic-video-BV1spacedyn1'));
+    expect(opened.single.bvid, 'BV1spacedyn1');
+    expect(opened.single.source, PlaySource.spaceDynamic);
   });
 
   testWidgets('动态\'s first load shows the TV; a failure says why with 点击重试, which asks again', (tester) async {

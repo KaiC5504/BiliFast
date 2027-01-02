@@ -13,14 +13,21 @@ abstract interface class PageApi {
   /// N人正在看's N as the server words it ("53", "1000+").
   Future<String> onlineCount({required int aid, required String bvid, required int cid});
 
-  Future<void> like({required int aid, required String bvid, required bool on});
+  /// [source] is the play's, here and for [coin].
+  Future<void> like({required int aid, required String bvid, required bool on, required PlaySource source});
 
   Future<TripleResult> triple({required int aid, required String bvid});
 
   /// The official API's, so it needs the app token; `on: false` takes the 不喜欢 back.
   Future<void> dislike({required int aid, required bool on});
 
-  Future<void> coin({required int aid, required String bvid, required int multiply, required bool alsoLike});
+  Future<void> coin({
+    required int aid,
+    required String bvid,
+    required int multiply,
+    required bool alsoLike,
+    required PlaySource source,
+  });
 
   Future<double> coinBalance();
 
@@ -115,8 +122,11 @@ class ClientPageApi implements PageApi {
       _client.onlineCount(aid: aid, bvid: bvid, cid: cid);
 
   @override
-  Future<void> like({required int aid, required String bvid, required bool on}) =>
-      _officialFirst(() => _client.officialLike(aid: aid, on: on), () => _client.like(aid: aid, bvid: bvid, on: on));
+  Future<void> like({required int aid, required String bvid, required bool on, required PlaySource source}) =>
+      _officialFirst(
+        () => _client.officialLike(aid: aid, on: on, source: source),
+        () => _client.like(aid: aid, bvid: bvid, on: on),
+      );
 
   @override
   Future<TripleResult> triple({required int aid, required String bvid}) => _client.triple(aid: aid, bvid: bvid);
@@ -125,11 +135,16 @@ class ClientPageApi implements PageApi {
   Future<void> dislike({required int aid, required bool on}) => _client.officialDislike(aid: aid, on: on);
 
   @override
-  Future<void> coin({required int aid, required String bvid, required int multiply, required bool alsoLike}) =>
-      _officialFirst(
-        () => _client.officialCoin(aid: aid, multiply: multiply, alsoLike: alsoLike),
-        () => _client.coin(aid: aid, bvid: bvid, multiply: multiply, alsoLike: alsoLike),
-      );
+  Future<void> coin({
+    required int aid,
+    required String bvid,
+    required int multiply,
+    required bool alsoLike,
+    required PlaySource source,
+  }) => _officialFirst(
+    () => _client.officialCoin(aid: aid, multiply: multiply, alsoLike: alsoLike, source: source),
+    () => _client.coin(aid: aid, bvid: bvid, multiply: multiply, alsoLike: alsoLike),
+  );
 
   /// The official call while the app token is held, as PiliPlus does, else the web's. A token Bilibili turns down
   /// (the client's -101 and -2) has just been reported and is being dropped, and the call did nothing, so it goes out

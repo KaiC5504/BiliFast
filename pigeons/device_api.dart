@@ -20,6 +20,40 @@ enum NativeNetwork { wifi, cellular, none }
 
 enum NativeInterfaceStyle { system, light, dark }
 
+/// The phone as the official app's calls name it.
+class NativePhone {
+  NativePhone({
+    required this.identifier,
+    required this.systemVersion,
+    required this.darwin,
+    required this.shortEdge,
+    required this.longEdge,
+    required this.language,
+    required this.region,
+    required this.timeZone,
+    required this.memory,
+  });
+
+  /// `iPhone18,2`.
+  String identifier;
+  String systemVersion;
+
+  /// The kernel's release, `27.2.0`.
+  String darwin;
+
+  /// The screen in pixels.
+  int shortEdge;
+  int longEdge;
+
+  /// The phone's first preferred language, `zh-Hans-CN`; the app's own locale would follow the languages it ships.
+  String language;
+  String? region;
+  String timeZone;
+
+  /// Bytes.
+  int memory;
+}
+
 /// What Dart asks of the device (DeviceChannel.swift, DeviceControls.swift): rotation, brightness and volume for full
 /// screen, the status bar's feed, the network, reminders, the app icon, photo access and the interface style. The
 /// rules about when to rotate live in Dart (lib/device/orientation.dart); the host only applies masks and reports.
@@ -72,6 +106,8 @@ abstract class DeviceHostApi {
   /// UIDevice's identifierForVendor, which the official app's watch reports carry; null while iOS has none yet
   /// (before the first unlock after a restart).
   String? idfv();
+
+  NativePhone phone();
 
   /// A sideloaded install's 到期提醒: asks iOS for alert and sound permission (UNUserNotificationCenter); true when
   /// granted. Asked only after the user said 好 in the app's own alert.

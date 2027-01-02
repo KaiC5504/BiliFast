@@ -113,7 +113,7 @@ void main() {
     final session = PagePlayerSession(
       controller: controller,
       client: BiliClient(transport: http, cookies: CookieJar(Canned.cookies)),
-      open: (bvid, {cid, followed = false}) => unawaited(controller.openVideo(bvid, cid: cid)),
+      open: (bvid, {cid, followed = false, source}) => unawaited(controller.openVideo(bvid, cid: cid)),
       isVip: () => account?.vip ?? vip,
       isLoggedIn: () => true,
       requestLogin: () {},

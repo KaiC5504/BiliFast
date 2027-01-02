@@ -19,6 +19,7 @@ final class WatchReport {
     this.maxProgress = 0,
     this.quality = 0,
     this.autoPlay = 0,
+    this.inline = false,
   });
 
   final int aid;
@@ -44,6 +45,9 @@ final class WatchReport {
   final int maxProgress;
   final int quality;
   final int autoPlay;
+
+  /// Played in place in a list's card, which the official app labels apart.
+  final bool inline;
 }
 
 /// The common fields' own `statistics`, named so the reports keep it whatever that default becomes.
@@ -73,18 +77,18 @@ extension BiliClientReport on BiliClient {
       'paused_time': '${report.pausedTime}',
       'last_play_progress_time': '${report.lastProgress}',
       'max_play_progress_time': '${report.maxProgress}',
-      'list_play_time': '0',
+      'list_play_time': report.inline ? '${report.playedTime}' : '0',
       'miniplayer_play_time': '0',
       'video_duration': '${report.duration}',
       'quality': '${report.quality}',
       'play_type': '1',
       'play_mode': '1',
       'play_status': '0',
-      'user_status': '0',
+      'user_status': report.inline ? '1' : '0',
       'auto_play': '${report.autoPlay}',
       'network_type': '1',
       'is_audio_play': '2',
-      'is_auto_qn': '0',
+      'is_auto_qn': report.inline ? '1' : '0',
       'cur_language': '',
       'perfer_type': '',
       'from': source.from,
@@ -97,9 +101,7 @@ extension BiliClientReport on BiliClient {
       'idfa': '00000000-0000-0000-0000-000000000000',
       'idfv': ?appIdfv,
       'teenagers_age': '16',
-      'polaris_action_id': [for (var i = 0; i < 8; i++) BiliClient._random.nextInt(16).toRadixString(16)]
-          .join()
-          .toUpperCase(),
+      'polaris_action_id': _newActionId(),
       'statistics': _reportStatistics,
     }, host: BiliClient.api);
   }

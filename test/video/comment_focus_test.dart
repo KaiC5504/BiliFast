@@ -1,6 +1,7 @@
 import 'dart:async';
 
-import 'package:bili_core/api.dart' show BiliError, Comment, CommentMember, TextRun, VideoDetail, VideoOwner, VideoStat;
+import 'package:bili_core/api.dart'
+    show BiliError, Comment, CommentMember, PlaySource, TextRun, VideoDetail, VideoOwner, VideoStat;
 import 'package:bili_core/devlog.dart';
 import 'package:bili_core/shared.dart' show ManualClock;
 import 'package:bilifast/account/keychain_store.dart';
@@ -84,6 +85,7 @@ void main() {
     required void Function(String message) toast,
     required VoidCallback requestLogin,
     required Listenable logins,
+    required PlaySource Function() playSource,
   }) => FakePageDetails();
 
   /// An iPhone 17 Pro Max, or the iPad held [padSize].

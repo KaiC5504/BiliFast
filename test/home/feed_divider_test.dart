@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:bili_core/api.dart' show AppToken;
 import 'package:bili_core/devlog.dart';
 import 'package:bilifast/account/app_auth.dart';
 import 'package:bilifast/account/keychain_store.dart';
@@ -12,6 +13,7 @@ import 'package:bilifast/home/home_page.dart';
 import 'package:bilifast/home/recent_store.dart';
 import 'package:bilifast/search/fake_search_api.dart';
 import 'package:bilifast/shared/theme.dart';
+import 'package:bilifast/video/player_prefs.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -48,7 +50,7 @@ void main() {
   });
 
   /// 首页 at 3× as an iPhone 17 Pro Max on the official feed, its first load in.
-  Future<void> show(WidgetTester tester, {bool systemFont = false}) async {
+  Future<void> show(WidgetTester tester, {bool systemFont = false, AppToken? token}) async {
     if (systemFont) {
       final saved = BiliFonts.family;
       addTearDown(() => BiliFonts.family = saved);
@@ -61,7 +63,7 @@ void main() {
       http: http,
       logger: logger,
     );
-    environment.client.appToken = fakeAppToken;
+    environment.client.appToken = token ?? fakeAppToken;
     await environment.refreshAccount();
     final playback = AppPlayback(() => throw StateError('no playback here'));
     addTearDown(playback.dispose);
@@ -137,6 +139,38 @@ void main() {
       reason: 'the cards before run on without it',
     );
   });
+
+  testWidgets(
+    "under the iPhone identity its tap asks with flush 7, 首页's tap and a pull with 6; each names the viewer's "
+    '清晰度',
+    (tester) async {
+      final quality = PlayerPrefs.shared.quality;
+      addTearDown(() => PlayerPrefs.shared.quality = quality);
+      PlayerPrefs.shared.quality = null;
+      http.officialNext.addAll([
+        // Enough under the fold that no page is asked for more.
+        for (final (page, count) in [(0, 20), (1, 4), (2, 4), (3, 4)])
+          [for (var i = 0; i < count; i++) officialItem('BV1p$page$i', idx: 40 + page)],
+      ]);
+      await show(tester, token: fakeIphoneToken);
+      reloads.value++;
+      await settle(tester, 30);
+      expect(_divider, findsOneWidget);
+
+      PlayerPrefs.shared.quality = 112;
+      await tester.tap(_divider);
+      await settle(tester, 30);
+      expect(card('BV1p20'), findsOneWidget, reason: "the tap's page is in");
+
+      await tester.drag(find.byKey(const ValueKey('feed')), const Offset(0, 400));
+      await settle(tester, 30);
+      expect(card('BV1p30'), findsOneWidget, reason: "the pull's page is in");
+      expect(
+        [for (final query in http.officialQueries) (query['flush'], query['qn'])],
+        [('0', '80'), ('6', '80'), ('7', '112'), ('6', '112')],
+      );
+    },
+  );
 
   testWidgets("look-alike: 122's divider under the system font, the cards above ending where 2.25 s has them", (
     tester,

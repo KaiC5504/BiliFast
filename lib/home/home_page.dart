@@ -166,6 +166,7 @@ class _HomePageState extends State<HomePage> {
       minimumRefresh: HomePage.feedMinimumRefresh,
       webPage: HomePage.feedPages,
       refreshPages: () => PlayerPrefs.shared.feedRefreshSize.pages,
+      quality: () => PlayerPrefs.shared.quality,
     );
     unawaited(LoadingTv.precache(context));
     unawaited(PlayerLoading.precache());
@@ -252,7 +253,7 @@ class _HomePageState extends State<HomePage> {
     }
     final previous = _feedSignedIn;
     _feedSignedIn = signedIn;
-    if (previous != null && previous != signedIn) unawaited(_refreshFeed(restart: true));
+    if (previous != null && previous != signedIn) unawaited(_refreshFeed(FeedRefreshCause.account));
   }
 
   /// A token that arrives after 推荐 came from the website (at launch the stored one may land after the first load,
@@ -264,38 +265,37 @@ class _HomePageState extends State<HomePage> {
     final lost = !authorized && _authorized;
     _authorized = authorized;
     if (gained && _feed?.source != FeedSource.official) {
-      unawaited(_refreshFeed(restart: true));
+      unawaited(_refreshFeed(FeedRefreshCause.account));
     } else if (lost && _feed?.source == FeedSource.official) {
       // 退出登录 drops the token just before the account hears of it, and the account's refresh is the one wanted:
       // waiting out this turn keeps that to one call.
       final started = _refreshesStarted;
       scheduleMicrotask(() {
-        if (mounted && _refreshesStarted == started) unawaited(_refreshFeed(restart: true));
+        if (mounted && _refreshesStarted == started) unawaited(_refreshFeed(FeedRefreshCause.account));
       });
     }
   }
 
-  /// The running refresh, or a new one. [restart] starts one even while another runs (whose answer the feed then
-  /// drops), as a refresh asked for before the account changed would bring the old account's 推荐; its page replaces
-  /// every card rather than going on top of them. A [pulled] one takes the page its pull already asked for.
-  Future<void> _refreshFeed({bool restart = false, bool pulled = false}) {
+  /// The running refresh, or a new one. [FeedRefreshCause.account] starts one even while another runs (whose answer
+  /// the feed then drops), as a refresh asked for before the account changed would bring the old account's 推荐.
+  Future<void> _refreshFeed([FeedRefreshCause cause = FeedRefreshCause.tap]) {
     final running = _refreshing;
-    if (running != null && !restart) return running;
+    if (running != null && cause != FeedRefreshCause.account) return running;
     _refreshesStarted += 1;
     late final Future<void> refresh;
-    refresh = _fetchFeed(pulled: pulled, replace: restart).whenComplete(() {
+    refresh = _fetchFeed(cause).whenComplete(() {
       if (identical(_refreshing, refresh)) _refreshing = null;
     });
     return _refreshing = refresh;
   }
 
   /// A refresh that fails with cards on screen keeps them and says why in a toast.
-  Future<void> _fetchFeed({required bool pulled, required bool replace}) async {
-    final failure = await _feed?.refresh(pulled: pulled, replace: replace);
+  Future<void> _fetchFeed(FeedRefreshCause cause) async {
+    final failure = await _feed?.refresh(cause);
     if (failure != null && mounted) showToast(context, failure);
   }
 
-  Future<void> _pullRefresh() => _refreshFeed(pulled: true);
+  Future<void> _pullRefresh() => _refreshFeed(FeedRefreshCause.pull);
 
   /// A pull held past its trigger starts its page, unless a refresh is already out: the release joins that one.
   void _pullArmed() {
@@ -673,7 +673,7 @@ class _FeedGrid extends StatefulWidget {
   final void Function(FeedCard card, FeedReason reason) onReason;
 
   /// The page's refresh: the one running, or a new one.
-  final Future<void> Function() onRefresh;
+  final Future<void> Function(FeedRefreshCause cause) onRefresh;
 
   /// The pull's refresh, and its arming past the trigger and falling back, which fetch ahead of the release.
   final Future<void> Function() onPull;
@@ -956,12 +956,13 @@ class _FeedGridState extends State<_FeedGrid> with SingleTickerProviderStateMixi
 
   /// 首页's tap, as the official app's: back to the top and 推荐 refreshed at once, whether scrolled or already at the
   /// top, with the pull-to-refresh TV held at the top until the new cards come (not before
-  /// [FeedModel.minimumRefresh]). Nothing more while a refresh (or the first load) runs.
-  Future<void> reload() async {
+  /// [FeedModel.minimumRefresh]). Nothing more while a refresh (or the first load) runs. 刚刚看到这里's tap is the same but
+  /// for its [cause].
+  Future<void> reload([FeedRefreshCause cause = FeedRefreshCause.tap]) async {
     final feed = widget.feed;
     if (widget.refreshing() case final running?) return running;
     if (feed.cards.isEmpty && feed.loading) return;
-    final refresh = widget.onRefresh();
+    final refresh = widget.onRefresh(cause);
     if (!_scroll.hasClients) return refresh;
     if (MediaQuery.disableAnimationsOf(context)) {
       _scroll.jumpTo(0);
@@ -1154,7 +1155,10 @@ class _FeedGridState extends State<_FeedGrid> with SingleTickerProviderStateMixi
     batch(0, divider, first: true, last: false);
     slivers.add(
       SliverToBoxAdapter(
-        child: FeedDivider(key: const ValueKey('feed-divider'), onTap: () => unawaited(reload())),
+        child: FeedDivider(
+          key: const ValueKey('feed-divider'),
+          onTap: () => unawaited(reload(FeedRefreshCause.divider)),
+        ),
       ),
     );
     batch(divider, cards.length, first: false, last: true);
@@ -1270,7 +1274,7 @@ class _FeedGridState extends State<_FeedGrid> with SingleTickerProviderStateMixi
                               child: _RetryMessage(
                                 message: feed.error ?? FeedModel.emptyMessage,
                                 messageKey: const ValueKey('feed-error'),
-                                onRetry: widget.onRefresh,
+                                onRetry: () => widget.onRefresh(FeedRefreshCause.tap),
                               ),
                             ),
                           ),

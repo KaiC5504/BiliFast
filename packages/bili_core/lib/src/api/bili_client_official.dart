@@ -21,7 +21,16 @@ const _androidHeaders = {
 
 const _iphoneLocale = 'zh-Hans_CN';
 
-/// What the iPhone app 9.18.0 sends with every official call (docs/reference/official-iphone-calls.md), with
+const _likePath = '/x/v2/view/like';
+
+/// The iPhone app makes its calls through two networking stacks. These leave by the newer one: they name the phone's own
+/// locale, end the User-Agent in `request_type/ktor` and carry [_newerStackHeaders]. The Android identity has no such
+/// difference.
+const _newerStackPaths = {'/x/v2/feed/index', _likePath, _spacePath, _spaceArchivePath};
+
+const _newerStackHeaders = {'engine': 'ignet_http', 'Accept-Charset': 'UTF-8'};
+
+/// What the iPhone app 9.23.1 sends with every official call (docs/reference/official-iphone-calls.md), with
 /// `statistics` as its watch reports write it.
 const _iphoneQuery = {
   'actionKey': 'appkey',
@@ -35,17 +44,20 @@ const _iphoneQuery = {
   'statistics': '{"appId":1,"version":"${IphoneLabels.version}","abtest":"","platform":1}',
 };
 
-const _iphoneHeaders = {
-  'User-Agent':
-      'bili-universal/${IphoneLabels.build} CFNetwork/1.0 Darwin/27.2.0 os/ios model/${IphoneLabels.model} '
-      'mobi_app/iphone build/${IphoneLabels.build} osVer/${IphoneLabels.osVersion} network/2 '
-      'channel/${IphoneLabels.channel}',
-  'app-key': 'iphone',
-  'env': 'prod',
-};
+String _iphoneUserAgent(PhoneFacts phone, {required bool newer}) =>
+    'bili-universal/${IphoneLabels.build} CFNetwork/1.0 Darwin/${phone.darwin} os/ios model/${phone.model} '
+    'mobi_app/iphone build/${IphoneLabels.build} osVer/${phone.osVersion} network/2 '
+    'channel/${IphoneLabels.channel}${newer ? ' request_type/ktor' : ''}';
 
 /// The answers that mean Bilibili no longer takes the app token (账号未登录, Access Key错误).
 const _rejectedTokenCodes = {-101, -2};
+
+/// Risk control's answers, which may be the ticket's fault and never get an automatic retry.
+const _riskControlCodes = {-352, -412};
+const _riskControlStatus = 412;
+
+/// The HTTP answers that may be the ticket's fault, beside [_rejectedTokenCodes] and risk control's.
+const _rejectedStatuses = {401, 403};
 
 /// The official app's API, sent without the account's cookies. A call goes out as one identity, its token's (a
 /// token only works with the pair that issued it) or else [BiliClient.officialIdentity]: that identity's pair signs
@@ -59,20 +71,7 @@ extension BiliClientOfficial on BiliClient {
     Map<String, String> query,
     JsonDecode<T> decode, {
     bool account = true,
-    Map<String, String> headers = const {},
-  }) async {
-    final token = _officialToken(account);
-    final envelope = await _getEnvelope(
-      path,
-      query: _officialSigned(query, token),
-      signed: false,
-      host: BiliClient.appAPI,
-      sendCookies: false,
-      extraHeaders: _officialHeaders(headers, token),
-      decode: decode,
-    );
-    return _checked(_officialChecked(envelope, token));
-  }
+  }) async => _checked(await _officialCall(path, query, _officialToken(account), decode));
 
   /// A write; the signed fields go in the form, as the app sends them.
   Future<T> _officialPost<T>(
@@ -82,18 +81,9 @@ extension BiliClientOfficial on BiliClient {
     String host = BiliClient.appAPI,
     bool account = true,
     Map<String, String> headers = const {},
-  }) async {
-    final token = _officialToken(account);
-    final envelope = await _postEnvelope(
-      path,
-      form: _officialSigned(form, token),
-      host: host,
-      cookies: false,
-      extraHeaders: _officialHeaders(headers, token),
-      decode: decode,
-    );
-    return _checked(_officialChecked(envelope, token));
-  }
+  }) async => _checked(
+    await _officialCall(path, form, _officialToken(account), decode, post: true, host: host, headers: headers),
+  );
 
   /// For writes whose success carries no data.
   Future<void> _officialPostVoid(
@@ -102,26 +92,91 @@ extension BiliClientOfficial on BiliClient {
     String host = BiliClient.appAPI,
     bool account = true,
     Map<String, String> headers = const {},
-  }) async {
-    final token = _officialToken(account);
-    final envelope = await _postEnvelope(
+  }) async => _succeeded(
+    await _officialCall<Object?>(
       path,
-      form: _officialSigned(form, token),
+      form,
+      _officialToken(account),
+      (_) => null,
+      post: true,
       host: host,
-      cookies: false,
-      extraHeaders: _officialHeaders(headers, token),
-      decode: (_) => null,
-    );
-    final checked = _officialChecked(envelope, token);
-    if (checked.code != 0) throw BiliError.api(code: checked.code, message: checked.message ?? '');
+      headers: headers,
+    ),
+  );
+
+  /// An answer whose success may carry no data.
+  T? _succeeded<T>(BiliEnvelope<T> envelope) {
+    if (envelope.code != 0) throw BiliError.api(code: envelope.code, message: envelope.message ?? '');
+    return envelope.data;
   }
 
-  /// The headers of the identity [_officialSigned] signs the same call as; [headers] win over them.
-  Map<String, String> _officialHeaders(Map<String, String> headers, [AppToken? token]) {
+  /// Every official call: [params] signed and labelled as [token]'s identity, sent without cookies, and a rejected
+  /// token reported. One refused while it carried a ticket drops the ticket and goes out once more without it, and
+  /// only that answer counts; one refused by risk control only drops the ticket.
+  Future<BiliEnvelope<T>> _officialCall<T>(
+    String path,
+    Map<String, String> params,
+    AppToken? token,
+    JsonDecode<T> decode, {
+    bool post = false,
+    String host = BiliClient.appAPI,
+    Map<String, String> headers = const {},
+  }) async {
+    Future<BiliEnvelope<T>> send(String? ticket) {
+      final fields = _officialSigned(params, token, newer: _newerStackPaths.contains(path));
+      final extraHeaders = {..._officialHeaders(path, token, ticket: ticket, post: post), ...headers};
+      return post
+          ? _postEnvelope(path, form: fields, host: host, cookies: false, extraHeaders: extraHeaders, decode: decode)
+          : _getEnvelope(
+              path,
+              query: fields,
+              signed: false,
+              host: host,
+              sendCookies: false,
+              extraHeaders: extraHeaders,
+              decode: decode,
+            );
+    }
+
+    final store = ticketStore;
+    final ticket = store?.current();
+    if (store != null && ticket != null) {
+      try {
+        final envelope = await send(ticket);
+        final riskControl = _riskControlCodes.contains(envelope.code);
+        if (!riskControl && !_rejectedTokenCodes.contains(envelope.code)) return envelope;
+        store._refused(ticket, {'path': path, 'code': envelope.code});
+        if (riskControl) return envelope;
+      } on BiliHTTPError catch (error) {
+        final riskControl = error.status == _riskControlStatus;
+        if (!riskControl && !_rejectedStatuses.contains(error.status)) rethrow;
+        store._refused(ticket, {'path': path, 'status': error.status});
+        if (riskControl) rethrow;
+      }
+    }
+    return _officialChecked(await send(null), token);
+  }
+
+  /// The headers of the identity [_officialSigned] signs the same call as; [ticket] goes with the account only beside
+  /// its token.
+  Map<String, String?> _officialHeaders(String path, AppToken? token, {required String? ticket, required bool post}) {
     final buvid = appBuvid;
+    final newer = _newerStackPaths.contains(path);
     return switch (token?.identity ?? officialIdentity) {
-      OfficialIdentity.android => {..._androidHeaders, 'buvid': ?buvid, ...headers},
-      OfficialIdentity.iphone => {..._iphoneHeaders, 'buvid': ?buvid, 'session_id': appSessionId, ...headers},
+      OfficialIdentity.android => {..._androidHeaders, 'buvid': ?buvid},
+      OfficialIdentity.iphone => {
+        'User-Agent': _iphoneUserAgent(phoneFacts, newer: newer),
+        'Referer': null,
+        'Accept': path == _likePath ? 'application/json' : '*/*',
+        if (newer) ..._newerStackHeaders,
+        if (post) 'Content-Type': 'application/x-www-form-urlencoded${newer ? '; charset=UTF-8' : ''}',
+        'app-key': 'iphone',
+        'env': 'prod',
+        'buvid': ?buvid,
+        'session_id': appSessionId,
+        'x-bili-ticket': ?ticket,
+        if (ticket != null && token != null) 'x-bili-mid': '${token.mid}',
+      },
     };
   }
 
@@ -132,11 +187,11 @@ extension BiliClientOfficial on BiliClient {
     return appToken ?? (throw BiliError.noAppToken);
   }
 
-  Map<String, String> _officialSigned(Map<String, String> params, AppToken? token) {
+  Map<String, String> _officialSigned(Map<String, String> params, AppToken? token, {required bool newer}) {
     final identity = token?.identity ?? officialIdentity;
     final common = switch (identity) {
       OfficialIdentity.android => _androidQuery,
-      OfficialIdentity.iphone => _iphoneQuery,
+      OfficialIdentity.iphone => {..._iphoneQuery, if (newer) 's_locale': '${phoneFacts.locale}'},
     };
     return identity.signer.signed({...common, ...params, 'access_key': ?token?.accessToken}, ts: _unixSeconds);
   }

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:bili_core/api.dart' hide VideoPage;
 import 'package:bili_core/devlog.dart';
@@ -16,6 +17,7 @@ import 'package:bilifast/home/main_shell.dart';
 import 'package:bilifast/home/recent_store.dart';
 import 'package:bilifast/playback/playback_controller.dart';
 import 'package:bilifast/player/bili_player.dart';
+import 'package:bilifast/player/playback_clock.dart';
 import 'package:bilifast/player_ui/player_loading.dart';
 import 'package:bilifast/shared/theme.dart';
 import 'package:bilifast/shared/remote_image.dart';
@@ -45,6 +47,7 @@ void main() {
   late List<FakePlayer> players;
   late List<PlaybackController> controllers;
   late List<FakeEngine> engines;
+  late ManualClock time;
   late Map<int, List<FeedCard>> pages;
 
   /// While set, a player asked for comes only once it completes; [createError] fails it instead.
@@ -85,6 +88,7 @@ void main() {
     environment = await AppEnvironment.load(keychain: FakeKeychain(StoredCookies(cookies)), http: http, logger: logger);
     await environment.refreshAccount();
     final now = DateTime.fromMillisecondsSinceEpoch((Canned.deadline - 1000) * 1000);
+    time = ManualClock(10000);
     final playback = AppPlayback(() async {
       await createGate?.future;
       if (createError case final error?) throw error;
@@ -96,7 +100,7 @@ void main() {
         client: environment.client,
         engine: engine,
         player: player,
-        clock: ManualClock(10000).clock,
+        clock: time.clock,
         now: () => now,
         startTimer: FakeTimers().start,
         logger: logger,
@@ -381,6 +385,120 @@ void main() {
     expect(playingNow(player(1)), isTrue);
   });
 
+  group('under the iPhone token its inline plays are reported', () {
+    const mobile = '/x/report/heartbeat/mobile';
+    const place = '/x/v2/history/report';
+    Map<String, String> form(HTTPRequest request) => Uri.splitQueryString(utf8.decode(request.body!));
+    List<String> order() => [
+      for (final request in http.canned.requests)
+        if (request.url.path == mobile)
+          '${form(request)['from']} ${form(request)['start_ts'] == '0' ? 'start' : 'end'}'
+        else if (request.url.path == place)
+          'history ${form(request)['source'] ?? ''}'.trim(),
+    ];
+    const one = ['76 start', '76 end', 'history tianma-inline'];
+
+    Future<void> shown(WidgetTester tester) async {
+      pages = {
+        1: [
+          bigCard(_bv, trackId: 'TRACK.1', flowData: '{"k":1}'),
+          bigCard('BV1two', trackId: 'TRACK.2'),
+          ...smalls('a', 8),
+        ],
+      };
+      for (final path in [mobile, place]) {
+        http.canned.routes[path] = (200, '{"code":0,"message":"0","ttl":1}');
+      }
+      await show(tester);
+      environment.client.appToken = fakeIphoneToken;
+    }
+
+    Future<void> playsOn(WidgetTester tester) async {
+      await started(tester);
+      for (final seconds in [0.8, 1.6]) {
+        time.advance(PlaybackClock.jumpSettleMs);
+        players.last.emit(PositionChanged(seconds: seconds, hostMs: time.clock.nowMs(), rate: 1));
+        await frames(tester, 1);
+      }
+    }
+
+    testWidgets('from playing to scrolled off, with the card\'s track data; the next card\'s play is its own', (
+      tester,
+    ) async {
+      await shown(tester);
+      await playsOn(tester);
+      expect(order(), ['76 start']);
+      final start = form(http.canned.to(mobile).single);
+      expect(start['track_id'], 'TRACK.1');
+      expect(start['report_flow_data'], '{"k":1}');
+      await tester.drag(find.byKey(const ValueKey('feed')), Offset(0, -(tester.getRect(card('BV1two')).top - 160)));
+      await frames(tester, 30);
+      expect(order(), one);
+      expect(players, hasLength(2));
+      await playsOn(tester);
+      expect(order(), [...one, '76 start']);
+      expect(form(http.canned.to(mobile).last)['track_id'], 'TRACK.2');
+      expect(http.canned.to(_heartbeat), isEmpty);
+    });
+
+    testWidgets('the app leaving the screen ends the play; back in front it is another', (tester) async {
+      await shown(tester);
+      await playsOn(tester);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await frames(tester, 2);
+      expect(order(), ['76 start'], reason: 'still on screen');
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      await frames(tester, 4);
+      expect(order(), one);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await playsOn(tester);
+      expect(order(), [...one, '76 start']);
+    });
+
+    testWidgets('a refresh bringing the same card back first: its next player\'s play has the new track data', (
+      tester,
+    ) async {
+      await shown(tester);
+      await playsOn(tester);
+      expect(form(http.canned.to(mobile).single)['track_id'], 'TRACK.1');
+      final state = tester.state(card(_bv));
+      pages[1] = [bigCard(_bv, trackId: 'TRACK.NEW'), ...smalls('n', 8)];
+      // [pages] stands in for the website's feed, which is asked only without the token.
+      environment.client.appToken = null;
+      await tester.tap(find.byKey(ValueKey('home-tab-${HomeTab.home.name}')));
+      await frames(tester, 40);
+      environment.client.appToken = fakeIphoneToken;
+      expect(find.byKey(const ValueKey('feed-card-BV1n0')), findsOneWidget, reason: 'refreshed');
+      expect(players, hasLength(1));
+      expect(tester.state(card(_bv)), same(state), reason: 'the card on screen stays the same one');
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      await frames(tester, 4);
+      expect(form(http.canned.to(mobile).last)['track_id'], 'TRACK.1', reason: 'the play under way keeps its own');
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await playsOn(tester);
+      expect(order(), [...one, '76 start']);
+      expect(form(http.canned.to(mobile).last)['track_id'], 'TRACK.NEW');
+    });
+
+    testWidgets('a tap opens the page: the card\'s play ends before the page\'s begins', (tester) async {
+      await shown(tester);
+      await playsOn(tester);
+      await tester.tap(inCard(_bv, const ValueKey('big-card-open')));
+      await frames(tester, 30);
+      for (final seconds in [2.4, 3.2]) {
+        time.advance(PlaybackClock.jumpSettleMs);
+        players.single.emit(PositionChanged(seconds: seconds, hostMs: time.clock.nowMs(), rate: 1));
+        await frames(tester, 1);
+      }
+      expect(order().take(3), one);
+      expect(order().skip(3), [endsWith(' start')]);
+      expect(http.canned.to(_heartbeat), isEmpty);
+    });
+  });
+
   testWidgets('paused, its player buffers 1 s and its engine session idles; playing, 8 s and awake', (tester) async {
     await show(tester);
     await started(tester);
@@ -562,6 +680,20 @@ void main() {
     expect(inCard(_bv, const ValueKey('big-card-liked')), findsOneWidget);
     expect(find.text('取消点赞失败'), findsOneWidget, reason: "Bilibili's words in a toast");
     await frames(tester, 60);
+  });
+
+  testWidgets('👍 names the card, as it is on 推荐, where the like was given', (tester) async {
+    pages[1] = [bigCard(_bv, trackId: 'TRACK.1', flowData: '{"k":1}'), ...smalls('a', 4)];
+    await show(tester);
+    await frames(tester);
+    await tester.tap(inCard(_bv, const ValueKey('big-card-like')));
+    await frames(tester, 2);
+    final source = pageApi.sources.single;
+    expect(source.fromSpmid, PlaySource.recommendPage);
+    expect(source.spmid, PlaySource.recommendPage, reason: 'not the video page');
+    expect(source.trackId, 'TRACK.1');
+    expect(source.flowData, '{"k":1}');
+    await frames(tester, 30);
   });
 
   testWidgets('logged out, 👍 asks for the login and sends nothing', (tester) async {

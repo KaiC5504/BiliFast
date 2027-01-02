@@ -21,6 +21,21 @@ enum FeedSource {
   web,
 }
 
+/// Why 推荐 refreshes.
+enum FeedRefreshCause {
+  /// 首页's tap, 重试 or the first load.
+  tap,
+
+  /// A pull let go past its trigger.
+  pull,
+
+  /// 刚刚看到这里's tap.
+  divider,
+
+  /// Another account or app token, whose 推荐 must not stand over the last one's cards.
+  account,
+}
+
 /// A 不感兴趣, 撤销 or reason that didn't go through; the card is already back as it was.
 sealed class DislikeFailure {
   const DislikeFailure();
@@ -208,6 +223,7 @@ class FeedModel extends ChangeNotifier {
     PictureSession? Function()? pictures,
     String Function()? coverFormat,
     int Function()? refreshPages,
+    int? Function()? quality,
     this._minimumRefresh = FeedModel.minimumRefresh,
     this._webPage,
   }) : _logger = logger ?? Logger.shared,
@@ -216,7 +232,8 @@ class FeedModel extends ChangeNotifier {
        _now = now ?? DateTime.now,
        _pictures = pictures ?? (() => ImageDiskCache.session),
        _coverFormat = coverFormat ?? (() => CoverFormat.shared.name),
-       _refreshPages = refreshPages ?? (() => 1);
+       _refreshPages = refreshPages ?? (() => 1),
+       _quality = quality ?? (() => null);
 
   static const emptyMessage = '暂时没有推荐的视频';
   static const endMessage = '没有更多了';
@@ -256,6 +273,9 @@ class FeedModel extends ChangeNotifier {
 
   /// 每次刷新数量: the official feed's pages one refresh shows, page 1 included.
   final int Function() _refreshPages;
+
+  /// The viewer's own 清晰度, null while automatic, which the iPhone identity's request names.
+  final int? Function() _quality;
 
   /// Answers the website's pages in place of the client: tests whose cards the web feed can't send (the big card).
   final Future<List<FeedCard>> Function(int index)? _webPage;
@@ -337,19 +357,19 @@ class FeedModel extends ChangeNotifier {
   /// The card's 不感兴趣, while it stands.
   CardDislike? dislikeOf(FeedCard card) => _dislikes[card.bvid];
 
-  /// Page 1 again, on top of the cards shown, or in place of them all when [replace] (another account's or token's
-  /// cards must not stay). With cards on screen a failure (or an empty page) keeps them, and its words come back for a
-  /// toast; with none, it becomes [error]. Null otherwise.
+  /// Page 1 again, on top of the cards shown, or in place of them all for [FeedRefreshCause.account]. With
+  /// cards on screen a failure (or an empty page) keeps them, and its words come back for a toast; with none, it
+  /// becomes [error]. Null otherwise.
   ///
-  /// A [pulled] refresh takes the page [pullArmed] asked for, if it still counts; any other refresh drops it. With
-  /// cards on screen, a page sooner than [minimumRefresh] waits out the rest, counted for a held pull from its arming;
-  /// a failure doesn't wait.
+  /// A [FeedRefreshCause.pull] takes the page [pullArmed] asked for, if it still counts; any other refresh drops it.
+  /// With cards on screen, a page sooner than [minimumRefresh] waits out the rest, counted for a held pull from its
+  /// arming; a failure doesn't wait.
   ///
   /// With 每次刷新数量 above one page, the next official pages are asked one at a time once page 1 is in (for a held
   /// pull, from the release, so a cancelled pull costs one call). The swap never waits for them: those in by then show
   /// with page 1, the rest go in under it, and [loading] holds until they are in, so load more asks nothing meanwhile.
-  Future<String?> refresh({bool pulled = false, bool replace = false}) async {
-    final early = pulled ? _joinable() : null;
+  Future<String?> refresh([FeedRefreshCause cause = FeedRefreshCause.tap]) async {
+    final early = cause == FeedRefreshCause.pull ? _joinable() : null;
     _early = null;
     final hold = _cards.isEmpty ? null : _hold(since: early?.started);
     final mine = ++_generation;
@@ -361,7 +381,7 @@ class FeedModel extends ChangeNotifier {
     String? failure;
     _Extras? extras;
     try {
-      final page = await (early?.page ?? _fetch(refresh: true));
+      final page = await (early?.page ?? _fetch(cause));
       if (_disposed || mine != _generation) return null;
       if (early != null && early.official && page.source == FeedSource.web) _officialRefused = true;
       final fresh = _appending(page.cards, const []);
@@ -385,7 +405,7 @@ class FeedModel extends ChangeNotifier {
         _logCovers(shown, heldMs: heldMs);
         if (shown != null) _whenCoversDone(shown, early: heldMs != null, warm: warm);
         final top = extras?.top ?? fresh;
-        final kept = replace ? const <FeedCard>[] : _keptUnder(top);
+        final kept = cause == FeedRefreshCause.account ? const <FeedCard>[] : _keptUnder(top);
         _cards = kept.isEmpty ? top : [...top, ...kept];
         _newest = top;
         _refreshed = fresh;
@@ -423,12 +443,7 @@ class FeedModel extends ChangeNotifier {
     try {
       while (asked < pages) {
         asked++;
-        final page = await _fetch(
-          refresh: false,
-          index: extras.next,
-          firstIdx: firstIdx ?? _firstIdx,
-          generation: mine,
-        );
+        final page = await _fetch(null, index: extras.next, firstIdx: firstIdx ?? _firstIdx, generation: mine);
         if (_disposed || mine != _generation) return _stopped();
         extras.next = page.index + 1;
         if (extras.shown) {
@@ -493,7 +508,7 @@ class FeedModel extends ChangeNotifier {
       // ask on, a few times.
       var added = 0;
       for (var attempt = 0; attempt < _emptyPagesAllowed && added == 0; attempt++) {
-        final page = await _fetch(refresh: false);
+        final page = await _fetch(null);
         if (_disposed || mine != _generation) return;
         final before = _cards.length;
         _cards = _appending(page.cards, _cards);
@@ -519,7 +534,7 @@ class FeedModel extends ChangeNotifier {
   Future<void> retry() => _cards.isEmpty ? refresh() : loadMore();
 
   /// A pull is held past its trigger: page 1 is asked for now and its first screen's covers once it is in, but
-  /// nothing changes on screen until a [refresh] with `pulled` takes it. One still out, or one in within
+  /// nothing changes on screen until a pull's [refresh] takes it. One still out, or one in within
   /// [earlyReuse] of the pull going back under, is kept instead of asking again.
   void pullArmed() {
     if (_disposed) return;
@@ -536,7 +551,7 @@ class FeedModel extends ChangeNotifier {
       token: _client.appToken,
       started: _now(),
       warm: warm,
-      page: _fetch(refresh: true, early: true),
+      page: _fetch(FeedRefreshCause.pull, early: true),
     );
     _early = early;
     unawaited(
@@ -702,11 +717,19 @@ class FeedModel extends ChangeNotifier {
     unawaited(count.done.then((_) => finish()));
   }
 
-  /// One page from the source this load should read, with the index it asked for. The indexes only move once the
-  /// caller knows the page still counts. An [early] page leaves the refused token for its refresh to note. A refresh's
-  /// extra pages name their official [index] and [firstIdx], as they may be asked before page 1 shows, and their
-  /// [generation]: they outlive their refresh, and a refusal that comes back after a newer one has begun is not its.
-  Future<_Page> _fetch({required bool refresh, bool early = false, int? index, int? firstIdx, int? generation}) async {
+  /// One page from the source this load should read, with the index it asked for: page 1 for a refresh's [cause], the
+  /// next one with none. The indexes only move once the caller knows the page still counts. An [early] page leaves the
+  /// refused token for its refresh to note. A refresh's extra pages name their official [index] and [firstIdx], as they
+  /// may be asked before page 1 shows, and their [generation]: they outlive their refresh, and a refusal that comes back
+  /// after a newer one has begun is not its.
+  Future<_Page> _fetch(
+    FeedRefreshCause? cause, {
+    bool early = false,
+    int? index,
+    int? firstIdx,
+    int? generation,
+  }) async {
+    final refresh = cause != null;
     if (early ? _officialPossible : wantsOfficial) {
       final official = refresh ? 0 : index ?? _nextOfficialIndex;
       final cold = !_officialSeen && !_coldOut;
@@ -715,8 +738,14 @@ class FeedModel extends ChangeNotifier {
         final cards = await _client.officialFeed(
           index: official,
           pad: _pad(),
+          flush: switch (cause) {
+            _ when cold => FeedFlush.cold,
+            FeedRefreshCause.divider => FeedFlush.divider,
+            FeedRefreshCause.tap || FeedRefreshCause.pull || FeedRefreshCause.account => FeedFlush.pull,
+            null => FeedFlush.more,
+          },
           firstIdx: firstIdx ?? _firstIdx,
-          cold: cold,
+          quality: _quality(),
         );
         _officialSeen = true;
         return (cards: cards, source: FeedSource.official, index: official);
@@ -754,13 +783,12 @@ class FeedModel extends ChangeNotifier {
   /// 不感兴趣 with [reason] (one of the card's [FeedDislike.reasons]): the card turns over at once and turns back if
   /// the call fails, which comes back for the page. Taps on a card whose call is still out are dropped.
   Future<DislikeFailure?> dislike(FeedCard card, FeedReason reason) async {
-    final data = card.dislike;
     final key = card.bvid;
-    if (data == null || _dislikes.containsKey(key) || !_dislikeBusy.add(key)) return null;
+    if (card.dislike == null || _dislikes.containsKey(key) || !_dislikeBusy.add(key)) return null;
     _dislikes[key] = CardDislike(reason);
     _notify();
     try {
-      await _send(data, reason);
+      await _client.feedDislike(card, reason);
       return null;
     } catch (error) {
       _logger.warn(LogCategory.ui, 'feed dislike failed', failureLogFields(error));
@@ -774,20 +802,13 @@ class FeedModel extends ChangeNotifier {
 
   /// 撤销: the card comes back at once, and goes over again if the server keeps the 不感兴趣.
   Future<DislikeFailure?> undo(FeedCard card) async {
-    final data = card.dislike;
     final key = card.bvid;
     final standing = _dislikes[key];
-    if (data == null || standing == null || !_dislikeBusy.add(key)) return null;
+    if (card.dislike == null || standing == null || !_dislikeBusy.add(key)) return null;
     _dislikes.remove(key);
     _notify();
-    final reason = standing.reason;
     try {
-      await _client.feedDislikeCancel(
-        goto: data.goto,
-        id: data.id,
-        reasonId: reason.kind == FeedReasonKind.dislike ? reason.id : null,
-        feedbackId: reason.kind == FeedReasonKind.feedback ? reason.id : null,
-      );
+      await _client.feedDislikeCancel(card, standing.reason);
       return null;
     } catch (error) {
       _logger.warn(LogCategory.ui, 'feed dislike undo failed', failureLogFields(error));
@@ -801,14 +822,13 @@ class FeedModel extends ChangeNotifier {
 
   /// The reasons sheet's pick on a card already turned over; it is forgotten again if the call fails.
   Future<DislikeFailure?> sendReason(FeedCard card, FeedReason feedback) async {
-    final data = card.dislike;
     final key = card.bvid;
     final standing = _dislikes[key];
-    if (data == null || standing == null || !_dislikeBusy.add(key)) return null;
+    if (card.dislike == null || standing == null || !_dislikeBusy.add(key)) return null;
     _dislikes[key] = CardDislike(standing.reason, feedback: feedback);
     _notify();
     try {
-      await _send(data, feedback);
+      await _client.feedDislike(card, feedback);
       return null;
     } catch (error) {
       _logger.warn(LogCategory.ui, 'feed dislike reason failed', failureLogFields(error));
@@ -822,13 +842,6 @@ class FeedModel extends ChangeNotifier {
 
   static DislikeFailure _failure(Object error) =>
       _refused(error) ? const DislikeTokenRefused() : DislikeError(requestFailureMessage(error));
-
-  Future<void> _send(FeedDislike data, FeedReason reason) => _client.feedDislike(
-    goto: data.goto,
-    id: data.id,
-    reasonId: reason.kind == FeedReasonKind.dislike ? reason.id : null,
-    feedbackId: reason.kind == FeedReasonKind.feedback ? reason.id : null,
-  );
 
   /// An [extra] page is one of a refresh's pages past page 1, which a load more's line would otherwise look like.
   void _logPage(_Page page, int added, {bool extra = false}) => _logger.info(LogCategory.ui, 'feed page', {

@@ -172,6 +172,7 @@ void main() {
     expect(find.byKey(const ValueKey('fav-more-sheet')), findsNothing);
     final route = opened.single;
     expect(route.bvid, bvidOf(7100));
+    expect(route.source, PlaySource.favourites);
     final queue = route.queue!;
     expect(
       (queue.kind, queue.title, queue.creator, queue.total, queue.playing),

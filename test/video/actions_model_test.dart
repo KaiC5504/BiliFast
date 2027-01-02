@@ -56,9 +56,9 @@ class _RecordingApi extends FakePageApi {
   TripleResult? tripleAnswer;
 
   @override
-  Future<void> like({required int aid, required String bvid, required bool on}) {
+  Future<void> like({required int aid, required String bvid, required bool on, required PlaySource source}) {
     ids.add('like aid=$aid bvid=$bvid');
-    return super.like(aid: aid, bvid: bvid, on: on);
+    return super.like(aid: aid, bvid: bvid, on: on, source: source);
   }
 
   @override
@@ -86,6 +86,7 @@ class _Rig {
     int? mid = 10001,
     this.authorized = true,
     this.grants = true,
+    PlaySource Function()? playSource,
   }) {
     model = ActionsModel(
       api: api,
@@ -102,6 +103,7 @@ class _Rig {
         if (grants) authorized = true;
         return grants;
       },
+      playSource: playSource,
       logger: Logger(session: 'test')..add(logs),
     );
     model.addListener(() => notified += 1);
@@ -426,6 +428,22 @@ void main() {
       expect(r.logins, 1);
       expect(r.toasts, isEmpty);
     });
+  });
+
+  test('点赞 and 投币 hand on the source of the play under way, unknown when the page names none', () async {
+    var playing = PlaySource.search;
+    final named = _Rig(playSource: () => playing);
+    addTearDown(named.model.dispose);
+    await named.model.toggleLike();
+    playing = PlaySource.related;
+    await named.model.coin(1, alsoLike: false);
+    expect(named.api.sources, [PlaySource.search, PlaySource.related]);
+
+    final unnamed = _Rig();
+    addTearDown(unnamed.model.dispose);
+    await unnamed.model.toggleLike();
+    await unnamed.model.coin(1, alsoLike: false);
+    expect(unnamed.api.sources, [PlaySource.unknown, PlaySource.unknown]);
   });
 
   group('关注', () {

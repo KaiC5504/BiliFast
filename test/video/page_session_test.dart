@@ -14,6 +14,7 @@ import 'package:bilifast/shared/image_disk_cache.dart';
 import 'package:bilifast/video/page_session.dart';
 import 'package:bilifast/video/player_prefs.dart';
 import 'package:bilifast/video/player_session.dart';
+import 'package:bilifast/video/queue/play_queue.dart';
 import 'package:bilifast/video/watch_reporter.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -112,6 +113,7 @@ void main() {
   late PlayerPrefs prefs;
   late List<String> opened;
   late List<bool> followedOpens;
+  late List<PlaySource?> openSources;
   late List<double> seeks;
   late PlaybackController controller;
   late Set<String> refused;
@@ -134,6 +136,7 @@ void main() {
     prefs = PlayerPrefs.memory();
     opened = [];
     followedOpens = [];
+    openSources = [];
     seeks = [];
     refused = {};
     logs = MemorySink();
@@ -182,9 +185,10 @@ void main() {
     final session = PagePlayerSession(
       controller: controller,
       client: BiliClient(transport: http, cookies: CookieJar(Canned.cookies), now: () => now),
-      open: (bvid, {cid, followed = false}) {
+      open: (bvid, {cid, followed = false, source}) {
         opened.add('$bvid ${cid ?? '-'}');
         followedOpens.add(followed);
+        openSources.add(source);
         unawaited(controller.openVideo(bvid, cid: cid));
       },
       isVip: () => vip,
@@ -232,7 +236,7 @@ void main() {
     final next = PagePlayerSession(
       controller: controller,
       client: BiliClient(transport: http, cookies: CookieJar(Canned.cookies)),
-      open: (_, {cid, followed = false}) {},
+      open: (_, {cid, followed = false, source}) {},
       isVip: () => false,
       isLoggedIn: () => true,
       requestLogin: () {},
@@ -561,7 +565,32 @@ void main() {
     playing();
     await ended();
     expect(opened, ['BV1BB411b1bb 1002']);
+    expect(openSources, [null], reason: 'what the official app calls a 合集 has not been read');
   });
+
+  for (final (name, pick, source) in <(String, Episode Function(PagePlayerSession), PlaySource?)>[
+    ('⏭ names 稍后再看', (session) => session.next!, PlaySource.watchLater),
+    ("its 合集's row of the same video names no list", (session) => session.episodes[1], null),
+  ]) {
+    test("playing through 稍后再看, whose next is in the video's 合集 too: $name", () async {
+      http.routes[Canned.signedViewPath] = (200, seasonView('BV1AA411a1aa', 1001));
+      final queue = PlayQueue(
+        kind: QueueKind.watchLater,
+        title: '稍后再看',
+        items: const [
+          QueueItem(bvid: 'BV1AA411a1aa', cid: 1001, title: '第一集'),
+          QueueItem(bvid: 'BV1BB411b1bb', cid: 1002, title: '第二集'),
+        ],
+        playing: 'BV1AA411a1aa',
+      );
+      addTearDown(queue.dispose);
+      final session = makeSession()..followQueue(queue);
+      await controller.openVideo('BV1AA411a1aa');
+      session.playEpisode(pick(session));
+      expect(opened, ['BV1BB411b1bb 1002']);
+      expect(openSources, [source]);
+    });
+  }
 
   test('a video in parts lists its parts as P1 name, titles with the part and shares with ?p', () async {
     final session = makeSession();
@@ -723,6 +752,7 @@ void main() {
       await ended();
       expect(opened, ['BV1EF411e9oF -']);
       expect(followedOpens, [true]);
+      expect(openSources, [PlaySource.related]);
       expect(session.ended, isFalse);
     });
 
@@ -957,6 +987,7 @@ void main() {
       playing();
       await press(RemoteCommandKind.next);
       expect(opened.last, 'BV1EF411e9oF -', reason: 'after the last part, the related video');
+      expect(openSources, [null, null, null, PlaySource.related], reason: 'another part keeps its own');
       expect(followedOpens, everyElement(isFalse), reason: 'the lock screen\'s buttons are the user asking');
     });
 
@@ -1540,6 +1571,7 @@ void main() {
     expect(http.to(relatedPath), hasLength(1));
     session.playRelated(session.related.single);
     expect(opened, ['BV1EF411e9oF -']);
+    expect(openSources, [PlaySource.related]);
   });
 
   test(
@@ -2147,7 +2179,7 @@ void main() {
     final next = PagePlayerSession(
       controller: fresh,
       client: BiliClient(transport: http, cookies: CookieJar(Canned.cookies)),
-      open: (_, {cid, followed = false}) {},
+      open: (_, {cid, followed = false, source}) {},
       isVip: () => true,
       isLoggedIn: () => true,
       requestLogin: () {},
@@ -2457,7 +2489,7 @@ void main() {
       final session = PagePlayerSession(
         controller: made,
         client: BiliClient(transport: http, cookies: CookieJar(Canned.cookies)),
-        open: (_, {cid, followed = false}) {},
+        open: (_, {cid, followed = false, source}) {},
         isVip: () => true,
         isLoggedIn: () => true,
         requestLogin: () {},

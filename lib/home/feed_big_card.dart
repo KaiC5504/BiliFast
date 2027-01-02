@@ -185,6 +185,7 @@ class _FeedBigCardViewState extends State<FeedBigCardView> with TickerProviderSt
     return FeedInlinePlayback(
       services: _services!,
       video: InlineVideo.of(widget.card),
+      source: () => PlaySource.recommendInline(widget.card),
       startAt: () => host.positions[bvid] ?? 0,
       released: (seconds) => host.positions[bvid] = seconds,
     )..addListener(_inlineChanged);
@@ -257,7 +258,7 @@ class _FeedBigCardViewState extends State<FeedBigCardView> with TickerProviderSt
     }
     final card = widget.card;
     try {
-      await services.pageApi.like(aid: card.aid, bvid: card.bvid, on: on);
+      await services.pageApi.like(aid: card.aid, bvid: card.bvid, on: on, source: PlaySource.recommendInline(card));
     } catch (error) {
       Logger.shared.warn(LogCategory.api, 'feed like failed', failureLogFields(error));
       if (mounted) setState(() => _setLiked(!on));

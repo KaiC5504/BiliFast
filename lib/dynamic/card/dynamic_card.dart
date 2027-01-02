@@ -47,6 +47,8 @@ class _DynamicCardState extends State<DynamicCard> {
 
   DynamicItem get _item => widget.item;
 
+  PlaySource get _source => widget.space ? PlaySource.spaceDynamic : PlaySource.dynamicTab;
+
   @override
   void didUpdateWidget(DynamicCard oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -63,10 +65,10 @@ class _DynamicCardState extends State<DynamicCard> {
 
   void _open() {
     if (_item.major case final DynamicVideo video) {
-      unawaited(_video.currentState?.open() ?? openDynamicVideo(context, video));
+      unawaited(_video.currentState?.open() ?? openDynamicVideo(context, video, source: _source));
       return;
     }
-    unawaited(openDynamicItem(context, _item));
+    unawaited(openDynamicItem(context, _item, source: _source));
   }
 
   void _openAuthor() {
@@ -80,7 +82,7 @@ class _DynamicCardState extends State<DynamicCard> {
     if (_item.major is DynamicVideo) {
       _open();
     } else {
-      unawaited(openDynamicItem(context, _item, toComments: true));
+      unawaited(openDynamicItem(context, _item, toComments: true, source: _source));
     }
   }
 
@@ -162,7 +164,7 @@ class _DynamicCardState extends State<DynamicCard> {
                         moreLabel: video ? '展开' : '全文',
                         onMore: video
                             ? () => setState(() => _expanded = true)
-                            : () => unawaited(openDynamicItem(context, item)),
+                            : () => unawaited(openDynamicItem(context, item, source: _source)),
                         wideTopicGaps: opus,
                         emoteLinesGrow: opus,
                       ),
@@ -198,6 +200,7 @@ class _DynamicCardState extends State<DynamicCard> {
         original: original,
         inline: widget.inline,
         space: widget.space,
+        source: _source,
       );
     }
     final Widget? inner = switch (item.major) {
@@ -206,6 +209,7 @@ class _DynamicCardState extends State<DynamicCard> {
         video: video,
         inline: widget.inline,
         showTitle: video.badge.isEmpty,
+        source: _source,
       ),
       DynamicPictures(:final pictures) when pictures.isNotEmpty => DynamicPictureGrid(pictures: pictures),
       _ => null,

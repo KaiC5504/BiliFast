@@ -459,6 +459,7 @@ class WatchLaterModel extends ChangeNotifier {
     start: item.progress < 0 ? 0 : item.progress.toDouble(),
     title: item.title,
     cover: item.cover.isEmpty ? null : item.cover,
+    source: PlaySource.watchLater,
     queue: queue,
   );
 

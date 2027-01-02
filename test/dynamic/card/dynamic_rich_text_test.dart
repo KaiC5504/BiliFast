@@ -397,7 +397,7 @@ void main() {
         tester.widget<DynamicRichText>(find.byKey(const ValueKey('dynamic-repost-text-o1')));
 
     testWidgets('on 关注: the @name higher, the text 16 pt at its 图文 pitch, topics spaced (29)', (tester) async {
-      await pumpCardHost(tester, DynamicRepostBlock(original: original()));
+      await pumpCardHost(tester, DynamicRepostBlock(source: PlaySource.dynamicTab, original: original()));
       final block = rectOf(tester, 'dynamic-repost-block');
       final name = rectOf(tester, 'dynamic-repost-name');
       expect(name.top - block.top, closeTo(DynamicCardTheme.followRepostTop, 0.01));
@@ -471,6 +471,7 @@ void main() {
       await pumpCardHost(
         tester,
         DynamicRepostBlock(
+          source: PlaySource.dynamicTab,
           original: original(kind: DynamicKind.video, nodes: const [], major: _video),
         ),
       );
@@ -489,6 +490,7 @@ void main() {
       await pumpCardHost(
         tester,
         DynamicRepostBlock(
+          source: PlaySource.dynamicTab,
           original: original(kind: DynamicKind.video, major: _video),
         ),
       );
@@ -518,7 +520,7 @@ void main() {
     });
 
     testWidgets('on the post page it stays 132\'s', (tester) async {
-      await pumpCardHost(tester, DynamicRepostBlock(original: original(), detail: true));
+      await pumpCardHost(tester, DynamicRepostBlock(source: PlaySource.dynamicTab, original: original(), detail: true));
       final block = rectOf(tester, 'dynamic-repost-block');
       expect(rectOf(tester, 'dynamic-repost-name').top - block.top, closeTo(DynamicCardTheme.repostDetailTop, 0.01));
       expect(textOf(tester).style.fontSize, DynamicCardTheme.text);

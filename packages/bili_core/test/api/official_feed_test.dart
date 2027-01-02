@@ -128,6 +128,30 @@ const androidFeedFields = {
   'voice_balance': '0',
 };
 
+/// The 我不想看 reason the tests send.
+const notInterested = FeedReason(id: 1, name: '不感兴趣', kind: FeedReasonKind.dislike);
+const _seenBefore = FeedReason(id: 9, name: '该内容已推荐过', kind: FeedReasonKind.feedback);
+
+/// An official card as 不感兴趣 reads it; the rest of it is empty.
+FeedCard dislikeCard({int id = 90000001, String? trackId, int ownerMid = 0, int? tagId, int? ipId}) => FeedCard(
+  aid: id,
+  bvid: '',
+  cid: 0,
+  title: '',
+  cover: '',
+  duration: 0,
+  views: 0,
+  danmaku: 0,
+  ownerName: '',
+  ownerMid: ownerMid,
+  reason: null,
+  isVertical: false,
+  dislike: FeedDislike(goto: 'av', id: id, reasons: const [notInterested], feedbacks: const [_seenBefore]),
+  trackId: trackId,
+  tagId: tagId,
+  ipId: ipId,
+);
+
 /// Every header of the Android feed's request: its own over the Android app's.
 const androidFeedHeaders = {
   'User-Agent':
@@ -161,7 +185,7 @@ void main() {
   test('without the app token the feed sends nothing', () async {
     http.routes[feedPath] = (200, officialFeed);
     client.appToken = null;
-    await expectLater(client.officialFeed(index: 0), throwsA(BiliError.noAppToken));
+    await expectLater(client.officialFeed(index: 0, flush: FeedFlush.pull), throwsA(BiliError.noAppToken));
     expect(http.requests, isEmpty);
   });
 
@@ -177,7 +201,7 @@ void main() {
           ..appToken = token
           ..appBuvid = 'XYDEVICE';
     http.routes[feedPath] = (200, officialFeed);
-    await logged.officialFeed(index: 0);
+    await logged.officialFeed(index: 0, flush: FeedFlush.pull);
     final line = events.events.singleWhere((event) => event.msg == 'feed card types');
     expect(
       (line.f['cards'] as LogString?)?.value,
@@ -192,7 +216,7 @@ void main() {
 
   test('keeps only playable videos: ads, live, 番剧, banners and unplayable cards are dropped', () async {
     http.routes[feedPath] = (200, officialFeed);
-    final cards = await client.officialFeed(index: 0);
+    final cards = await client.officialFeed(index: 0, flush: FeedFlush.pull);
     expect(cards.map((card) => card.aid), [90000007, 90000001, 170001, 90000006]);
   });
 
@@ -210,7 +234,7 @@ void main() {
 {"card_goto":"inline_av_v2","param":"90000015","can_play":1,"player_args":{"aid":90000015}}
 ]}}''',
     );
-    final cards = await client.officialFeed(index: 1);
+    final cards = await client.officialFeed(index: 1, flush: FeedFlush.more);
     expect(cards.map((card) => card.aid), [90000012, 90000015, 90000011, 90000013]);
     expect(cards[0].big, const FeedBig(likes: 0, showLikes: false, liked: true), reason: 'selected as a bool');
     expect(cards[1].big, const FeedBig(likes: 0, showLikes: false), reason: 'a big card without like_button');
@@ -231,7 +255,7 @@ void main() {
 {"card_goto":"av","param":"90000023","can_play":1,"player_args":{"aid":90000023}}
 ]}}''',
       );
-      final cards = await client.officialFeed(index: 0);
+      final cards = await client.officialFeed(index: 0, flush: FeedFlush.pull);
       expect(cards.map((card) => card.aid), [90000021, 90000023]);
       expect(cards.first.big, isNotNull);
     },
@@ -239,7 +263,7 @@ void main() {
 
   test('a card decodes ids, counts as shown, owner, reason and shape', () async {
     http.routes[feedPath] = (200, officialFeed);
-    final [big, first, vertical, plain] = await client.officialFeed(index: 0);
+    final [big, first, vertical, plain] = await client.officialFeed(index: 0, flush: FeedFlush.pull);
     expect(first.bvid, 'BV1Te411a1aA');
     expect(first.cid, 190000001);
     expect(first.title, '官方推荐一');
@@ -251,6 +275,8 @@ void main() {
     expect(first.danmaku, 174);
     expect(first.ownerName, 'UP主甲');
     expect(first.ownerMid, 601);
+    expect(first.tagId, 17);
+    expect(vertical.tagId, isNull, reason: 'its args name none');
     expect(first.reason, '1千点赞');
     expect(first.isVertical, isFalse);
     expect(first.big, isNull);
@@ -281,7 +307,7 @@ void main() {
 
   test("three_point_v2's reasons: the video, the uploader, the tiles and 该内容已推荐过", () async {
     http.routes[feedPath] = (200, officialFeed);
-    final dislike = (await client.officialFeed(index: 0))[1].dislike!;
+    final dislike = (await client.officialFeed(index: 0, flush: FeedFlush.pull))[1].dislike!;
     expect(dislike.goto, 'av');
     expect(dislike.id, 90000001);
     expect(dislike.video, const FeedReason(id: 1, name: '不感兴趣', kind: FeedReasonKind.dislike, toast: '将减少相似内容推荐'));
@@ -297,8 +323,8 @@ void main() {
 
   test("the query is PiliPlus's as the Android phone app with the inline fields, signed, no cookies", () async {
     http.routes[feedPath] = (200, officialFeed);
-    await client.officialFeed(index: 0);
-    await client.officialFeed(index: 3);
+    await client.officialFeed(index: 0, flush: FeedFlush.pull);
+    await client.officialFeed(index: 3, flush: FeedFlush.more);
     final [refresh, more] = http.requestsTo(feedPath);
     expect(refresh.url.host, 'app.bilibili.com');
     final first = http.query(refresh);
@@ -323,11 +349,13 @@ void main() {
     expect(http.query(more)['pull'], 'false');
   });
 
-  test("the Android identity's request is as before: firstIdx and cold change nothing in it", () async {
+  test("the Android identity's request is as before: what only the iPhone's names changes nothing in it", () async {
     http.routes[feedPath] = (200, officialFeed);
-    await client.officialFeed(index: 0);
-    final cards = await client.officialFeed(index: 3, firstIdx: 1763000021, cold: true);
-    final [refresh, more] = http.requestsTo(feedPath);
+    await client.officialFeed(index: 0, flush: FeedFlush.pull);
+    final cards = await client.officialFeed(index: 3, flush: FeedFlush.cold, firstIdx: 1763000021);
+    await client.officialFeed(index: 0, flush: FeedFlush.divider, quality: 112);
+    final [refresh, more, divider] = http.requestsTo(feedPath);
+    expect(divider.url, refresh.url);
     for (final request in [refresh, more]) {
       final query = http.query(request);
       for (final MapEntry(:key, :value) in androidFeedFields.entries) {
@@ -349,7 +377,7 @@ void main() {
 
   test("the iPad's query is the one asked before (38), with no inline fields; a big card keeps its place", () async {
     http.routes[feedPath] = (200, officialFeed);
-    final cards = await client.officialFeed(index: 0, pad: true);
+    final cards = await client.officialFeed(index: 0, flush: FeedFlush.pull, pad: true);
     final query = http.query(http.requestsTo(feedPath).single);
     expect(query['mobi_app'], 'android_i');
     expect(query['device_name'], 'android');
@@ -365,7 +393,7 @@ void main() {
 
   test("a card's face comes from up_args where it is sent, '' otherwise; the official feed names no date", () async {
     http.routes[feedPath] = (200, officialFeed);
-    final [big, first, ...] = await client.officialFeed(index: 0);
+    final [big, first, ...] = await client.officialFeed(index: 0, flush: FeedFlush.pull);
     expect(big.ownerFace, 'https://i0.hdslb.com/bfs/face/official-face-0007.jpg');
     expect(first.ownerFace, '');
   });
@@ -375,7 +403,7 @@ void main() {
     final rejected = <String>[];
     client.onAppTokenRejected = rejected.add;
     await expectLater(
-      client.officialFeed(index: 0),
+      client.officialFeed(index: 0, flush: FeedFlush.pull),
       throwsA(isA<BiliAPIError>().having((error) => error.code, 'code', -101)),
     );
     expect(rejected, ['ACCESS']);
@@ -383,30 +411,55 @@ void main() {
 
   test('a feed without items is empty', () async {
     http.routes[feedPath] = (200, '{"code":0,"message":"0","ttl":1,"data":{"items":null}}');
-    expect(await client.officialFeed(index: 1), isEmpty);
+    expect(await client.officialFeed(index: 1, flush: FeedFlush.more), isEmpty);
     http.routes[feedPath] = (200, '{"code":0,"message":"0","ttl":1,"data":null}');
-    expect(await client.officialFeed(index: 2), isEmpty);
+    expect(await client.officialFeed(index: 2, flush: FeedFlush.more), isEmpty);
   });
 
   group('the iPhone identity', () {
     setUp(() => client.appToken = iphoneToken);
 
-    Future<Map<String, String>> asked({required int index, int? firstIdx, bool cold = false, bool pad = false}) async {
+    Future<Map<String, String>> asked({
+      required FeedFlush flush,
+      int? index,
+      int? firstIdx,
+      bool pad = false,
+      int? quality,
+    }) async {
       http.routes[feedPath] = (200, iphoneFeed);
-      await client.officialFeed(index: index, firstIdx: firstIdx, cold: cold, pad: pad);
+      await client.officialFeed(index: index ?? 0, flush: flush, firstIdx: firstIdx, pad: pad, quality: quality);
       return http.query(http.requestsTo(feedPath).last);
     }
 
-    test("the launch's first page is cold: idx 0, pull 1, flush 0, open_event cold", () async {
-      final query = await asked(index: 0, cold: true);
+    test("the launch's first page is cold: idx 0, pull 1, flush 0, open_event cold, login_event 2", () async {
+      final query = await asked(flush: FeedFlush.cold);
       expect(query['idx'], '0');
       expect(query['pull'], '1');
       expect(query['flush'], '0');
       expect(query['open_event'], 'cold');
+      expect(query['login_event'], '2');
+    });
+
+    test("刚刚看到这里's refresh is a pull's but for flush 7", () async {
+      Map<String, String> unsigned(Map<String, String> query) => query
+        ..remove('ts')
+        ..remove('sign');
+      final pull = unsigned(await asked(flush: FeedFlush.pull, firstIdx: 1763000021));
+      final divider = unsigned(await asked(flush: FeedFlush.divider, firstIdx: 1763000021));
+      expect(pull['flush'], '6');
+      expect(divider, {...pull, 'flush': '7'});
+    });
+
+    test("qn is the viewer's own 清晰度, 80 while automatic, for a refresh and for more alike", () async {
+      for (final (index, flush) in [(0, FeedFlush.pull), (2, FeedFlush.more)]) {
+        expect((await asked(index: index, flush: flush, quality: 116))['qn'], '116');
+        expect((await asked(index: index, flush: flush, quality: 32))['qn'], '32');
+        expect((await asked(index: index, flush: flush))['qn'], '80');
+      }
     });
 
     test('a refresh names the first card on screen: pull 1, flush 6, open_event sent empty', () async {
-      final query = await asked(index: 0, firstIdx: 1763000021);
+      final query = await asked(flush: FeedFlush.pull, firstIdx: 1763000021);
       expect(query['idx'], '1763000021');
       expect(query['pull'], '1');
       expect(query['flush'], '6');
@@ -414,22 +467,23 @@ void main() {
     });
 
     test('a refresh with no card on screen names idx 0', () async {
-      final query = await asked(index: 0);
+      final query = await asked(flush: FeedFlush.pull);
       expect(query['idx'], '0');
       expect(query['flush'], '6');
     });
 
     test('more below names the first card on screen too, not the page: pull 0, flush 8', () async {
-      final query = await asked(index: 4, firstIdx: 1763000021);
+      final query = await asked(index: 4, flush: FeedFlush.more, firstIdx: 1763000021);
       expect(query['idx'], '1763000021');
       expect(query['pull'], '0');
       expect(query['flush'], '8');
       expect(query['open_event'], '');
+      expect(query['login_event'], '0');
     });
 
     test("the whole request is the iPhone app's: the feed's own fields beside the identity's, the feed's statistics, "
         "the token and the iPhone pair's signature", () async {
-      final query = await asked(index: 0, firstIdx: 1763000021);
+      final query = await asked(flush: FeedFlush.pull, firstIdx: 1763000021);
       expect(query['sign'], signedBy(AppSigner.iphone, query));
       expect(
         query
@@ -448,6 +502,7 @@ void main() {
           'channel': 'pink_overseas',
           'client_attr': '1',
           'column': '2',
+          'device_form': 'phone',
           'device_name': 'iPhone 17 Pro Max',
           'fnval': '17364',
           'fnver': '0',
@@ -462,11 +517,11 @@ void main() {
           'network': 'wifi',
           'player_extra_content': '{"short_edge":"1320","long_edge":"2868"}',
           'player_net': '1',
-          'qn': '120',
+          'qn': '80',
           'qn_policy': '0',
           'recsys_mode': '0',
           'soft_fnval': '0',
-          'statistics': '{"appId":1,"platform":1,"version":"9.18.0"}',
+          'statistics': '{"appId":1,"platform":1,"version":"9.23.1"}',
           'video_mode': '1',
           'voice_balance': '1',
           'window_size_type': '1',
@@ -476,11 +531,12 @@ void main() {
     });
 
     test("the headers are the identity's own, with none of the Android feed's on top and no cookies", () async {
-      await asked(index: 0, firstIdx: 1763000021);
+      await asked(flush: FeedFlush.pull, firstIdx: 1763000021);
       expect(http.requestsTo(feedPath).single.headers, {
-        'User-Agent': iphoneUserAgent,
-        'Referer': BiliClient.referer,
-        'Accept': 'application/json',
+        'User-Agent': '$iphoneUserAgent request_type/ktor',
+        'Accept': '*/*',
+        'engine': 'ignet_http',
+        'Accept-Charset': 'UTF-8',
         'app-key': 'iphone',
         'env': 'prod',
         'buvid': 'XYDEVICE',
@@ -489,7 +545,7 @@ void main() {
     });
 
     test('the iPad asks the same without the inline card fields', () async {
-      final query = await asked(index: 0, firstIdx: 1763000021, pad: true);
+      final query = await asked(flush: FeedFlush.pull, firstIdx: 1763000021, pad: true);
       for (final key in ['autoplay_card', 'inline_danmu', 'inline_sound', 'inline_sound_cold_state']) {
         expect(query.containsKey(key), isFalse, reason: key);
       }
@@ -501,7 +557,7 @@ void main() {
 
     test("the answer keeps the server's order: nothing is moved first", () async {
       http.routes[feedPath] = (200, officialFeed);
-      final cards = await client.officialFeed(index: 0);
+      final cards = await client.officialFeed(index: 0, flush: FeedFlush.pull);
       expect(cards.map((card) => card.aid), [90000001, 170001, 90000006, 90000007]);
     });
 
@@ -514,9 +570,12 @@ void main() {
         logger: Logger(session: 'test')..add(events),
       )..appToken = iphoneToken;
       http.routes[feedPath] = (200, iphoneFeed);
-      expect(await logged.officialFeed(index: 0, firstIdx: 1763000021), hasLength(4));
+      expect(await logged.officialFeed(index: 0, flush: FeedFlush.pull, firstIdx: 1763000021), hasLength(4));
       http.routes[feedPath] = (200, '{"code":-101,"message":"账号未登录","ttl":1}');
-      await expectLater(logged.officialFeed(index: 1, firstIdx: 1763000021), throwsA(isA<BiliAPIError>()));
+      await expectLater(
+        logged.officialFeed(index: 1, flush: FeedFlush.more, firstIdx: 1763000021),
+        throwsA(isA<BiliAPIError>()),
+      );
       expect(events.events.map((event) => event.msg), containsAll(['feed card types', feedPath, 'app token rejected']));
       for (final event in events.events) {
         final text = event.encode();
@@ -530,7 +589,7 @@ void main() {
   group("a card's idx and track data", () {
     Future<List<FeedCard>> cards([String answer = iphoneFeed]) async {
       http.routes[feedPath] = (200, answer);
-      return client.officialFeed(index: 0);
+      return client.officialFeed(index: 0, flush: FeedFlush.pull);
     }
 
     test('come from the card itself, before what its uri repeats', () async {
@@ -558,6 +617,22 @@ void main() {
       expect(missing.flowData, isNull);
     });
 
+    test('args.tid is null when missing or no number', () async {
+      for (final (sent, tagId) in [('17', 17), ('17.0', 17), ('"x"', null), ('null', null)]) {
+        final changed = iphoneFeed.replaceFirst('"player_args"', '"args":{"tid":$sent},"player_args"');
+        expect((await cards(changed)).first.tagId, tagId, reason: sent);
+      }
+      expect((await cards()).first.tagId, isNull);
+    });
+
+    test('args.ip_id is null when missing or no number', () async {
+      for (final (sent, ipId) in [('77', 77), ('"x"', null), ('null', null)]) {
+        final changed = iphoneFeed.replaceFirst('"player_args"', '"args":{"ip_id":$sent},"player_args"');
+        expect((await cards(changed)).first.ipId, ipId, reason: sent);
+      }
+      expect((await cards()).first.ipId, isNull);
+    });
+
     test('are part of what makes two cards equal', () async {
       final first = (await cards()).first;
       final again = (await cards()).first;
@@ -567,6 +642,8 @@ void main() {
         ('"idx":1763000021', '"idx":1763000099'),
         ('"track_id":"track-0021"', '"track_id":"track-0099"'),
         (r'\"big\"', r'\"other\"'),
+        ('"player_args"', '"args":{"tid":17},"player_args"'),
+        ('"player_args"', '"args":{"ip_id":77},"player_args"'),
       ]) {
         final changed = iphoneFeed.replaceFirst(from, to);
         expect(changed, isNot(iphoneFeed));
@@ -579,8 +656,8 @@ void main() {
     test("sends one reason or one feedback with the card, signed, as a GET, with PiliPlus's build and mobi_app under "
         'the Android identity', () async {
       http.routes[dislikePath] = (200, '{"code":0,"message":"0","ttl":1}');
-      await client.feedDislike(goto: 'av', id: 90000001, reasonId: 1);
-      await client.feedDislike(goto: 'av', id: 90000001, feedbackId: 9);
+      await client.feedDislike(dislikeCard(trackId: 'track-0001', ownerMid: 601, tagId: 17, ipId: 77), notInterested);
+      await client.feedDislike(dislikeCard(), _seenBefore);
       final [reason, feedback] = http.requestsTo(dislikePath);
       expect(reason.method, 'GET');
       final query = http.query(reason);
@@ -618,12 +695,14 @@ void main() {
       client.appToken = iphoneToken;
       http.routes[dislikePath] = (200, '{"code":0,"message":"0","ttl":1}');
       http.routes[cancelPath] = (200, '{"code":0,"message":"0","ttl":1}');
-      await client.feedDislike(goto: 'av', id: 90000021, reasonId: 1);
-      await client.feedDislikeCancel(goto: 'av', id: 90000021, reasonId: 1);
+      final card = dislikeCard(id: 90000021, trackId: 'track-0021', ownerMid: 604, tagId: 17, ipId: 77);
+      await client.feedDislike(card, notInterested);
+      await client.feedDislikeCancel(card, notInterested);
       for (final path in [dislikePath, cancelPath]) {
         final request = http.requestsTo(path).single;
         final query = http.query(request);
         expect(query['sign'], signedBy(AppSigner.iphone, query), reason: path);
+        expect(query.remove('action_id'), matches(RegExp(r'^[0-9A-F]{8}$')), reason: path);
         expect(
           query
             ..remove('ts')
@@ -634,7 +713,15 @@ void main() {
             'appkey': iphoneKey,
             'goto': 'av',
             'id': '90000021',
-            'reason_id': '1',
+            'reason_ids': '1',
+            'track_id': 'track-0021',
+            'mid': '604',
+            'tag_id': '17',
+            'rid': '0',
+            'ip_id': '77',
+            'from_spmid': 'tm.recommend.0.0',
+            'spmid': 'tm.recommend.0.0',
+            'teenagers_age': '16',
           },
           reason: path,
         );
@@ -644,15 +731,24 @@ void main() {
       }
     });
 
-    test('needs exactly one of a reason and a feedback', () {
-      expect(() => client.feedDislike(goto: 'av', id: 1), throwsArgumentError);
-      expect(() => client.feedDislike(goto: 'av', id: 1, reasonId: 1, feedbackId: 2), throwsArgumentError);
-      expect(http.requests, isEmpty);
+    test('the iPhone identity leaves out what the card names none of, keeps feedback_id, and makes each call an '
+        'action_id of its own', () async {
+      client.appToken = iphoneToken;
+      http.routes[dislikePath] = (200, '{"code":0,"message":"0","ttl":1}');
+      await client.feedDislike(dislikeCard(), _seenBefore);
+      await client.feedDislike(dislikeCard(), _seenBefore);
+      final [query, again] = [for (final request in http.requestsTo(dislikePath)) http.query(request)];
+      expect(query['feedback_id'], '9');
+      for (final key in ['reason_id', 'reason_ids', 'track_id', 'mid', 'tag_id', 'ip_id']) {
+        expect(query.containsKey(key), isFalse, reason: key);
+      }
+      expect(query['rid'], '0');
+      expect(again['action_id'], isNot(query['action_id']));
     });
 
     test('cancel takes it back on its own path', () async {
       http.routes[cancelPath] = (200, '{"code":0,"message":"0","ttl":1}');
-      await client.feedDislikeCancel(goto: 'av', id: 90000001, reasonId: 1);
+      await client.feedDislikeCancel(dislikeCard(), notInterested);
       final query = http.query(http.requestsTo(cancelPath).single);
       expect(query['id'], '90000001');
       expect(query['reason_id'], '1');
@@ -660,14 +756,14 @@ void main() {
 
     test('without the token nothing is sent; a refusal throws', () async {
       client.appToken = null;
-      await expectLater(client.feedDislike(goto: 'av', id: 1, reasonId: 1), throwsA(BiliError.noAppToken));
-      await expectLater(client.feedDislikeCancel(goto: 'av', id: 1, reasonId: 1), throwsA(BiliError.noAppToken));
+      await expectLater(client.feedDislike(dislikeCard(), notInterested), throwsA(BiliError.noAppToken));
+      await expectLater(client.feedDislikeCancel(dislikeCard(), notInterested), throwsA(BiliError.noAppToken));
       expect(http.requests, isEmpty);
 
       client.appToken = token;
       http.routes[dislikePath] = (200, '{"code":-400,"message":"请求错误","ttl":1}');
       await expectLater(
-        client.feedDislike(goto: 'av', id: 1, reasonId: 1),
+        client.feedDislike(dislikeCard(), notInterested),
         throwsA(isA<BiliAPIError>().having((error) => error.code, 'code', -400)),
       );
     });

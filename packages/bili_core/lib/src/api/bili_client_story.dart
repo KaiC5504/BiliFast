@@ -1,6 +1,6 @@
 part of 'bili_client.dart';
 
-/// What the iPhone app 9.18.0 sends on every page of 竖屏's feed beside its common fields
+/// What the iPhone app 9.23.1 sends on every page of 竖屏's feed beside its common fields, less what follows the phone
 /// (docs/reference/official-iphone-calls.md).
 const _storyFeedQuery = {
   'client_attr': '1',
@@ -13,7 +13,6 @@ const _storyFeedQuery = {
   'fourk': '1',
   'material_no': '0',
   'network': 'wifi',
-  'player_extra_content': IphoneLabels.screen,
   'player_net': '1',
   'product_id': '',
   'product_type': '',
@@ -63,10 +62,11 @@ extension BiliClientStory on BiliClient {
       throw StateError("竖屏's feed is only known for the iPhone identity");
     }
     final first = page == 1;
-    final envelope = await _getEnvelope(
+    final envelope = await _officialCall(
       path,
-      query: _officialSigned({
+      {
         ..._storyFeedQuery,
+        'player_extra_content': phoneFacts.screen,
         'aid': '$aid',
         'cid': '$cid',
         'trackid': ?trackId,
@@ -81,12 +81,9 @@ extension BiliClientStory on BiliClient {
           'epid': '0',
           'ogv_style': '0',
         },
-      }, token),
-      signed: false,
-      host: BiliClient.appAPI,
-      sendCookies: false,
-      extraHeaders: _officialHeaders(const {}, token),
-      decode: (json) {
+      },
+      token,
+      (json) {
         final videos = [
           for (final item in JsonObject.from(json).lenientList('items', (item) => item))
             if (!_storyDropped(item)) item,
@@ -101,8 +98,6 @@ extension BiliClientStory on BiliClient {
         return items;
       },
     );
-    final checked = _officialChecked(envelope, token);
-    if (checked.code != 0) throw BiliError.api(code: checked.code, message: checked.message ?? '');
-    return checked.data ?? const [];
+    return _succeeded(envelope) ?? const [];
   }
 }

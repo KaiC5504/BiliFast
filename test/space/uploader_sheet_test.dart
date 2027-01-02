@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:bili_core/api.dart' show BiliError, SpaceProfile, SpaceVideo, UploaderCard;
+import 'package:bili_core/api.dart' show BiliError, PlaySource, SpaceProfile, SpaceVideo, UploaderCard;
 import 'package:bili_core/devlog.dart';
 import 'package:bilifast/account/keychain_store.dart';
 import 'package:bilifast/account/login_gate.dart';
@@ -383,6 +383,7 @@ void main() {
     await tester.pump();
     expect(opened.single.bvid, 'BV1sheet0001');
     expect(opened.single.title, '演示视频 第1期');
+    expect(opened.single.source, PlaySource.space);
     expect(sheet.isOpen, isTrue);
     await tester.tap(find.byType(UploaderVideoCard).at(1));
     await tester.pump();

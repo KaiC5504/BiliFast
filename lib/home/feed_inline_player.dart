@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:bili_core/api.dart' show FeedCard;
+import 'package:bili_core/api.dart' show FeedCard, PlaySource;
 import 'package:bili_core/devlog.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/scheduler.dart';
@@ -282,14 +282,16 @@ class FeedInlineHost with WidgetsBindingObserver {
 
 /// One big card's video (122, 123): a playback of the app's own ([PagePlayback], inline) on the shared engine, muted
 /// unless [FeedInlineChoices.sound] says otherwise. Paused it keeps its player, and plays on from there; paused for
-/// [FeedBigCardTheme.releaseAfter] it lets it go. At its end it starts over, as the official card does (125). No
-/// watch reports while it plays inline: they start when a page takes it over ([handOver]).
+/// [FeedBigCardTheme.releaseAfter] it lets it go. At its end it starts over, as the official card does (125). With
+/// a [source] (推荐's) each play here is reported as the official app reports it, from playing to [pause], [release],
+/// its first end or a page taking it over; without one (动态's) nothing is until that page.
 class FeedInlinePlayback extends ChangeNotifier {
   FeedInlinePlayback({
     required this._services,
     required this.video,
     required this._startAt,
     required this._released,
+    this.source,
     Logger? logger,
   }) : _logger = logger ?? Logger.shared {
     FeedInlineChoices.sound.addListener(_applySound);
@@ -299,6 +301,10 @@ class FeedInlinePlayback extends ChangeNotifier {
 
   final AppServices _services;
   final InlineVideo video;
+
+  /// What its plays here report as, asked as each player is made, since a refresh can bring the card back with new
+  /// track data; null reports none.
+  final PlaySource Function()? source;
 
   /// Where a new player starts.
   final double Function() _startAt;
@@ -354,6 +360,7 @@ class FeedInlinePlayback extends ChangeNotifier {
     if (_wanted || _disposed) return;
     _wanted = true;
     final playback = _playback;
+    playback?.holdInline(false);
     if (playback == null) {
       _start();
     } else if (_controller case final controller?) {
@@ -367,6 +374,7 @@ class FeedInlinePlayback extends ChangeNotifier {
   void pause() {
     if (!_wanted || _disposed) return;
     _wanted = false;
+    _playback?.holdInline(true);
     if (_controller case final controller?) {
       controller.holdAutoplay(true);
       _quietly(controller.player.pause, 'pause');
@@ -396,6 +404,7 @@ class FeedInlinePlayback extends ChangeNotifier {
       createSession: pageSession,
       restorePage: (route) => VideoPage(route: route),
       inline: true,
+      inlineSource: source?.call(),
     )..addListener(_playbackChanged);
     _logger.info(LogCategory.player, 'inline start', {'bvid': video.bvid, 'start': start.round()});
     playback.start();
@@ -438,7 +447,7 @@ class FeedInlinePlayback extends ChangeNotifier {
   }
 
   /// Played to its end: from the start again, the counts gone and the buttons dimmed from the second time on (125).
-  /// The session's replay tells the watch reports, so a page taking it over later reports again.
+  /// The card's loops report nothing; the session's replay tells the reporter, so a page taking it over reports again.
   void _lap() {
     final session = _session;
     if (session == null || _disposed || !_wanted) return;

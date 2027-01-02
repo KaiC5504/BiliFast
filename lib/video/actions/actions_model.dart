@@ -25,9 +25,11 @@ class ActionsModel extends ChangeNotifier implements VideoActions {
     bool Function()? appAuthorized,
     Future<bool> Function()? requestAppAuth,
     this._follows,
+    PlaySource Function()? playSource,
     Logger? logger,
   }) : _appAuthorized = appAuthorized ?? _never,
        _requestAppAuth = requestAppAuth ?? _refused,
+       _playSource = playSource ?? _unknownSource,
        _logger = logger ?? Logger.shared,
        _likeCount = detail.stat.like,
        _coinCount = detail.stat.coin,
@@ -49,10 +51,14 @@ class ActionsModel extends ChangeNotifier implements VideoActions {
   final bool Function() _appAuthorized;
   final Future<bool> Function() _requestAppAuth;
   final FollowBook? _follows;
+
+  /// Where the video the actions are for came from, which 点赞 and 投币 name.
+  final PlaySource Function() _playSource;
   final Logger _logger;
 
   static bool _never() => false;
   static Future<bool> _refused() async => false;
+  static PlaySource _unknownSource() => PlaySource.unknown;
 
   bool _liked = false;
   bool _disliked = false;
@@ -185,7 +191,11 @@ class ActionsModel extends ChangeNotifier implements VideoActions {
   @override
   Future<void> toggleLike() {
     final on = !_liked;
-    return _perform('like', () => _setLiked(on), (_) => _api.like(aid: detail.aid, bvid: detail.bvid, on: on));
+    return _perform(
+      'like',
+      () => _setLiked(on),
+      (_) => _api.like(aid: detail.aid, bvid: detail.bvid, on: on, source: _playSource()),
+    );
   }
 
   /// The official API's call, so without the app token it asks for one first and goes on only once it has it. A token
@@ -245,11 +255,16 @@ class ActionsModel extends ChangeNotifier implements VideoActions {
       _say(allowed == 0 ? '已投满$_coinLimit个硬币' : '最多还能投$allowed个硬币');
       return;
     }
-    await _perform('coin', () {
-      _coins += multiply;
-      _coinCount += multiply;
-      if (alsoLike) _setLiked(true);
-    }, (_) => _api.coin(aid: detail.aid, bvid: detail.bvid, multiply: multiply, alsoLike: alsoLike));
+    await _perform(
+      'coin',
+      () {
+        _coins += multiply;
+        _coinCount += multiply;
+        if (alsoLike) _setLiked(true);
+      },
+      (_) =>
+          _api.coin(aid: detail.aid, bvid: detail.bvid, multiply: multiply, alsoLike: alsoLike, source: _playSource()),
+    );
   }
 
   @override

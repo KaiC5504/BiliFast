@@ -4,19 +4,20 @@ import 'dart:io';
 
 import 'package:bili_core/api.dart'
     show
+        BiliError,
         Comment,
         CommentMember,
-        CommentSort,
         CommentPicture,
+        CommentSort,
         FeedCard,
         OfficialIdentity,
         OfficialKind,
+        PlaySource,
         RichRun,
         SpaceProfile,
         SpaceVideo,
         TextRun,
         UploaderCard,
-        BiliError,
         VideoCard,
         VideoDetail,
         VideoOwner,
@@ -350,6 +351,7 @@ void main() {
     required void Function(String message) toast,
     required VoidCallback requestLogin,
     required Listenable logins,
+    required PlaySource Function() playSource,
   }) {
     final details = makeDetails();
     detailsMade.add(details);
@@ -1585,16 +1587,22 @@ void main() {
             builder: (_) => VideoPage(
               route: const VideoRoute(bvid: bv, cid: p1, start: 0),
               createDetails:
-                  ({required session, required services, required toast, required requestLogin, required logins}) =>
-                      model = VideoPageDetailsModel(
-                        session: session,
-                        api: api,
-                        isLoggedIn: () => true,
-                        accountMid: () => 12345,
-                        requestLogin: () {},
-                        toast: toast,
-                        periodic: FakeTimers().start,
-                      ),
+                  ({
+                    required session,
+                    required services,
+                    required toast,
+                    required requestLogin,
+                    required logins,
+                    required playSource,
+                  }) => model = VideoPageDetailsModel(
+                    session: session,
+                    api: api,
+                    isLoggedIn: () => true,
+                    accountMid: () => 12345,
+                    requestLogin: () {},
+                    toast: toast,
+                    periodic: FakeTimers().start,
+                  ),
               openPage: openPage,
             ),
           ),
@@ -2099,6 +2107,7 @@ void main() {
       final top = tester.widget<VideoPage>(find.byType(VideoPage)).route;
       expect((top.bvid, top.title, top.cover), ('BV1xx411c7mD', '相关视频', cover));
       expect((top.cid, top.cidHint), (null, 3), reason: "the row's part is a hint, which chooses nothing");
+      expect(top.source, PlaySource.related);
       expect(ModalRoute.of(tester.element(find.byType(VideoPage))), isA<SwipeBackPageRoute<void>>());
 
       for (final (next, cid) in [('BV1aa411c7mD', 3), ('BV1bb411c7mD', 0)]) {

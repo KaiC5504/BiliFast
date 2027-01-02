@@ -28,6 +28,7 @@ class DynamicVideoBox extends StatefulWidget {
     this.inline,
     this.showTitle = true,
     this.titleTop = DynamicCardTheme.titleTop,
+    required this.source,
   });
 
   final DynamicVideo video;
@@ -36,6 +37,9 @@ class DynamicVideoBox extends StatefulWidget {
 
   /// From the cover's bottom to the title's line box.
   final double titleTop;
+
+  /// The list the video is opened from.
+  final PlaySource source;
 
   @override
   State<DynamicVideoBox> createState() => DynamicVideoBoxState();
@@ -146,7 +150,7 @@ class DynamicVideoBoxState extends State<DynamicVideoBox> implements FeedInlineC
     if (playback == null) inline?.release();
     final start = playback == null ? host?.positions[video.bvid] : null;
     final cid = playback == null && host != null ? _partsOf(host)[video.bvid] : null;
-    await openDynamicVideo(context, video, playback: playback, start: start, cid: cid);
+    await openDynamicVideo(context, video, playback: playback, start: start, cid: cid, source: widget.source);
     if (playback == null || host == null) return;
     final ({String bvid, int? cid, double? at}) left = playback.closed
         ? (bvid: playback.restartRoute.bvid, cid: playback.restartRoute.cid, at: playback.restartRoute.start)

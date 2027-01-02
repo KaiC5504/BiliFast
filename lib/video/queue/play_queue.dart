@@ -1,12 +1,20 @@
 import 'dart:async';
 import 'dart:math';
 
-import 'package:bili_core/api.dart' show BiliAPIError, BiliHTTPError;
+import 'package:bili_core/api.dart' show BiliAPIError, BiliHTTPError, PlaySource;
 import 'package:bili_core/devlog.dart';
 import 'package:flutter/foundation.dart';
 
 /// What a [PlayQueue] was made from.
-enum QueueKind { folder, watchLater }
+enum QueueKind {
+  folder(PlaySource.favourites),
+  watchLater(PlaySource.watchLater);
+
+  const QueueKind(this.source);
+
+  /// Where a video played from the queue is opened from.
+  final PlaySource source;
+}
 
 /// The order a queue plays in. The official sheet has 正序 and 倒序 (296); 随机 is ours (GitHub issue 7).
 enum QueueOrder {

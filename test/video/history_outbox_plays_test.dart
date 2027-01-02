@@ -498,6 +498,46 @@ void main() {
       expect(page.report.source.historySource, isNull);
     });
 
+    test('a card\'s inline play keeps its labels; a play saved without the field is none', () async {
+      final inline = PendingPlay(
+        mid: 7,
+        report: const WatchReport(
+          aid: 1,
+          cid: 11,
+          duration: 100,
+          session: 'i',
+          source: PlaySource(
+            fromSpmid: 'tm.recommend.0.0',
+            from: '76',
+            trackId: 'TRACK',
+            spmid: 'tm.recommend.0.0',
+            historySource: 'tianma-inline',
+          ),
+          spmid: 'tm.recommend.0.0',
+          playedTime: 8,
+          autoPlay: 2,
+          inline: true,
+        ),
+        finished: false,
+        at: now,
+      );
+      final old = play('a').toJson();
+      expect(old.containsKey('inline'), isFalse);
+      File(path).writeAsStringSync(jsonEncode([inline.toJson(), old]));
+      final loaded = await load();
+      expect(loaded.plays, hasLength(2));
+      final read = loaded.plays.firstWhere((play) => play.report.session == 'i');
+      expect(read.toJson(), inline.toJson()..['at'] = read.at.millisecondsSinceEpoch);
+      expect(read.report.inline, isTrue);
+      expect(read.report.autoPlay, 2);
+      expect(read.report.source.historySource, 'tianma-inline');
+      expect(loaded.plays.firstWhere((play) => play.report.session == 'a').report.inline, isFalse);
+      expect(loaded.holds('BV1', 11), isTrue);
+
+      File(path).writeAsStringSync(jsonEncode([inline.toJson()]));
+      expect((await load()).holds('BV1', 11), isFalse, reason: 'the app\'s own places never heard of it');
+    });
+
     test('a play from nowhere known keeps no track data; one missing a field is skipped', () async {
       final nowhere = PendingPlay(
         mid: 7,

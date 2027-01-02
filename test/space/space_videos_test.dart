@@ -165,6 +165,8 @@ void main() {
     expect(api.calls.last, 'chipVideos mid=$_mid chip=测试合集 next=null');
     expect(find.byKey(const ValueKey('space-sort')), findsNothing);
     expect(row(12), findsNothing, reason: 'the fake chip holds the first 12');
+    await tester.tap(row(1));
+    expect(opened.single.source, PlaySource.space, reason: 'a 合集 is the space\'s too');
     expect(tester.widget<Semantics>(_chipSemantics('测试合集')).properties.selected, isTrue);
 
     await tester.tap(find.byKey(const ValueKey('space-chip-0')));
@@ -219,6 +221,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('space-play-all')));
     expect(opened.single.bvid, 'BV1space000');
     expect(opened.single.title, '测试视频 0');
+    expect(opened.single.source, PlaySource.space);
 
     await tester.tap(find.byKey(const ValueKey('space-sort')));
     await settle(tester);
@@ -296,6 +299,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('space-video-BV1space001')));
     expect(opened.single.bvid, 'BV1space001');
     expect(opened.single.title, '测试视频 1');
+    expect(opened.single.source, PlaySource.space);
     expect(opened.single.cover, isNull, reason: 'an empty cover flies nothing');
   });
 

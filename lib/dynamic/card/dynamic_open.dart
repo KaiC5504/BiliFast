@@ -16,8 +16,14 @@ import '../post/post_route.dart';
 
 /// Where a card's taps lead. Tests swap them for recorders, so nothing pushes a real page or reaches the platform.
 abstract final class DynamicOpen {
-  static Future<void> Function(BuildContext context, {required String id, DynamicItem? item, bool toComments}) post =
-      openDynamicPost;
+  static Future<void> Function(
+    BuildContext context, {
+    required String id,
+    DynamicItem? item,
+    bool toComments,
+    required PlaySource source,
+  })
+  post = openDynamicPost;
   static Future<void> Function(BuildContext context, VideoRoute route) video = openVideoPage;
   static Future<void> Function(BuildContext context, UploaderRef uploader) space = openSpace;
   static Future<bool> Function(Uri link) browser = _browser;
@@ -36,13 +42,14 @@ abstract final class DynamicOpen {
 }
 
 /// The video page for a post's [video]: with an inline card's running [playback] it goes on from that frame with
-/// sound, otherwise it starts from [start] on part [cid] when the card had played.
+/// sound, otherwise it starts from [start] on part [cid] when the card had played. [source] names the list it is in.
 Future<void> openDynamicVideo(
   BuildContext context,
   DynamicVideo video, {
   PagePlayback? playback,
   double? start,
   int? cid,
+  required PlaySource source,
 }) => DynamicOpen.video(
   context,
   VideoRoute(
@@ -52,17 +59,24 @@ Future<void> openDynamicVideo(
     title: video.title.isEmpty ? null : video.title,
     cover: playback == null && video.cover.isNotEmpty ? video.cover : null,
     playback: playback,
+    source: source,
   ),
 );
 
-/// A post opened from a card: a video post plays, anything else but 直播 and 番剧 opens on its own page.
-Future<void> openDynamicItem(BuildContext context, DynamicItem item, {bool toComments = false}) async {
-  if (item.major case final DynamicVideo video) return openDynamicVideo(context, video);
+/// A post opened from a card: a video post plays, anything else but 直播 and 番剧 opens on its own page. [source] names
+/// the list the card is in, for the post's video or the one its page shows.
+Future<void> openDynamicItem(
+  BuildContext context,
+  DynamicItem item, {
+  bool toComments = false,
+  required PlaySource source,
+}) async {
+  if (item.major case final DynamicVideo video) return openDynamicVideo(context, video, source: source);
   if (item.kind == DynamicKind.live || item.kind == DynamicKind.pgc) {
     showToast(context, notBuilt);
     return;
   }
-  await DynamicOpen.post(context, id: item.id, item: item, toComments: toComments);
+  await DynamicOpen.post(context, id: item.id, item: item, toComments: toComments, source: source);
 }
 
 /// A web address in a post: a bilibili.com video opens in the app, a space its space, anything else the browser.

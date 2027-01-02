@@ -50,6 +50,7 @@ class DynamicPostPage extends StatefulWidget {
     this.toComments = false,
     this.share = shareThroughSystem,
     this.openPage = openVideoPage,
+    this.source = PlaySource.unknown,
   });
 
   final String id;
@@ -63,6 +64,9 @@ class DynamicPostPage extends StatefulWidget {
 
   /// Where a video link in a comment goes.
   final VideoPageOpener openPage;
+
+  /// The list the post was opened from, which its own video (or its original's) is opened from too.
+  final PlaySource source;
 
   @override
   State<DynamicPostPage> createState() => _DynamicPostPageState();
@@ -688,6 +692,7 @@ class _DynamicPostPageState extends State<DynamicPostPage> {
         inline: _inline,
         detail: true,
         onOpen: (index) => _viewPictures(pictures, index),
+        source: widget.source,
       );
     }
     return switch (post.major) {
@@ -697,7 +702,7 @@ class _DynamicPostPageState extends State<DynamicPostPage> {
       ),
       final DynamicVideo video => Padding(
         padding: const EdgeInsets.symmetric(horizontal: DynamicPostTheme.gutter),
-        child: DynamicVideoBox(video: video, inline: _inline),
+        child: DynamicVideoBox(video: video, inline: _inline, source: widget.source),
       ),
       _ => null,
     };

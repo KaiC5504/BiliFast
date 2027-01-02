@@ -78,16 +78,18 @@ typedef PageDetailsFactory = PageDetails Function({
   required void Function(String message) toast,
   required VoidCallback requestLogin,
   required Listenable logins,
+  required bili.PlaySource Function() playSource,
 });
 
 /// The app's page details. An action that needs the account goes to [requestLogin], and [logins] fires for each login
-/// made from the page.
+/// made from the page. [playSource] is where the video the actions are for came from.
 PageDetails pageDetails({
   required PlayerSession session,
   required AppServices services,
   required void Function(String message) toast,
   required VoidCallback requestLogin,
   required Listenable logins,
+  required bili.PlaySource Function() playSource,
 }) {
   final environment = services.environment;
   return VideoPageDetailsModel(
@@ -106,6 +108,7 @@ PageDetails pageDetails({
     follows: services.follows,
     accountChanges: environment,
     logins: logins,
+    playSource: playSource,
   );
 }
 
@@ -1069,6 +1072,7 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
             toast: _toast,
             requestLogin: _askLogin,
             logins: _logins,
+            playSource: () => playback.source,
           );
     _details = details;
     if (_covered) details?.active = false;
@@ -1917,7 +1921,13 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
   void _openRelated(bili.VideoCard card) => unawaited(
     widget.openPage(
       context,
-      VideoRoute(bvid: card.bvid, cidHint: card.cid > 0 ? card.cid : null, title: card.title, cover: card.cover),
+      VideoRoute(
+        bvid: card.bvid,
+        cidHint: card.cid > 0 ? card.cid : null,
+        title: card.title,
+        cover: card.cover,
+        source: bili.PlaySource.related,
+      ),
     ),
   );
 
