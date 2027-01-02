@@ -299,7 +299,8 @@ class _HotListState extends State<HotList> with SkinRefreshRoom, AutomaticKeepAl
         video: video,
         now: now,
         onOpen: () => _open(video),
-        onMore: () => unawaited(showHotShareSheet(context, video, share: widget.share)),
+        onMore: () =>
+            unawaited(showVideoShareSheet(context, aid: video.card.aid, bvid: video.card.bvid, share: widget.share)),
       );
     }
 

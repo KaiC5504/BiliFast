@@ -5306,10 +5306,13 @@ abstract final class FavouritesTheme {
   static const folderMoreDot = 10 / 3;
   static const folderMorePitch = 20 / 3;
 
-  /// Under the bar: the title in 18 pt regular, its middle 27 below the bar; 创建者 and the count in 12 pt grey,
-  /// their middles 60.5 and 78.83 below; 20 in. The rows start 102 below the bar.
+  /// Under the bar: the title in 18 pt, regular on the account's own folder (81) and medium on another's (312), its
+  /// middle 27 below the bar; 创建者 and the count in 12 pt grey, their middles 60.5 and 78.83 below; 20 in. The rows
+  /// start 102 below the bar.
   static const folderInset = 20.0;
   static const folderTitleText = 18.0;
+  static const folderTitleWeight = textWeight;
+  static const visitedTitleWeight = FontWeight.w500;
   static const folderTitleLine = 25.0;
   static const folderTitleCentre = 27.0;
   static const folderMetaText = 12.0;
@@ -5320,7 +5323,7 @@ abstract final class FavouritesTheme {
   static const folderHeader = 102.0;
 
   /// 点赞, 收藏 and 分享: glyphs centred 132, 82 and 32 from the right and 57.33 below the bar, 10 pt grey words
-  /// 80.17 below; 收藏's folder is lighter.
+  /// 80.17 below; 收藏's glyph is lighter on the account's own folder (81), as dark as the others on another's (312).
   static const folderActionRights = [132.0, 82.0, 32.0];
   static const folderActionWidth = 50.0;
   static const folderActionGlyphCentre = 172 / 3;
@@ -5340,7 +5343,8 @@ abstract final class FavouritesTheme {
   static const folderAddHeight = 14.0;
 
   /// A video row (81, 83), 历史记录's: 100 tall, the 136 × 76 cover 12 down, a hairline under every row but the
-  /// last; the title in two 14 pt lines; the UP and the counts in 12 pt grey, the danmaku's glyph 10 after the plays.
+  /// last; the title in two 14 pt lines, 266 wide so 19 characters fit one (312); the UP and the counts in 12 pt
+  /// grey, the danmaku's glyph 10 after the plays.
   static const rowHeight = HistoryTheme.rowHeight;
   static const rowPadTop = HistoryTheme.rowPadTop;
   static const gutter = HistoryTheme.gutter;
@@ -5354,7 +5358,7 @@ abstract final class FavouritesTheme {
   static const rowTitleText = HistoryTheme.rowTitleText;
   static const rowTitleLine = HistoryTheme.rowTitleLine;
   static const rowTitleTop = HistoryTheme.rowTitleTop;
-  static const titleRight = HistoryTheme.titleRight;
+  static const titleRight = 17.0;
   static Color get rowTitleInk => BiliColors.text;
   static const metaText = HistoryTheme.metaText;
   static const metaLine = HistoryTheme.metaLine;
@@ -5579,12 +5583,13 @@ abstract final class FavouritesTheme {
   static const moreChevronStroke = 1.0;
   static Color get moreChevronInk => BiliColors.secondaryText;
 
-  /// The icon font's glyphs' ink widths on 275 (缓存全部's is ours, sized as the others).
+  /// The icon font's glyphs' ink widths on 275, 举报's on 313 (缓存全部's is ours, sized as the others).
   static const moreTopIcon = 38 / 3;
   static const moreClearIcon = 46 / 3;
   static const moreEditIcon = 46 / 3;
   static const moreDeleteIcon = 50 / 3;
   static const moreCacheIcon = 16.0;
+  static const moreReportIcon = 50 / 3;
 
   /// 自动缓存 (ours, no reference): 缓存全部's icon, and the settings pages' switch (172) centred on the row, its right
   /// end on 编辑信息's ›'s; the words stop 12 short of it.

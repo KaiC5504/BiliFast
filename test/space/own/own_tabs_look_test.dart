@@ -10,6 +10,7 @@ import 'package:bilifast/space/own/own_contribute_tab.dart';
 import 'package:bilifast/space/own/own_favourites_tab.dart';
 import 'package:bilifast/space/own/own_home_tab.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/look_alike.dart';
@@ -57,6 +58,35 @@ final _videos115 = [
   _video(1, '测试视频', play: 37000, danmaku: 0, duration: 12),
   _video(2, '测试测试今日穿搭～', play: 285000, danmaku: 232, duration: 21),
 ];
+
+/// The device pixel rows, at 3×, of every run of one colour but white in the
+/// column [x] of [boundary]'s picture, from row [from] up to [to]: its first row, its last and its colour.
+Future<List<(int, int, Color)>> _bands(
+  WidgetTester tester,
+  Finder boundary, {
+  required int x,
+  required int from,
+  required int to,
+}) async {
+  final render = tester.renderObject<RenderRepaintBoundary>(boundary);
+  final runs = <(int, int, Color)>[];
+  await tester.runAsync(() async {
+    final image = await render.toImage(pixelRatio: 3);
+    final bytes = (await image.toByteData())!;
+    for (var y = from; y < to; y++) {
+      final at = (y * image.width + x) * 4;
+      final ink = Color.fromARGB(255, bytes.getUint8(at), bytes.getUint8(at + 1), bytes.getUint8(at + 2));
+      if (ink == const Color(0xFFFFFFFF)) continue;
+      if (runs.isNotEmpty && runs.last.$2 == y - 1 && runs.last.$3 == ink) {
+        runs.last = (runs.last.$1, y, ink);
+      } else {
+        runs.add((y, y, ink));
+      }
+    }
+    image.dispose();
+  });
+  return runs;
+}
 
 final _home115 = OwnSpace(
   coins: SpaceSection(count: 2, hidden: true, items: _videos115),
@@ -208,6 +238,10 @@ void main() {
     );
     expect(tester.getCenter(find.text('默认收藏夹')).dy, moreOrLessEquals(1865 / 3, epsilon: 0.34));
     expect(tester.getCenter(find.text('0个内容 · 公开')).dy, moreOrLessEquals(2028 / 3, epsilon: 0.34));
+    expect(await _bands(tester, find.byKey(const ValueKey('shot')), x: 1300, from: 1660, to: 2600), const [
+      (1796, 1798, Color(0xFFF6F7F8)),
+      (2345, 2347, Color(0xFFF6F7F8)),
+    ], reason: '116’s bands, 598.67-599.67 and 781.67-782.67, with sharp edges');
   });
 
   testWidgets('117: the posters and 再怎么找也没有啦 where 117 has them', (tester) async {

@@ -11,6 +11,7 @@ import '../app/app_environment.dart' show LoggedIn;
 import '../app/app_scope.dart';
 import '../shared/theme.dart';
 import '../shared/toast.dart';
+import 'own/own_favourites_tab.dart';
 import 'space_bar.dart';
 import 'space_dynamics.dart';
 import 'space_follow.dart';
@@ -21,8 +22,8 @@ import 'space_unfollow_sheet.dart';
 import 'space_videos.dart';
 import 'uploader_tap.dart';
 
-/// UP主空间 (63, 69-75, 77, 136): the header over 投稿 or 动态, collapsing to a white bar with the tab row pinned under
-/// it.
+/// UP主空间 (63, 69-75, 77, 136, 311): the header over 投稿, 动态 or 收藏, collapsing to a white bar with the tab row
+/// pinned under it.
 class SpacePage extends StatefulWidget {
   const SpacePage({super.key, required this.uploader});
 
@@ -35,7 +36,7 @@ class SpacePage extends StatefulWidget {
 class _SpacePageState extends State<SpacePage> {
   static const _soon = '暂未开放';
 
-  static const _built = {SpaceTabKind.contribute, SpaceTabKind.dynamic};
+  static const _built = {SpaceTabKind.contribute, SpaceTabKind.dynamic, SpaceTabKind.favourite};
 
   /// A scroll view per tab opened, each kept while the page is open, so a tab switched away and back is as it was
   /// left: its list, 投稿's chip and sort, and how far down it was.
@@ -44,6 +45,7 @@ class _SpacePageState extends State<SpacePage> {
 
   SpaceTabKind _tab = SpaceTabKind.contribute;
   SpaceDynamicsPager? _dynamics;
+  OwnFolderPager? _folders;
   SpaceProfile? _profile;
   SpaceFailure? _failure;
   SpaceFollow? _follow;
@@ -86,6 +88,7 @@ class _SpacePageState extends State<SpacePage> {
       scroll.dispose();
     }
     _dynamics?.dispose();
+    _folders?.dispose();
     _sheet.dispose();
     _follow?.dispose();
     super.dispose();
@@ -171,8 +174,8 @@ class _SpacePageState extends State<SpacePage> {
     }
   }
 
-  /// The header shows the same in either tab. Shown in part, the other tab shows as much of it, its list from the
-  /// top; scrolled away, the other tab is where it was left, at least at its list's top under the pinned row.
+  /// The header shows the same in every tab. Shown in part, the tab opened shows as much of it, its list from the
+  /// top; scrolled away, the tab opened is where it was left, at least at its list's top under the pinned row.
   void _select(SpaceTabKind kind) {
     final from = _scrolls[_tab];
     final offset = from != null && from.hasClients ? from.offset : 0.0;
@@ -277,7 +280,6 @@ class _SpacePageState extends State<SpacePage> {
     required double barHeight,
   }) {
     final following = _following;
-    final dynamics = kind == SpaceTabKind.dynamic;
     return CustomScrollView(
       controller: scroll,
       physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
@@ -301,16 +303,28 @@ class _SpacePageState extends State<SpacePage> {
           pinned: true,
           delegate: SpaceTabsDelegate(SpaceTabRow(tabs: SpaceTabRow.of(profile), selected: _tab, onTap: _tapTab)),
         ),
-        if (dynamics)
-          SpaceDynamicsSliver(
+        switch (kind) {
+          SpaceTabKind.dynamic => SpaceDynamicsSliver(
             pager: _dynamics ??= SpaceDynamicsPager(api: AppScope.of(context).dynamicApi, mid: profile.mid),
-          )
-        else
-          SpaceVideosSliver(profile: profile, api: AppScope.of(context).spaceApi),
+          ),
+          SpaceTabKind.favourite => OwnFavouritesSliver(
+            pager: _folders ??= OwnFolderPager(
+              api: AppScope.of(context).favouritesApi,
+              mid: profile.mid,
+              name: 'space favourites',
+            ),
+            creator: profile.name,
+          ),
+          _ => SpaceVideosSliver(profile: profile, api: AppScope.of(context).spaceApi),
+        },
         SpaceTailFiller(
           headerHeight: headerHeight,
           barHeight: barHeight,
-          color: dynamics ? SpaceDynamicsSliver.fill : null,
+          color: switch (kind) {
+            SpaceTabKind.dynamic => SpaceDynamicsSliver.fill,
+            SpaceTabKind.favourite => OwnFavouritesSliver.fill,
+            _ => null,
+          },
         ),
       ],
     );

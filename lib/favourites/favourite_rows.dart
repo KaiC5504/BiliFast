@@ -44,7 +44,8 @@ class FavTap extends StatelessWidget {
   );
 }
 
-/// The slivers of a row list under whatever the page puts above it.
+/// The slivers of a row list under whatever the page puts above it. [endLine] false leaves 仅展示本App中可查看的稿件
+/// out at the end.
 List<Widget> favouriteRowSlivers({
   required BuildContext context,
   required FavouriteRowsModel model,
@@ -53,6 +54,7 @@ List<Widget> favouriteRowSlivers({
   required VoidCallback onLogin,
   required ValueChanged<FavouriteRow> onOpen,
   required ValueChanged<FavouriteRow> onMore,
+  bool endLine = true,
 }) {
   final bottom = MediaQuery.paddingOf(context).bottom;
   if (model.needsLogin) {
@@ -110,6 +112,7 @@ List<Widget> favouriteRowSlivers({
         loading: model.loading && !model.refreshing,
         error: model.error,
         isEnd: model.isEnd,
+        endLine: endLine,
         onRetry: model.loadMore,
       ),
     ),
@@ -425,13 +428,15 @@ class FavFailed extends StatelessWidget {
   );
 }
 
-/// Under the rows: the spinner while the next page loads, 加载失败，点击重试, or 仅展示本App中可查看的稿件 at the end.
+/// Under the rows: the spinner while the next page loads, 加载失败，点击重试, or at the end 仅展示本App中可查看的稿件,
+/// nothing without [endLine].
 class _Footer extends StatelessWidget {
   const _Footer({
     required this.keyPrefix,
     required this.loading,
     required this.error,
     required this.isEnd,
+    required this.endLine,
     required this.onRetry,
   });
 
@@ -439,6 +444,7 @@ class _Footer extends StatelessWidget {
   final bool loading;
   final String? error;
   final bool isEnd;
+  final bool endLine;
   final VoidCallback onRetry;
 
   @override
@@ -468,6 +474,7 @@ class _Footer extends StatelessWidget {
       );
     }
     if (isEnd && !loading) {
+      if (!endLine) return const SizedBox.shrink();
       final end = favStyle(FavouritesTheme.endText, FavouritesTheme.endInk, line: FavouritesTheme.endLine);
       return Padding(
         padding: const EdgeInsets.only(top: FavouritesTheme.endTop, bottom: FavouritesTheme.endBottom),

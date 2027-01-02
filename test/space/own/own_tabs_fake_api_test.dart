@@ -46,6 +46,7 @@ void main() {
     final api = FakeSpaceApi.demo();
     expect((await api.profile(7)).name, '演示UP主');
     expect((await api.profile(7)).own, isNull);
+    expect((await api.profile(7)).tabs.last.kind, SpaceTabKind.favourite);
     expect((await api.ownProfile(1)).own, isNotNull);
   });
 

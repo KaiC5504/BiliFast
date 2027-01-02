@@ -158,6 +158,7 @@ void main() {
     for (final name in names) {
       expect(find.text(name), findsOneWidget);
     }
+    expect(find.text('举报'), findsNothing, reason: 'another’s folder only');
     expect(find.text('将收藏夹调整到默认收藏夹后'), findsOneWidget);
     final tops = [for (final name in names) tester.getTopLeft(find.text(name)).dy];
     expect(tops, orderedEquals([...tops]..sort()));

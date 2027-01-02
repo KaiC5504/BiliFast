@@ -24,4 +24,36 @@ void main() {
     expect([for (final video in api.videosIn(104)) video.aid], [9060, 9061, 9062]);
     expect(api.videosIn(103).last.bvid, 'BV13as367Ebh', reason: 'it shares the private folder\'s second row');
   });
+
+  test('another mid gets the demo uploader\'s own public folders, one of them empty', () async {
+    final api = FakeFavouritesApi.demo();
+    final own = await api.folders(mid: 1);
+    final theirs = await api.folders(mid: 7);
+    expect([for (final folder in own.folders) folder.id], [101, 102, 103, 104]);
+    expect(theirs.count, theirs.folders.length);
+    expect(theirs.folders.where((folder) => folder.isPrivate), isEmpty);
+    expect(theirs.folders.where((folder) => folder.count == 0), hasLength(1));
+    expect(theirs.folders.map((f) => f.id).toSet().intersection(own.folders.map((f) => f.id).toSet()), isEmpty);
+    expect(theirs.folders.map((f) => f.title).toSet().intersection(own.folders.map((f) => f.title).toSet()), isEmpty);
+    expect(theirs.covers, isEmpty);
+
+    final long = theirs.folders.firstWhere((folder) => folder.count > 20);
+    final first = await api.folderVideos(folderId: long.id, page: 1);
+    final second = await api.folderVideos(folderId: long.id, page: 2);
+    expect(first.info!.ownerName, '演示UP主');
+    expect(first.info!.ownerMid, isNot(1));
+    expect(first.videos.take(5).map((video) => video.bvid), FakeFavouritesApi.demoOpens.map((open) => open.bvid));
+    expect((first.hasMore, second.hasMore), (true, false));
+    expect(first.videos.length + second.videos.length, long.count);
+    expect((await api.folderVideos(folderId: 102, page: 1)).info!.ownerName, '测试账号');
+  });
+
+  test("视频 lists only the account's own", () async {
+    final api = FakeFavouritesApi.demo();
+    final own = {
+      for (final folder in api.folderList)
+        for (final video in api.videosIn(folder.id)) video.aid,
+    };
+    expect((await api.allVideos(tabId: 12)).total, own.length);
+  });
 }

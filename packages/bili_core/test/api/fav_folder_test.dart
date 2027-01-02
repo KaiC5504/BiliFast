@@ -50,6 +50,7 @@ void main() {
       expect(page.folders.first.isDefault, isTrue);
       expect(page.folders[1].isDefault, isFalse);
       expect(page.covers, {1000201: 'http://i0.hdslb.com/bfs/archive/c1.jpg'}, reason: 'none for an empty cover');
+      expect(page.count, 3);
       expect(page.hasMore, isTrue);
 
       await client.createdFolders(mid: 101, page: 3, pageSize: 10);
@@ -60,6 +61,7 @@ void main() {
       http.routes[createdPath] = (200, '{"code":0,"message":"0","ttl":1,"data":null}');
       final page = await client.createdFolders(mid: 101);
       expect(page.folders, isEmpty);
+      expect(page.count, 0);
       expect(page.hasMore, isFalse);
     });
 

@@ -6,10 +6,10 @@ import 'dart:convert';
 import 'action_models.dart';
 import 'json.dart';
 
-/// A page of the account's own folders, the default first: `/x/v3/fav/folder/created/list`'s `data`, which unlike
-/// `list-all` carries each folder's cover.
+/// A page of somebody's folders (the account's own, or another's public ones), the default first:
+/// `/x/v3/fav/folder/created/list`'s `data`, which unlike `list-all` carries each folder's cover.
 final class FavFolderListPage {
-  const FavFolderListPage({required this.folders, this.covers = const {}, required this.hasMore});
+  const FavFolderListPage({required this.folders, this.covers = const {}, this.count = 0, required this.hasMore});
 
   factory FavFolderListPage.fromJson(Object? json) {
     final data = JsonObject.from(json, 'folders');
@@ -20,7 +20,12 @@ final class FavFolderListPage {
       if (cover.isNotEmpty) covers[folder.id] = cover;
       return folder;
     });
-    return FavFolderListPage(folders: folders, covers: covers, hasMore: data.flag('has_more'));
+    return FavFolderListPage(
+      folders: folders,
+      covers: covers,
+      count: data.count('count'),
+      hasMore: data.flag('has_more'),
+    );
   }
 
   static const empty = FavFolderListPage(folders: [], hasMore: false);
@@ -29,6 +34,9 @@ final class FavFolderListPage {
 
   /// Each folder's cover by its id: the one picked for it, else its newest video's. A folder without one is absent.
   final Map<int, String> covers;
+
+  /// The folders in all, whatever the page holds; 0 when the answer leaves it out.
+  final int count;
   final bool hasMore;
 }
 
@@ -49,6 +57,7 @@ final class FavFolderInfo {
     this.ownerMid = 0,
     this.ownerName = '',
     this.isPrivate = false,
+    this.likes = 0,
   });
 
   factory FavFolderInfo.fromJson(Object? json) {
@@ -62,6 +71,7 @@ final class FavFolderInfo {
       ownerName: upper?.string('name') ?? '',
       // As the folder list's attr: bit 0 marks a private folder.
       isPrivate: object.count('attr') & 1 == 1,
+      likes: object.nested('cnt_info')?.count('thumb_up') ?? 0,
     );
   }
 
@@ -72,8 +82,18 @@ final class FavFolderInfo {
   final String ownerName;
   final bool isPrivate;
 
-  FavFolderInfo withCount(int count) =>
-      FavFolderInfo(id: id, title: title, count: count, ownerMid: ownerMid, ownerName: ownerName, isPrivate: isPrivate);
+  /// 点赞's count.
+  final int likes;
+
+  FavFolderInfo withCount(int count) => FavFolderInfo(
+    id: id,
+    title: title,
+    count: count,
+    ownerMid: ownerMid,
+    ownerName: ownerName,
+    isPrivate: isPrivate,
+    likes: likes,
+  );
 }
 
 /// A video in a folder (81): one of `/x/v3/fav/resource/list`'s `medias`.
