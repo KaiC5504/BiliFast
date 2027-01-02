@@ -73,6 +73,27 @@ void main() {
     expect(PlaySource.relatedCard(card(null)), same(PlaySource.related));
   });
 
+  test("a search result goes back with its answer's track id, which the source never shows", () {
+    SearchVideo video(String? trackId) => SearchVideo(
+      aid: 1,
+      bvid: 'BV1test00001',
+      title: HighlightedText.plain(''),
+      author: '',
+      mid: 42,
+      cover: '',
+      play: 0,
+      danmaku: 0,
+      duration: 1,
+      published: null,
+      trackId: trackId,
+    );
+    final source = PlaySource.searchResult(video('track-0003'));
+    expect((source.from, source.fromSpmid, source.spmid), ('3', PlaySource.search.fromSpmid, videoPage));
+    expect((source.trackId, source.flowData), ('track-0003', null));
+    expect('$source ${video('track-0003')}', isNot(contains('track-0003')));
+    expect(PlaySource.searchResult(video(null)), same(PlaySource.search));
+  });
+
   test("竖屏's plays and the ones in place are not on the video page", () {
     expect([PlaySource.related, PlaySource.unknown].map((source) => source.onVideoPage), everyElement(isTrue));
     expect(PlaySource.story(entry: PlaySource.related, entered: true).onVideoPage, isFalse);

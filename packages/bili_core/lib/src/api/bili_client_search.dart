@@ -8,8 +8,11 @@ const _searchAllPath = '/x/web-interface/wbi/search/all/v2';
 const _searchTypePath = '/x/web-interface/wbi/search/type';
 const _hotWordCount = 10;
 
+/// Rows in a page of the website's searches.
+const webSearchPageSize = 20;
+
 /// What the website's search page sends with every page of results.
-const _searchPageQuery = {'page_size': '20', 'platform': 'pc', 'web_location': '1430654'};
+const _searchPageQuery = {'page_size': '$webSearchPageSize', 'platform': 'pc', 'web_location': '1430654'};
 
 /// 搜索发现 is the app's; with fewer of the Android app's parameters it answers -400.
 const _discoveryQuery = {
@@ -58,21 +61,62 @@ SearchPage<T> _searchPage<T>(
   return SearchPage(items: lossy(rows, decode), page: page, pages: pages);
 }
 
+/// The website's searches answer -412 without its fingerprint cookies, in their JSON, which the client's retry on HTTP
+/// 412 never sees: each gets them first.
 extension BiliClientSearch on BiliClient {
-  /// The grey word in the search field (`/x/web-interface/wbi/search/default`): `show_name` drawn, `name` searched,
-  /// each standing in for the other when empty; null when both are.
-  Future<SearchDefaultWord?> searchDefaultWord() => _getIfPresent<SearchDefaultWord?>(
-    _searchDefaultPath,
-    query: const {'web_location': '333.1365'},
-    signed: true,
-    decode: (json) {
-      final object = JsonObject.from(json);
-      final shown = _filled(object.text('show_name'));
-      final name = _filled(object.text('name'));
-      if (shown == null && name == null) return null;
-      return SearchDefaultWord(keyword: name ?? shown!, showName: shown ?? name!);
-    },
-  );
+  /// The grey word in the search field, by the iPhone app's `DefaultWords` or the website's call.
+  Future<SearchDefaultWord?> searchDefaultWord() =>
+      _phoneFirst('default word', _phoneDefaultWord, _webSearchDefaultWord);
+
+  /// `/x/web-interface/wbi/search/default`: `show_name` drawn, `name` searched, each standing in for the other when
+  /// empty; null when both are.
+  Future<SearchDefaultWord?> _webSearchDefaultWord() async {
+    await ensureRiskCookies();
+    return _getIfPresent<SearchDefaultWord?>(
+      _searchDefaultPath,
+      query: const {'web_location': '333.1365'},
+      signed: true,
+      decode: (json) {
+        final object = JsonObject.from(json);
+        final shown = _filled(object.text('show_name'));
+        final name = _filled(object.text('name'));
+        if (shown == null && name == null) return null;
+        return SearchDefaultWord(keyword: name ?? shown!, showName: shown ?? name!);
+      },
+    );
+  }
+
+  /// 热搜 and 搜索发现 for an opening of 搜索: one answer of the iPhone app's `/x/v2/search/square` for both, or
+  /// [hotWords] and [discoveryWords], each of which can fail on its own. A part the one answer lacks is asked for too.
+  ({Future<List<HotWord>> hot, Future<List<DiscoveryWord>> discovery}) searchHomeWords() {
+    final asked = _phoneFirst(
+      'search square',
+      () async {
+        final (:hot, :discovery) = await _phoneSquare();
+        return (
+          hot: hot.isEmpty ? null : Future.value(hot),
+          discovery: discovery.isEmpty ? null : Future.value(discovery),
+        );
+      },
+      () async {
+        final (hot, discovery) = (hotWords()..ignore(), discoveryWords()..ignore());
+        // Over with the first answer, or with an error when there is none: that is how _phoneFirst tells a call that
+        // failed from a network that is gone.
+        if (await Stream.fromFutures([hot, discovery]).handleError((_) {}).isEmpty) await hot;
+        return (hot: hot, discovery: discovery);
+      },
+    );
+    Future<List<T>> orAsked<T>(Future<List<T>>? words, Future<List<T>> Function() ask) {
+      if (words != null) return words;
+      _stopIfRefused();
+      return ask();
+    }
+
+    return (
+      hot: asked.then((words) => orAsked(words.hot, hotWords)),
+      discovery: asked.then((words) => orAsked(words.discovery, discoveryWords)),
+    );
+  }
 
   /// bilibili热搜's ten words (`/x/v2/search/trending/ranking`).
   Future<List<HotWord>> hotWords() async {
@@ -135,19 +179,42 @@ extension BiliClientSearch on BiliClient {
     return result?.lenientList('tag', (json) => SearchSuggestion.fromJson(json, term)) ?? [];
   }
 
-  /// 综合 without filters (`/x/web-interface/wbi/search/all/v2`): its video rows only.
-  Future<SearchPage<SearchVideo>> searchAll({required String keyword, int page = 1}) => get(
-    _searchAllPath,
-    query: {'search_type': 'all', 'keyword': keyword, 'page': '$page', ..._searchPageQuery},
-    signed: true,
-    referer: _searchReferer('all', keyword),
-    decode: _unlessCaptcha(_searchAllPath, (data) {
-      final groups = data.lenientList('result', (json) => JsonObject.from(json));
-      final videos = groups.where((group) => group.text('result_type') == 'video').firstOrNull;
-      final rows = videos?.lenientList('data', (json) => json) ?? const [];
-      return _searchPage(data, rows, page, SearchVideo.fromJson, pageInfo: data.nested('pageinfo')?.nested('video'));
-    }),
-  );
+  /// 综合 without filters, its video rows only. The iPhone app's `SearchAll` is asked for the first page, and for a later
+  /// one while [after] hands back the last page's [SearchPage.next]; the website's page of that number otherwise, or
+  /// when that fails, and then for the rest of the search, its pages having no mark. [fromTrackId] is
+  /// [SearchDefaultWord.trackId] when the grey word is what is searched. [page] is always the website's number: after
+  /// the iPhone app's shorter pages, the one the next row falls in.
+  Future<SearchPage<SearchVideo>> searchAll({
+    required String keyword,
+    int page = 1,
+    String? after,
+    String? fromTrackId,
+  }) {
+    Future<SearchPage<SearchVideo>> web() => _webSearchAll(keyword, page);
+    if (page > 1 && after == null) return web();
+    return _phoneFirst(
+      'search',
+      () => _phoneSearchAll(keyword: keyword, page: page, after: after, fromTrackId: fromTrackId),
+      web,
+    );
+  }
+
+  /// `/x/web-interface/wbi/search/all/v2`.
+  Future<SearchPage<SearchVideo>> _webSearchAll(String keyword, int page) async {
+    await ensureRiskCookies();
+    return get(
+      _searchAllPath,
+      query: {'search_type': 'all', 'keyword': keyword, 'page': '$page', ..._searchPageQuery},
+      signed: true,
+      referer: _searchReferer('all', keyword),
+      decode: _unlessCaptcha(_searchAllPath, (data) {
+        final groups = data.lenientList('result', (json) => JsonObject.from(json));
+        final videos = groups.where((group) => group.text('result_type') == 'video').firstOrNull;
+        final rows = videos?.lenientList('data', (json) => json) ?? const [];
+        return _searchPage(data, rows, page, SearchVideo.fromJson, pageInfo: data.nested('pageinfo')?.nested('video'));
+      }),
+    );
+  }
 
   /// 综合 with 筛选 (`/x/web-interface/wbi/search/type`, `search_type=video`).
   Future<SearchPage<SearchVideo>> searchVideos({
@@ -157,7 +224,8 @@ extension BiliClientSearch on BiliClient {
     SearchDuration duration = SearchDuration.any,
     DateTime? publishedFrom,
     DateTime? publishedTo,
-  }) {
+  }) async {
+    await ensureRiskCookies();
     final query = {
       'search_type': 'video',
       'keyword': keyword,
@@ -181,16 +249,19 @@ extension BiliClientSearch on BiliClient {
   }
 
   /// 用户 (`/x/web-interface/wbi/search/type`, `search_type=bili_user`).
-  Future<SearchPage<SearchUser>> searchUsers({required String keyword, int page = 1}) => get(
-    _searchTypePath,
-    query: {'search_type': 'bili_user', 'keyword': keyword, 'page': '$page', ..._searchPageQuery},
-    signed: true,
-    referer: _searchReferer('upuser', keyword),
-    decode: _unlessCaptcha(
+  Future<SearchPage<SearchUser>> searchUsers({required String keyword, int page = 1}) async {
+    await ensureRiskCookies();
+    return get(
       _searchTypePath,
-      (data) => _searchPage(data, data.lenientList('result', (json) => json), page, SearchUser.fromJson),
-    ),
-  );
+      query: {'search_type': 'bili_user', 'keyword': keyword, 'page': '$page', ..._searchPageQuery},
+      signed: true,
+      referer: _searchReferer('upuser', keyword),
+      decode: _unlessCaptcha(
+        _searchTypePath,
+        (data) => _searchPage(data, data.lenientList('result', (json) => json), page, SearchUser.fromJson),
+      ),
+    );
+  }
 
   /// Risk control answers a search with `data.v_voucher`, the ticket for a captcha, in place of results.
   JsonDecode<T> _unlessCaptcha<T>(String path, T Function(JsonObject data) decode) => (json) {

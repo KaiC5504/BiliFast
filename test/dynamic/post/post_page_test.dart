@@ -80,9 +80,16 @@ class _AreaApi extends FakePageApi {
   }
 
   @override
-  Future<void> likeComment({required int aid, required int rpid, required bool on, int type = 1}) {
+  Future<void> likeComment({
+    required int aid,
+    required int rpid,
+    required bool on,
+    int type = 1,
+    PlaySource? source,
+    String? listId,
+  }) {
     areas.add('likeComment $aid $type');
-    return super.likeComment(aid: aid, rpid: rpid, on: on, type: type);
+    return super.likeComment(aid: aid, rpid: rpid, on: on, type: type, source: source, listId: listId);
   }
 
   @override

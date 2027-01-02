@@ -91,6 +91,9 @@ class SearchModel extends ChangeNotifier {
   final bool _placeholderGiven;
   SearchStage _stage = SearchStage.home;
   String _keyword = '';
+
+  /// The grey word's track id while that word is what the results are for.
+  String? _fromTrackId;
   int _searches = 0;
   List<HotWord> _hotWords = const [];
   List<DiscoveryWord> _discovery = const [];
@@ -158,26 +161,27 @@ class SearchModel extends ChangeNotifier {
   /// 热搜, 搜索发现 and, without a placeholder, the default word, each on its own: one failing leaves its part empty.
   Future<void> loadHome() async {
     if (_disposed) return;
+    final words = _api.homeWords();
     await Future.wait([
       if (!_placeholderGiven)
         _homePart('default word', () async {
           _placeholder = await _api.defaultWord();
         }),
       _homePart('hot words', () async {
-        _hotWords = await _api.hotWords();
+        _hotWords = await words.hot;
       }),
-      refreshDiscovery(),
+      _loadDiscovery(() => words.discovery),
     ]);
   }
 
   /// 搜索发现's ↻; a press while it is being asked for waits for that answer. A failure keeps the words shown.
   /// False when it failed, for the page to say so.
-  Future<bool> refreshDiscovery() {
-    if (_disposed) return Future.value(false);
-    return _discoveryLoad ??= _homePart('discovery', () async {
-      _discovery = await _api.discovery();
-    }).whenComplete(() => _discoveryLoad = null);
-  }
+  Future<bool> refreshDiscovery() => _disposed ? Future.value(false) : _loadDiscovery(_api.discovery);
+
+  Future<bool> _loadDiscovery(Future<List<DiscoveryWord>> Function() ask) =>
+      _discoveryLoad ??= _homePart('discovery', () async {
+        _discovery = await ask();
+      }).whenComplete(() => _discoveryLoad = null);
 
   Future<bool> _homePart(String part, Future<void> Function() load) async {
     try {
@@ -262,8 +266,9 @@ class SearchModel extends ChangeNotifier {
     _pump();
   }
 
-  /// Records [keyword] in history and shows its results from the first page, 综合 first.
-  void search(String keyword) {
+  /// Records [keyword] in history and shows its results from the first page, 综合 first. [grey] says that it is the
+  /// field's own word ([placeholderKeyword]), searched with the field empty.
+  void search(String keyword, {bool grey = false}) {
     if (_disposed) return;
     final word = keyword.trim();
     if (word.isEmpty) return;
@@ -273,6 +278,7 @@ class SearchModel extends ChangeNotifier {
     _debounceTimer = null;
     _suggestAgain = false;
     _keyword = word;
+    _fromTrackId = grey ? _placeholder?.trackId : null;
     _typed = word;
     _asOf = _now();
     _stage = SearchStage.results;
@@ -387,11 +393,19 @@ class SearchModel extends ChangeNotifier {
     _running = load;
     final keyword = _keyword;
     final asOf = _asOf ?? _now();
+    final fromTrackId = _fromTrackId;
     final run = switch (load.tab) {
       SearchTab.all => _run(
         load,
         _videos,
-        (page, filters) => _api.videos(keyword, page: page, filters: filters, asOf: asOf),
+        (page, filters) => _api.videos(
+          keyword,
+          page: page,
+          filters: filters,
+          asOf: asOf,
+          after: _videos.next,
+          fromTrackId: fromTrackId,
+        ),
         (video, filters) => filters.length.admits(video.duration),
         (video) => video.bvid,
       ),
@@ -452,7 +466,7 @@ class SearchModel extends ChangeNotifier {
     final filters = _filters;
     bool current() => !_disposed && lane.generation == load.generation;
     final seen = {for (final row in lane.results.items) key(row)};
-    var number = lane.page + 1;
+    var number = lane.nextPage;
     try {
       var added = <T>[];
       var more = true;
@@ -464,7 +478,7 @@ class SearchModel extends ChangeNotifier {
             if (!current()) return;
           }
         }
-        number = lane.page + 1;
+        number = lane.nextPage;
         final SearchPage<T> page;
         try {
           page = await fetch(number, filters);
@@ -472,7 +486,9 @@ class SearchModel extends ChangeNotifier {
           _searchEnded = _now();
         }
         if (!current()) return;
-        lane.page = number;
+        lane
+          ..page = number
+          ..next = page.next;
         more = page.hasMore;
         added = [
           for (final row in page.items)
@@ -542,8 +558,15 @@ class _Lane<T> {
   SearchResults<T> results = SearchResults<T>();
   int generation = 0;
 
-  /// The last page answered.
+  /// The website's number of the last page asked for.
   int page = 0;
+
+  /// That page's [SearchPage.next].
+  String? next;
+
+  /// The iPhone app's pages are shorter than the website's, so a website page after one is counted from the rows shown;
+  /// counted from the pages asked, it would skip results.
+  int get nextPage => next == null ? page + 1 : results.items.length ~/ webSearchPageSize + 1;
 
   /// This generation's page, waiting or out.
   _Load? pending;
@@ -551,6 +574,7 @@ class _Lane<T> {
   void reset() {
     generation += 1;
     page = 0;
+    next = null;
     results = SearchResults<T>();
   }
 

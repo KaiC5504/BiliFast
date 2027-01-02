@@ -204,6 +204,7 @@ class CommentsModel extends ChangeNotifier {
     required this._requestLogin,
     required this._toast,
     this._calls,
+    this._playSource,
     Logger? logger,
   }) : _logger = logger ?? Logger.shared;
 
@@ -236,6 +237,10 @@ class CommentsModel extends ChangeNotifier {
 
   /// Shared with the page's other lists, so the list's pages never go out while another list's call is.
   final PagedCalls? _calls;
+
+  /// Where the video under the comments came from, which 点赞 names; null outside the video page.
+  final PlaySource? Function()? _playSource;
+  final String _listId = BiliClientPhoneActions.newCommentListId();
 
   final bool Function() _isLoggedIn;
   final int? Function() _accountMid;
@@ -436,7 +441,17 @@ class CommentsModel extends ChangeNotifier {
           ? target.copyWith(likes: target.likes + (target.action == 1 ? 0 : 1), action: 1)
           : target.copyWith(likes: max(0, target.likes - 1), action: 0),
     );
-    await _send(before, () => api.likeComment(aid: aid, rpid: comment.rpid, on: on, type: type));
+    await _send(
+      before,
+      () => api.likeComment(
+        aid: aid,
+        rpid: comment.rpid,
+        on: on,
+        type: type,
+        source: _playSource?.call(),
+        listId: _listId,
+      ),
+    );
   }
 
   Future<void> toggleHate(Comment comment) async {

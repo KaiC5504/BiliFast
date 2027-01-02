@@ -34,7 +34,10 @@ import 'official_identity.dart';
 import 'official_ticket.dart';
 import 'phone_facts.dart';
 import 'phone_call.dart';
+import 'phone_lists.dart';
 import 'phone_play_url.dart';
+import 'phone_relation.dart';
+import 'phone_search.dart';
 import 'phone_small_calls.dart';
 import 'phone_video_page.dart';
 import 'phone_view.dart';
@@ -64,6 +67,9 @@ part 'bili_client_feed_official.dart';
 part 'bili_client_live.dart';
 part 'bili_client_official.dart';
 part 'bili_client_phone.dart';
+part 'bili_client_phone_actions.dart';
+part 'bili_client_phone_lists.dart';
+part 'bili_client_phone_search.dart';
 part 'bili_client_phone_video.dart';
 part 'bili_client_popular.dart';
 part 'bili_client_actions_official.dart';
@@ -148,7 +154,8 @@ final class BiliClient {
   /// The iPhone app's event log, given by the app; null reports nothing.
   EventLog? eventLog;
 
-  /// Whether videos open by the iPhone app's own calls where they can be made; off leaves every one to the website's.
+  /// Whether the iPhone app's own calls are made where they can be; off leaves everything they stand for to the
+  /// website's.
   bool opensAsPhone = true;
 
   final _phoneCalls = _PhoneCallRecord();

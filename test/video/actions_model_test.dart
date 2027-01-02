@@ -62,9 +62,9 @@ class _RecordingApi extends FakePageApi {
   }
 
   @override
-  Future<void> follow({required int mid, required bool on}) {
+  Future<void> follow({required int mid, required bool on, PlaySource? source, int? cid, String? pageId}) {
     ids.add('follow mid=$mid');
-    return super.follow(mid: mid, on: on);
+    return super.follow(mid: mid, on: on, source: source, cid: cid, pageId: pageId);
   }
 
   @override

@@ -7,9 +7,9 @@ import 'bili_error.dart';
 import 'bvid.dart';
 import 'json.dart' show DecodeError;
 import 'models.dart';
-import 'official_identity.dart';
 import 'phone_call.dart';
 import 'phone_facts.dart';
+import 'phone_player_args.dart';
 import 'phone_video_page.dart';
 import 'play_source.dart';
 import 'video_models.dart';
@@ -29,21 +29,13 @@ abstract final class PhoneView {
   }) {
     Uint8List pair(String key, String value) => ProtobufWriter.of({1: key, 2: value}).data;
     String? named(String? text) => text == null || text.isEmpty ? null : text;
-    final player = ProtobufWriter()
-      ..varint(1, quality)
-      ..varint(3, IphoneLabels.fnval)
-      ..varint(5, 1)
-      ..varint(7, 1);
-    for (final MapEntry(:key, :value) in phone.edges.entries) {
-      player.bytes(8, pair(key, value));
-    }
     return ProtobufWriter.of({
       1: aid,
       3: named(source.from),
       4: source.spmid,
       5: named(source.fromSpmid),
       6: sessionId,
-      7: player.data,
+      7: phonePlayerArgs(phone, quality: quality),
       8: named(source.trackId),
       9: pair('autoplay', '0'),
       14: 'normal',

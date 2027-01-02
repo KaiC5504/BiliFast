@@ -7,7 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'developer_world.dart';
 
-/// 开发者's 官方接口打开视频: videos open by the iPhone app's own calls or by the website's alone, kept in
+/// 开发者's 使用官方接口: the iPhone app's own calls are made or the website's alone, kept in
 /// player_prefs.json and applied at launch.
 void main() {
   late PlayerPrefs prefs;
@@ -37,7 +37,7 @@ void main() {
     final world = DeveloperWorld();
     await world.show(tester, prefs: prefs, appAuth: StubAppAuth());
     final client = world.environment.client;
-    expect(find.descendant(of: row, matching: find.text('官方接口打开视频')), findsOneWidget);
+    expect(find.descendant(of: row, matching: find.text('使用官方接口')), findsOneWidget);
     expect(on(tester), isTrue);
     expect(client.opensAsPhone, isTrue);
     double top(String key) => tester.getTopLeft(find.byKey(ValueKey(key))).dy;
@@ -49,7 +49,7 @@ void main() {
     expect(client.opensAsPhone, isFalse);
 
     final semantics = tester.ensureSemantics();
-    tester.semantics.tap(find.semantics.byLabel('官方接口打开视频'));
+    tester.semantics.tap(find.semantics.byLabel('使用官方接口'));
     await tester.pumpAndSettle();
     expect(on(tester), isTrue);
     expect(prefs.opensAsPhone, isTrue);

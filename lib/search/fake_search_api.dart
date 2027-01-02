@@ -80,6 +80,8 @@ class FakeSearchApi implements SearchApi {
   Future<SearchDefaultWord?> defaultWord() => _answer('defaultWord', 'defaultWord', () => _defaultWord);
 
   @override
+  HomeWords homeWords() => (hot: hotWords(), discovery: discovery());
+
   Future<List<HotWord>> hotWords() => _answer('hotWords', 'hotWords', () => _hotWords);
 
   var _discoveryAsked = 0;
@@ -98,6 +100,8 @@ class FakeSearchApi implements SearchApi {
     required int page,
     required SearchFilters filters,
     required DateTime asOf,
+    String? after,
+    String? fromTrackId,
   }) {
     videoFilters.add(filters);
     videoMoments.add(asOf);

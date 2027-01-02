@@ -12,6 +12,7 @@ import 'package:bilifast/app/app_environment.dart';
 import 'package:bilifast/app/app_scope.dart';
 import 'package:bilifast/app/route_observer.dart';
 import 'package:bilifast/app/swipe_back_route.dart';
+import 'package:bilifast/comments/comments_tab.dart';
 import 'package:bilifast/device/device_controls.dart';
 import 'package:bilifast/device/orientation.dart';
 import 'package:bilifast/device/player_device.dart';
@@ -35,6 +36,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../app/fake_keychain.dart';
+import '../comments/comment_fixtures.dart' as reply;
 import '../playback/fakes.dart';
 import '../playback/phone_streams.dart';
 import '../support/fake_player.dart';
@@ -758,6 +760,35 @@ void main() {
       await tester.pump();
       expect(playback.source, same(PlaySource.related));
       http.gates[Canned.viewPath]!.complete();
+      await frames(tester, 10);
+      await close(tester);
+    });
+
+    testWidgets('a comment\'s names the play its video is in, and none while another video loads', (tester) async {
+      final playback = await opened(tester);
+      final comment = reply.comment(5005);
+      (services.pageApi as FakePageApi).commentList = [comment];
+      await tester.tap(find.byKey(const ValueKey('tab-comments')));
+      await frames(tester, 20);
+      final model = tester.widget<CommentsTab>(find.byType(CommentsTab)).model;
+      await model.toggleLike(comment);
+      await frames(tester, 2);
+      expect(sources(), [same(recommended)]);
+
+      http
+        ..routes[Canned.viewPath] = (200, otherView)
+        ..routes[Canned.signedViewPath] = (200, otherView);
+      final gates = [http.gates[Canned.viewPath] = Completer(), http.gates[Canned.signedViewPath] = Completer()];
+      playback.openOnPage(other, source: PlaySource.related);
+      await frames(tester, 4);
+      await model.toggleLike(comment);
+      await frames(tester, 2);
+      expect(sources(), hasLength(1));
+      expect((services.pageApi as FakePageApi).calls.where((call) => call.startsWith('likeComment')), hasLength(2));
+
+      for (final gate in gates) {
+        gate.complete();
+      }
       await frames(tester, 10);
       await close(tester);
     });

@@ -35,13 +35,22 @@ abstract interface class PageApi {
 
   Future<List<FavFolder>> favouriteFolders({required int mid, required int aid});
 
-  Future<void> updateFavourites({required int aid, required List<int> add, required List<int> remove});
+  /// [inNoFolder] says no folder keeps the video after it. [source] is the play's when the video page asks, here and
+  /// for [follow] and [likeComment]; without one the call is the website's.
+  Future<void> updateFavourites({
+    required int aid,
+    required List<int> add,
+    required List<int> remove,
+    bool inNoFolder = false,
+    PlaySource? source,
+  });
 
   Future<FavFolder> createFolder({required String title, required bool isPrivate});
 
   Future<void> countShare({required int aid});
 
-  Future<void> follow({required int mid, required bool on});
+  /// [cid] is the part playing and [pageId] the opened page's own id.
+  Future<void> follow({required int mid, required bool on, PlaySource? source, int? cid, String? pageId});
 
   Future<void> favSeason({required int seasonId, required bool on});
 
@@ -71,7 +80,15 @@ abstract interface class PageApi {
     int type = 1,
   });
 
-  Future<void> likeComment({required int aid, required int rpid, required bool on, int type = 1});
+  /// [listId] is the opened list's own id.
+  Future<void> likeComment({
+    required int aid,
+    required int rpid,
+    required bool on,
+    int type = 1,
+    PlaySource? source,
+    String? listId,
+  });
 
   Future<void> hateComment({required int aid, required int rpid, required bool on, int type = 1});
 
@@ -172,8 +189,13 @@ class ClientPageApi implements PageApi {
       _client.favouriteFolders(mid: mid, aid: aid);
 
   @override
-  Future<void> updateFavourites({required int aid, required List<int> add, required List<int> remove}) =>
-      _client.updateFavourites(aid: aid, add: add, remove: remove);
+  Future<void> updateFavourites({
+    required int aid,
+    required List<int> add,
+    required List<int> remove,
+    bool inNoFolder = false,
+    PlaySource? source,
+  }) => _client.updateFavourites(aid: aid, add: add, remove: remove, inNoFolder: inNoFolder, source: source);
 
   @override
   Future<FavFolder> createFolder({required String title, required bool isPrivate}) =>
@@ -183,7 +205,8 @@ class ClientPageApi implements PageApi {
   Future<void> countShare({required int aid}) => _client.countShare(aid: aid);
 
   @override
-  Future<void> follow({required int mid, required bool on}) => _client.follow(mid: mid, on: on);
+  Future<void> follow({required int mid, required bool on, PlaySource? source, int? cid, String? pageId}) =>
+      _client.follow(mid: mid, on: on, source: source, cid: cid, pageId: pageId);
 
   @override
   Future<void> favSeason({required int seasonId, required bool on}) => _client.favSeason(seasonId: seasonId, on: on);
@@ -226,8 +249,14 @@ class ClientPageApi implements PageApi {
   );
 
   @override
-  Future<void> likeComment({required int aid, required int rpid, required bool on, int type = 1}) =>
-      _client.likeComment(aid: aid, rpid: rpid, on: on, type: type);
+  Future<void> likeComment({
+    required int aid,
+    required int rpid,
+    required bool on,
+    int type = 1,
+    PlaySource? source,
+    String? listId,
+  }) => _client.likeComment(aid: aid, rpid: rpid, on: on, type: type, source: source, listId: listId);
 
   @override
   Future<void> hateComment({required int aid, required int rpid, required bool on, int type = 1}) =>

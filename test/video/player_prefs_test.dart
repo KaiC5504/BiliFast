@@ -81,7 +81,7 @@ void main() {
     expect((await PlayerPrefs.load(path, logger: logger)).turnTakeover, isTrue);
   });
 
-  test('官方接口打开视频 is written only as off; turned back on it leaves the file', () async {
+  test('使用官方接口 is written only as off; turned back on it leaves the file', () async {
     final prefs = await PlayerPrefs.load(path, logger: logger)
       ..opensAsPhone = false;
     await prefs.settle();

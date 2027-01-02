@@ -18,6 +18,12 @@ abstract final class GrpcRefusal {
     return BiliRiskControlError.codes.where(found.contains).firstOrNull;
   }
 
+  /// Bilibili's own code for a refusal under a general status, null when the answer's [headers] name none.
+  static int? code(Map<String, String> headers) {
+    final named = _details(headers['grpc-status-details-bin'] ?? '').skip(1).where((code) => code != 0).firstOrNull;
+    return named?.toSigned(32) ?? int.tryParse(_decoded(headers['grpc-message'] ?? ''));
+  }
+
   static final _code = RegExp(r'(?<!\w)-\d{3}(?!\d)');
 
   /// gRPC escapes the bytes outside plain ASCII, and may escape others; a broken escape stands as it came.

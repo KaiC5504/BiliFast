@@ -501,7 +501,7 @@ final class HistoryItem {
   final int duration;
   final int viewAt;
 
-  /// `history.dt`, the platform the video was watched on.
+  /// The platform the video was watched on, in the website's numbers (`history.dt`).
   final int device;
   final String? part;
 
@@ -549,7 +549,8 @@ final class HistoryItem {
   );
 }
 
-/// Where the next page of history starts: the last row's target id and view time.
+/// Where the next page of history starts: the last row's target id and view time. The website asks by both, the iPhone
+/// app by the time, so either can go on from a page of the other's.
 final class HistoryCursor {
   const HistoryCursor({required this.max, required this.viewAt});
 

@@ -164,20 +164,21 @@ class _SearchPageState extends State<SearchPage> with SingleTickerProviderStateM
     _lastText = text;
   }
 
-  /// A word from the field, a section or a suggestion: the field shows it and the keyboard goes.
-  void _searchWord(String word) {
+  /// A word from the field, a section or a suggestion, or the field's own [grey] one: the field shows it and the
+  /// keyboard goes.
+  void _searchWord(String word, {bool grey = false}) {
     final keyword = word.trim();
     if (keyword.isEmpty) return;
     _setText(keyword);
     _focus.unfocus();
-    _search.search(keyword);
+    _search.search(keyword, grey: grey);
   }
 
   void _submit() {
     final text = _field.text;
     if (text.trim().isEmpty) {
       final keyword = _search.placeholderKeyword;
-      if (keyword.isNotEmpty) _searchWord(keyword);
+      if (keyword.isNotEmpty) _searchWord(keyword, grey: true);
       return;
     }
     if (isSearchFieldLink(text)) {
@@ -212,7 +213,12 @@ class _SearchPageState extends State<SearchPage> with SingleTickerProviderStateM
   }
 
   void _openVideo(SearchVideo video) {
-    final route = VideoRoute(bvid: video.bvid, title: video.title.text, cover: video.cover, source: PlaySource.search);
+    final route = VideoRoute(
+      bvid: video.bvid,
+      title: video.title.text,
+      cover: video.cover,
+      source: PlaySource.searchResult(video),
+    );
     final open = widget.openVideo;
     if (open != null) {
       open(context, route);

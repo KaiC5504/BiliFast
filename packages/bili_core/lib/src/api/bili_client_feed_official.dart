@@ -87,7 +87,7 @@ const _iphoneFeedQuery = {
   'qn_policy': '0',
   'recsys_mode': '0',
   'soft_fnval': '0',
-  'statistics': '{"appId":1,"platform":1,"version":"${IphoneLabels.version}"}',
+  'statistics': _iphoneStatistics,
   'video_mode': '1',
   'voice_balance': '1',
   'window_size_type': '1',

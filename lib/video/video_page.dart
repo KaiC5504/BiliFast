@@ -1242,6 +1242,8 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
       accountMid: () => environment.mid,
       requestLogin: _askLogin,
       toast: _toast,
+      // While a post is out, or another video loads, the page's source can be another video's than the comments'.
+      playSource: () => _intro.detail?.aid == aid ? _playback?.source : null,
     )..addListener(_commentsChanged);
     setState(() {
       _comments = comments;

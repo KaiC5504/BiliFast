@@ -185,6 +185,7 @@ class VideoPageDetailsModel extends ChangeNotifier with WidgetsBindingObserver i
       requestAppAuth: _requestAppAuth,
       follows: _follows,
       playSource: _playSource,
+      cid: () => _cid,
       logger: _logger,
     );
     notifyListeners();

@@ -1,14 +1,15 @@
 part of 'bili_client.dart';
 
 /// A gRPC call the server answered without a message: [status] is its `grpc-status`, null when it named none (the phone's
-/// network layer may drop a trailer).
+/// network layer may drop a trailer), and [code] Bilibili's own where it gave one.
 final class PhoneCallRefused implements Exception {
-  const PhoneCallRefused(this.status);
+  const PhoneCallRefused(this.status, {this.code});
 
   final int? status;
+  final int? code;
 
   @override
-  String toString() => 'PhoneCallRefused($status)';
+  String toString() => 'PhoneCallRefused($status, $code)';
 }
 
 /// One of the iPhone app's calls while it is out. [silences] is how many silences were known as it left: a later one is
@@ -56,6 +57,9 @@ final class _PhoneCallRecord {
     if (identical(_trial, attempt)) _trial = null;
   }
 
+  /// For a tap that timed out or got an unclear answer, which nobody repeats: the next one is the website's.
+  void leave(String call) => _failures[call] = most;
+
   /// The server answered, whatever it said.
   void heard(_PhoneAttempt attempt) {
     _timeouts = 0;
@@ -91,14 +95,20 @@ final class _PhoneCallRecord {
   }
 }
 
-/// The iPhone app's gRPC calls, made only by an iPhone that holds its token and names itself ([ticketStore]), each with
+/// The iPhone app's own calls, made only by an iPhone that holds its token and names itself ([ticketStore]), each with
 /// the website's call to fall back on.
 extension BiliClientPhone on BiliClient {
   /// How long an official call may take before the website is asked instead.
   static const patience = Duration(seconds: 4);
 
-  bool get callsAsPhone =>
-      opensAsPhone && appToken?.identity == OfficialIdentity.iphone && appBuvid != null && ticketStore != null;
+  /// The cookies and the token can name two accounts while a login is being changed; the website's call, made with the
+  /// cookies, is then the one that answers for who is logged in.
+  bool get callsAsPhone {
+    final token = appToken;
+    if (!opensAsPhone || token == null || appBuvid == null || ticketStore == null) return false;
+    final mid = cookies.value('DedeUserID');
+    return token.identity == OfficialIdentity.iphone && (mid == null || mid == '${token.mid}');
+  }
 
   /// [phone]'s answer, or [web]'s where the iPhone app's calls can't be made, [_phoneCalls] holds this one back, or it
   /// fails or leaves the video to the website. One refused by risk control throws [BiliRiskControlError] without
@@ -138,6 +148,78 @@ extension BiliClientPhone on BiliClient {
     } finally {
       _phoneCalls.over(attempt);
     }
+  }
+
+  /// A tap by [phone], the iPhone app's own call, or by [web] where that can't be made or the server refused it. One
+  /// whose answer doesn't say so may have been done: it throws, and nothing is asked in its place.
+  Future<void> _phoneWrite(String name, Future<void> Function() phone, Future<void> Function() web) async {
+    final attempt = callsAsPhone ? _phoneCalls.start(name, now()) : null;
+    if (attempt == null) return web();
+    final watch = Stopwatch()..start();
+    try {
+      await phone();
+      _phoneCalls.worked(attempt);
+      _logger.info(LogCategory.api, 'phone call ok', {'call': name, 'ms': watch.elapsedMilliseconds});
+    } catch (error) {
+      _logger.warn(LogCategory.api, 'phone call failed', {
+        'call': name,
+        'ms': watch.elapsedMilliseconds,
+        ..._phoneFailure(error),
+      });
+      if (!_refusedTap(error)) {
+        final timedOut = _timedOut(error);
+        // A lost connection says nothing about the call, and risk control has ended them all already.
+        if (timedOut || error is! BiliNetworkError && error is! BiliRiskControlError) {
+          _phoneCalls.leave(name);
+          _logGivenUp(name, timedOut ? 'timeout' : 'unclear answer');
+        }
+        rethrow;
+      }
+      _stopIfRefused();
+      await _webInstead(attempt, error, web);
+    } finally {
+      _phoneCalls.over(attempt);
+    }
+  }
+
+  /// The transport's own timeout, or NSURLErrorTimedOut.
+  static bool _timedOut(Object error) =>
+      error is BiliNetworkError && (error.type == 'TimeoutException' || error.code == -1001);
+
+  /// Whether [error] says that a tap was not done. A server's own fault or an answer that can't be read doesn't.
+  static bool _refusedTap(Object error) => switch (error) {
+    BiliHTTPError(:final status) => status >= 400 && status < 500,
+    BiliAPIError(:final code) || PhoneCallRefused(:final int code) => !_serverFault(code),
+    // Cancelled, unknown, deadline exceeded, aborted, internal, unavailable and data loss leave it open.
+    PhoneCallRefused(:final int status) =>
+      !const {0, 1, 2, 4, 10, 13, 14, 15}.contains(status) && !_serverFault(status),
+    BiliNoAppTokenError() => true,
+    _ => false,
+  };
+
+  /// Bilibili's codes for its own faults.
+  static bool _serverFault(int code) => code <= -500 && code >= -599;
+
+  /// [call], one of the app's REST calls: risk control's refusal ends every call of the iPhone app's, as [_phoneCall]'s
+  /// does.
+  Future<T> _phoneRest<T>(Future<T> Function() call) async {
+    try {
+      return await call();
+    } on BiliError catch (error) {
+      if (!error.isRiskControl) rethrow;
+      final refusal = switch (error) {
+        BiliRiskControlError() => error,
+        BiliAPIError(:final code) => BiliRiskControlError(code),
+        _ => const BiliRiskControlError(_riskControlStatus),
+      };
+      _endedBy(refusal);
+      throw refusal;
+    }
+  }
+
+  void _endedBy(BiliRiskControlError refusal) {
+    _phoneCalls.refusal ??= refusal;
+    if (_phoneCalls.giveUpAll()) _logGivenUp('all', 'risk control');
   }
 
   /// [_phoneFirst] for the video [aid] opened from [source]; [web]'s alone when either isn't known. The official app
@@ -190,7 +272,8 @@ extension BiliClientPhone on BiliClient {
   static Map<String, Object> _phoneFailure(Object error) => switch (error) {
     BiliRiskControlError() => _riskFields(error),
     BiliHTTPError(:final status) => {'status': status},
-    PhoneCallRefused(:final status) => {'grpc': status ?? 'none'},
+    BiliAPIError(:final code) => {'code': code},
+    PhoneCallRefused(:final status, :final code) => {'grpc': status ?? 'none', 'code': ?code},
     BiliNetworkError() => BiliClient._networkFields(error),
     DecodeError(message: final why) ||
     BiliDecodingError(detail: final why) ||
@@ -236,8 +319,7 @@ extension BiliClientPhone on BiliClient {
       return read(_phoneMessage(response));
     } on BiliRiskControlError catch (refusal) {
       if (ticket != null) store._refused(ticket, {'path': method, ..._riskFields(refusal)});
-      _phoneCalls.refusal ??= refusal;
-      if (_phoneCalls.giveUpAll()) _logGivenUp('all', 'risk control');
+      _endedBy(refusal);
       rethrow;
     } on BiliHTTPError catch (error) {
       if (ticket != null && _rejectedStatuses.contains(error.status)) {
@@ -256,7 +338,9 @@ extension BiliClientPhone on BiliClient {
       if (GrpcRefusal.riskControl(headers) case final code?) throw BiliError.riskControl(code);
     }
     if (status != 200) throw BiliError.http(status);
-    if (refused || body.isEmpty) throw PhoneCallRefused(grpc == null ? null : int.tryParse(grpc));
+    if (refused || body.isEmpty) {
+      throw PhoneCallRefused(grpc == null ? null : int.tryParse(grpc), code: GrpcRefusal.code(headers));
+    }
     return GrpcFrame.decode(body);
   }
 }

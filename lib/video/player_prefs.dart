@@ -149,7 +149,7 @@ class PlayerPrefs {
   bool get turnTakeover => _turnTakeover;
   set turnTakeover(bool value) => _set(() => _turnTakeover = value);
 
-  /// 开发者's 官方接口打开视频: videos open by the iPhone app's own calls first, rather than by the website's alone.
+  /// 开发者's 使用官方接口: the iPhone app's own calls are made first, rather than the website's alone.
   bool get opensAsPhone => _opensAsPhone;
   set opensAsPhone(bool value) => _set(() => _opensAsPhone = value);
 

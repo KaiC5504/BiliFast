@@ -22,7 +22,7 @@ const _storyFeedQuery = {
   'server_name': '',
   'soft_fnval': '0',
   'sp_id': '',
-  'statistics': '{"appId":1,"platform":1,"version":"${IphoneLabels.version}"}',
+  'statistics': _iphoneStatistics,
   'teenagers_age': '16',
   'video_mode': '1',
   'voice_balance': '1',

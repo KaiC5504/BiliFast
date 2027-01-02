@@ -598,6 +598,21 @@ void main() {
       expect(api.calls.where((call) => call.startsWith('folderVideos')), hasLength(1));
     });
 
+    test('the cover of a removed video is known under another mirror', () async {
+      final api = FakeFavouritesApi(
+        folders: [favFolder(2, '甲', count: 2)],
+        contents: {2: const []},
+        covers: {2: 'http://i2.hdslb.com/bfs/archive/1.jpg'},
+      );
+      final folders = model(api);
+      await folders.start();
+      FavouriteRow row(int i) => FavouriteRow.fromFolder(favVideo(i, cover: 'https://i0.hdslb.com/bfs/archive/$i.jpg'));
+      folders.removedFrom(2, row(3), newest: row(1));
+      expect(folders.cover(2), 'http://i2.hdslb.com/bfs/archive/1.jpg', reason: 'another picture');
+      folders.removedFrom(2, row(1), newest: row(2));
+      expect(folders.cover(2), 'https://i0.hdslb.com/bfs/archive/2.jpg');
+    });
+
     test('logged out it asks nothing', () async {
       final api = api45();
       final folders = model(api, mid: null);

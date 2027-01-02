@@ -26,6 +26,7 @@ class ActionsModel extends ChangeNotifier implements VideoActions {
     Future<bool> Function()? requestAppAuth,
     this._follows,
     PlaySource Function()? playSource,
+    this._cid,
     Logger? logger,
   }) : _appAuthorized = appAuthorized ?? _never,
        _requestAppAuth = requestAppAuth ?? _refused,
@@ -52,8 +53,12 @@ class ActionsModel extends ChangeNotifier implements VideoActions {
   final Future<bool> Function() _requestAppAuth;
   final FollowBook? _follows;
 
-  /// Where the video the actions are for came from, which 点赞 and 投币 name.
+  /// Where the video the actions are for came from, which 点赞, 投币, 关注 and 收藏 name.
   final PlaySource Function() _playSource;
+
+  /// The part playing, which 关注 names.
+  final int? Function()? _cid;
+  final String _pageId = BiliClientPhoneActions.newPageId();
   final Logger _logger;
 
   static bool _never() => false;
@@ -285,7 +290,13 @@ class ActionsModel extends ChangeNotifier implements VideoActions {
     await _perform(
       'favourites',
       () => _setFavorited(after),
-      (_) => _api.updateFavourites(aid: detail.aid, add: add, remove: remove),
+      (_) => _api.updateFavourites(
+        aid: detail.aid,
+        add: add,
+        remove: remove,
+        inNoFolder: inAnyFolder == false,
+        source: _playSource(),
+      ),
     );
   }
 
@@ -318,7 +329,7 @@ class ActionsModel extends ChangeNotifier implements VideoActions {
     return _perform(
       'follow',
       () => _following = on,
-      (_) => _api.follow(mid: detail.owner.mid, on: on),
+      (_) => _api.follow(mid: detail.owner.mid, on: on, source: _playSource(), cid: _cid?.call(), pageId: _pageId),
       done: () => _follows?.changed(detail.owner.mid, following: on),
     );
   }
