@@ -179,6 +179,5 @@ void main() {
     _near(tester.getRect(byKey('friends-shared-31')), const Rect.fromLTRB(0, 208, 440, 286));
     _near(tester.getRect(byKey('friends-all')), const Rect.fromLTRB(0, 442, 440, 492));
     _near(tester.getRect(byKey('friends-row-41')), const Rect.fromLTRB(0, 492, 440, 570));
-    _near(tester.getRect(byKey('friends-see-all')), const Rect.fromLTRB(344, 166, 440, 208));
   });
 }

@@ -58,28 +58,13 @@ void main() {
     expect(tester.getTopLeft(byKey('friends-row-21')).dy, lessThan(head));
   });
 
-  testWidgets('查看全部 shows when there are more than the three, and toasts', (tester) async {
-    final semantics = tester.ensureSemantics();
-    await openFriendsPage(
-      tester,
-      _api(FakeLists(following: friends(3), shared: friends(4))),
-      owner: otherMid,
-    );
-    tester.semantics.tap(find.semantics.byLabel('查看全部'));
-    await settle(tester, 2);
-    expect(find.text('暂未开放'), findsOneWidget);
-    await settle(tester, 60);
-    semantics.dispose();
-  });
-
-  testWidgets('no more than the three: no 查看全部; nobody shared: no section, 全部关注 still over the rows', (tester) async {
+  testWidgets('nobody shared: no 共同关注 section, 全部关注 still over the rows', (tester) async {
     await openFriendsPage(
       tester,
       _api(FakeLists(following: friends(3), shared: friends(3))),
       owner: otherMid,
     );
     expect(byKey('friends-shared'), findsOneWidget);
-    expect(byKey('friends-see-all'), findsNothing);
     await tester.tap(byKey('friends-back'));
     await settle(tester);
 

@@ -102,17 +102,16 @@ void main() {
       hold.complete();
       await _settle();
       expect(model.shared.map((user) => user.mid), [1, 2, 3]);
-      expect(model.moreShared, isTrue);
 
       await _toTheEnd(model, FriendsTab.following);
       expect(api.calls.where((call) => call.startsWith('shared')), hasLength(1));
     });
 
-    test('three in all leaves nothing more to see; nobody, no section', () async {
-      final three = _Harness(_api(FakeLists(following: friends(9), shared: friends(3)))).model..start();
+    test('fewer than three all show; nobody, no section', () async {
+      final two = _Harness(_api(FakeLists(following: friends(9), shared: friends(2)))).model..start();
       final none = _Harness(_api(FakeLists(following: friends(9)))).model..start();
       await _settle();
-      expect((three.shared.length, three.moreShared), (3, false));
+      expect(two.shared, hasLength(2));
       expect(none.shared, isEmpty);
     });
 
@@ -312,7 +311,7 @@ void main() {
     }
 
     final normal = await open(800);
-    expect((normal.shared.length, normal.moreShared), (3, true));
+    expect(normal.shared, hasLength(3));
     await _toTheEnd(normal, FriendsTab.following);
     expect((normal.following.users.length, normal.following.cut), (100, true));
     final followed = normal.following.users.where(normal.isFollowing);

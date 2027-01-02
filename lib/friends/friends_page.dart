@@ -224,8 +224,6 @@ class _FriendsPageState extends State<FriendsPage> {
     unawaited(openSpace(context, UploaderRef(mid: person.mid, name: person.name, face: person.face)));
   }
 
-  void _seeAllShared() => _toast('暂未开放');
-
   void _pill(RelationUser user) {
     _focus.unfocus();
     if (_model.isFollowing(user)) {
@@ -444,12 +442,7 @@ class _FriendsPageState extends State<FriendsPage> {
         heads: [
           const SizedBox(height: FriendsTheme.otherTop),
           if (shared.isNotEmpty)
-            FriendsHead(
-              key: const ValueKey('friends-shared'),
-              title: '我们的共同关注',
-              height: FriendsTheme.sharedHead,
-              onSeeAll: _model.moreShared ? _seeAllShared : null,
-            ),
+            FriendsHead(key: const ValueKey('friends-shared'), title: '我们的共同关注', height: FriendsTheme.sharedHead),
           for (final user in shared)
             FriendsRow(key: ValueKey('friends-shared-${user.mid}'), user: user, pill: null, onTap: () => _open(user)),
           const FriendsHead(key: ValueKey('friends-all'), title: '全部关注', height: FriendsTheme.allHead),

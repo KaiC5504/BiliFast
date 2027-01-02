@@ -172,9 +172,6 @@ class FriendsModel extends ChangeNotifier {
   List<RelationUser> get shared =>
       _following.users.isEmpty ? const [] : _shared?.users.take(sharedShown).toList() ?? const [];
 
-  /// 我们的共同关注 has more than [shared].
-  bool get moreShared => (_shared?.total ?? 0) > shared.length;
-
   /// The logged-in account in another person's list, which can't follow itself.
   bool isSelf(RelationUser user) => !own && user.mid == mid();
 

@@ -7191,8 +7191,7 @@ abstract final class FriendsTheme {
   static Color get fansCountRuleInk => BiliColors.divider;
 
   /// 我们的共同关注 and 全部关注 (318), each under a 10 tall grey band: a 42 and a 40 tall head, 14 pt medium spaced 0.4
-  /// wide, 12 in and centred 17 above the head's end. 查看全部 13 pt grey, 1.67 higher and ending 32 from the right; its ›
-  /// 4.67 × 8.67, 1.33 higher and ending 17.67 from the right.
+  /// wide, 12 in and centred 17 above the head's end.
   static const band = 10.0;
   static Color get bandFill => BiliColors.pageGrey;
   static const sharedHead = 42.0;
@@ -7204,18 +7203,6 @@ abstract final class FriendsTheme {
   static const headLine = 20.0;
   static const headSpacing = 0.4;
   static Color get headInk => BiliColors.text;
-  static const seeAllCentreUp = 56 / 3;
-  static const seeAllRight = 32.0;
-  static const seeAllText = 13.0;
-  static const seeAllLine = 18.0;
-  static Color get seeAllInk => BiliColors.secondaryText;
-  static const seeAllChevronCentreUp = 55 / 3;
-  static const seeAllChevronWidth = 14 / 3;
-  static const seeAllChevronHeight = 26 / 3;
-  static const seeAllChevronRight = 53 / 3;
-  static const seeAllChevronStroke = 2 / 3;
-  static Color get seeAllChevronInk => tone(0xFFCBCBCB, 0xFF46494D);
-  static const seeAllTarget = 96.0;
 
   /// A hidden list (316): 165's picture in its place, Ta关闭了展示关注列表 20 lower than its words.
   static const hiddenTextCentre = emptyTextCentre + 20;

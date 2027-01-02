@@ -5,7 +5,6 @@ import 'package:bili_core/logic.dart' show CountFormat;
 import 'package:flutter/cupertino.dart';
 
 import '../dynamic/following/following_page.dart' show followingStyle;
-import '../me/me_glyphs.dart' show MeChevronPainter;
 import '../search/results/user_row.dart' show VerifiedBoltPainter;
 import '../shared/loading_tv.dart';
 import '../shared/remote_image.dart';
@@ -383,15 +382,14 @@ class FansCountRow extends StatelessWidget {
   }
 }
 
-/// A grey band and a heading under it, 我们的共同关注 or 全部关注 (318); with [onSeeAll], 查看全部 › at the right.
+/// A grey band and a heading under it, 我们的共同关注 or 全部关注 (318).
 class FriendsHead extends StatelessWidget {
-  const FriendsHead({super.key, required this.title, required this.height, this.onSeeAll});
+  const FriendsHead({super.key, required this.title, required this.height});
 
   final String title;
 
   /// The heading's own, without the band.
   final double height;
-  final VoidCallback? onSeeAll;
 
   @override
   Widget build(BuildContext context) => Column(
@@ -407,7 +405,7 @@ class FriendsHead extends StatelessWidget {
           children: [
             Positioned(
               left: FriendsTheme.headInset,
-              right: FriendsTheme.seeAllTarget,
+              right: FriendsTheme.headInset,
               bottom: FriendsTheme.headCentreUp - FriendsTheme.headLine / 2,
               height: FriendsTheme.headLine,
               child: Semantics(
@@ -423,59 +421,10 @@ class FriendsHead extends StatelessWidget {
                 ),
               ),
             ),
-            if (onSeeAll case final onSeeAll?)
-              Positioned(
-                right: 0,
-                top: 0,
-                bottom: 0,
-                width: FriendsTheme.seeAllTarget,
-                child: _SeeAll(onTap: onSeeAll),
-              ),
           ],
         ),
       ),
     ],
-  );
-}
-
-class _SeeAll extends StatelessWidget {
-  const _SeeAll({required this.onTap});
-
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => Semantics(
-    button: true,
-    label: '查看全部',
-    onTap: onTap,
-    excludeSemantics: true,
-    child: GestureDetector(
-      key: const ValueKey('friends-see-all'),
-      behavior: HitTestBehavior.opaque,
-      onTap: onTap,
-      child: Stack(
-        children: [
-          Positioned(
-            right: FriendsTheme.seeAllRight,
-            bottom: FriendsTheme.seeAllCentreUp - FriendsTheme.seeAllLine / 2,
-            height: FriendsTheme.seeAllLine,
-            child: friendsLine(
-              '查看全部',
-              followingStyle(FriendsTheme.seeAllText, FriendsTheme.seeAllInk, line: FriendsTheme.seeAllLine),
-            ),
-          ),
-          Positioned(
-            right: FriendsTheme.seeAllChevronRight,
-            bottom: FriendsTheme.seeAllChevronCentreUp - FriendsTheme.seeAllChevronHeight / 2,
-            width: FriendsTheme.seeAllChevronWidth,
-            height: FriendsTheme.seeAllChevronHeight,
-            child: CustomPaint(
-              painter: MeChevronPainter(color: FriendsTheme.seeAllChevronInk, stroke: FriendsTheme.seeAllChevronStroke),
-            ),
-          ),
-        ],
-      ),
-    ),
   );
 }
 
