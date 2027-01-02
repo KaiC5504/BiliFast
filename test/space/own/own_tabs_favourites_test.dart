@@ -79,6 +79,18 @@ void main() {
     expect(tester.widget<Text>(find.byKey(const ValueKey('own-favourites-count'))).data, '3');
   });
 
+  testWidgets('without the space’s count, the first page’s stands until the list is whole', (tester) async {
+    await show(tester, api(40, pageSize: 15));
+    expect(tester.widget<Text>(find.byKey(const ValueKey('own-favourites-count'))).data, '40');
+  });
+
+  testWidgets('no folders leaves the header alone', (tester) async {
+    await show(tester, api(0));
+    expect(find.text('我创建的收藏夹'), findsOneWidget);
+    expect(find.text('还没有收藏内容'), findsNothing);
+    expect(find.byType(LoadingTvState), findsNothing);
+  });
+
   testWidgets('116’s places: the header, the band, rows 12 apart', (tester) async {
     await show(tester, api(2), count: 2);
     expect(tester.getCenter(find.text('我创建的收藏夹')).dy, moreOrLessEquals(145 / 6, epsilon: 0.01));
@@ -162,6 +174,7 @@ void main() {
     final page = tester.widget<FolderPage>(find.byType(FolderPage));
     expect(page.folder.id, 101);
     expect(page.folder.isPrivate, isTrue);
+    expect(page.creator, isNull);
     expect(page.api, same(favourites));
   });
 

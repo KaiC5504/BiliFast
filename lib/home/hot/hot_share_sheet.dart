@@ -47,10 +47,15 @@ final class _WatchLater extends _Choice {
   const _WatchLater();
 }
 
-/// ⋮ on a 热门 row (217): 分享's targets, then 稍后再看, over the dimmed page and the bar. Every target but 下载分享
-/// hands the video's link to iOS's share sheet through [share] (tests pass their own: Windows freezes on it), and
-/// 稍后再看 adds the video; ×, the dim and back close it.
-Future<void> showHotShareSheet(BuildContext context, PopularVideo video, {ShareLink share = shareThroughSystem}) async {
+/// ⋮ on a 热门 row (217), or on a video in somebody else's folder: 分享's targets, then 稍后再看, over the dimmed page
+/// and the bar. Every target but 下载分享 hands the video's link to iOS's share sheet through [share] (tests pass their
+/// own: Windows freezes on it), and 稍后再看 adds the video; ×, the dim and back close it.
+Future<void> showVideoShareSheet(
+  BuildContext context, {
+  required int aid,
+  required String bvid,
+  ShareLink share = shareThroughSystem,
+}) async {
   final choice = await Navigator.of(context)
       .push(_ShareSheetRoute(reduceMotion: MediaQuery.disableAnimationsOf(context)));
   if (choice == null || !context.mounted) return;
@@ -58,34 +63,34 @@ Future<void> showHotShareSheet(BuildContext context, PopularVideo video, {ShareL
     case _Share(target: HotShareTarget.download):
       showToast(context, _notYet);
     case _Share():
-      await _share(context, video, share);
+      await _share(context, bvid, share);
     case _WatchLater():
-      await _watchLater(context, video);
+      await _watchLater(context, aid);
   }
 }
 
-Future<void> _share(BuildContext context, PopularVideo video, ShareLink share) async {
+Future<void> _share(BuildContext context, String bvid, ShareLink share) async {
   try {
-    await share(Uri.parse('https://www.bilibili.com/video/${video.card.bvid}'));
+    await share(Uri.parse('https://www.bilibili.com/video/$bvid'));
   } catch (error) {
-    Logger.shared.warn(LogCategory.ui, 'hot share failed', failureLogFields(error));
+    Logger.shared.warn(LogCategory.ui, 'video share failed', failureLogFields(error));
     if (context.mounted) showToast(context, '分享失败');
   }
 }
 
 /// Logged out it goes to the login page; an account still being checked tries, and goes there only if Bilibili
 /// answers that it needs a login.
-Future<void> _watchLater(BuildContext context, PopularVideo video) async {
+Future<void> _watchLater(BuildContext context, int aid) async {
   final services = AppScope.of(context);
   if (services.environment.account case LoggedOut() || LoginExpired()) {
     await services.loginGate.request(context);
     return;
   }
   try {
-    await services.pageApi.addToWatchLater(aid: video.card.aid);
+    await services.pageApi.addToWatchLater(aid: aid);
     if (context.mounted) showToast(context, '已添加至稍后再看');
   } catch (error) {
-    Logger.shared.warn(LogCategory.ui, 'hot watch later failed', failureLogFields(error));
+    Logger.shared.warn(LogCategory.ui, 'video share watch later failed', failureLogFields(error));
     if (!context.mounted) return;
     if (error is BiliError && error.needsLogin) {
       await services.loginGate.request(context);

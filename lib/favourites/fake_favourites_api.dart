@@ -9,12 +9,18 @@ import 'favourites_api.dart';
 /// first) and are listed [folderPageSize] at a time, each with its picked cover or else its newest video's; 视频
 /// lists every video once, newest first, [pageSize] at a time. [calls] lists what was asked, in order; [holds] keeps
 /// a call waiting and [failures] makes it throw, both by method name.
+///
+/// The folders are [ownerMid]'s. With [others], every other mid is answered with its folders instead; without, every
+/// mid gets these.
 class FakeFavouritesApi implements FavouritesApi {
   FakeFavouritesApi({
     List<FavFolder> folders = const [],
     Map<int, List<FavVideo>> contents = const {},
     Map<int, String> covers = const {},
+    this.ownerMid = 1,
     this.ownerName = '测试账号',
+    this.others,
+    this.likes = 0,
     this.pageSize = 20,
     this.folderPageSize = 20,
     this.videosTabId = 12,
@@ -26,12 +32,14 @@ class FakeFavouritesApi implements FavouritesApi {
 
   /// The PC's `--fake-account` run: the default folder empty, a private one with 45 videos (two pages and the end), a
   /// public one with 2, and one with exactly 3. Covers are empty so nothing is fetched. The private folder's first
-  /// rows open [demoOpens], so a queue started there plays on; the rest are made up, and their pages fail.
+  /// rows open [demoOpens], so a queue started there plays on; the rest are made up, and their pages fail. Every other
+  /// mid is the demo uploader, whose public folders are one with 32 videos (the same first rows), an empty one and one
+  /// with 4.
   factory FakeFavouritesApi.demo() {
-    FavVideo video(int i, {int? duration}) => FavVideo(
-      aid: i < demoOpens.length ? demoOpens[i].aid : 9000 + i,
-      bvid: i < demoOpens.length ? demoOpens[i].bvid : bvidOf(9000 + i),
-      title: i.isEven ? '演示收藏 第${i + 1}个' : '演示收藏 第${i + 1}个：一个长一点的标题，好看看两行之后怎么截断',
+    FavVideo video(int i, {int? duration, int from = 9000, String name = '演示收藏'}) => FavVideo(
+      aid: i < demoOpens.length ? demoOpens[i].aid : from + i,
+      bvid: i < demoOpens.length ? demoOpens[i].bvid : bvidOf(from + i),
+      title: i.isEven ? '$name 第${i + 1}个' : '$name 第${i + 1}个：一个长一点的标题，好看看两行之后怎么截断',
       duration: duration ?? 8 + i * 41,
       ownerMid: 500 + i % 4,
       ownerName: '演示UP主${i % 4 + 1}',
@@ -40,7 +48,23 @@ class FakeFavouritesApi implements FavouritesApi {
       favTime: 1760000000 - i * 3600,
     );
     final private = [for (var i = 0; i < 45; i++) video(i)];
+    FavVideo theirs(int i) => video(i, from: 9200, name: 'TA的收藏');
     return FakeFavouritesApi(
+      others: FakeFavouritesApi(
+        ownerMid: 500,
+        ownerName: '演示UP主',
+        likes: 128,
+        folders: const [
+          FavFolder(id: 201, title: 'TA的默认收藏夹', count: 32, isPrivate: false, contains: false, isDefault: true),
+          FavFolder(id: 202, title: 'TA的空收藏夹', count: 0, isPrivate: false, contains: false, isDefault: false),
+          FavFolder(id: 203, title: 'TA的几个视频', count: 4, isPrivate: false, contains: false, isDefault: false),
+        ],
+        contents: {
+          201: [for (var i = 0; i < 32; i++) theirs(i)],
+          202: const [],
+          203: [for (var i = 40; i < 44; i++) theirs(i)],
+        },
+      ),
       folders: const [
         FavFolder(id: 101, title: '默认收藏夹', count: 0, isPrivate: false, contains: false, isDefault: true),
         FavFolder(id: 102, title: '演示收藏夹', count: 45, isPrivate: true, contains: false, isDefault: false),
@@ -69,7 +93,14 @@ class FakeFavouritesApi implements FavouritesApi {
   final List<FavFolder> _folders;
   final Map<int, List<FavVideo>> _contents;
   final Map<int, String> _covers;
+  final int ownerMid;
   final String ownerName;
+
+  /// Everybody else's folders. Only its data is read: the calls are noted, held and failed here.
+  final FakeFavouritesApi? others;
+
+  /// 点赞's count on every folder.
+  final int likes;
   final int pageSize;
   final int folderPageSize;
 
@@ -88,7 +119,13 @@ class FakeFavouritesApi implements FavouritesApi {
     return value();
   }
 
-  List<FavVideo> videosIn(int folderId) => List.unmodifiable(_contents[folderId] ?? const []);
+  /// Whose folder it is, by its id; an unknown one is taken as [ownerMid]'s.
+  FakeFavouritesApi _holding(int folderId) => switch (others) {
+    final others? when others._contents.containsKey(folderId) => others,
+    _ => this,
+  };
+
+  List<FavVideo> videosIn(int folderId) => List.unmodifiable(_holding(folderId)._contents[folderId] ?? const []);
 
   List<FavFolder> get folderList => List.unmodifiable(_folders);
 
@@ -100,53 +137,63 @@ class FakeFavouritesApi implements FavouritesApi {
   }
 
   @override
-  Future<FavFolderListPage> folders({required int mid, int page = 1}) =>
-      _answer('folders', page == 1 ? 'folders mid=$mid' : 'folders mid=$mid page=$page', () {
-        final start = (page - 1) * folderPageSize;
-        final end = (start + folderPageSize).clamp(0, _folders.length);
-        final listed = start >= _folders.length ? const <FavFolder>[] : _folders.sublist(start, end);
-        return FavFolderListPage(
-          folders: [
-            for (final folder in listed)
-              FavFolder(
-                id: folder.id,
-                title: folder.title,
-                count: _contents[folder.id]?.length ?? folder.count,
-                isPrivate: folder.isPrivate,
-                contains: false,
-                isDefault: folder.isDefault,
-              ),
-          ],
-          covers: {
-            for (final folder in listed)
-              if (coverOf(folder.id) case final cover when cover.isNotEmpty) folder.id: cover,
-          },
-          hasMore: end < _folders.length,
-        );
-      });
+  Future<FavFolderListPage> folders({required int mid, int page = 1}) => _answer(
+    'folders',
+    page == 1 ? 'folders mid=$mid' : 'folders mid=$mid page=$page',
+    () => (mid == ownerMid ? this : others ?? this)._folderPage(page),
+  );
+
+  FavFolderListPage _folderPage(int page) {
+    final start = (page - 1) * folderPageSize;
+    final end = (start + folderPageSize).clamp(0, _folders.length);
+    final listed = start >= _folders.length ? const <FavFolder>[] : _folders.sublist(start, end);
+    return FavFolderListPage(
+      folders: [
+        for (final folder in listed)
+          FavFolder(
+            id: folder.id,
+            title: folder.title,
+            count: _contents[folder.id]?.length ?? folder.count,
+            isPrivate: folder.isPrivate,
+            contains: false,
+            isDefault: folder.isDefault,
+          ),
+      ],
+      covers: {
+        for (final folder in listed)
+          if (coverOf(folder.id) case final cover when cover.isNotEmpty) folder.id: cover,
+      },
+      count: _folders.length,
+      hasMore: end < _folders.length,
+    );
+  }
 
   @override
-  Future<FavFolderPage> folderVideos({required int folderId, required int page, int pageSize = 20}) =>
-      _answer('folderVideos', 'folderVideos folder=$folderId page=$page size=$pageSize', () {
-        final all = _contents[folderId] ?? const <FavVideo>[];
-        final folder = _folders.where((folder) => folder.id == folderId).firstOrNull;
-        final start = (page - 1) * pageSize;
-        final rows = start >= all.length
-            ? const <FavVideo>[]
-            : all.sublist(start, (start + pageSize).clamp(0, all.length));
-        return FavFolderPage(
-          info: FavFolderInfo(
-            id: folderId,
-            title: folder?.title ?? '',
-            count: all.length,
-            ownerMid: 1,
-            ownerName: ownerName,
-            isPrivate: folder?.isPrivate ?? false,
-          ),
-          videos: rows,
-          hasMore: start + rows.length < all.length,
-        );
-      });
+  Future<FavFolderPage> folderVideos({required int folderId, required int page, int pageSize = 20}) => _answer(
+    'folderVideos',
+    'folderVideos folder=$folderId page=$page size=$pageSize',
+    () => _holding(folderId)._videoPage(folderId, page, pageSize),
+  );
+
+  FavFolderPage _videoPage(int folderId, int page, int pageSize) {
+    final all = _contents[folderId] ?? const <FavVideo>[];
+    final folder = _folders.where((folder) => folder.id == folderId).firstOrNull;
+    final start = (page - 1) * pageSize;
+    final rows = start >= all.length ? const <FavVideo>[] : all.sublist(start, (start + pageSize).clamp(0, all.length));
+    return FavFolderPage(
+      info: FavFolderInfo(
+        id: folderId,
+        title: folder?.title ?? '',
+        count: all.length,
+        ownerMid: ownerMid,
+        ownerName: ownerName,
+        isPrivate: folder?.isPrivate ?? false,
+        likes: likes,
+      ),
+      videos: rows,
+      hasMore: start + rows.length < all.length,
+    );
+  }
 
   @override
   Future<void> removeFromFolder({required int folderId, required int aid}) =>
