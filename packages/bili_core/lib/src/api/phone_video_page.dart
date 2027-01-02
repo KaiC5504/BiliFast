@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'action_models.dart';
+import 'bili_error.dart';
 import 'video_models.dart';
 
 /// What the iPhone app's one call for a video page (`View/View`) brings, which the website answers in five.
@@ -17,8 +18,12 @@ final class PhoneVideoPage {
   /// The part the answer is for, whose music is among [tags].
   final int cid;
   final VideoDetail detail;
-  final VideoRelation relation;
-  final UploaderCard uploader;
+
+  /// Null when the answer left out what the account did.
+  final VideoRelation? relation;
+
+  /// Null when the answer didn't say whether the account follows them.
+  final UploaderCard? uploader;
   final List<VideoTag> tags;
   final List<VideoCard> related;
 }
@@ -43,8 +48,9 @@ final class KeptPhonePages {
     return ask;
   }
 
-  /// Completes once the call out for [aid] has answered or failed; null while none is out.
-  Future<void>? asking(int? aid) => _asks.where((ask) => ask._aid == aid).lastOrNull?._settled.future;
+  /// Completes once the call out for [aid] has answered or failed, with risk control's refusal when that is what ended
+  /// it; null while none is out.
+  Future<BiliRiskControlError?>? asking(int? aid) => _asks.where((ask) => ask._aid == aid).lastOrNull?._settled.future;
 
   KeptPhonePage? of(int? aid, {required PageLogin? login, required DateTime now}) {
     _kept.removeWhere((page) {
@@ -76,7 +82,7 @@ final class PhonePageAsk {
   final int _aid;
   final PageLogin? _login;
   final int _changes;
-  final _settled = Completer<void>();
+  final _settled = Completer<BiliRiskControlError?>();
 
   /// An answer after [settle] came too late: the website has been asked by then.
   void answered(PhoneVideoPage page, {required DateTime now}) {
@@ -88,9 +94,9 @@ final class PhonePageAsk {
   }
 
   /// The call is over, or given up for the website's.
-  void settle() {
+  void settle([BiliRiskControlError? refusal]) {
     _pages._asks.remove(this);
-    if (!_settled.isCompleted) _settled.complete();
+    if (!_settled.isCompleted) _settled.complete(refusal);
   }
 }
 

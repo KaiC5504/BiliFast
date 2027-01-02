@@ -6,6 +6,17 @@ import 'app_token.dart';
 import 'official_identity.dart';
 import 'phone_facts.dart';
 
+/// An official answer that is whole but is for a video the website has to answer for, [why] in fixed words. The call itself
+/// worked.
+final class LeftToWebsite implements Exception {
+  const LeftToWebsite(this.why);
+
+  final String why;
+
+  @override
+  String toString() => 'LeftToWebsite($why)';
+}
+
 /// Who and what a gRPC call of the iPhone app names, in its headers (docs/reference/official-iphone-calls.md). All of it
 /// names the account and the phone, so none of it is ever logged.
 final class PhoneCall {

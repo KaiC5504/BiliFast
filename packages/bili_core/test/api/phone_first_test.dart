@@ -160,10 +160,10 @@ void main() {
   });
 
   test(
-    'HTTP 412 is followed by no call, reaches the caller, and leaves the call to the website from then on',
+    'HTTP 412 is followed by no call, reaches the caller, and leaves every call to the website from then on',
     () async {
       http.phone = (request) => _Http.answer(request, 412);
-      await expectLater(ask(), throwsA(const BiliError.http(412)));
+      await expectLater(ask(), throwsA(const BiliError.riskControl(412)));
       expect(http.paths, [_rpc]);
       http.phone = _Http.good;
       expect(await ask(), '7');
@@ -258,7 +258,7 @@ void main() {
     }
     expect(told, hasLength(1), reason: 'only the 412 is the caller\'s');
     final lines = [for (final event in sink.events) '${event.msg} ${event.f.entries.map((e) => '$e').join(' ')}'];
-    expect(lines, hasLength(8 + 4 + 1), reason: 'one a try, one a website call, and the ticket dropped');
+    expect(lines, hasLength(8 + 4 + 2), reason: 'one a try, one a website call, the ticket dropped, all given up');
     expect(lines.join(), allOf(contains('online'), contains('StateError'), contains('TicketFailure')));
     for (final text in [...lines, ...told]) {
       for (final secret in secrets) {

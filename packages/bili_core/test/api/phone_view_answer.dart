@@ -132,11 +132,13 @@ abstract final class PhoneViewAnswer {
     if (notice != null) (9, <(int, Object)>[(1, 'made-up-icon'), (2, notice)]),
   ];
 
-  /// [modules] are the introduction's beside the description and the related list, each a module's own field.
+  /// [modules] are the introduction's beside the description and the related list, each a module's own field. Without
+  /// [account] the answer leaves out what the account did.
   static Uint8List page({
     int aid = aid,
     List<(int, Object)>? about,
     List<(int, Object)>? user,
+    bool account = true,
     List<(int, Object)> owner = plainOwner,
     List<(int, Object)>? parts,
     List<(int, Object)> modules = const [],
@@ -160,7 +162,7 @@ abstract final class PhoneViewAnswer {
         (6, 1), (8, 'https://i0.hdslb.com/bfs/archive/cover.jpg'), (10, '测试视频'), //
       ],
     ),
-    (3, user ?? const <(int, Object)>[(1, 1), (2, 1), (3, 2)]),
+    if (account) (3, user ?? const <(int, Object)>[(1, 1), (2, 1), (3, 2)]),
     (4, owner),
     (
       5,

@@ -99,6 +99,11 @@ gRPC on `grpc.biliapi.net`, with the ticket call's headers plus `x-bili-ticket`.
 names are the public definitions'; the numbers are what the recording holds. `spmid` is the page the video plays on, `from_spmid`
 the page before.
 
+Risk control refuses with HTTP 412 or the code -352 or -412, in `grpc-status`, `grpc-message`, `grpc-status-details-bin` or the
+View's own error (8); `PlayViewUnite` has no such field. BiliFast then asks the website nothing for that open and makes none of these
+calls until the next launch. After one that timed out (4 s) or couldn't connect it asks the website alone for a minute, then tries one; the
+third timeout in a row ends them all until the next launch, as the third failure in a row ends one call.
+
 `bilibili.app.viewunite.v1.View/View`, one call for what the website answers in five:
 
 | Field | Value |
@@ -106,14 +111,14 @@ the page before.
 | 1 | aid (the definitions' 2 is the BV id, never sent beside it) |
 | 3, 4, 5 | `from`, `spmid`, `from_spmid`, as the watch reports name them |
 | 6 | 32 hex characters, new for each open |
-| 7 | the player: 1 the quality asked, 3 `17364`, 5 `1`, 7 `1`, 8 two pairs `short_edge` and `long_edge`, the screen in pixels |
+| 7 | the player: 1 the quality asked (BiliFast sends `80`), 3 `17364`, 5 `1`, 7 `1`, 8 two pairs `short_edge` and `long_edge`, the screen in pixels |
 | 8 | the feed card's `track_id`, only for a card that has one |
 | 9 | pairs: `autoplay` `0` |
 | 14 | `normal` |
 
 The answer: 2 the video (1 aid, 2 cid, 3 seconds, 4 counts, 5 BV id, 6 copyright, 8 cover, 10 title), 3 what the account did (1 favourite,
-2 like, 3 coins, 6 dislike; an absent one is 0), 4 the uploader (3 name, 4 fans as text, 5 videos as text, 6 and 7 the follow, 11 face,
-12 mid), 5.1 the tabs, whose introduction holds modules by type (the definitions' `ModuleType`), 6 an `Any` of `ViewUgcAny` with the parts
+2 like, 3 coins, 6 dislike; an absent one is 0, but without the message nothing is known), 4 the uploader (3 name, 4 fans as text,
+5 videos as text, 6 and 7 the follow, 11 face, 12 mid), 5.1 the tabs, whose introduction holds modules by type (the definitions' `ModuleType`), 6 an `Any` of `ViewUgcAny` with the parts
 (5). A module's data: 3 the description, tags and publish time (and 9.2, the 争议 notice), 22 the related list, 16 the season, 9 the staff,
 7 the honour, 28 the 话题 and BGM chips (3 the name, 7 the kind, 10 the id). A season's episode gives its date as text (6, `2025年1月9日` or
 `3天前`) and its length in seconds (13). A related
@@ -129,7 +134,8 @@ card's `basic_info` carries its own `track_id`.
 | 8 | `normal` |
 
 The answer's 1 is the stream: 1 the quality given, 3 milliseconds, 5 a stream for each quality with one codec, 6 the sound, 7 Dolby, 9
-Hi-Res; a quality the account can't have comes without an address. 8.1 is where the account stopped: 1 seconds, 2 the part. No stream says
+Hi-Res; a quality the account can't have comes without an address. 8.1 is where the account stopped: 1 seconds, 2 the part. 6.9 is `1` for a preview of a 充电
+or paid video, which BiliFast leaves to the website. No stream says
 where its init segment and index are, nor its full codec text: both are in the file's first bytes.
 
 `bilibili.community.service.dm.v1.DM/DmSegMobile`: 1 aid, 2 cid, 3 `1`, 4 the segment from 1, 8 `1`, 10 `spmid`. The answer is the website's own

@@ -214,7 +214,7 @@ void main() {
       await open();
     }
     expect(http.paths.where((path) => path == _A.method), hasLength(5));
-    expect(logged(), allOf(contains('phone page left to the website'), contains('"why":"no page"')));
+    expect(logged(), allOf(contains('phone call left to the website'), contains('"why":"no page"')));
     http.phone = (request) => _Http.status(request, 500);
     for (var i = 0; i < 5; i++) {
       await open();
@@ -222,14 +222,37 @@ void main() {
     expect(http.paths.where((path) => path == _A.method), hasLength(8));
   });
 
-  test('a refusal by risk control is followed by nothing, and the related list asks for itself', () async {
+  test('a refusal by risk control is followed by nothing, and ends the related list beside it', () async {
     http.phone = (request) => _Http.status(request, 412);
-    final detail = open();
-    final cards = related();
-    await expectLater(detail, throwsA(isA<BiliHTTPError>()));
-    expect((await cards).single.title, '网页');
+    final refused = throwsA(const BiliError.riskControl(412));
+    await Future.wait([expectLater(open(), refused), expectLater(related(), refused)]);
+    expect(http.paths, [_A.method]);
+    expect((await related()).single.title, '网页', reason: 'tried again');
     expect(http.paths, [_A.method, _related]);
   });
+
+  test(
+    'what the answer leaves out about the account is the website\'s to say; an empty part says nothing was done',
+    () async {
+      final owner = [
+        for (final field in _A.plainOwner)
+          if (field.$1 != 7) field,
+      ];
+      http.phone = (request) => _Http.page(request, answer: _A.page(account: false, owner: owner));
+      await open();
+      expect((await relation()).coins, 1);
+      expect((await card()).name, '网页');
+      expect(http.paths, [_A.method, _relation, _card]);
+
+      http
+        ..asked.clear()
+        ..phone = (request) => _Http.page(request, answer: _A.page(user: const []));
+      await open();
+      expect((await relation()).coins, 0);
+      expect((await card()).following, isFalse);
+      expect(http.paths, [_A.method]);
+    },
+  );
 
   group('what came with the page is not given out', () {
     Future<void> expectFresh() async {
@@ -297,6 +320,19 @@ void main() {
         await open();
         change(client);
         await expectFresh();
+      });
+    }
+
+    for (final (name, change) in <(String, void Function(BiliClient client))>[
+      ('the switch is off', (client) => client.opensAsPhone = false),
+      ('the phone names itself no more', (client) => client.appBuvid = null),
+    ]) {
+      test('once $name', () async {
+        await open();
+        change(client);
+        await expectFresh();
+        expect((await tags()).single.name, '网页');
+        expect((await related()).single.title, '网页');
       });
     }
 

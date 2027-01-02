@@ -1,10 +1,10 @@
-import 'dart:convert';
 import 'dart:typed_data';
 
-import '../danmaku/protobuf_reader.dart';
+import '../shared/protobuf_message.dart';
 import '../shared/protobuf_writer.dart';
 import 'bili_error.dart';
 import 'models.dart';
+import 'phone_call.dart';
 import 'phone_facts.dart';
 import 'play_source.dart';
 
@@ -43,9 +43,11 @@ abstract final class PhonePlayUrl {
     return writer.data;
   }
 
-  /// Throws on an answer the player can't use whole, so that the website is asked instead.
+  /// Throws on an answer the player can't use whole, so that the website is asked instead: [LeftToWebsite] for a 充电 or
+  /// paid video's preview. Risk control has no field of its own here.
   static PlayURLInfo read(Uint8List answer) {
-    final reply = _Message(answer);
+    final reply = ProtobufMessage(answer);
+    if (reply.message(6)?.integer(9) == 1) throw const LeftToWebsite('a preview');
     final vod = reply.message(1);
     if (vod == null) throw const BiliError.decoding('no streams');
     final names = <int, String>{};
@@ -87,11 +89,11 @@ abstract final class PhonePlayUrl {
   }
 
   /// The website's own words (高清 1080P) are the plain description; the newer ones turn them round (1080P 高清).
-  static String _words(_Message info, int id) => [
+  static String _words(ProtobufMessage info, int id) => [
     for (final field in const [3, 11, 12]) info.text(field),
   ].firstWhere((text) => text.isNotEmpty, orElse: () => '$id');
 
-  static DashStream? _video(int id, _Message? stream) {
+  static DashStream? _video(int id, ProtobufMessage? stream) {
     if (stream == null) return null;
     final codecid = stream.integer(4);
     final codecs = id == _dolbyVision ? 'dvh1' : const {7: 'avc1', 12: 'hev1', 13: 'av01'}[codecid];
@@ -112,7 +114,7 @@ abstract final class PhonePlayUrl {
     );
   }
 
-  static DashStream? _audio(_Message? track, String codecs) {
+  static DashStream? _audio(ProtobufMessage? track, String codecs) {
     if (track == null) return null;
     final addresses = _addresses(track.text(2), track.texts(3));
     if (addresses.isEmpty) return null;
@@ -145,36 +147,4 @@ abstract final class PhonePlayUrl {
   }
 
   static final _plainNamed = RegExp(r'^http://[^/:]*[A-Za-z][^/:]*/');
-}
-
-/// A message's fields by number; one that is absent reads as 0, '' or none, as protobuf has it.
-final class _Message {
-  _Message(Uint8List bytes) {
-    final reader = ProtobufReader(bytes);
-    for (var tag = reader.next(); tag != null; tag = reader.next()) {
-      switch (tag.wireType) {
-        case 0:
-          _numbers[tag.field] = reader.varint();
-        case 2:
-          (_chunks[tag.field] ??= []).add(reader.lengthDelimited());
-        default:
-          reader.skip(tag.wireType);
-      }
-    }
-  }
-
-  final _numbers = <int, int>{};
-  final _chunks = <int, List<Uint8List>>{};
-
-  int integer(int field) => _numbers[field] ?? 0;
-
-  List<String> texts(int field) => [
-    for (final chunk in _chunks[field] ?? const <Uint8List>[]) utf8.decode(chunk, allowMalformed: true),
-  ];
-
-  String text(int field) => texts(field).lastOrNull ?? '';
-
-  List<_Message> messages(int field) => [for (final chunk in _chunks[field] ?? const <Uint8List>[]) _Message(chunk)];
-
-  _Message? message(int field) => messages(field).lastOrNull;
 }

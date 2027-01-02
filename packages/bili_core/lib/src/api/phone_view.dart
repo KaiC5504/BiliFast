@@ -1,27 +1,17 @@
-import 'dart:convert';
 import 'dart:typed_data';
 
-import '../danmaku/protobuf_reader.dart';
+import '../shared/protobuf_message.dart';
 import '../shared/protobuf_writer.dart';
 import 'action_models.dart';
+import 'bili_error.dart';
 import 'bvid.dart';
-import 'feed_models.dart' show parseCountText;
 import 'json.dart' show DecodeError;
 import 'models.dart';
+import 'phone_call.dart';
 import 'phone_facts.dart';
 import 'phone_video_page.dart';
 import 'play_source.dart';
 import 'video_models.dart';
-
-/// An answer that is whole but holds something only the website says in full, [why] in fixed words.
-final class LeftToWebsite implements Exception {
-  const LeftToWebsite(this.why);
-
-  final String why;
-
-  @override
-  String toString() => 'LeftToWebsite($why)';
-}
 
 /// The iPhone app's call for a video page, its message and its answer (docs/reference/official-iphone-calls.md,
 /// "Opening a video").
@@ -60,12 +50,14 @@ abstract final class PhoneView {
 
   static const _fnval = 17364;
 
-  /// Throws [LeftToWebsite] for a video the website must answer for, and a [DecodeError] or [ProtobufError] for an
-  /// answer that isn't a page of [aid]. None of them quotes the answer.
+  /// Throws [BiliRiskControlError] for risk control's refusal, [LeftToWebsite] for a video the website must answer for,
+  /// and a [DecodeError] or a `ProtobufError` for an answer that isn't a page of [aid]. None of them quotes the answer.
   static PhoneVideoPage read(Uint8List answer, {required int aid}) {
-    final reply = _Message(answer);
+    final reply = ProtobufMessage(answer);
     final supplement = reply.message(6);
-    if (reply.integer(8) != 0 || (reply.message(9)?.text(1) ?? '').isNotEmpty) throw const LeftToWebsite('no page');
+    final refusal = reply.integer(8).toSigned(32);
+    if (BiliRiskControlError.codes.contains(refusal)) throw BiliError.riskControl(refusal);
+    if (refusal != 0 || (reply.message(9)?.text(1) ?? '').isNotEmpty) throw const LeftToWebsite('no page');
     if (supplement != null && !supplement.text(1).endsWith('.ViewUgcAny')) {
       throw const LeftToWebsite('not an ordinary video');
     }
@@ -76,7 +68,7 @@ abstract final class PhoneView {
 
     final introduction = reply.message(5)?.messages(1).where((tab) => tab.integer(1) == 1).firstOrNull?.message(2);
     final modules = _need(introduction, 'introduction').messages(2);
-    List<_Message> module(int field) => [for (final module in modules) ?module.message(field)];
+    List<ProtobufMessage> module(int field) => [for (final module in modules) ?module.message(field)];
     final about = _need(module(3).firstOrNull, 'description');
     final pubdate = about.integer(7);
     if (pubdate == 0) throw const DecodeError('missing pubdate');
@@ -91,8 +83,8 @@ abstract final class PhoneView {
     final counts = arc.message(4);
 
     final user = reply.message(3);
-    final following =
-        _followed.contains(owner.integer(7)) || owner.integer(6) == 1 || (user != null && user.integer(5) == 1);
+    final follows = (owner.number(6), owner.number(7), user?.number(5));
+    final following = follows.$1 == 1 || _followed.contains(follows.$2) || follows.$3 == 1;
 
     return PhoneVideoPage(
       cid: arc.integer(2),
@@ -137,29 +129,34 @@ abstract final class PhoneView {
         redirectURL: null,
         argueMessage: notices.firstOrNull,
       ),
-      relation: VideoRelation(
-        like: (user?.integer(2) ?? 0) != 0,
-        dislike: (user?.integer(6) ?? 0) != 0,
-        favorite: (user?.integer(1) ?? 0) != 0,
-        attention: following,
-        coins: user?.integer(3) ?? 0,
-        seasonFav: (user?.integer(4) ?? 0) != 0,
-      ),
-      uploader: UploaderCard(
-        mid: owner.integer(12),
-        name: owner.text(3),
-        face: owner.text(11),
-        fans: owner.number(15) ?? _shownCount(owner, 4, 'fans'),
-        videos: _shownCount(owner, 5, 'videos'),
-        isVip: owner.message(9)?.integer(2) == 1,
-        following: following,
-        // A person's 0 is left out of the message, so an empty one is verified and a missing one isn't.
-        official: switch (owner.message(13)?.integer(1)) {
-          0 => OfficialKind.person,
-          1 => OfficialKind.organisation,
-          _ => OfficialKind.none,
-        },
-      ),
+      // Left out, the account's part says nothing; empty, it says the account did nothing.
+      relation: user == null
+          ? null
+          : VideoRelation(
+              like: user.integer(2) != 0,
+              dislike: user.integer(6) != 0,
+              favorite: user.integer(1) != 0,
+              attention: following,
+              coins: user.integer(3),
+              seasonFav: user.integer(4) != 0,
+            ),
+      uploader: follows == (null, null, null)
+          ? null
+          : UploaderCard(
+              mid: owner.integer(12),
+              name: owner.text(3),
+              face: owner.text(11),
+              fans: owner.number(15) ?? _shownCount(owner, 4, 'fans'),
+              videos: _shownCount(owner, 5, 'videos'),
+              isVip: owner.message(9)?.integer(2) == 1,
+              following: following,
+              // A person's 0 is left out of the message, so an empty one is verified and a missing one isn't.
+              official: switch (owner.message(13)?.integer(1)) {
+                0 => OfficialKind.person,
+                1 => OfficialKind.organisation,
+                _ => OfficialKind.none,
+              },
+            ),
       tags: _tags(about.messages(1), [for (final chips in module(28)) ...chips.messages(1)]),
       related: [
         for (final list in module(22))
@@ -171,26 +168,45 @@ abstract final class PhoneView {
   /// `attention_relation`: followed, each other's, 特别关注.
   static const _followed = {2, 4, 5};
 
-  static _Message _need(_Message? message, String what) => message ?? (throw DecodeError('missing $what'));
+  static ProtobufMessage _need(ProtobufMessage? message, String what) =>
+      message ?? (throw DecodeError('missing $what'));
 
   /// A `StatInfo`: the number, or its text ("1.2万") where it comes alone.
-  static int _count(_Message? info) => info == null ? 0 : info.number(1) ?? parseCountText(info.text(2));
+  static int _count(ProtobufMessage? info) => info == null ? 0 : info.number(1) ?? _readCount(info.text(2));
 
   /// A count that comes only as shown ("475.2万粉丝").
-  static int _shownCount(_Message message, int field, String what) {
+  static int _shownCount(ProtobufMessage message, int field, String what) {
     final text = message.text(field);
-    return text.isEmpty ? throw DecodeError('missing $what') : parseCountText(text);
+    return text.isEmpty ? throw DecodeError('missing $what') : _readCount(text);
+  }
+
+  /// A count and the Chinese word after it, which is no figure of its own (千, 百, 萬).
+  static final _shown = RegExp(r'^(\d+(?:\.\d+)?)(万|亿)?(?![千百十万亿萬億])[\u4e00-\u9fff]*$');
+
+  /// A count as the app writes it in Chinese: "174", "1,234", "47.5万粉丝"; '-' is none, as is a text left out. Anything
+  /// else, such as another language's "475.2K", is no number to guess at.
+  static int _readCount(String text) {
+    final said = text.replaceAll(RegExp(r'[\s,，]'), '');
+    if (said.isEmpty || said == '-') return 0;
+    final match = _shown.firstMatch(said);
+    if (match == null) throw const DecodeError('unreadable count');
+    final scale = switch (match[2]) {
+      '万' => 10000,
+      '亿' => 100000000,
+      _ => 1,
+    };
+    return (double.parse(match[1]!) * scale).round();
   }
 
   /// The name of a mention comes without its @, as the website's does.
-  static List<DescPart> _description(List<_Message> parts) => [
+  static List<DescPart> _description(List<ProtobufMessage> parts) => [
     for (final part in parts)
       if (part.text(1) case final text when text.isNotEmpty)
         DescPart(text: text, mentionMid: part.integer(2) == 2 ? part.integer(4) : null),
   ];
 
   /// [honor] is a ranking or the title's 活动 label, [notice] the line under the counts.
-  static ({String? honor, String? notice}) _marks(List<_Message> honours, List<_Message> headlines) {
+  static ({String? honor, String? notice}) _marks(List<ProtobufMessage> honours, List<ProtobufMessage> headlines) {
     String? honor;
     String? notice;
     for (final mark in honours) {
@@ -214,7 +230,7 @@ abstract final class PhoneView {
   }
 
   /// A 合集's sections come as one module or as one each. An episode's date comes only as text, except this video's own.
-  static UgcSeason? _season(List<_Message> modules, {required int aid, required int pubdate}) {
+  static UgcSeason? _season(List<ProtobufMessage> modules, {required int aid, required int pubdate}) {
     final first = modules.firstOrNull;
     if (first == null) return null;
     final sections = [
@@ -239,7 +255,7 @@ abstract final class PhoneView {
   }
 
   /// Null for one without a video or a part to play; [aid]'s own has the moment [pubdate].
-  static SeasonEpisode? _episode(_Message episode, {required int aid, required int pubdate}) {
+  static SeasonEpisode? _episode(ProtobufMessage episode, {required int aid, required int pubdate}) {
     final (video, cid) = (episode.integer(2), episode.integer(3));
     if (video <= 0 || cid <= 0) return null;
     final date = video == aid ? (unix: pubdate, text: null) : _published(episode.text(6));
@@ -278,7 +294,7 @@ abstract final class PhoneView {
   }
 
   /// The music and the topics come apart from the tags, as [chips] of several kinds.
-  static List<VideoTag> _tags(List<_Message> tags, List<_Message> chips) => [
+  static List<VideoTag> _tags(List<ProtobufMessage> tags, List<ProtobufMessage> chips) => [
     for (final chip in chips)
       if ((_kinds[chip.text(7)], chip.text(3)) case (final kind?, final name) when name.isNotEmpty)
         VideoTag(id: int.tryParse(chip.text(10)) ?? 0, name: name, kind: kind),
@@ -290,7 +306,7 @@ abstract final class PhoneView {
   static const _kinds = {'topic': VideoTagKind.topic, 'bgm': VideoTagKind.bgm};
 
   /// Null for an ad, a game, a live room, a 番剧, or a card that leads anywhere but a video.
-  static VideoCard? _card(_Message card) {
+  static VideoCard? _card(ProtobufMessage card) {
     final (av, info) = (card.message(2), card.message(12));
     if (card.integer(1) != 1 || av == null || info == null) return null;
     final aid = info.integer(12);
@@ -319,42 +335,4 @@ abstract final class PhoneView {
       trackId: trackId.isEmpty ? null : trackId,
     );
   }
-}
-
-/// A message's fields by number; a repeated one's last value stands for it, as protobuf reads it.
-final class _Message {
-  _Message(Uint8List data) {
-    final reader = ProtobufReader(data);
-    for (var tag = reader.next(); tag != null; tag = reader.next()) {
-      final (:field, :wireType) = tag;
-      switch (wireType) {
-        case 0:
-          _numbers[field] = reader.varint();
-        case 2:
-          (_bytes[field] ??= []).add(reader.lengthDelimited());
-        default:
-          reader.skip(wireType);
-      }
-    }
-  }
-
-  final _numbers = <int, int>{};
-  final _bytes = <int, List<Uint8List>>{};
-
-  int? number(int field) => _numbers[field];
-
-  /// 0 when absent, as protobuf leaves a 0 out.
-  int integer(int field) => _numbers[field] ?? 0;
-
-  String text(int field) {
-    final bytes = _bytes[field]?.last;
-    return bytes == null ? '' : utf8.decode(bytes, allowMalformed: true);
-  }
-
-  _Message? message(int field) {
-    final bytes = _bytes[field]?.last;
-    return bytes == null ? null : _Message(bytes);
-  }
-
-  List<_Message> messages(int field) => [for (final bytes in _bytes[field] ?? const <Uint8List>[]) _Message(bytes)];
 }

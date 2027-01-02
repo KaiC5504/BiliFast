@@ -6,7 +6,7 @@ extension BiliClientPhoneVideo on BiliClient {
   Future<PhoneVideoPage> phoneVideoPage({int? aid, String? bvid, required PlaySource source}) async {
     final id = aid ?? bvToAv(bvid ?? '');
     if (id == null) throw const LeftToWebsite('no aid');
-    final answer = await _phoneCall(
+    return _phoneCall(
       PhoneView.method,
       PhoneView.request(
         aid: id,
@@ -16,8 +16,8 @@ extension BiliClientPhoneVideo on BiliClient {
         phone: phoneFacts,
         sessionId: [for (var i = 0; i < 32; i++) BiliClient._random.nextInt(16).toRadixString(16)].join(),
       ),
+      (answer) => PhoneView.read(answer, aid: id),
     );
-    return PhoneView.read(answer, aid: id);
   }
 
   /// `PlayViewUnite`. Its streams don't say where their init segment and index are ([DashStream.located]).
@@ -28,7 +28,7 @@ extension BiliClientPhoneVideo on BiliClient {
     required PlaySource source,
   }) async {
     final message = PhonePlayUrl.request(aid: aid, cid: cid, quality: quality, source: source, phone: phoneFacts);
-    return PhonePlayUrl.read(await _phoneCall(PhonePlayUrl.method, message));
+    return _phoneCall(PhonePlayUrl.method, message, PhonePlayUrl.read);
   }
 
   /// `DmSegMobile`: the same message as the website's segment.
@@ -40,9 +40,10 @@ extension BiliClientPhoneVideo on BiliClient {
   }) => _phoneCall(
     PhoneDanmakuCall.method,
     PhoneDanmakuCall.message(aid: aid, cid: cid, index: index, spmid: source.spmid),
+    (answer) => answer,
   );
 
   /// `PlayerOnline`.
-  Future<String> phoneOnlineCount({required int aid, required int cid}) async =>
-      PhoneOnlineCall.count(await _phoneCall(PhoneOnlineCall.method, PhoneOnlineCall.message(aid: aid, cid: cid)));
+  Future<String> phoneOnlineCount({required int aid, required int cid}) =>
+      _phoneCall(PhoneOnlineCall.method, PhoneOnlineCall.message(aid: aid, cid: cid), PhoneOnlineCall.count);
 }

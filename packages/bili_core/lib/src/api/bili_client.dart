@@ -1,4 +1,4 @@
-import 'dart:async' show Timer, unawaited;
+import 'dart:async' show TimeoutException, Timer, unawaited;
 import 'dart:convert';
 import 'dart:math' show Random;
 import 'dart:typed_data';
@@ -21,6 +21,7 @@ import 'fav_models.dart';
 import 'feed_models.dart';
 import 'form_encoding.dart';
 import 'grpc_frame.dart';
+import 'grpc_refusal.dart';
 import 'http.dart';
 import 'json.dart';
 import 'link_parser.dart';

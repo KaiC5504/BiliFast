@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:bili_core/api.dart';
+import 'package:bili_core/src/api/phone_call.dart';
 import 'package:bili_core/src/api/phone_video_page.dart';
 import 'package:bili_core/src/api/phone_view.dart';
 import 'package:bili_core/src/danmaku/protobuf_reader.dart';
@@ -164,7 +165,7 @@ void main() {
           ],
         ),
       );
-      expect(page.relation.seasonFav, isTrue);
+      expect(page.relation!.seasonFav, isTrue);
       final season = page.detail.season!;
       expect((season.id, season.title, season.intro), (5001, '测试合集', '合集简介'));
       expect([for (final section in season.sections) (section.id, section.title)], [(6001, '正片'), (6002, '特别篇')]);
@@ -343,24 +344,24 @@ void main() {
     test('followed, each other\'s and 特别关注 are followed, on the card and the video alike', () {
       for (final (relation, followed) in [(1, false), (2, true), (3, false), (4, true), (5, true), (6, false)]) {
         final page = of([(7, relation)]);
-        expect((page.uploader.following, page.relation.attention), (followed, followed), reason: '$relation');
+        expect((page.uploader!.following, page.relation!.attention), (followed, followed), reason: '$relation');
       }
-      expect(of([(6, 1)]).uploader.following, isTrue);
-      expect(of([(6, -999)]).uploader.following, isFalse);
+      expect(of([(6, 1)]).uploader!.following, isTrue);
+      expect(of([(6, -999)]).uploader!.following, isFalse);
     });
 
     test('the badge: a person, an organisation, none, and none sent', () {
-      expect(of([(13, const <(int, Object)>[])]).uploader.official, OfficialKind.person);
+      expect(of([(13, const <(int, Object)>[])]).uploader!.official, OfficialKind.person);
       expect(
         of([
           (13, const <(int, Object)>[(1, 1)]),
-        ]).uploader.official,
+        ]).uploader!.official,
         OfficialKind.organisation,
       );
       expect(
         of([
           (13, const <(int, Object)>[(1, -1)]),
-        ]).uploader.official,
+        ]).uploader!.official,
         OfficialKind.none,
       );
       final none = _read(
@@ -371,18 +372,59 @@ void main() {
           ],
         ),
       );
-      expect(none.uploader.official, OfficialKind.none);
+      expect(none.uploader!.official, OfficialKind.none);
     });
 
     test('a 大会员 that ran out has no badge, and a plain number of fans is used first', () {
       expect(
         of([
           (9, const <(int, Object)>[(1, 2)]),
-        ]).uploader.isVip,
+        ]).uploader!.isVip,
         isFalse,
       );
-      expect(of([(15, 475321)]).uploader.fans, 475321);
+      expect(of([(15, 475321)]).uploader!.fans, 475321);
     });
+  });
+
+  test('without the account\'s part nothing is said of it; the uploader\'s follow stands on its own', () {
+    final page = _read(_A.page(account: false));
+    expect(page.relation, isNull);
+    expect(page.uploader!.following, isFalse);
+    final empty = _read(_A.page(user: const [])).relation;
+    expect(empty, const VideoRelation(like: false, dislike: false, favorite: false, attention: false, coins: 0));
+    final silent = [
+      for (final field in _A.plainOwner)
+        if (field.$1 != 7) field,
+    ];
+    expect(_read(_A.page(owner: silent)).uploader, isNull);
+    expect(_read(_A.page(owner: silent, user: const [(5, 1)])).uploader!.following, isTrue);
+  });
+
+  group('a count that comes as text', () {
+    PhoneVideoPage fans(String text) =>
+        _read(_A.page(owner: [for (final (field, value) in _A.plainOwner) (field, field == 4 ? text : value)]));
+
+    for (final (text, count) in [
+      ('410', 410),
+      ('410粉丝', 410),
+      ('1,234粉丝', 1234),
+      ('1,234,567', 1234567),
+      ('475.2万粉丝', 4752000),
+      ('1.2亿粉丝', 120000000),
+      ('-', 0),
+      ('- ', 0),
+    ]) {
+      test('"$text" is $count', () => expect(fans(text).uploader!.fans, count));
+    }
+
+    for (final text in ['475.2K', '1.2M粉丝', '475.2K fans', '1.2千', '1.2萬粉丝', '粉丝', '1.2.3', '-5', '--', '999+']) {
+      test('"$text" is none to guess at, and is not quoted', () {
+        expect(
+          () => fans(text),
+          throwsA(isA<DecodeError>().having((error) => error.message, 'message', 'unreadable count')),
+        );
+      });
+    }
   });
 
   test('ads, games, live rooms and 番剧 are not among the related', () {
