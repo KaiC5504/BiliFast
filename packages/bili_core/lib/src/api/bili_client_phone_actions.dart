@@ -1,8 +1,5 @@
 part of 'bili_client.dart';
 
-/// `statistics` as the iPhone app's comment calls write it, without the watch reports' `abtest`.
-const _commentStatistics = '{"appId":1,"platform":1,"version":"${IphoneLabels.version}"}';
-
 /// What a tap on the video page does, as the iPhone app does it: 关注, 收藏 and a comment's 点赞.
 extension BiliClientPhoneActions on BiliClient {
   /// The id an opened video page names in every 关注 made on it.
@@ -67,7 +64,7 @@ extension BiliClientPhoneActions on BiliClient {
         'channel': IphoneLabels.channel,
         'container_uuid': listId,
         'scm_action_id': _newActionId(),
-        'statistics': _commentStatistics,
+        'statistics': _iphoneStatistics,
       },
       host: BiliClient.api,
       headers: const {'Accept': 'application/json'},

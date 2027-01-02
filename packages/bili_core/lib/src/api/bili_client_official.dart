@@ -45,6 +45,9 @@ const _iphoneQuery = {
   'statistics': '{"appId":1,"version":"${IphoneLabels.version}","abtest":"","platform":1}',
 };
 
+/// `statistics` as the iPhone app's lists and taps write it, without the watch reports' `abtest`.
+const _iphoneStatistics = '{"appId":1,"platform":1,"version":"${IphoneLabels.version}"}';
+
 String _iphoneUserAgent(PhoneFacts phone, {required bool newer}) =>
     'bili-universal/${IphoneLabels.build} CFNetwork/1.0 Darwin/${phone.darwin} os/ios model/${phone.model} '
     'mobi_app/iphone build/${IphoneLabels.build} osVer/${phone.osVersion} network/2 '

@@ -8,8 +8,6 @@ const _spaceBangumiPath = '/x/v2/space/bangumi';
 const _spacePageCount = 20;
 const _spacePageSize = '$_spacePageCount';
 
-const _iphoneSpaceStatistics = '{"appId":1,"platform":1,"version":"${IphoneLabels.version}"}';
-
 /// What the iPhone app sends with a space beside its common fields and the screen.
 const _iphoneSpaceQuery = {
   'channel': IphoneLabels.channel,
@@ -22,7 +20,7 @@ const _iphoneSpaceQuery = {
   'qn': '116',
   'qn_policy': '0',
   'soft_fnval': '0',
-  'statistics': _iphoneSpaceStatistics,
+  'statistics': _iphoneStatistics,
   'voice_balance': '1',
 };
 
@@ -37,7 +35,7 @@ const _iphoneSpaceVideosQuery = {
   'player_net': '1',
   'qn': '32',
   'qn_policy': '1',
-  'statistics': _iphoneSpaceStatistics,
+  'statistics': _iphoneStatistics,
   'voice_balance': '1',
 };
 
