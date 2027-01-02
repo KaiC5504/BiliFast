@@ -47,22 +47,25 @@ extension BiliClientPhone on BiliClient {
       _logger.info(LogCategory.api, 'phone call ok', {'call': name, 'ms': watch.elapsedMilliseconds});
       return answer;
     } on BiliHTTPError catch (error) {
-      _phoneCallFailed(name, watch, {'status': error.status});
-      if (error.status != _riskControlStatus) return web();
-      _phoneCalls.giveUp(name);
-      rethrow;
+      _logPhoneFailure(name, watch, {'status': error.status});
+      if (error.status == _riskControlStatus) {
+        _phoneCalls.giveUp(name);
+        rethrow;
+      }
     } catch (error) {
       // Only its type: a decoding error's text can quote the answer.
-      _phoneCallFailed(name, watch, switch (error) {
+      _logPhoneFailure(name, watch, switch (error) {
         PhoneCallRefused(:final status) => {'grpc': status ?? 'none'},
         _ => {'error': '${error.runtimeType}'},
       });
-      return web();
     }
+    // Counted only once the website has answered: with no network both fail, which says nothing about the call.
+    final answer = await web();
+    _phoneCalls.failed(name);
+    return answer;
   }
 
-  void _phoneCallFailed(String name, Stopwatch watch, Map<String, Object> why) {
-    _phoneCalls.failed(name);
+  void _logPhoneFailure(String name, Stopwatch watch, Map<String, Object> why) {
     _logger.warn(LogCategory.api, 'phone call failed', {'call': name, 'ms': watch.elapsedMilliseconds, ...why});
   }
 

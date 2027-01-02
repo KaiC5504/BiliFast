@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:bili_core/api.dart';
@@ -17,6 +18,7 @@ const _rpc = '/bilibili.app.playeronline.v1.PlayerOnline/PlayerOnline';
 /// Answers the website's call with `7`, and the iPhone app's as [phone] says.
 final class _Http implements HTTPTransport {
   final asked = <HTTPRequest>[];
+  bool offline = false;
   FutureOr<HTTPResponse> Function(HTTPRequest request) phone = (request) => answer(request, 200);
 
   static HTTPResponse answer(
@@ -35,6 +37,7 @@ final class _Http implements HTTPTransport {
   @override
   Future<HTTPResponse> send(HTTPRequest request) async {
     asked.add(request);
+    if (offline) throw const SocketException('made up');
     if (request.url.host == 'grpc.biliapi.net') return phone(request);
     return HTTPResponse(
       status: 200,
@@ -123,6 +126,17 @@ void main() {
     expect(logged().where((line) => line == 'phone call failed'), hasLength(3));
     expect(http.paths.where((path) => path == _rpc), hasLength(3));
     expect(http.paths.where((path) => path == _online), hasLength(5));
+  });
+
+  test('tries without a network are not held against the call', () async {
+    http.offline = true;
+    for (var i = 0; i < 4; i++) {
+      await expectLater(ask(), throwsA(isA<BiliNetworkError>()));
+    }
+    http
+      ..offline = false
+      ..phone = _Http.good;
+    expect(await ask(), '53');
   });
 
   test('a success between failures starts the count again', () async {
