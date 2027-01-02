@@ -139,9 +139,11 @@ class _DeveloperPageState extends State<DeveloperPage> with SingleTickerProvider
 
   PlayerPrefs get _prefs => widget.prefs ?? PlayerPrefs.shared;
 
-  /// Only the iPhone draws its own turns and opens videos by the official app's calls: the iPad and the PC leave turns
-  /// to the system and videos to the website.
-  static bool get _isIphone => !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS && !FormFactor.device.isPad;
+  /// Only the iPhone and the iPad make the official app's calls.
+  static bool get _isIOS => !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+
+  /// Only the iPhone draws its own turns; the system turns the iPad.
+  static bool get _isIphone => _isIOS && !FormFactor.device.isPad;
 
   @override
   void didChangeDependencies() {
@@ -413,7 +415,7 @@ class _DeveloperPageState extends State<DeveloperPage> with SingleTickerProvider
             title: '重置编码记忆',
             onTap: () => _ask(_DeveloperConfirm.codecMemory),
           ),
-          if (_isIphone)
+          if (_isIOS)
             SettingsSwitchRow(
               key: const ValueKey('dev-opens-as-phone'),
               title: '使用官方接口',

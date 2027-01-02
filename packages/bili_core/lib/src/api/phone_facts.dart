@@ -25,7 +25,7 @@ final class PhoneLocale {
   ].join('_');
 }
 
-/// The phone the iPhone identity's calls are made from, as the official app names it.
+/// The iPhone or iPad the iPhone identity's calls are made from, as the official app names it.
 final class PhoneFacts {
   const PhoneFacts({
     required this.model,
@@ -42,7 +42,7 @@ final class PhoneFacts {
   });
 
   /// [identifier] is iOS's (`iPhone18,2`); a model [_names] doesn't know goes by it. Without its points a phone counts
-  /// as a true 3x, as most are.
+  /// as a true 3x, as most are, and an iPad as a 2x, as all are.
   factory PhoneFacts.of({
     required String identifier,
     required String osVersion,
@@ -55,21 +55,24 @@ final class PhoneFacts {
     String? region,
     String? timeZone,
     int? memory,
-  }) => PhoneFacts(
-    model: _names[identifier] ?? identifier,
-    osVersion: osVersion,
-    darwin: darwin,
-    shortEdge: shortEdge,
-    longEdge: longEdge,
-    shortPoints: shortPoints ?? (shortEdge / 3).round(),
-    longPoints: longPoints ?? (longEdge / 3).round(),
-    locale: PhoneLocale.parse(language, region: region),
-    region: region,
-    timeZone: timeZone,
-    memory: memory,
-  );
+  }) {
+    final scale = identifier.startsWith('iPad') ? 2 : 3;
+    return PhoneFacts(
+      model: _names[identifier] ?? identifier,
+      osVersion: osVersion,
+      darwin: darwin,
+      shortEdge: shortEdge,
+      longEdge: longEdge,
+      shortPoints: shortPoints ?? (shortEdge / scale).round(),
+      longPoints: longPoints ?? (longEdge / scale).round(),
+      locale: PhoneLocale.parse(language, region: region),
+      region: region,
+      timeZone: timeZone,
+      memory: memory,
+    );
+  }
 
-  /// The phone whose calls were read, for a device that doesn't name its own (the iPad, the PC).
+  /// The phone whose calls were read, for a device that doesn't name its own (the PC).
   static const recorded = PhoneFacts(
     model: 'iPhone 17 Pro Max',
     osVersion: '27.2',
@@ -149,5 +152,75 @@ final class PhoneFacts {
     'iPhone19,3': 'iPhone 18 Pro Max',
     'iPhone19,4': 'iPhone Duo',
     'iPhone19,7': 'iPhone 18 Pro Max',
+    'iPad7,5': 'iPad (6th generation)',
+    'iPad7,6': 'iPad (6th generation)',
+    'iPad7,11': 'iPad (7th generation)',
+    'iPad7,12': 'iPad (7th generation)',
+    'iPad8,1': 'iPad Pro 11-inch',
+    'iPad8,2': 'iPad Pro 11-inch',
+    'iPad8,3': 'iPad Pro 11-inch',
+    'iPad8,4': 'iPad Pro 11-inch',
+    'iPad8,5': 'iPad Pro 12.9-inch (3rd generation)',
+    'iPad8,6': 'iPad Pro 12.9-inch (3rd generation)',
+    'iPad8,7': 'iPad Pro 12.9-inch (3rd generation)',
+    'iPad8,8': 'iPad Pro 12.9-inch (3rd generation)',
+    'iPad8,9': 'iPad Pro 11-inch (2nd generation)',
+    'iPad8,10': 'iPad Pro 11-inch (2nd generation)',
+    'iPad8,11': 'iPad Pro 12.9-inch (4th generation)',
+    'iPad8,12': 'iPad Pro 12.9-inch (4th generation)',
+    'iPad11,1': 'iPad mini (5th generation)',
+    'iPad11,2': 'iPad mini (5th generation)',
+    'iPad11,3': 'iPad Air (3rd generation)',
+    'iPad11,4': 'iPad Air (3rd generation)',
+    'iPad11,6': 'iPad (8th generation)',
+    'iPad11,7': 'iPad (8th generation)',
+    'iPad12,1': 'iPad (9th generation)',
+    'iPad12,2': 'iPad (9th generation)',
+    'iPad13,1': 'iPad Air (4th generation)',
+    'iPad13,2': 'iPad Air (4th generation)',
+    'iPad13,4': 'iPad Pro 11-inch (3rd generation)',
+    'iPad13,5': 'iPad Pro 11-inch (3rd generation)',
+    'iPad13,6': 'iPad Pro 11-inch (3rd generation)',
+    'iPad13,7': 'iPad Pro 11-inch (3rd generation)',
+    'iPad13,8': 'iPad Pro 12.9-inch (5th generation)',
+    'iPad13,9': 'iPad Pro 12.9-inch (5th generation)',
+    'iPad13,10': 'iPad Pro 12.9-inch (5th generation)',
+    'iPad13,11': 'iPad Pro 12.9-inch (5th generation)',
+    'iPad13,16': 'iPad Air (5th generation)',
+    'iPad13,17': 'iPad Air (5th generation)',
+    'iPad13,18': 'iPad (10th generation)',
+    'iPad13,19': 'iPad (10th generation)',
+    'iPad14,1': 'iPad mini (6th generation)',
+    'iPad14,2': 'iPad mini (6th generation)',
+    'iPad14,3': 'iPad Pro 11-inch (4th generation)',
+    'iPad14,4': 'iPad Pro 11-inch (4th generation)',
+    'iPad14,5': 'iPad Pro 12.9-inch (6th generation)',
+    'iPad14,6': 'iPad Pro 12.9-inch (6th generation)',
+    'iPad14,8': 'iPad Air 11-inch (M2)',
+    'iPad14,9': 'iPad Air 11-inch (M2)',
+    'iPad14,10': 'iPad Air 13-inch (M2)',
+    'iPad14,11': 'iPad Air 13-inch (M2)',
+    'iPad15,3': 'iPad Air 11-inch (M3)',
+    'iPad15,4': 'iPad Air 11-inch (M3)',
+    'iPad15,5': 'iPad Air 13-inch (M3)',
+    'iPad15,6': 'iPad Air 13-inch (M3)',
+    'iPad15,7': 'iPad (A16)',
+    'iPad15,8': 'iPad (A16)',
+    'iPad16,1': 'iPad mini (A17 Pro)',
+    'iPad16,2': 'iPad mini (A17 Pro)',
+    'iPad16,3': 'iPad Pro 11-inch (M4)',
+    'iPad16,4': 'iPad Pro 11-inch (M4)',
+    'iPad16,5': 'iPad Pro 13-inch (M4)',
+    'iPad16,6': 'iPad Pro 13-inch (M4)',
+    'iPad16,8': 'iPad Air 11-inch (M4)',
+    'iPad16,9': 'iPad Air 11-inch (M4)',
+    'iPad16,10': 'iPad Air 13-inch (M4)',
+    'iPad16,11': 'iPad Air 13-inch (M4)',
+    'iPad17,1': 'iPad Pro 11-inch (M5)',
+    'iPad17,2': 'iPad Pro 11-inch (M5)',
+    'iPad17,3': 'iPad Pro 13-inch (M5)',
+    'iPad17,4': 'iPad Pro 13-inch (M5)',
+    'iPad19,1': 'iPad mini (A20 Pro)',
+    'iPad19,2': 'iPad mini (A20 Pro)',
   };
 }

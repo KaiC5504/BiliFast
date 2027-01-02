@@ -1,4 +1,3 @@
-import 'package:bilifast/app/form_factor.dart';
 import 'package:bilifast/device/ios/device_api.g.dart';
 import 'package:bilifast/device/phone_facts.dart';
 import 'package:flutter/widgets.dart' show Size;
@@ -51,6 +50,8 @@ void main() {
     }
 
     const iphone11 = Size(828, 1792);
+    const ipad = Size(1668, 2388);
+    expect(await points(ipad.flipped, ipad, 2), (834, 1194), reason: 'an iPad on its side');
     expect(await points(iphone11, iphone11, 2), (414, 896));
     expect(await points(iphone11.flipped, iphone11, 2), (414, 896), reason: 'turned on its side');
     expect(await points(const Size(1125, 2436), const Size(1080, 2340), 3), (
@@ -59,14 +60,5 @@ void main() {
     ), reason: 'a mini draws more than its panel has');
     expect(await points(Size.zero, iphone11, 2), (414, 896), reason: 'no view laid out yet');
     expect(await points(Size.zero, Size.zero, 2), (370, 741), reason: 'nothing known yet');
-  });
-
-  test('the phone is asked for its facts, the iPad is not', () {
-    for (final device in FormFactor.values) {
-      expect(phoneFactsFor(device), switch (device) {
-        FormFactor.phone => hostPhoneFacts,
-        FormFactor.pad => isNull,
-      });
-    }
   });
 }

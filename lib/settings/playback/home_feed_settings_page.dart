@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../../app/form_factor.dart';
 import '../../shared/theme.dart';
 import '../../video/player_prefs.dart';
 import '../settings_page.dart';
@@ -9,8 +8,8 @@ import 'playback_settings_page.dart';
 
 /// 设置 → 首页推荐设置 (170). 首页自动播放, 大卡默认声音 and two of ours, not the official app's, change: 每次刷新数量 (how
 /// many of the official feed's pages one refresh of 推荐 shows) and 上报浏览记录 (whether Bilibili is told what was seen
-/// there; the iPhone's only, as the iPad tells nothing). The rest show what 首页 does: it picks a video's player by the video (自动模式), and 推荐 refreshes only when
-/// asked (a pull, 首页 or the account changing), never by itself on a return to the app.
+/// there). The rest show what 首页 does: it picks a video's player by the video (自动模式), and 推荐 refreshes only when asked
+/// (a pull, 首页 or the account changing), never by itself on a return to the app.
 class HomeFeedSettingsPage extends StatefulWidget {
   const HomeFeedSettingsPage({super.key, this.prefs});
 
@@ -118,25 +117,24 @@ class _HomeFeedSettingsPageState extends State<HomeFeedSettingsPage> {
             ),
         ],
       ),
-      if (!FormFactor.of(context).isPad)
-        SettingsSection(
-          look: SettingsSectionLook.feed,
-          label: '上报浏览记录（优化推荐）',
-          children: [
-            SettingsPickRow(
-              key: const ValueKey('home-feed-reports-on'),
-              title: '开启',
-              chosen: _prefs.feedReports,
-              onTap: () => _setReports(true),
-            ),
-            SettingsPickRow(
-              key: const ValueKey('home-feed-reports-off'),
-              title: '关闭',
-              chosen: !_prefs.feedReports,
-              onTap: () => _setReports(false),
-            ),
-          ],
-        ),
+      SettingsSection(
+        look: SettingsSectionLook.feed,
+        label: '上报浏览记录（优化推荐）',
+        children: [
+          SettingsPickRow(
+            key: const ValueKey('home-feed-reports-on'),
+            title: '开启',
+            chosen: _prefs.feedReports,
+            onTap: () => _setReports(true),
+          ),
+          SettingsPickRow(
+            key: const ValueKey('home-feed-reports-off'),
+            title: '关闭',
+            chosen: !_prefs.feedReports,
+            onTap: () => _setReports(false),
+          ),
+        ],
+      ),
       SettingsSection(
         look: SettingsSectionLook.feed,
         label: '首页推荐自动刷新',

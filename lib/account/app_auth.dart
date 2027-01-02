@@ -159,8 +159,7 @@ class TokenAppAuth extends ChangeNotifier implements AppAuth {
   /// Asked on iOS only; null while iOS has none.
   final Future<String?> Function() idfv;
 
-  /// Asked on iOS only; null leaves the calls naming [PhoneFacts.recorded], and without a ticket or an event log, as
-  /// the iPad's do.
+  /// Asked on iOS only; null leaves the calls naming [PhoneFacts.recorded], and without a ticket or an event log.
   final Future<PhoneFacts> Function()? phone;
 
   /// 首页推荐设置's 上报浏览记录, read as each event comes.
