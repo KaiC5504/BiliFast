@@ -138,6 +138,9 @@ class FriendsModel extends ChangeNotifier {
   RelationLane _fans = const RelationLane();
   RelationPage? _shared;
   bool _started = false;
+
+  /// The account the lists were asked for: another one sees other people as followed, and shares others.
+  int? _startedFor;
   bool _fansWanted = false;
   bool _needsLogin = false;
   bool _disposed = false;
@@ -193,10 +196,14 @@ class FriendsModel extends ChangeNotifier {
   bool isBusy(RelationUser user) => _pending.containsKey(user.mid);
 
   /// The followings, another person's with 我们的共同关注, any search typed meanwhile and the fans if their tab has shown,
-  /// once there is a mid; again after [signOut].
+  /// once there is a mid; again after [signOut], or when the account is another than the lists were asked for.
   void start() {
-    if (_disposed || _started || mid() == null) return;
+    final account = mid();
+    if (_disposed || account == null) return;
+    if (_started && account != _startedFor) signOut();
+    if (_started) return;
     _started = true;
+    _startedFor = account;
     unawaited(_loadFollowing());
     if (!own) unawaited(_loadShared());
     if (_fansWanted) unawaited(_loadFans());

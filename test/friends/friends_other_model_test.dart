@@ -67,6 +67,23 @@ void main() {
     expect(model.own, isFalse);
   });
 
+  test('another account logged in with no logout between starts the lists over', () async {
+    final harness = _Harness(_api(FakeLists(following: friends(9), shared: friends(3))));
+    final model = harness.model..start();
+    await _settle();
+    harness.api.calls.clear();
+
+    model.start();
+    expect(harness.api.calls, isEmpty, reason: 'the same account keeps what it has');
+
+    harness.mid = 200;
+    model.start();
+    expect([...model.following.users, ...model.shared], isEmpty);
+    await _settle();
+    expect(harness.api.calls, ['followings recent page=1 of=4242', 'shared page=1 of=4242']);
+    expect(model.following.users, hasLength(9));
+  });
+
   test('the account\'s own mid as the owner is its own list, with no 共同关注 asked', () async {
     final harness = _Harness(FakeFriendsApi(following: friends(3)), owner: 12345);
     harness.model.start();
@@ -111,6 +128,55 @@ void main() {
       expect(harness.logins, 0);
       expect(harness.warnings.single, allOf(contains('friends shared failed'), contains('api -400')));
       expect(harness.warnings.single, isNot(anyOf(contains('演示原因'), contains('$otherMid'))));
+    });
+
+    test('answering after the account left shows nothing', () async {
+      final api = _api(FakeLists(following: friends(9), shared: friends(3)));
+      final hold = api.holds['shared'] = Completer<void>();
+      final harness = _Harness(api);
+      final model = harness.model..start();
+      await _settle();
+
+      model.signOut();
+      api.holds.remove('shared');
+      api.failures['shared'] = const BiliError.api(code: -400, message: '');
+      model.start();
+      await _settle();
+      expect(model.following.users, hasLength(9));
+      api.failures.clear();
+      hold.complete();
+      await _settle();
+      expect(model.shared, isEmpty);
+    });
+
+    test('goes with the account, before the next one is answered', () async {
+      final api = _api(FakeLists(following: friends(9), shared: friends(3)));
+      final model = _Harness(api).model..start();
+      await _settle();
+      expect(model.shared, hasLength(3));
+
+      model.signOut();
+      final hold = api.holds['shared'] = Completer<void>();
+      model.start();
+      await _settle();
+      expect(model.following.users, hasLength(9));
+      expect(model.shared, isEmpty);
+      hold.complete();
+      await _settle();
+      expect(model.shared, hasLength(3));
+    });
+
+    test('failing after the page closed asks for no login and logs nothing', () async {
+      final api = _api(FakeLists(following: friends(3)))..failures['shared'] = _expired;
+      final hold = api.holds['shared'] = Completer<void>();
+      final harness = _Harness(api);
+      harness.model.start();
+      await _settle();
+      harness.model.dispose();
+      hold.complete();
+      await _settle();
+      expect(harness.logins, 0);
+      expect(harness.warnings, isEmpty);
     });
 
     test('-101 from both calls asks for the login once', () async {

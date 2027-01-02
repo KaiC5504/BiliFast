@@ -67,8 +67,8 @@ final class RelationTag {
 
 /// The decoders, each taking the envelope's `data`.
 abstract final class RelationDecode {
-  /// `/x/relation/followings`, its search, `/x/relation/fans` and `/x/relation/same/followings`. An empty page ends the list whatever `total` says,
-  /// so paging can't loop.
+  /// `/x/relation/followings`, its search, `/x/relation/fans` and `/x/relation/same/followings`. An empty page ends
+  /// the list whatever `total` says, so paging can't loop.
   static RelationPage page(Object? json, {required int page, required int pageSize}) {
     final data = JsonObject.from(json, 'relation page');
     final raw = switch (data.map['list']) {

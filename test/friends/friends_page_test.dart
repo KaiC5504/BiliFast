@@ -275,6 +275,34 @@ void main() {
     expect(byKey('friends-sort'), findsOneWidget);
     expect(byKey('friends-row-1'), findsOneWidget);
     expect(tester.getSize(byKey('friends-search')).width, wide);
+
+    await tester.tap(byKey('friends-search-field'));
+    await tester.pump();
+    expect(byKey('friends-search-cancel'), findsOneWidget, reason: 'the field takes the keyboard again');
+    tester.testTextInput.enterText('星');
+    await settle(tester);
+    expect(byKey('friends-row-1'), findsOneWidget);
+    expect(byKey('friends-row-3'), findsNothing);
+  });
+
+  testWidgets('dragging the list puts the keyboard away', (tester) async {
+    await openFriendsPage(tester, FakeFriendsApi(following: friends(20)));
+    await tester.tap(byKey('friends-search-field'));
+    await tester.pump();
+    expect(byKey('friends-search-cancel'), findsOneWidget);
+    await tester.drag(byKey('friends-following'), const Offset(0, -200));
+    await settle(tester);
+    expect(byKey('friends-search-cancel'), findsNothing);
+  });
+
+  testWidgets('the last row scrolls clear of the home indicator', (tester) async {
+    tester.view.padding = const FakeViewPadding(bottom: 34);
+    await openFriendsPage(tester, FakeFriendsApi(following: friends(20)));
+    for (var i = 0; i < 4; i++) {
+      await tester.drag(byKey('friends-following'), const Offset(0, -600));
+      await settle(tester, 30);
+    }
+    expect(tester.getBottomLeft(byKey('friends-row-20')).dy, closeTo(956 - 34, 0.01));
   });
 
   testWidgets('已关注 brings up 166’s sheet; back, the dim and 取消 each put it away and leave the page', (tester) async {
