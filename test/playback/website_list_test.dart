@@ -479,7 +479,10 @@ void main() {
       final before = http.requests.length;
       view.complete();
       await opening;
-      controller.danmaku.update(positionMs: 1000, playing: true);
+      controller
+        ..inBackground = true
+        ..inBackground = false;
+      player.emit(const PositionChanged(seconds: 1, hostMs: 0, rate: 1));
       await settle();
       expect(asked, [_source]);
       expect(http.requests, hasLength(before), reason: 'not the part seen last, not the danmaku');
@@ -490,6 +493,26 @@ void main() {
       await controller.openVideo(_bv, cid: _p1);
       expect(asked, [_source, _source], reason: '重试 is an open of its own');
       expect(controller.error, isNull);
+    });
+
+    test('in the playurl asked beside the view: a quality picked then plays with its danmaku', () async {
+      refusal = refused;
+      final controller = make();
+      await controller.openVideo(_bv, cidHint: _p1);
+      await settle();
+      expect((controller.phase, asked.length, danmaku()), (PlaybackPhase.failed, 1, 0));
+      expect(controller.danmaku.cid, _p1);
+
+      refusal = null;
+      await controller.setQuality(64);
+      player
+        ..emit(const StatusChanged(PlayerStatus.loading))
+        ..emit(const StatusChanged(PlayerStatus.playing));
+      expect(danmaku(), 0);
+      player.emit(const PositionChanged(seconds: 1, hostMs: 0, rate: 1));
+      await settle();
+      expect((controller.phase, asked.length, views()), (PlaybackPhase.playing, 2, 1));
+      expect([for (final request in http.to(Canned.segmentPath)) request.url.queryParameters['oid']], ['$_p1']);
     });
 
     test('in a video loaded ahead: its open shows it and asks for no stream', () async {

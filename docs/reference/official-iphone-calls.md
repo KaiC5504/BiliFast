@@ -100,8 +100,12 @@ names are the public definitions'; the numbers are what the recording holds. `sp
 the page before.
 
 Risk control refuses with HTTP 412 or the code -352 or -412, in `grpc-status`, `grpc-message`, `grpc-status-details-bin` or the
-View's own error (8); `PlayViewUnite` has no such field. BiliFast then asks the website nothing for that open and makes none of these
-calls until the next launch. After one that timed out (4 s) or couldn't connect it asks the website alone for a minute, then tries one; the
+View's own error (8); `PlayViewUnite` has no such field. BiliFast then makes none of these calls until the next launch, and nothing it
+was refused is asked of the website by itself. One of these calls still out at the refusal keeps its answer if that comes, but one that
+fails after it, or leaves the video to the website, is given up with the same refusal. A refused View ends the open and its related
+list, a refused stream the open (one asked for to renew the addresses only that renewal), a refused segment the fetching of danmaku until
+the next open, a refused number the asking for it until another part; the rest of the page asks the website. So does 重试, and after a
+refused stream a quality picked. After one that timed out (4 s) or couldn't connect it asks the website alone for a minute, then tries one; the
 third timeout in a row ends them all until the next launch, as the third failure in a row ends one call.
 
 `bilibili.app.viewunite.v1.View/View`, one call for what the website answers in five:

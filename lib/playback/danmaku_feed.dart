@@ -44,6 +44,9 @@ class DanmakuFeed extends ChangeNotifier {
   final Set<int> _failed = {};
   final Map<int, Future<void>> _inFlight = {};
 
+  /// Risk control turned one of this load's segments down: it asks for no more, that one or another.
+  bool _refused = false;
+
   /// The segments as they came, so a filter change can filter them again. The bytes rather than the decoded
   /// danmaku: bytes cross to an isolate as one copy, thousands of objects would be copied on the UI isolate.
   final Map<int, Uint8List> _data = {};
@@ -116,6 +119,7 @@ class DanmakuFeed extends ChangeNotifier {
     _attempted.clear();
     _failed.clear();
     _inFlight.clear();
+    _refused = false;
     _data.clear();
     _shown.clear();
     _own.clear();
@@ -159,7 +163,7 @@ class DanmakuFeed extends ChangeNotifier {
 
   void _fetchNeeded() {
     final positionMs = _positionMs;
-    if (_fetchesHeld || positionMs == null || _cid == 0 || _closed || _local?.segments == 0) return;
+    if (_fetchesHeld || _refused || positionMs == null || _cid == 0 || _closed || _local?.segments == 0) return;
     final segment = DanmakuSegments.indexForMs(positionMs);
     for (final index in DanmakuSegments.needed(atMs: positionMs, loaded: _attempted, durationMs: _durationMs)) {
       if (_playing || index == segment) _fetch(index);
@@ -284,6 +288,7 @@ class DanmakuFeed extends ChangeNotifier {
       if (load != _loads || _disposed) return;
       _logger.warn(LogCategory.api, 'danmaku segment failed', {'index': index, 'error': '$error'});
       _failed.add(index);
+      if (error is BiliError && error.isRiskControl) _refused = true;
     }
   }
 

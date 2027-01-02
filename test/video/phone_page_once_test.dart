@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:bili_core/api.dart';
 import 'package:bili_core/devlog.dart';
 import 'package:bilifast/playback/playback_controller.dart';
+import 'package:bilifast/player/bili_player.dart';
 import 'package:bilifast/space/follow_book.dart';
 import 'package:bilifast/space/space_follow.dart';
 import 'package:bilifast/video/page_api.dart';
@@ -65,14 +66,17 @@ final class _Page {
     controller = PlaybackController(
       client: client,
       engine: FakeEngine(),
-      player: FakePlayer(),
+      player: player,
       startTimer: FakeTimers().start,
       logger: Logger(session: 'test'),
     )..sourceOf = (_) => source;
     session = PagePlayerSession(
       controller: controller,
       client: client,
-      open: (bvid, {cid, followed = false, source}) => sources.add(source),
+      open: (bvid, {cid, followed = false, source}) {
+        sources.add(source);
+        onOpen?.call(bvid, cid);
+      },
       isVip: () => false,
       isLoggedIn: () => true,
       requestLogin: () {},
@@ -95,6 +99,8 @@ final class _Page {
   final CannedHttp http;
   final logs = MemorySink();
   final sources = <PlaySource?>[];
+  final player = FakePlayer();
+  void Function(String bvid, int? cid)? onOpen;
   late final BiliClient client;
   late final PlaybackController controller;
   late final PagePlayerSession session;
@@ -199,6 +205,76 @@ void main() {
     expect(shown.session.related.single.title, '网页');
   });
 
+  test('after a refused page 重试 asks the website for everything, the related list too', () async {
+    http.dataRoutes[PhoneViewAnswer.method] = (412, Uint8List(0));
+    // Out while the page asks for the list, as a real one is.
+    final view = http.gates[PhoneViewAnswer.method] = Completer<void>();
+    final shown = page();
+    await shown.open();
+    view.complete();
+    await settle();
+    expect(shown.asked, [PhoneViewAnswer.method]);
+    expect(shown.session.relatedState, RelatedState.failed);
+    shown.session
+      ..active = false
+      ..active = true;
+    await settle();
+    expect(shown.asked, [PhoneViewAnswer.method], reason: 'only the user asks again');
+
+    await shown.open();
+    expect(shown.asked.first, PhoneViewAnswer.method);
+    expect(shown.asked.skip(1), unorderedEquals([_related, Canned.signedViewPath, _card, _relation, _tags]));
+    expect(shown.session.relatedState, RelatedState.loaded);
+    expect(shown.session.related.single.title, '网页');
+  });
+
+  group('a related list that failed', () {
+    const parts =
+        '{"code":0,"data":{"bvid":"$_bv","aid":${PhoneViewAnswer.aid},"title":"网页","owner":{"mid":4242},"pages":['
+        '{"cid":1,"page":1,"part":"一","duration":60},{"cid":2,"page":2,"part":"二","duration":60}]}}';
+    int asks() => http.to(_related).length;
+
+    /// On the website's calls, playing P1.
+    Future<_Page> failed((int, String) answer) async {
+      http.routes[Canned.signedViewPath] = (200, parts);
+      http.routes[_related] = answer;
+      final shown = page(phone: false);
+      unawaited(shown.controller.openVideo(_bv, cid: 1));
+      await settle();
+      expect((shown.session.relatedState, asks()), (RelatedState.failed, 1));
+      return shown;
+    }
+
+    Future<void> playNext(_Page shown) async {
+      shown.onOpen = (bvid, cid) => unawaited(shown.controller.openVideo(bvid, cid: cid));
+      shown.player.emit(const StatusChanged(PlayerStatus.ended));
+      await settle();
+      expect(shown.controller.page?.cid, 2);
+    }
+
+    test('is left alone by a quality picked: the video isn\'t opened again', () async {
+      final shown = await failed((500, ''));
+      await shown.controller.setQuality(64);
+      await settle();
+      expect(asks(), 1);
+    });
+
+    test('is asked for again as 自动连播 goes on to the next part', () async {
+      final shown = await failed((500, ''));
+      await playNext(shown);
+      expect(asks(), 2);
+    });
+
+    test('and was refused is not asked for again by 自动连播, only when the user opens the video', () async {
+      final shown = await failed((200, '{"code":-352}'));
+      await playNext(shown);
+      expect(asks(), 1);
+      unawaited(shown.controller.openVideo(_bv, cid: 1));
+      await settle();
+      expect(asks(), 2);
+    });
+  });
+
   test('a recent 合集 episode comes with the official words for its date, and the page stays one call', () async {
     http.dataRoutes[PhoneViewAnswer.method] = _answer(
       PhoneViewAnswer.page(
@@ -299,7 +375,7 @@ void main() {
 
     test('that failed leaves the list as it is and is tried again twice, then no more', () async {
       final good = http.routes[_related]!;
-      http.routes[_related] = (200, '{"code":-352,"message":"https://api.bilibili.com/secret"}');
+      http.routes[_related] = (200, '{"code":-500,"message":"https://api.bilibili.com/secret"}');
       final shown = page();
       await shown.open();
       final list = shown.session.related;
@@ -315,7 +391,7 @@ void main() {
           if (event.msg == 'related more failed') event.f.map((key, value) => MapEntry(key, value.toJson())),
       ];
       expect(lines, hasLength(3));
-      expect((lines.first['error'], lines.first['code']), ('BiliAPIError', -352));
+      expect((lines.first['error'], lines.first['code']), ('BiliAPIError', -500));
       expect('$lines', isNot(contains('http')));
 
       http.routes[_related] = good;
@@ -324,9 +400,36 @@ void main() {
       expect(asks(), 3);
     });
 
+    for (final (name, refusal, requests) in [
+      ('-352', (200, '{"code":-352}'), 1),
+      ('-412', (200, '{"code":-412}'), 1),
+      // The client itself sends a 412 once more, with fresh cookies.
+      ('HTTP 412', (412, ''), 2),
+    ]) {
+      test('that was refused with $name is not asked for again', () async {
+        final good = http.routes[_related]!;
+        http.routes['/x/frontend/finger/spi'] = (200, '{"code":0,"data":{"b_3":"made-up","b_4":"made-up"}}');
+        http.routes[_related] = refusal;
+        final shown = page();
+        await shown.open();
+        final list = shown.session.related;
+        shown.session.moreRelated();
+        await settle();
+        expect(asks(), requests);
+        http.routes[_related] = good;
+        for (var i = 0; i < 3; i++) {
+          shown.session.moreRelated();
+          await settle();
+        }
+        expect(asks(), requests);
+        expect(shown.session.related, same(list));
+        expect(shown.session.relatedState, RelatedState.loaded);
+      });
+    }
+
     test('arrives on the try after a failure', () async {
       final good = http.routes[_related]!;
-      http.routes[_related] = (200, '{"code":-352}');
+      http.routes[_related] = (200, '{"code":-500}');
       final shown = page();
       await shown.open();
       shown.session.moreRelated();

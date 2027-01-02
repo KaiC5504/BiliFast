@@ -288,6 +288,15 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
   String? _relatedWaiting;
   RelatedState _relatedState = RelatedState.asking;
 
+  /// The list's last ask was turned down by risk control.
+  bool _relatedRefused = false;
+
+  /// The controller's open last followed ([PlaybackController.opens]).
+  int? _openSeen;
+
+  /// The next part is opening by itself, with nobody asking.
+  bool _goingOn = false;
+
   /// How many more times the website may be asked for what the iPhone app's short list lacks; 0 once [related] is whole.
   int _moreRelatedAsks = 0;
   bool _moreRelatedOut = false;
@@ -643,6 +652,11 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
       notifyListeners();
       return;
     }
+    if (_openSeen != _controller.opens) {
+      _openSeen = _controller.opens;
+      // 重试, or another part: a list that failed is asked for again, but a refused one only when the user opened it.
+      if (_relatedState == RelatedState.failed && !(_goingOn && _relatedRefused)) _relatedFor = null;
+    }
     if (video != null) {
       _askRelated(video.bvid);
     } else if (_controller.requestedBvid case final requested?
@@ -713,9 +727,12 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
       _logRelatedFailure('related failed', bvid, error);
       if (_disposed || _relatedFor != bvid) return;
       _relatedState = RelatedState.failed;
+      _relatedRefused = _isRefusal(error);
       notifyListeners();
     }
   }
+
+  static bool _isRefusal(Object error) => error is BiliError && error.isRiskControl;
 
   /// A transport error's text carries the URL, so only its type and code are logged.
   void _logRelatedFailure(String message, String bvid, Object error) {
@@ -757,7 +774,9 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
       notifyListeners();
     } catch (error) {
       _logRelatedFailure('related more failed', bvid, error);
-      if (!dropped()) _moreRelatedOut = false;
+      if (dropped()) return;
+      _moreRelatedOut = false;
+      if (_isRefusal(error)) _moreRelatedAsks = 0;
     }
   }
 
@@ -1277,13 +1296,13 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
           'bvid': item.bvid,
           'cid': item.cid,
         });
-        _open(item.bvid, cid: item.cid, followed: true);
+        _openFollowed(item.bvid, cid: item.cid);
       case logic.NextStop():
         // In front the end screen offers the related videos; in the background nobody sees it, so the first one plays.
         if (_related.firstOrNull case final card? when backgroundNext) {
           _logger.info(LogCategory.ui, 'background autoplay', {'bvid': card.bvid, 'related': true});
           _setEnded(false);
-          _open(card.bvid, followed: true, source: PlaySource.relatedCard(card));
+          _openFollowed(card.bvid, source: PlaySource.relatedCard(card));
           return;
         }
         _setEnded(true);
@@ -1355,7 +1374,17 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
       'cid': ?cid,
       if (from != null) 'queue': true,
     });
-    _open(bvid, cid: cid, followed: true, source: from?.kind.source);
+    _openFollowed(bvid, cid: cid, source: from?.kind.source);
+  }
+
+  void _openFollowed(String bvid, {int? cid, PlaySource? source}) {
+    // The open notifies [_follow] before it returns.
+    _goingOn = true;
+    try {
+      _open(bvid, cid: cid, followed: true, source: source);
+    } finally {
+      _goingOn = false;
+    }
   }
 
   @override

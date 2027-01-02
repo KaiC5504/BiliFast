@@ -1452,13 +1452,15 @@ class PlaybackController extends ChangeNotifier {
       }
       _video = view;
       _page = page;
-      if (_refusal case final refusal?) throw refusal;
+      // Before the refusal ends the open: a quality picked then plays this part without opening it again. Nothing is
+      // asked until the playhead moves.
       danmaku.load(
         bvid: view.bvid,
         cid: page.cid,
         durationMs: page.duration * 1000,
         source: () => sourceOf?.call(view.bvid),
       );
+      if (_refusal case final refusal?) throw refusal;
       _logger.info(LogCategory.player, 'open', {'bvid': view.bvid, 'page': page.page, 'parts': view.pages.length});
       _resumeFromHistory = start == null;
       // A hold lifted with play: false while the video resolved has already said no.

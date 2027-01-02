@@ -255,6 +255,79 @@ void main() {
       });
     }
 
+    for (final (name, late) in <(String, FutureOr<HTTPResponse> Function(HTTPRequest))>[
+      ('with HTTP 500', (request) => _answer(request, null, status: 500, headers: const {})),
+      ('with no answer', (request) => throw const SocketException('made up')),
+      ('by leaving the video to the website', (request) => _answer(request, _streams(preview: true))),
+    ]) {
+      test('a call out beside the refused one that then fails $name is not passed on to the website', () async {
+        final hold = Completer<void>();
+        http.official[_play] = (request) async {
+          await hold.future;
+          return late(request);
+        };
+        http.official[_view] = refused(const {'grpc-status': '-352'});
+        final streams = failure(play());
+        await pumpEventQueue();
+        expect(await failure(detail()), const BiliError.riskControl(-352));
+        hold.complete();
+        expect(await streams, const BiliError.riskControl(-352));
+        expect(http.take(), [_play, _view]);
+
+        http.official.clear();
+        expect(await failure(play()), isNull);
+        expect(http.take(), [_webPlay], reason: 'asked after the refusal');
+      });
+    }
+
+    test('a call out beside the refused one that times out is not passed on to the website', () async {
+      http.official[_play] = _never;
+      http.official[_view] = refused(const {'grpc-status': '-352'});
+      const refusal = BiliError.riskControl(-352);
+      expect(await hurried(() => Future.wait([failure(play()), failure(detail())])), [refusal, refusal]);
+      expect(timeouts(), 1);
+      expect(http.take(), unorderedEquals([_play, _view]));
+    });
+
+    test('a call out beside the refused one keeps the answer that comes', () async {
+      final hold = Completer<void>();
+      http.official[_play] = (request) async {
+        await hold.future;
+        return _answer(request, _streams());
+      };
+      http.official[_view] = refused(const {'grpc-status': '-352'});
+      final streams = play();
+      await pumpEventQueue();
+      expect(await failure(detail()), const BiliError.riskControl(-352));
+      hold.complete();
+      expect((await streams).dash, isNotNull);
+      expect(http.take(), [_play, _view]);
+    });
+
+    test('BiliError.isRiskControl knows each refusal, and nothing else', () {
+      const api = BiliError.api;
+      expect(
+        [
+          const BiliError.riskControl(412),
+          const BiliError.riskControl(-352),
+          const BiliError.http(412),
+          api(code: -352, message: ''),
+          api(code: -412, message: ''),
+        ].where((error) => !error.isRiskControl),
+        isEmpty,
+      );
+      expect(
+        [
+          const BiliError.http(500),
+          api(code: -404, message: ''),
+          api(code: -101, message: ''),
+          const BiliError.network('TimeoutException'),
+          BiliError.noAppToken,
+        ].where((error) => error.isRiskControl),
+        isEmpty,
+      );
+    });
+
     test('on the streams, whose website is not asked for them; what follows asks the website', () async {
       http.official[_play] = refused(const {'grpc-status': '-352'});
       expect(await open(), [null, null, const BiliError.riskControl(-352), null, null]);

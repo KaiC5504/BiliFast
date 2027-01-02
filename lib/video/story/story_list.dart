@@ -4,6 +4,7 @@ import 'dart:collection';
 import 'package:bili_core/api.dart'
     show
         BiliAPIError,
+        BiliError,
         BiliHTTPError,
         BiliNetworkError,
         BiliRiskControlError,
@@ -570,10 +571,7 @@ class StoryList extends StoryFeed {
     _ => null,
   };
 
-  static bool _riskControl(Object error) => switch (error) {
-    BiliAPIError(code: -352 || -412) || BiliHTTPError(status: 412) || BiliRiskControlError() => true,
-    _ => false,
-  };
+  static bool _riskControl(Object error) => error is BiliError && error.isRiskControl;
 
   void _failed(String kind, int page, Object error) {
     _loading = false;

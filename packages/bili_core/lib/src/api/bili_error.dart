@@ -21,6 +21,13 @@ sealed class BiliError implements Exception {
     _ => false,
   };
 
+  /// Risk control's refusal, of an official call or of the website's: nothing asks again by itself after it.
+  bool get isRiskControl => switch (this) {
+    BiliRiskControlError() || BiliHTTPError(status: 412) => true,
+    BiliAPIError(:final code) => BiliRiskControlError.codes.contains(code),
+    _ => false,
+  };
+
   String get userMessage => switch (this) {
     BiliHTTPError(status: 412) || BiliRiskControlError() => 'B 站暂时拒绝了请求（风控），稍后再试',
     BiliHTTPError(:final status) => '网络请求失败（HTTP $status）',

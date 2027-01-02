@@ -286,6 +286,43 @@ void main() {
     });
   });
 
+  for (final error in const <BiliError>[
+    BiliError.riskControl(412),
+    BiliError.http(412),
+    BiliError.api(code: -352, message: 'made up'),
+  ]) {
+    test('a count refused with $error is not asked for again for that part, however the page comes back', () {
+      onFakeClock((async, rig) {
+        final r = rig();
+        r.api.failures['onlineCount'] = error;
+        r.show(_detail(_bvA), cid: 11);
+        async.flushMicrotasks();
+        r.api.failures.clear();
+        async.elapse(const Duration(minutes: 5));
+        r.model.active = false;
+        r.model.active = true;
+        lifecycle(_toBackground);
+        lifecycle(_toForeground);
+        async.elapse(const Duration(minutes: 5));
+        expect(r.callsTo('onlineCount'), ['onlineCount cid=11']);
+
+        r.switchPart(_detail(_bvA), 12);
+        async.elapse(const Duration(seconds: 31));
+        expect(r.callsTo('onlineCount'), ['onlineCount cid=11', 'onlineCount cid=12', 'onlineCount cid=12']);
+      });
+    });
+  }
+
+  test('a count that failed any other way is asked for at the next tick', () {
+    onFakeClock((async, rig) {
+      final r = rig();
+      r.api.failures['onlineCount'] = const BiliError.http(500);
+      r.show(_detail(_bvA), cid: 11);
+      async.elapse(const Duration(seconds: 31));
+      expect(r.callsTo('onlineCount'), hasLength(2));
+    });
+  });
+
   test('inactive stops the poll; active again asks at once and polls on', () {
     onFakeClock((async, rig) {
       final r = rig();

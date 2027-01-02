@@ -88,6 +88,9 @@ class VideoPageDetailsModel extends ChangeNotifier with WidgetsBindingObserver i
 
   /// The part an N人正在看 ask is out for: a slow answer doesn't get a second ask piled on.
   int? _asking;
+
+  /// The part whose count risk control turned down: it isn't asked for again.
+  int? _countRefused;
   bool _active = true;
   bool _background = false;
   bool _loggedIn = false;
@@ -247,9 +250,11 @@ class VideoPageDetailsModel extends ChangeNotifier with WidgetsBindingObserver i
     }
   }
 
-  /// Asks at once, then every [onlineInterval]; only while active, in the foreground, and the part is known.
+  /// Asks at once, then every [onlineInterval]; only while active, in the foreground, the part is known and its count
+  /// wasn't refused.
   void _startPoll() {
     _stopPoll();
+    if (_countRefused == _part) return;
     if (_disposed || !_active || _background || _detail == null || _cid == null) return;
     unawaited(_askOnline());
     _poll = _periodic(onlineInterval, () => unawaited(_askOnline()));
@@ -272,6 +277,10 @@ class VideoPageDetailsModel extends ChangeNotifier with WidgetsBindingObserver i
       _online.value = count;
     } catch (error) {
       _logger.warn(LogCategory.api, 'online count failed', {'cid': cid, 'error': '$error'});
+      if (!_disposed && part == _part && error is BiliError && error.isRiskControl) {
+        _countRefused = part;
+        _stopPoll();
+      }
     } finally {
       if (_asking == part) _asking = null;
     }

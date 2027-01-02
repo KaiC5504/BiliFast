@@ -35,6 +35,9 @@ final class _PhoneCallRecord {
   int _silences = 0;
   DateTime? _restsUntil;
 
+  /// Risk control's first refusal. A call still out when it comes isn't passed on to the website.
+  BiliRiskControlError? refusal;
+
   /// The one call let out after a rest, while the others still wait for what it finds.
   _PhoneAttempt? _trial;
 
@@ -99,7 +102,8 @@ extension BiliClientPhone on BiliClient {
 
   /// [phone]'s answer, or [web]'s where the iPhone app's calls can't be made, [_phoneCalls] holds this one back, or it
   /// fails or leaves the video to the website. One refused by risk control throws [BiliRiskControlError] without
-  /// asking [web], and no official call is made again until the next launch.
+  /// asking [web], as does one out beside it that fails or leaves the video to the website after the refusal, and no
+  /// official call is made again until the next launch.
   Future<T> _phoneFirst<T>(String name, Future<T> Function() phone, Future<T> Function() web) async {
     final attempt = callsAsPhone ? _phoneCalls.start(name, now()) : null;
     if (attempt == null) return web();
@@ -118,6 +122,7 @@ extension BiliClientPhone on BiliClient {
           'ms': watch.elapsedMilliseconds,
           'why': left.why,
         });
+        _stopIfRefused();
         return await web();
       } catch (error) {
         _logger.warn(LogCategory.api, 'phone call failed', {
@@ -128,10 +133,16 @@ extension BiliClientPhone on BiliClient {
         if (error is BiliRiskControlError) rethrow;
         failure = error;
       }
+      _stopIfRefused();
       return await _webInstead(attempt, failure, web);
     } finally {
       _phoneCalls.over(attempt);
     }
+  }
+
+  /// For a call that was out: none goes out once one was refused, so the refusal came meanwhile.
+  void _stopIfRefused() {
+    if (_phoneCalls.refusal case final refusal?) throw refusal;
   }
 
   /// [web]'s answer after [failure], which is counted only once the website has answered: with no network both fail, which
@@ -211,6 +222,7 @@ extension BiliClientPhone on BiliClient {
       return read(_phoneMessage(response));
     } on BiliRiskControlError catch (refusal) {
       if (ticket != null) store._refused(ticket, {'path': method, ..._riskFields(refusal)});
+      _phoneCalls.refusal ??= refusal;
       if (_phoneCalls.giveUpAll()) _logGivenUp('all', 'risk control');
       rethrow;
     } on BiliHTTPError catch (error) {
