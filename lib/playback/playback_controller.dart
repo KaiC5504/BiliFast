@@ -85,16 +85,17 @@ const _videoUnavailable = {-404, 62002, 62004, 62012};
 /// The video and part number a link names. The unsigned view endpoint answers 412 to dart:io (every open on Windows)
 /// while its WBI-signed twin works, so a BV link asks the signed one first. Only the signed view
 /// says when a video redirects (番剧); the unsigned one has no such field. [onDetail] hears the signed view's answer
-/// when it is the one that resolved the link.
+/// when it is the one that resolved the link. [source] is where a play came from, null when it isn't one yet.
 Future<(VideoView, int?)> resolveVideoLink(
   BiliClient client,
   VideoLink link, {
   Logger? logger,
   void Function(VideoDetail detail)? onDetail,
+  PlaySource? source,
 }) async {
   final log = logger ?? Logger.shared;
   Future<VideoView> signedView({String? bvid, int? aid}) async {
-    final detail = await client.videoDetail(bvid: bvid, aid: aid);
+    final detail = await client.videoDetail(bvid: bvid, aid: aid, source: source);
     onDetail?.call(detail);
     if (detail.redirectURL != null) {
       log.info(LogCategory.player, 'view redirects, not playable here', {'bvid': detail.bvid});
@@ -214,6 +215,9 @@ class PlaybackController extends ChangeNotifier {
     _engineStats = _listenToStats(engine);
     _engineFatals = _listenToFatals(engine);
   }
+
+  /// Where the play of a video came from, which the iPhone app's calls name; null for one the page isn't playing.
+  PlaySource? Function(String bvid)? sourceOf;
 
   /// 4K; HDR and 杜比视界 are picked from [qualities].
   static const defaultQuality = 120;
@@ -1418,7 +1422,7 @@ class PlaybackController extends ChangeNotifier {
       }
       _video = view;
       _page = page;
-      danmaku.load(cid: page.cid, durationMs: page.duration * 1000);
+      danmaku.load(bvid: view.bvid, cid: page.cid, durationMs: page.duration * 1000, source: sourceOf?.call(view.bvid));
       _logger.info(LogCategory.player, 'open', {'bvid': view.bvid, 'page': page.page, 'parts': view.pages.length});
       _resumeFromHistory = start == null;
       // A hold lifted with play: false while the video resolved has already said no.
@@ -1848,7 +1852,12 @@ class PlaybackController extends ChangeNotifier {
       var info = warm.info;
       if (info == null) {
         await (warm.cookies ?? _client.ensureRiskCookies());
-        info = await _client.playURL(bvid: warm.bvid, cid: warm.page.cid, quality: warm.quality);
+        info = await _client.playURL(
+          bvid: warm.bvid,
+          cid: warm.page.cid,
+          quality: warm.quality,
+          source: sourceOf?.call(warm.bvid),
+        );
         warm.info = info;
         warm.answeredAt = _now();
       }
@@ -2035,8 +2044,13 @@ class PlaybackController extends ChangeNotifier {
     }
   }
 
-  Future<(VideoView, int?)> _resolve(VideoLink link, {void Function(VideoDetail detail)? onDetail}) =>
-      resolveVideoLink(_client, link, logger: _logger, onDetail: onDetail);
+  Future<(VideoView, int?)> _resolve(VideoLink link, {void Function(VideoDetail detail)? onDetail}) => resolveVideoLink(
+    _client,
+    link,
+    logger: _logger,
+    onDetail: onDetail,
+    source: link is BvidLink ? sourceOf?.call(link.id) : null,
+  );
 
   /// A video that opened with only a view (a b23.tv or av link, a view handed in alone) plays at once, and its signed
   /// detail (简介, the 合集, the actions) follows when it lands, if the same open is still showing it. A failed ask is
@@ -2049,7 +2063,7 @@ class PlaybackController extends ChangeNotifier {
     if (pending == null || pending.bvid != bvid) {
       Future<VideoDetail> ask() async {
         await _client.ensureRiskCookies();
-        return _client.videoDetail(bvid: bvid);
+        return _client.videoDetail(bvid: bvid, source: sourceOf?.call(bvid));
       }
 
       final fetch = (bvid: bvid, answer: ask());
@@ -2119,7 +2133,12 @@ class PlaybackController extends ChangeNotifier {
     final video = _video;
     if (page == null || video == null) throw BiliError.invalidLink;
     await _client.ensureRiskCookies();
-    return _client.playURL(bvid: video.bvid, cid: page.cid, quality: _selectedQuality);
+    return _client.playURL(
+      bvid: video.bvid,
+      cid: page.cid,
+      quality: _selectedQuality,
+      source: sourceOf?.call(video.bvid),
+    );
   }
 
   Future<void> _startPlayback(double time, {required bool autoplay, _Warm? warm, double? startedAt}) async {

@@ -72,7 +72,7 @@ void main() {
 
   test('video detail decodes season, staff, stats and shape', () async {
     fakeHTTP.routes[viewPath] = (200, Fixtures.viewDetail);
-    final detail = await client.videoDetail(bvid: 'BV1GJ411x7h7');
+    final detail = await client.videoDetail(bvid: 'BV1GJ411x7h7', source: null);
     expect(detail.season?.sections.map((section) => section.episodes.length), [2, 1]);
     expect(detail.season?.sections[0].episodes[1].cid, 137649300);
     expect(detail.stat.like, 9131);

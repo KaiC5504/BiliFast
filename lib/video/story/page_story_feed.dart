@@ -28,7 +28,7 @@ StoryList _storyList(PagePlayback playback, {({List<VideoCard> cards, int index}
     // The signed view, as the open's own resolve asks it, so the answer stands in for that call.
     detail: (bvid) async {
       await client.ensureRiskCookies();
-      return client.videoDetail(bvid: bvid);
+      return client.videoDetail(bvid: bvid, source: null);
     },
     // Windows' mpv reads the files through open-ended ranges that never meet a primed segment, and the PC is only a
     // check bench: the next video is loaded ahead on the phone alone.

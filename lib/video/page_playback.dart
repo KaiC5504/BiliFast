@@ -366,6 +366,7 @@ class PagePlayback extends ChangeNotifier implements KeptPlayback {
       return;
     }
     unawaited(_reporter?.leave());
+    controller.sourceOf = (bvid) => bvid == _bvid ? _source : null;
     unawaited(
       controller.openVideo(
         _bvid,

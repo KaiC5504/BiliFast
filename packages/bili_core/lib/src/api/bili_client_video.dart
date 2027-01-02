@@ -7,11 +7,14 @@ VideoCard? _relatedItem(Object? json) {
 }
 
 extension BiliClientVideo on BiliClient {
-  /// One of [bvid] or [aid].
-  Future<VideoDetail> videoDetail({String? bvid, int? aid}) {
+  /// One of [bvid] or [aid]. With a [source] the iPhone app's call is tried first, as in [BiliClient.playURL].
+  Future<VideoDetail> videoDetail({String? bvid, int? aid, required PlaySource? source}) {
     if ((bvid == null) == (aid == null)) throw ArgumentError('videoDetail needs exactly one of bvid and aid');
     final query = bvid != null ? {'bvid': bvid} : {'aid': '$aid'};
-    return get('/x/web-interface/wbi/view', query: query, signed: true, decode: VideoDetail.fromJson);
+    Future<VideoDetail> web() =>
+        get('/x/web-interface/wbi/view', query: query, signed: true, decode: VideoDetail.fromJson);
+    if (source == null) return web();
+    return _phoneFirst('view', () async => (await phoneVideoPage(aid: aid, bvid: bvid, source: source)).detail, web);
   }
 
   Future<PlayerInfo> playerInfo({required String bvid, required int cid}) =>
@@ -26,11 +29,15 @@ extension BiliClientVideo on BiliClient {
   );
 
   /// The server's display string ("1.2万+"), not a number.
-  Future<String> onlineCount({required int aid, required String bvid, required int cid}) => get(
-    '/x/player/online/total',
-    query: {'aid': '$aid', 'bvid': bvid, 'cid': '$cid'},
-    signed: false,
-    decode: (json) => JsonObject.from(json).string('total') ?? '',
+  Future<String> onlineCount({required int aid, required String bvid, required int cid}) => _phoneFirst(
+    'online',
+    () => phoneOnlineCount(aid: aid, cid: cid),
+    () => get(
+      '/x/player/online/total',
+      query: {'aid': '$aid', 'bvid': bvid, 'cid': '$cid'},
+      signed: false,
+      decode: (json) => JsonObject.from(json).string('total') ?? '',
+    ),
   );
 
   Future<List<VideoCard>> related({required String bvid}) async {

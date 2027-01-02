@@ -29,7 +29,7 @@ abstract final class LocalSource {
   static Future<PreparedPlayback> prepare(LocalPlaybackRequest request) async {
     final prepared = await PlaybackBuilder.prepare(
       TrackChoice(video: request.video, audio: request.audio),
-      fetchHeaders: (kind, stream) => _headers(kind, _path(request, kind), through: stream.indexRange.end),
+      fetchHeaders: (kind, stream) => _headers(kind, _path(request, kind), through: stream.indexRange!.end),
     );
     _requireMedia(TrackKind.video, request.videoPath, prepared.video);
     _requireMedia(TrackKind.audio, request.audioPath, prepared.audio);

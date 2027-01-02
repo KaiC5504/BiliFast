@@ -38,7 +38,7 @@ final class PreparedTrack {
   final int totalSize;
   final List<MediaSegment> segments;
 
-  ByteRange get initRange => stream.initialization;
+  ByteRange get initRange => stream.initialization!;
 }
 
 final class PreparedPlayback {
@@ -190,7 +190,7 @@ abstract final class PlaybackBuilder {
       }
       // InitSegmentFixer reports a buffer without moov as unchanged, and the playlist's
       // EXT-X-MAP must be served whole from these bytes.
-      if (!_hasCompleteMoov(fetched.bytes, initRange: stream.initialization)) {
+      if (!_hasCompleteMoov(fetched.bytes, initRange: stream.initialization!)) {
         _unusable(kind, 'no complete moov in init range');
         throw const PlaybackError(PlaybackErrorKind.noSidx);
       }
@@ -290,7 +290,7 @@ abstract final class PlaybackBuilder {
     double candidateSeconds,
     CancelToken cancel,
   ) async {
-    final range = ByteRange.of(0, stream.indexRange.end);
+    final range = ByteRange.of(0, stream.indexRange!.end);
     if (range == null) throw const PlaybackError(PlaybackErrorKind.noSidx);
     final candidates = [stream.baseURL, ...stream.backupURLs];
     var refused = 0;

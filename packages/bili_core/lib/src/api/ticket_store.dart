@@ -89,14 +89,16 @@ final class TicketStore {
     try {
       final now = _client.now();
       final call = TicketCall(
-        token: token,
-        buvid: buvid,
-        fingerprintId: fingerprintId,
-        sessionId: _client.appSessionId,
-        phone: _client.phoneFacts,
-        userAgent: _iphoneUserAgent(_client.phoneFacts, newer: false),
+        call: PhoneCall(
+          token: token,
+          buvid: buvid,
+          fingerprintId: fingerprintId,
+          sessionId: _client.appSessionId,
+          phone: _client.phoneFacts,
+          userAgent: _iphoneUserAgent(_client.phoneFacts, newer: false),
+          offset: now.toLocal().timeZoneOffset,
+        ),
         now: now,
-        offset: now.toLocal().timeZoneOffset,
         idfv: _client.appIdfv,
       );
       response = await _client._transport.send(

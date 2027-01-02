@@ -37,6 +37,8 @@ class DanmakuFeed extends ChangeNotifier {
   int _loads = 0;
 
   /// Loaded, in flight or failed: `DanmakuSegments.needed` skips them.
+  String _bvid = '';
+  PlaySource? _source;
   final Set<int> _attempted = {};
   final Set<int> _failed = {};
   final Map<int, Future<void>> _inFlight = {};
@@ -77,15 +79,29 @@ class DanmakuFeed extends ChangeNotifier {
   DanmakuFilterOptions get options => _options;
 
   /// Starts over for a new video; a cid of 0 means none.
-  void load({required int cid, required int durationMs}) => _start(cid: cid, durationMs: durationMs, local: null);
+  void load({required String bvid, required int cid, required int durationMs, required PlaySource? source}) =>
+      _start(bvid: bvid, cid: cid, durationMs: durationMs, source: source, local: null);
 
   /// Starts over for a 离线缓存 part: its segments come from `[folder]/1.so` … `[segments].so` (each the `seg.so`
   /// answer as Bilibili sent it) and never from the network. Without a folder it shows only what is sent from the page.
-  void loadLocal({required int cid, required int durationMs, required String? folder, required int segments}) =>
-      _start(cid: cid, durationMs: durationMs, local: (folder: folder, segments: folder == null ? 0 : segments));
+  void loadLocal({required int cid, required int durationMs, required String? folder, required int segments}) => _start(
+    bvid: '',
+    cid: cid,
+    durationMs: durationMs,
+    source: null,
+    local: (folder: folder, segments: folder == null ? 0 : segments),
+  );
 
-  void _start({required int cid, required int durationMs, required _LocalSegments? local}) {
+  void _start({
+    required String bvid,
+    required int cid,
+    required int durationMs,
+    required PlaySource? source,
+    required _LocalSegments? local,
+  }) {
     _loads += 1;
+    _bvid = bvid;
+    _source = source;
     _local = local;
     _cid = cid;
     _durationMs = durationMs;
@@ -107,7 +123,7 @@ class DanmakuFeed extends ChangeNotifier {
     _notify();
   }
 
-  void clear() => load(cid: 0, durationMs: 0);
+  void clear() => load(bvid: '', cid: 0, durationMs: 0, source: null);
 
   /// The player's duration once it knows it; the view's page duration until then.
   set durationMs(int value) {
@@ -248,7 +264,9 @@ class DanmakuFeed extends ChangeNotifier {
   Future<void> _run(int index, int load, int cid) async {
     try {
       final local = _local;
-      final data = local == null ? await _client.danmakuSegmentData(cid: cid, index: index) : await _read(local, index);
+      final data = local == null
+          ? await _client.danmakuSegmentData(bvid: _bvid, cid: cid, index: index, source: _source)
+          : await _read(local, index);
       if (load != _loads || _disposed) return;
       final version = _filterVersion;
       final filter = _filter;

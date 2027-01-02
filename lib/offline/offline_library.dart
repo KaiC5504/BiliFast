@@ -1017,7 +1017,12 @@ class DiskOfflineLibrary extends OfflineLibrary with WidgetsBindingObserver {
       try {
         final bili = client();
         await bili.ensureRiskCookies();
-        return await bili.playURL(bvid: request.bvid, cid: request.cid, quality: part.entry.ceiling ?? askQuality);
+        return await bili.playURL(
+          bvid: request.bvid,
+          cid: request.cid,
+          quality: part.entry.ceiling ?? askQuality,
+          source: null,
+        );
       } catch (error) {
         if (attempt >= retryGaps.length || !_retryable(error) || !identical(_parts[part.cid], part)) rethrow;
         logger.warn(LogCategory.app, 'offline playurl failed, retrying', {
@@ -1311,7 +1316,12 @@ class DiskOfflineLibrary extends OfflineLibrary with WidgetsBindingObserver {
       if (!live()) break;
       final index = saved + 1;
       try {
-        final bytes = await client().danmakuSegmentData(cid: cid, index: index);
+        final bytes = await client().danmakuSegmentData(
+          bvid: part.item.request.bvid,
+          cid: cid,
+          index: index,
+          source: null,
+        );
         if (!identical(_parts[cid], part)) return;
         if (!await _writeFile(part, files.danmaku(cid, index), bytes)) break;
         part.extraBytes += bytes.length;

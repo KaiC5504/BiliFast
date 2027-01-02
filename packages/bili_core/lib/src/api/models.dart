@@ -245,8 +245,8 @@ final class DashStream {
     required this.width,
     required this.height,
     required this.frameRate,
-    required this.initialization,
-    required this.indexRange,
+    this.initialization,
+    this.indexRange,
   });
 
   factory DashStream.fromJson(Object? json) {
@@ -292,8 +292,14 @@ final class DashStream {
   final int width;
   final int height;
   final String? frameRate;
-  final ByteRange initialization;
-  final ByteRange indexRange;
+
+  /// Where the file's init segment and its index (`sidx`) are; null when the answer didn't say, as the iPhone app's
+  /// doesn't. [codecs] is then only the sample entry's name (`hev1`), and the file's first bytes hold all three.
+  final ByteRange? initialization;
+  final ByteRange? indexRange;
+
+  /// Whether the answer said where the file's index is.
+  bool get located => initialization != null && indexRange != null;
 
   /// The playurl answer's own shape, which [DashStream.fromJson] reads back: a 离线缓存 part keeps its streams
   /// this way, with [withoutAddresses]'s blank addresses.
@@ -308,10 +314,11 @@ final class DashStream {
     'width': width,
     'height': height,
     'frameRate': ?frameRate,
-    'SegmentBase': {
-      'Initialization': '${initialization.start}-${initialization.end}',
-      'indexRange': '${indexRange.start}-${indexRange.end}',
-    },
+    if ((initialization, indexRange) case (final initialization?, final indexRange?))
+      'SegmentBase': {
+        'Initialization': '${initialization.start}-${initialization.end}',
+        'indexRange': '${indexRange.start}-${indexRange.end}',
+      },
   };
 
   /// The stream with its signed addresses blanked, for keeping on the phone.

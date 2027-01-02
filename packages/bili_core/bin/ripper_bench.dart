@@ -417,7 +417,7 @@ final class Bench {
   /// single one is null when it is not comparable (no URL answered, or the node cut the response).
   Future<({double? single, double ripper})> compare(DashStream video) async {
     final target = options.megabytes << 20;
-    final singleRange = ByteRange(video.indexRange.end + 1, video.indexRange.end + target);
+    final singleRange = ByteRange(video.indexRange!.end + 1, video.indexRange!.end + target);
     var singleBytes = 0;
     var singleStatus = 0;
     var singleSeconds = 0.0;
@@ -456,7 +456,7 @@ final class Bench {
     final EngineSnapshot stats;
     try {
       final clock = Stopwatch()..start();
-      final headers = await ripper.session.loadHeaders(TrackKind.video, through: video.indexRange.end);
+      final headers = await ripper.session.loadHeaders(TrackKind.video, through: video.indexRange!.end);
       final segments = SidxParser.parse(headers.bytes, absoluteStart: 0);
       if (segments == null) throw const BiliError.decoding('no sidx');
       ripper.session.setSegments(TrackKind.video, segments);
@@ -512,7 +512,7 @@ final class Bench {
     final probe = _open(video);
     final TrackHeaders headers;
     try {
-      headers = await probe.session.loadHeaders(TrackKind.video, through: video.indexRange.end);
+      headers = await probe.session.loadHeaders(TrackKind.video, through: video.indexRange!.end);
     } finally {
       probe.close();
     }
@@ -532,7 +532,7 @@ final class Bench {
       final label = 'seek ${index + 1}/${options.seeks} at ${mib(seek.range.start)} MiB';
       final cold = _open(video);
       try {
-        await cold.session.loadHeaders(TrackKind.video, through: video.indexRange.end);
+        await cold.session.loadHeaders(TrackKind.video, through: video.indexRange!.end);
         cold.session
           ..setSegments(TrackKind.video, segments)
           ..updatePlayhead(seconds: seek.segment.startTime, rate: 1);
@@ -616,7 +616,7 @@ final class Bench {
     );
     try {
       final opened = Stopwatch()..start();
-      final headers = await session.loadHeaders(TrackKind.video, through: video.indexRange.end);
+      final headers = await session.loadHeaders(TrackKind.video, through: video.indexRange!.end);
       final segments = SidxParser.parse(headers.bytes, absoluteStart: 0);
       if (segments == null || segments.isEmpty) throw const BiliError.decoding('no sidx');
       session.setSegments(TrackKind.video, segments);

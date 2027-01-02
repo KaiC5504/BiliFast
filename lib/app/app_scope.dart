@@ -484,7 +484,7 @@ class AppServices {
         api: AppFavAutoCacheApi(
           favourites: favouritesApi,
           page: pageApi,
-          detail: (aid) => environment.client.videoDetail(aid: aid),
+          detail: (aid) => environment.client.videoDetail(aid: aid, source: null),
         ),
         library: offline,
         prefs: offlinePrefs,
@@ -500,7 +500,7 @@ class AppServices {
       FolderCache(
         api: AppFolderCacheApi(
           favourites: favouritesApi,
-          detail: (aid) => environment.client.videoDetail(aid: aid),
+          detail: (aid) => environment.client.videoDetail(aid: aid, source: null),
         ),
         library: offline,
         environment: environment,

@@ -21,8 +21,8 @@ void main() {
     final client = makeTestClient(http);
     final nav = await client.nav();
     expect(nav.isLogin, isFalse);
-    await client.playURL(bvid: 'BV1GJ411x7h7', cid: 1, quality: 120);
-    await client.playURL(bvid: 'BV1GJ411x7h7', cid: 1, quality: 120);
+    await client.playURL(bvid: 'BV1GJ411x7h7', cid: 1, quality: 120, source: null);
+    await client.playURL(bvid: 'BV1GJ411x7h7', cid: 1, quality: 120, source: null);
     expect(http.requestsTo(navPath).length, 1);
   });
 
@@ -34,7 +34,7 @@ void main() {
       final answers = await Future.wait([
         client.nav(),
         client.nav(),
-        client.playURL(bvid: 'BV1GJ411x7h7', cid: 1, quality: 120).then((_) => client.nav()),
+        client.playURL(bvid: 'BV1GJ411x7h7', cid: 1, quality: 120, source: null).then((_) => client.nav()),
       ]);
       expect(answers.map((nav) => nav.isLogin), everyElement(isTrue));
       expect(http.requestsTo(navPath), hasLength(2), reason: 'the third nav came after the first had answered');
@@ -62,7 +62,7 @@ void main() {
   test('play URL sends DASH flags, signature and headers', () async {
     final http = FakeHTTP()..routes = {navPath: (200, Fixtures.navLoggedIn), playPath: (200, Fixtures.playURL)};
     final client = makeTestClient(http, cookies: {'SESSDATA': 'abc', 'buvid3': 'b3'});
-    final info = await client.playURL(bvid: 'BV1GJ411x7h7', cid: 137649199, quality: 120);
+    final info = await client.playURL(bvid: 'BV1GJ411x7h7', cid: 137649199, quality: 120, source: null);
     expect(info.dash?.video.length, 4);
     final request = http.requestsTo(playPath).first;
     final query = http.query(request);
@@ -100,7 +100,7 @@ void main() {
   test('durl only throws notDash', () async {
     final http = FakeHTTP()..routes = {navPath: (200, Fixtures.navLoggedIn), playPath: (200, Fixtures.durlOnly)};
     try {
-      await makeTestClient(http).playURL(bvid: 'BV1GJ411x7h7', cid: 1, quality: 80);
+      await makeTestClient(http).playURL(bvid: 'BV1GJ411x7h7', cid: 1, quality: 80, source: null);
       fail('expected notDash');
     } on BiliError catch (error) {
       expect(error, BiliError.notDash);
@@ -144,7 +144,7 @@ void main() {
     const emptyKeys = '{"code":-101,"message":"账号未登录","data":{"isLogin":false,"wbi_img":{"img_url":"","sub_url":""}}}';
     http.routes = {navPath: (200, emptyKeys), playPath: (200, Fixtures.playURL)};
     await expectLater(
-      makeTestClient(http).playURL(bvid: 'BV1GJ411x7h7', cid: 1, quality: 80),
+      makeTestClient(http).playURL(bvid: 'BV1GJ411x7h7', cid: 1, quality: 80, source: null),
       throwsA(isA<BiliDecodingError>()),
     );
     expect(http.requestsTo(playPath), isEmpty);

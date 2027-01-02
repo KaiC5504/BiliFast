@@ -92,6 +92,49 @@ header.
 The fingerprint id: 32 upper-case hex characters, the local time it was made (`yyyyMMddHHmmss`), 16 more hex characters, and
 the sum of the 31 bytes before it, modulo 256.
 
+## Opening a video
+
+gRPC on `grpc.biliapi.net`, with the ticket call's headers plus `x-bili-ticket`. Every answer was HTTP 200 with a gzip message and its
+`grpc-status` in the trailer. BiliFast asks these first and the website's call when one fails (`bili_client_phone.dart`). The field
+names are the public definitions'; the numbers are what the recording holds. `spmid` is the page the video plays on, `from_spmid`
+the page before.
+
+`bilibili.app.viewunite.v1.View/View`, one call for what the website answers in five:
+
+| Field | Value |
+| --- | --- |
+| 1 | aid (the definitions' 2 is the BV id, never sent beside it) |
+| 3, 4, 5 | `from`, `spmid`, `from_spmid`, as the watch reports name them |
+| 6 | 32 hex characters, new for each open |
+| 7 | the player: 1 the quality asked, 3 `17364`, 5 `1`, 7 `1`, 8 two pairs `short_edge` and `long_edge`, the screen in pixels |
+| 8 | the feed card's `track_id`, only for a card that has one |
+| 9 | pairs: `autoplay` `0` |
+| 14 | `normal` |
+
+The answer: 2 the video (1 aid, 2 cid, 3 seconds, 4 counts, 5 BV id, 6 copyright, 8 cover, 10 title), 3 what the account did (1 favourite,
+2 like, 3 coins, 5 follow, 6 dislike; an absent one is 0), 4 the uploader (3 name, 4 fans as text, 5 videos as text, 6 and 7 the follow, 11 face,
+12 mid, 15 fans), 5.1 the tabs, whose introduction holds modules by type (the definitions' `ModuleType`), 6 an `Any` of `ViewUgcAny` with the parts
+(5). A module's data: 3 the description, tags and publish time, 22 the related list, 16 the season, 9 the staff, 7 the honour. A related
+card's `basic_info` carries its own `track_id`.
+
+`bilibili.app.playerunite.v1.Player/PlayViewUnite`:
+
+| Field | Value |
+| --- | --- |
+| 1 | 1 aid, 2 cid, 3 the quality asked, 5 `17364`, 8 `1`, 10 `1` |
+| 2, 3 | `spmid`, `from_spmid` |
+| 4 | pairs: `short_edge`, `long_edge`, `is_need_view_info` `true`, `is_preview` `0`, `room_id` `0` |
+| 8 | `normal` |
+
+The answer's 1 is the stream: 1 the quality given, 3 milliseconds, 5 a stream for each quality with one codec, 6 the sound, 7 Dolby, 9
+Hi-Res; a quality the account can't have comes without an address. 8.1 is where the account stopped: 1 seconds, 2 the part. No stream says
+where its init segment and index are, nor its full codec text: both are in the file's first bytes.
+
+`bilibili.community.service.dm.v1.DM/DmSegMobile`: 1 aid, 2 cid, 3 `1`, 4 the segment from 1, 8 `1`, 10 `spmid`. The answer is the website's own
+segment. `bilibili.app.playeronline.v1.PlayerOnline/PlayerOnline`: 1 aid, 2 cid, 3 `1` while it plays; the answer's 7 is the number as text.
+
+Chapters, 人像防挡's mask and the seek preview stay on the website's calls: no video of the recording had the first two.
+
 ## The event log: `POST dataflow.biliapi.com/log/pbmobile/{realtime,unrealtime}?ios`
 
 What the viewer does, in batches. The answer to each is 200 with the text `ok` and nothing else. Shows and stays go by

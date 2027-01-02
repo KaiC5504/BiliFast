@@ -1,0 +1,27 @@
+part of 'bili_client.dart';
+
+/// Opening a video as the iPhone app does (docs/reference/official-iphone-calls.md, "Opening a video").
+extension BiliClientPhoneVideo on BiliClient {
+  /// `View/View`, for one of [aid] or [bvid].
+  Future<PhoneVideoPage> phoneVideoPage({int? aid, String? bvid, required PlaySource source}) =>
+      throw UnimplementedError();
+
+  /// `PlayViewUnite`. Its streams don't say where their init segment and index are ([DashStream.located]).
+  Future<PlayURLInfo> phonePlayURL({
+    required int aid,
+    required int cid,
+    required int quality,
+    required PlaySource source,
+  }) => throw UnimplementedError();
+
+  /// `DmSegMobile`: the same message as the website's segment.
+  Future<Uint8List> phoneDanmakuSegmentData({
+    required int aid,
+    required int cid,
+    required int index,
+    required PlaySource source,
+  }) => throw UnimplementedError();
+
+  /// `PlayerOnline`.
+  Future<String> phoneOnlineCount({required int aid, required int cid}) => throw UnimplementedError();
+}

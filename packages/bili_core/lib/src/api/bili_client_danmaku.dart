@@ -89,12 +89,25 @@ extension BiliClientDanmaku on BiliClient {
 
   /// One 6-minute slice of a video's danmaku, `index` counting from 1.
   Future<DanmakuSegment> danmakuSegment({required int cid, required int index}) async => decodeDanmakuSegment(
-    await danmakuSegmentData(cid: cid, index: index),
+    await danmakuSegmentData(bvid: '', cid: cid, index: index, source: null),
     index: index,
   );
 
-  /// The segment's protobuf bytes, for a caller that decodes them off its own isolate.
-  Future<Uint8List> danmakuSegmentData({required int cid, required int index}) async {
+  /// The segment's protobuf bytes, for a caller that decodes them off its own isolate. With a [source] the iPhone
+  /// app's call is tried first, as in [BiliClient.playURL].
+  Future<Uint8List> danmakuSegmentData({
+    required String bvid,
+    required int cid,
+    required int index,
+    required PlaySource? source,
+  }) {
+    final aid = source == null ? null : bvToAv(bvid);
+    Future<Uint8List> web() => _webDanmakuSegmentData(cid: cid, index: index);
+    if (source == null || aid == null) return web();
+    return _phoneFirst('danmaku', () => phoneDanmakuSegmentData(aid: aid, cid: cid, index: index, source: source), web);
+  }
+
+  Future<Uint8List> _webDanmakuSegmentData({required int cid, required int index}) async {
     final query = {'type': '1', 'oid': '$cid', 'segment_index': '$index'};
     try {
       return await getData('/x/v2/dm/web/seg.so', query: query, signed: false);

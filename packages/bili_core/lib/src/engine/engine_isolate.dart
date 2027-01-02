@@ -776,7 +776,7 @@ final class _EngineHost {
       final prepared = await PlaybackBuilder.prepare(
         choice,
         fetchHeaders: (kind, stream) async {
-          final headers = await session.loadHeaders(kind, through: stream.indexRange.end);
+          final headers = await session.loadHeaders(kind, through: stream.indexRange!.end);
           return (bytes: headers.bytes, total: headers.totalSize);
         },
       );
@@ -1025,7 +1025,7 @@ final class _EngineHost {
         final prepared = await PlaybackBuilder.prepare(
           choice,
           fetchHeaders: (kind, stream) async {
-            final headers = await session.loadHeaders(kind, through: stream.indexRange.end);
+            final headers = await session.loadHeaders(kind, through: stream.indexRange!.end);
             return (bytes: headers.bytes, total: headers.totalSize);
           },
         );
