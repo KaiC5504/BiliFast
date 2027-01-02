@@ -55,6 +55,12 @@ void main() {
     expect(phone('iPhone99,1').model, 'iPhone99,1');
   });
 
+  test('without its points a phone counts as a true 3x', () {
+    final facts = phone('iPhone18,1');
+    expect((facts.shortPoints, facts.longPoints), (402, 874));
+    expect((PhoneFacts.recorded.shortPoints, PhoneFacts.recorded.longPoints), (440, 956));
+  });
+
   test('the screen is the feed field, in pixels', () {
     expect(phone('iPhone18,1').screen, '{"short_edge":"1206","long_edge":"2622"}');
   });

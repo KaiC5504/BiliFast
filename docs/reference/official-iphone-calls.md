@@ -92,6 +92,57 @@ header.
 The fingerprint id: 32 upper-case hex characters, the local time it was made (`yyyyMMddHHmmss`), 16 more hex characters, and
 the sum of the 31 bytes before it, modulo 256.
 
+## The event log: `POST dataflow.biliapi.com/log/pbmobile/{realtime,unrealtime}?ios`
+
+What the viewer does, in batches. The answer to each is 200 with the text `ok` and nothing else. Shows and stays go by
+`realtime`, sent about 3 s after the first one waiting; clicks and pages by `unrealtime`, at most 30 a batch.
+
+BiliFast sends 推荐's alone. Any answer but that `ok`, under a 200 too, is a refusal: it sends no more until the next launch.
+A batch that gets no answer goes once more with the same numbers, then is dropped.
+
+Headers: the newer calls' (`User-Agent`, `engine`, `Accept-Charset`), `app-key`, `env`, `buvid`, `session_id`, the ticket and
+`x-bili-mid`, `Accept: application/json`, `Content-Type: application/octet-stream`, `Content-Encoding: gzip`,
+`neuron-events` (how many events), `is-kmp-neuron: 1` and `x-bili-redirect: 1`.
+
+The body is gzip over frames, one an event:
+- `RDIO`, the frame's length (4 bytes, big-endian, the top bit set), a check byte, the frame. The check byte is a CRC-8
+  (reflected, polynomial `0xB2`, start 0) of the length as 4 little-endian bytes without the top bit, xor `0xA9`.
+- The frame: five pairs (1-byte key length, key, 4-byte big-endian length with the top bit set, value): `appId` `1`, `platform`
+  `1`, `eventId`, `logId` `001538`, `appVersionCode` the build. Then a protobuf:
+
+| Field | Value |
+|---|---|
+| 1 | the event's id |
+| 2 | 1 `1`, 2 `1`, 3 and 6 the buvid, 4 the channel, 5 `Apple`, 7 the model, 8 the iOS version, 9 a fixed time in ms (by its place, the first launch; BiliFast keeps the moment it made the fingerprint id), 14 the ticket's fingerprint id, 15 the `session_id` |
+| 3 | 1 `1` on Wi-Fi, 5 the version, 6 the build; 7 and 9, two short numbers, left out |
+| 4 | the account |
+| 5 | the event's time in ms |
+| 6 | the log id, as text |
+| 8 | the event's number, one higher each, kept across launches (BiliFast's jump to the next block of 200 at a launch) |
+| 9 | the kind: 1 a page, 2 a click, 3 a show |
+| 10 | on a page: 1 the page event before it, 4 `1` on some (BiliFast leaves it out), 5 its stay in ms, 6 its start, 7 its end |
+| 12 | empty, on a show |
+| 13 | the event's own keys and values, an entry each (1 the key, 2 the value) |
+| 14 | `1` |
+| 15 | when it was numbered, a few ms after 5 |
+| 16 | when it was sent |
+| 18 | entries `start_session_id`, 8 hex characters a launch, and `polaris_action_id`, empty |
+
+推荐's events. Both card events carry `param`, `track_id`, `card_type`, `card_goto`, `goto`, `rcmd_reason`, `dalao_feature` as the
+card's, `card_rel_id` (its `pos_rec_unique_id`), `card_material_id` empty, `position`, `style` `2`, `tm_card_play_state` `1`,
+`event_policy` `1`, `process_name` `main`. `rcmd_reason` is `rcmd_reason_style`'s `text` on a card that names it only there;
+`screen_width_dp` and `screen_height_dp` are the screen in points.
+
+| Event | When | Beside those |
+|---|---|---|
+| `tm.recommend.feed-card.0.show` | a card is 80% on screen, once a card | `is_shouping` `1` right after a refresh, else `0`; `is_background` `2`, `is_insert_card` `0`, `is_night_follow` `0`, `sys_mode` `1`, `app_mode` `2`, `screen_width_dp`, `screen_height_dp` |
+| `tm.recommend.feed-card.duration.show` | it falls under 80%, or 推荐 refreshes or is left; each time | `card_start_time`, `card_end_time` in ms |
+| `tm.recommend.main-card.0.click` | a card opens its video | no `card_goto` and no `position`; `event_policy` `0`, `title`, `up_id`, `tid`, `rid` `0`, `event` `card_click`, `type` `traffic`, `page_from` `1`, `is_recover_card` `0`, `is_night_follow` `0`, `sys_mode`, `app_mode`, the screen, and empty `event_type`, `state`, `button_text`, `sub_goto`, `sub_param` |
+| `tm.recommend.refresh-bar.0.show`, `.click` | 刚刚看到这里 comes on screen, is tapped | only `refresh_type` `1`, `process_name`, `event_policy` (`1`, `0`) |
+| `tm.recommend.0.0.pv` | 推荐 is left | only `app_mode`, `sys_mode`, `is_night_follow`, `process_name`, `event_policy` `0`; its `mode` is left out |
+
+`position` is the card's place in its own answer from 1, ads counted in; the stay's is one higher than the show's.
+
 ## 推荐: `GET app.bilibili.com/x/v2/feed/index`
 
 Beside the common fields:

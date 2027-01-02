@@ -31,19 +31,24 @@ final class PhoneFacts {
     required this.darwin,
     required this.shortEdge,
     required this.longEdge,
+    required this.shortPoints,
+    required this.longPoints,
     required this.locale,
     this.region,
     this.timeZone,
     this.memory,
   });
 
-  /// [identifier] is iOS's (`iPhone18,2`); a model [_names] doesn't know goes by it.
+  /// [identifier] is iOS's (`iPhone18,2`); a model [_names] doesn't know goes by it. Without its points a phone counts
+  /// as a true 3x, as most are.
   factory PhoneFacts.of({
     required String identifier,
     required String osVersion,
     required String darwin,
     required int shortEdge,
     required int longEdge,
+    int? shortPoints,
+    int? longPoints,
     required String language,
     String? region,
     String? timeZone,
@@ -54,6 +59,8 @@ final class PhoneFacts {
     darwin: darwin,
     shortEdge: shortEdge,
     longEdge: longEdge,
+    shortPoints: shortPoints ?? (shortEdge / 3).round(),
+    longPoints: longPoints ?? (longEdge / 3).round(),
     locale: PhoneLocale.parse(language, region: region),
     region: region,
     timeZone: timeZone,
@@ -67,6 +74,8 @@ final class PhoneFacts {
     darwin: '27.2.0',
     shortEdge: 1320,
     longEdge: 2868,
+    shortPoints: 440,
+    longPoints: 956,
     locale: PhoneLocale(language: 'zh', script: 'Hans', region: 'CN'),
   );
 
@@ -80,6 +89,11 @@ final class PhoneFacts {
   /// The screen in pixels.
   final int shortEdge;
   final int longEdge;
+
+  /// The screen in points, which not every phone draws at 3 pixels each: an iPhone 11 has 2, and a mini draws at 3 and
+  /// scales the picture down.
+  final int shortPoints;
+  final int longPoints;
   final PhoneLocale locale;
 
   /// The phone's region setting, `GB`.

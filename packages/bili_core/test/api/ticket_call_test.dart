@@ -210,6 +210,28 @@ void main() {
       expect(TicketFingerprint.isValid(fingerprintId.substring(2)), isFalse);
       expect(TicketFingerprint.isValid(''), isFalse);
     });
+
+    test('gives back the local time it was made at', () {
+      expect(TicketFingerprint.madeAt(fingerprintId), DateTime(2027, 1, 2, 3, 4, 5));
+      final made = DateTime(2028, 2, 29, 23, 59, 58);
+      expect(TicketFingerprint.madeAt(TicketFingerprint.make(buvid: buvid, madeAt: made)), made);
+    });
+
+    test('gives no time when it is broken or says none', () {
+      String withTime(String time) {
+        final body = '${fingerprintId.substring(0, 32)}$time${fingerprintId.substring(46, 62)}';
+        final sum = [for (var i = 0; i < 62; i += 2) int.parse(body.substring(i, i + 2), radix: 16)];
+        return '$body${hexOf([sum.reduce((a, b) => a + b) & 0xFF]).toUpperCase()}';
+      }
+
+      expect(TicketFingerprint.madeAt(withTime('20270102030405')), isNotNull, reason: 'the helper makes whole ids');
+      for (final time in ['2027010203040A', '20271302030405', '20270230030405', '20270102240405', '20270102036005']) {
+        expect(TicketFingerprint.madeAt(withTime(time)), isNull, reason: time);
+      }
+      for (final id in ['', 'MADE-UP', '${fingerprintId.substring(0, 62)}0F', fingerprintId.toLowerCase()]) {
+        expect(TicketFingerprint.madeAt(id), isNull, reason: id);
+      }
+    });
   });
 
   group('a gRPC frame', () {

@@ -30,6 +30,18 @@ abstract final class TicketFingerprint {
 
   static bool isValid(String id) => _shape.hasMatch(id) && id.endsWith(_check(id.substring(0, 62)));
 
+  /// The local time written in [id] by [make]; null when it can't be read.
+  static DateTime? madeAt(String id) {
+    final text = RegExp(r'^\d{14}$').stringMatch(isValid(id) ? id.substring(32, 46) : '');
+    if (text == null) return null;
+    int part(int start, [int width = 2]) => int.parse(text.substring(start, start + width));
+    final (year, month, day, hour, minute, second) = (part(0, 4), part(4), part(6), part(8), part(10), part(12));
+    // UTC has every hour, so only a date that doesn't exist comes back as another.
+    final real = DateTime.utc(year, month, day, hour, minute, second);
+    if ((real.month, real.day, real.hour, real.minute, real.second) != (month, day, hour, minute, second)) return null;
+    return DateTime(year, month, day, hour, minute, second);
+  }
+
   static String _check(String body) {
     var sum = 0;
     for (var i = 0; i < body.length; i += 2) {
