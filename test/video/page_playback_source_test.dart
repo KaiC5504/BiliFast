@@ -2,8 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:bili_core/api.dart'
-    show AppToken, BiliNetworkError, HTTPRequest, OfficialIdentity, PlaySource, VideoCard;
+    show AppToken, BiliNetworkError, HTTPRequest, OfficialIdentity, PlaySource, VideoCard, VideoCodec;
 import 'package:bili_core/devlog.dart';
+import 'package:bili_core/engine.dart' show PlaybackMode;
 import 'package:bili_core/shared.dart' show ManualClock;
 import 'package:bilifast/account/keychain_store.dart';
 import 'package:bilifast/account/login_gate.dart';
@@ -71,6 +72,9 @@ void main() {
   late List<FakePlayer> players;
   late List<FakeEngine> engines;
 
+  /// The playurl calls: who each named, null for the website's, and the quality.
+  late List<(PlaySource?, int)> streams;
+
   setUp(() {
     http = Canned.http()
       ..routes[mobilePath] = (200, ok)
@@ -78,6 +82,7 @@ void main() {
       ..routes[webPath] = (200, ok);
     players = [];
     engines = [];
+    streams = [];
     final savedPrefs = PlayerPrefs.shared;
     final savedPolicy = AutoplayPolicy.shared;
     PlayerPrefs.shared = PlayerPrefs.memory();
@@ -140,6 +145,10 @@ void main() {
         now: () => now,
         startTimer: FakeTimers().start,
         logger: logger,
+        playURL: ({required bvid, required cid, required quality, required source}) {
+          streams.add((source, quality));
+          return environment.client.playURL(bvid: bvid, cid: cid, quality: quality, source: null);
+        },
       );
     });
     addTearDown(playback.dispose);
@@ -234,6 +243,118 @@ void main() {
     expectUnknown(starts().last);
     unawaited(navigator.maybePop());
     await frames(tester, 20);
+  });
+
+  testWidgets('a card playing in place asks as the website does; the page that takes it over as the card\'s own page', (
+    tester,
+  ) async {
+    await host(tester);
+    final card = FeedInlinePlayback(
+      services: services,
+      video: const InlineVideo(bvid: bv, cid: p1),
+      source: () => PlaySource.unknown,
+      startAt: () => 0,
+      released: (_) {},
+    );
+    addTearDown(card.dispose);
+    card.play();
+    await frames(tester, 10);
+    await plays(tester, players.single, 5);
+    final controller = card.controller!;
+    expect(streams, [(null, 120)]);
+    expect(http.to(Canned.signedViewPath), hasLength(1));
+    expect(controller.sourceOf!(bv), isNull);
+
+    final inline = card.handOver()!;
+    unawaited(
+      services.navigator.currentState!.push(
+        SwipeBackPageRoute<void>(
+          builder: (_) => page(VideoRoute(bvid: bv, playback: inline, source: recommended)),
+        ),
+      ),
+    );
+    await frames(tester, 20);
+    expect(streams, hasLength(1), reason: 'the page goes on with what plays');
+    expect(http.to(Canned.signedViewPath), hasLength(1));
+    expect(controller.sourceOf!(bv), same(recommended));
+    unawaited(controller.setQuality(80));
+    await frames(tester, 2);
+    expect(streams, [(null, 120), (recommended, 80)]);
+    unawaited(services.navigator.currentState!.maybePop());
+    await frames(tester, 20);
+  });
+
+  testWidgets('the saved quality, codec and mode are the first open\'s: one playurl call, whose answer plays', (
+    tester,
+  ) async {
+    await host(tester);
+    final navigator = services.navigator.currentState!;
+    final prefs = PlayerPrefs.shared
+      ..quality = 80
+      ..codec = VideoCodec.av1;
+    for (final btr in [true, false]) {
+      prefs.btr = btr;
+      streams.clear();
+      unawaited(
+        navigator.push(
+          SwipeBackPageRoute<void>(
+            builder: (_) => page(const VideoRoute(bvid: bv, cidHint: p1, source: recommended)),
+          ),
+        ),
+      );
+      await frames(tester, 20);
+      expect(streams, [(null, 80)], reason: 'btr: $btr');
+      final prepared = engines.last.prepared.single;
+      expect(prepared.choice.video.codecid, VideoCodec.av1.codecid);
+      expect(prepared.mode, btr ? PlaybackMode.btr : PlaybackMode.direct);
+      expect(players.last.loaded, isNotNull);
+      unawaited(navigator.maybePop());
+      await frames(tester, 20);
+    }
+  });
+
+  testWidgets('a saved Hi-Res is the first open\'s too, for 大会员 only, and never a card\'s', (tester) async {
+    await host(tester);
+    PlayerPrefs.shared.hiRes = true;
+    final atOpen = <bool>[];
+    PagePlayback started({bool inline = false}) {
+      final playback = PagePlayback(
+        services: services,
+        route: const VideoRoute(bvid: bv, cidHint: p1),
+        // Made right after the open went out, and setting Hi-Res itself.
+        createSession:
+            ({
+              required controller,
+              required services,
+              required open,
+              required onSeeked,
+              required requestLogin,
+              required willPlay,
+            }) {
+              atOpen.add(controller.hiRes);
+              return pageSession(
+                controller: controller,
+                services: services,
+                open: open,
+                onSeeked: onSeeked,
+                requestLogin: requestLogin,
+                willPlay: willPlay,
+              );
+            },
+        restorePage: (_) => const SizedBox(),
+        inline: inline,
+      )..start();
+      addTearDown(playback.close);
+      return playback;
+    }
+
+    final vip = started();
+    await frames(tester, 5);
+    final card = started(inline: true);
+    await frames(tester, 5);
+    expect(atOpen, [true, false]);
+    expect(vip.controller!.hiRes, isTrue);
+    expect(card.controller!.hiRes, isFalse);
   });
 
   testWidgets(

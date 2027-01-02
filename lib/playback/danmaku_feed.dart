@@ -36,9 +36,10 @@ class DanmakuFeed extends ChangeNotifier {
   /// Bumped by every load, so a segment for the previous video is dropped.
   int _loads = 0;
 
-  /// Loaded, in flight or failed: `DanmakuSegments.needed` skips them.
   String _bvid = '';
-  PlaySource? _source;
+  PlaySource? Function()? _source;
+
+  /// Loaded, in flight or failed: `DanmakuSegments.needed` skips them.
   final Set<int> _attempted = {};
   final Set<int> _failed = {};
   final Map<int, Future<void>> _inFlight = {};
@@ -78,9 +79,14 @@ class DanmakuFeed extends ChangeNotifier {
 
   DanmakuFilterOptions get options => _options;
 
-  /// Starts over for a new video; a cid of 0 means none.
-  void load({required String bvid, required int cid, required int durationMs, required PlaySource? source}) =>
-      _start(bvid: bvid, cid: cid, durationMs: durationMs, source: source, local: null);
+  /// Starts over for a new video; a cid of 0 means none. [source] is read as each segment is asked for: a page can take
+  /// 推荐's card over while it plays.
+  void load({
+    required String bvid,
+    required int cid,
+    required int durationMs,
+    required PlaySource? Function()? source,
+  }) => _start(bvid: bvid, cid: cid, durationMs: durationMs, source: source, local: null);
 
   /// Starts over for a 离线缓存 part: its segments come from `[folder]/1.so` … `[segments].so` (each the `seg.so`
   /// answer as Bilibili sent it) and never from the network. Without a folder it shows only what is sent from the page.
@@ -96,7 +102,7 @@ class DanmakuFeed extends ChangeNotifier {
     required String bvid,
     required int cid,
     required int durationMs,
-    required PlaySource? source,
+    required PlaySource? Function()? source,
     required _LocalSegments? local,
   }) {
     _loads += 1;
@@ -265,7 +271,7 @@ class DanmakuFeed extends ChangeNotifier {
     try {
       final local = _local;
       final data = local == null
-          ? await _client.danmakuSegmentData(bvid: _bvid, cid: cid, index: index, source: _source)
+          ? await _client.danmakuSegmentData(bvid: _bvid, cid: cid, index: index, source: _source?.call())
           : await _read(local, index);
       if (load != _loads || _disposed) return;
       final version = _filterVersion;

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:bili_core/api.dart';
 import 'package:bili_core/devlog.dart';
 import 'package:bili_core/engine.dart';
@@ -17,8 +19,17 @@ const _source = PlaySource(fromSpmid: 'tm.recommend.0.0', from: '7');
 
 const _names = {7: 'avc1', 12: 'hev1', 13: 'av01'};
 
+const _p1 = 137649199;
+const _p2 = 137649200;
+
+/// A signed view of [_bv] in one part of the size given.
+String _view({int width = 3840, int height = 2160}) =>
+    '{"code":0,"data":{"bvid":"$_bv","aid":1,"title":"单P","owner":{"mid":1,"name":"UP"},'
+    '"dimension":{"width":$width,"height":$height,"rotate":0},'
+    '"pages":[{"cid":$_p1,"page":1,"part":"","duration":712}]}}';
+
 /// The iPhone app's answer: one codec for each quality, and not where any stream's index is.
-PlayURLInfo _phone(Map<int, int> codecs, {String tag = 'a'}) {
+PlayURLInfo _phone(Map<int, int> codecs, {String tag = 'a', bool flac = false, String frameRate = '30'}) {
   DashStream stream(int id, int codecid, String codec) => DashStream(
     id: id,
     baseURL: 'https://upos-sz-mirrorcos.bilivideo.com/p/$id-$codecid.m4s?deadline=${Canned.deadline}&upsig=$tag',
@@ -27,9 +38,9 @@ PlayURLInfo _phone(Map<int, int> codecs, {String tag = 'a'}) {
     mimeType: 'video/mp4',
     codecs: codec,
     codecid: codecid,
-    width: 1920,
-    height: 1080,
-    frameRate: '30',
+    width: id >= 120 ? 3840 : 1920,
+    height: id >= 120 ? 2160 : 1080,
+    frameRate: frameRate,
   );
   return PlayURLInfo(
     quality: codecs.keys.first,
@@ -39,6 +50,7 @@ PlayURLInfo _phone(Map<int, int> codecs, {String tag = 'a'}) {
       duration: 712,
       video: [for (final MapEntry(:key, :value) in codecs.entries) stream(key, value, _names[value]!)],
       audio: [stream(30280, 0, 'mp4a')],
+      flac: flac ? stream(30251, 0, 'fLaC') : null,
     ),
     hasDurl: false,
   );
@@ -47,6 +59,7 @@ PlayURLInfo _phone(Map<int, int> codecs, {String tag = 'a'}) {
 /// The iPhone app's answer has one codec a quality, where the website's list has up to three: what makes the controller
 /// ask for that list, and what it does with it.
 void main() {
+  late CannedHttp http;
   late FakeEngine engine;
   late FakePlayer player;
   late FakeTimers timers;
@@ -59,9 +72,13 @@ void main() {
   late List<PlaySource?> asked;
   Object? websiteError;
   Object? phoneError;
+
+  /// Risk control's answer to the iPhone app's call, which the website is not asked after.
+  BiliRiskControlError? refusal;
   final made = <PlaybackController>[];
 
   setUp(() {
+    http = Canned.http()..routes[Canned.signedViewPath] = (200, _view());
     engine = FakeEngine();
     player = FakePlayer();
     timers = FakeTimers();
@@ -71,6 +88,7 @@ void main() {
     asked = [];
     phone = _phone({120: 12, 80: 12});
     websiteError = phoneError = null;
+    refusal = null;
   });
 
   tearDown(() {
@@ -83,7 +101,7 @@ void main() {
   PlaybackController make({PlaybackMode mode = PlaybackMode.btr}) {
     final logger = Logger(session: 'test')..add(logs);
     DateTime now() => DateTime.fromMillisecondsSinceEpoch((Canned.deadline - 1000) * 1000);
-    final client = BiliClient(transport: Canned.http(), cookies: CookieJar(Canned.cookies), now: now, logger: logger);
+    final client = BiliClient(transport: http, cookies: CookieJar(Canned.cookies), now: now, logger: logger);
     final controller = PlaybackController(
       client: client,
       engine: engine,
@@ -96,6 +114,7 @@ void main() {
       logger: logger,
       playURL: ({required bvid, required cid, required quality, required source}) async {
         asked.add(source);
+        if (source != null && refusal != null) throw refusal!;
         final web = source == null || phoneError != null;
         if (source == null && websiteError != null) throw websiteError!;
         if (!web) return phone;
@@ -115,6 +134,12 @@ void main() {
     for (final request in engine.prepared)
       '${request.choice.video.id} ${request.choice.video.codecid} ${request.choice.video.located ? 'web' : 'phone'}',
   ];
+
+  int views() => http.to(Canned.signedViewPath).length;
+  int unsignedViews() => http.to(Canned.viewPath).length;
+  int danmaku() => http.to(Canned.segmentPath).length;
+
+  void networkFails() => player.emit(const PlayerFailed('timed out', code: -1001, domain: 'NSURLErrorDomain'));
 
   Future<void> refuse() async {
     player.emit(const PlayerFailed('cannot decode', formatRejected: true));
@@ -205,6 +230,7 @@ void main() {
     expect(prepared(), ['120 12 phone', '120 7 web']);
     expect(engine.released, ['tok1']);
     expect(memory.hev1LabelsHoldHEV1, isFalse, reason: "the website's own labels are still to be tried");
+    expect(memory.phoneFilesHoldHEV1, isTrue);
   });
 
   test('direct mode plays an HEVC file that holds hvc1 with one call, whatever the website\'s labels held', () async {
@@ -216,52 +242,352 @@ void main() {
   });
 
   group('the codec picked in 设置', () {
-    test('is looked for on the website when the answer has another', () async {
-      final controller = make();
-      await controller.setCodec(VideoCodec.avc);
-      await controller.open(_bv);
-      expect(asked, [_source, null]);
-      expect(prepared(), ['120 7 web']);
-      expect(lines('playurl from the website').single, {'why': 'preferred'});
+    test('is asked for on the website from the start, with one call', () async {
+      for (final codec in [VideoCodec.avc, VideoCodec.av1]) {
+        asked.clear();
+        final controller = make();
+        await controller.setCodec(codec);
+        await controller.openVideo(_bv, cidHint: _p1);
+        expect(asked, [null], reason: codec.label);
+        expect(views(), 1);
+        expect(lines('playurl from the website').last, {'why': 'codec'});
+        expect(lines('load').last['parallel'], 'kept', reason: 'asked beside the view, and played');
+        http.requests.clear();
+      }
+      expect(prepared(), ['120 7 web', '120 12 web']);
     });
 
-    test('costs no second call when the answer has it, when it was refused before, or for HDR', () async {
+    test('back on HEVC, the default, asks as if none had been picked', () async {
       phone = _phone({120: 7});
-      final has = make();
-      await has.setCodec(VideoCodec.avc);
-      await has.open(_bv);
-      expect(asked, [_source]);
-
-      asked.clear();
-      phone = _phone({120: 12});
-      memory.markFailed('av1');
-      final refused = make();
-      await refused.setCodec(VideoCodec.av1);
-      await refused.open(_bv);
-      expect(asked, [_source]);
-
-      asked.clear();
-      phone = _phone({125: 12, 120: 12});
-      final hdr = make();
-      await hdr.setQuality(125);
-      await hdr.setCodec(VideoCodec.avc);
-      await hdr.open(_bv);
-      expect(asked, [_source]);
-      expect(prepared().last, '125 12 phone');
-    });
-
-    test('a website that doesn\'t answer leaves the iPhone app\'s stream playing', () async {
-      websiteError = BiliError.http(500);
       final controller = make();
       await controller.setCodec(VideoCodec.avc);
+      await controller.setCodec(VideoCodec.hevc);
+      await controller.openVideo(_bv, cidHint: _p1);
+      expect(asked, [_source]);
+      expect(prepared(), ['120 7 phone']);
+    });
+
+    test('refused by this phone before, it changes nothing', () async {
+      memory.markFailed('av1');
+      final controller = make();
+      await controller.setCodec(VideoCodec.av1);
+      await controller.open(_bv);
+      expect(asked, [_source]);
+      expect(prepared(), ['120 12 phone']);
+    });
+  });
+
+  group('an ordinary open makes one playurl call and one view call', () {
+    for (final hint in [null, _p1]) {
+      test(hint == null ? 'with no part known' : 'with its part named by the card', () async {
+        final controller = make();
+        await controller.openVideo(_bv, cidHint: hint);
+        expect(asked, [_source]);
+        expect((views(), unsignedViews()), (1, 0));
+        expect(prepared(), ['120 12 phone']);
+        expect(lines('load').single['parallel'], hint == null ? isNull : 'kept');
+      });
+    }
+  });
+
+  group('直连', () {
+    test('learns what each kind of HEVC file holds: the third open makes one call and prepares once', () async {
+      engine.sourceEntry = 'hev1';
+      final controller = make(mode: PlaybackMode.direct);
+      await controller.openVideo(_bv, cidHint: _p1);
+      expect(asked, [_source, null]);
+      expect(prepared(), ['120 12 phone', '120 7 web']);
+
+      asked.clear();
+      engine.prepared.clear();
+      await controller.openVideo(_bv, cidHint: _p1);
+      expect(asked, [null], reason: 'its HEVC is known to hold hev1');
+      expect(prepared(), ['120 12 web', '120 7 web']);
+      expect(lines('playurl from the website').last, {'why': 'hev1'});
+
+      asked.clear();
+      engine.prepared.clear();
+      await controller.openVideo(_bv, cidHint: _p1);
+      expect(asked, [null]);
+      expect(prepared(), ['120 7 web']);
+      expect(views(), 3);
+    });
+
+    test('BTR, which renames them, still takes the iPhone app\'s files', () async {
+      memory.notePhoneHEV1Entry();
+      final controller = make();
+      await controller.open(_bv);
+      expect(asked, [_source]);
+      expect(prepared(), ['120 12 phone']);
+    });
+
+    test('a switch from BTR to it leaves files known to hold hev1 for the website\'s', () async {
+      memory.notePhoneHEV1Entry();
+      engine.sourceEntry = 'hev1';
+      final controller = make();
+      await controller.open(_bv);
+      await controller.setMode(PlaybackMode.direct);
+      expect(asked, [_source, null]);
+      expect(prepared(), ['120 12 phone', '120 7 web']);
+    });
+
+    test('a step for the speed whose file can\'t be played is not tried again', () async {
+      phone = _phone({120: 12, 80: 12}, frameRate: '60');
+      player = FakePlayer(
+        capabilities: const PlayerCapabilities(pictureInPicture: true, frameCapture: true, fastNeedsFile: true),
+      );
+      final controller = make(mode: PlaybackMode.direct);
+      await controller.open(_bv);
+      player.emit(const StatusChanged(PlayerStatus.playing));
+      engine.sourceEntry = null;
+      await controller.setRate(3);
+      await settle();
+      expect(prepared(), ['120 12 phone', '80 12 phone']);
+      expect(lines('fast cap step dropped').single['why'], 'hev1');
+      await controller.setRate(1);
+      await controller.setRate(3);
+      await settle();
+      expect(prepared(), hasLength(2));
+    });
+  });
+
+  group('files that can\'t be prepared', () {
+    for (final (name, mode, error) in [
+      ('no index', PlaybackMode.btr, const PlaybackError(PlaybackErrorKind.noSidx)),
+      ('every address refused', PlaybackMode.btr, const RipperError.badResponse(403)),
+      ('no index in 直连', PlaybackMode.direct, const PlaybackError(PlaybackErrorKind.noSidx)),
+      ('every address refused in 直连', PlaybackMode.direct, const PlaybackError(PlaybackErrorKind.noSource)),
+    ]) {
+      test('$name: the website\'s list takes over, in the same mode', () async {
+        engine.prepareErrors.add(error);
+        final controller = make(mode: mode);
+        await controller.open(_bv);
+        expect(asked, [_source, null]);
+        expect(prepared(), ['120 12 phone', '120 12 web']);
+        expect(lines('playurl from the website').single, {'why': 'unusable'});
+        expect((controller.fellBack, controller.error), (false, null));
+        expect(player.loaded, isNotNull);
+
+        await controller.setQuality(80);
+        expect(asked, [_source, null, null], reason: 'the part\'s files are known to be of no use');
+      });
+    }
+
+    test('with no website either, BTR goes 直连, then the open fails; 重试 asks the website alone', () async {
+      websiteError = BiliError.http(500);
+      engine.prepareErrors.addAll(List.filled(2, const PlaybackError(PlaybackErrorKind.noSidx)));
+      final controller = make();
+      await controller.openVideo(_bv);
+      expect(asked, [_source, null]);
+      expect(prepared(), ['120 12 phone', '120 12 phone']);
+      expect(controller.phase, PlaybackPhase.failed);
+
+      websiteError = null;
+      asked.clear();
+      await controller.openVideo(_bv, cidHint: _p1);
+      expect(asked, [null]);
+      expect(prepared().skip(2), ['120 12 web']);
+      expect(controller.phase, PlaybackPhase.loading);
+    });
+
+    test('the website\'s own files failing ask nothing more', () async {
+      phoneError = BiliError.http(500);
+      engine.prepareErrors.addAll(List.filled(2, const PlaybackError(PlaybackErrorKind.noSidx)));
+      final controller = make();
+      await controller.open(_bv);
+      expect(asked, [_source]);
+      expect(controller.phase, PlaybackPhase.failed);
+    });
+
+    test('a FLAC track is dropped first; AAC failing too clears it, and the website\'s is taken', () async {
+      phone = _phone({120: 12}, flac: true);
+      engine.prepareErrors.add(const PlaybackError(PlaybackErrorKind.noSidx));
+      final controller = make();
+      await controller.setHiRes(true);
+      await controller.open(_bv);
+      expect(asked, [_source], reason: 'the FLAC track took the blame');
+      expect([for (final request in engine.prepared) request.choice.audio.id], [30251, 30280]);
+
+      asked.clear();
+      engine.prepared.clear();
+      engine.prepareErrors.addAll(List.filled(2, const PlaybackError(PlaybackErrorKind.noSidx)));
       await controller.open(_bv);
       expect(asked, [_source, null]);
-      expect(prepared(), ['120 12 phone']);
-      expect(lines('no playurl from the website').single, containsPair('code', 500));
-      expect(controller.phase, PlaybackPhase.loading);
-      await refuse();
-      expect(asked, hasLength(2), reason: 'asked once a start, whatever came of it');
+      expect([for (final request in engine.prepared) request.choice.audio.id], [30251, 30280, 30280]);
+      expect(prepared().last, '120 12 web');
+      expect(lines('flac refusal withdrawn'), hasLength(1));
+    });
+
+    test('直连 giving up after its fresh addresses failed goes on with the website\'s, where it was', () async {
+      final controller = make(mode: PlaybackMode.direct);
+      await controller.open(_bv);
+      player.emit(const StatusChanged(PlayerStatus.playing));
+      time.advance(PlaybackClock.jumpSettleMs);
+      player.emit(PositionChanged(seconds: 42, hostMs: time.clock.nowMs(), rate: 1));
+      networkFails();
+      await settle();
+      expect(asked, [_source, _source]);
+      player.emit(const StatusChanged(PlayerStatus.loading));
+      networkFails();
+      networkFails();
+      await settle();
+      expect(asked, [_source, _source, null]);
+      expect(prepared().last, '120 12 web');
+      expect(player.loaded!.startSeconds, closeTo(42, 1e-9));
+      expect(controller.error, isNull);
+
+      player.emit(const StatusChanged(PlayerStatus.loading));
+      networkFails();
+      await settle();
+      expect(asked, hasLength(3));
       expect(controller.phase, PlaybackPhase.failed);
+    });
+  });
+
+  group('risk control', () {
+    const refused = BiliRiskControlError(-352);
+    final message = refused.userMessage;
+
+    test('in the view ends the open: no unsigned view, no playurl', () async {
+      http.errors[Canned.signedViewPath] = refused;
+      final controller = make();
+      await controller.openVideo(_bv);
+      expect((views(), unsignedViews(), danmaku()), (1, 0, 0));
+      expect(asked, isEmpty);
+      expect((controller.phase, controller.error), (PlaybackPhase.failed, message));
+    });
+
+    test('in the playurl ends the open, asked once', () async {
+      refusal = refused;
+      final controller = make();
+      await controller.openVideo(_bv);
+      await settle();
+      expect(asked, [_source]);
+      expect((views(), unsignedViews()), (1, 0));
+      expect(engine.prepared, isEmpty);
+      expect((controller.phase, controller.error), (PlaybackPhase.failed, message));
+    });
+
+    test('in the playurl asked beside the view: nothing is asked once the view is in', () async {
+      refusal = refused;
+      http.routes[Canned.signedViewPath] = (200, Canned.view);
+      final view = http.gates[Canned.signedViewPath] = Completer<void>();
+      final controller = make();
+      final opening = controller.openVideo(_bv, cidHint: _p2);
+      await settle();
+      expect(asked, [_source]);
+      final before = http.requests.length;
+      view.complete();
+      await opening;
+      controller.danmaku.update(positionMs: 1000, playing: true);
+      await settle();
+      expect(asked, [_source]);
+      expect(http.requests, hasLength(before), reason: 'not the part seen last, not the danmaku');
+      expect((controller.phase, controller.error), (PlaybackPhase.failed, message));
+      expect(lines('open warm').single, containsPair('code', -352));
+
+      refusal = null;
+      await controller.openVideo(_bv, cid: _p1);
+      expect(asked, [_source, _source], reason: '重试 is an open of its own');
+      expect(controller.error, isNull);
+    });
+
+    test('in a video loaded ahead: its open shows it and asks for no stream', () async {
+      final controller = make();
+      await controller.open(_bv);
+      asked.clear();
+      refusal = refused;
+      final detail = VideoDetail.fromJson({
+        'bvid': _next,
+        'aid': 2,
+        'pages': [
+          {'cid': 222, 'page': 1, 'part': '', 'duration': 60},
+        ],
+      });
+      await expectLater(controller.warm(_next, detail: detail), throwsA(refused));
+      await controller.openVideo(_next, detail: detail);
+      expect(asked, [_source]);
+      expect(controller.error, message);
+    });
+
+    test('ends the detail\'s retries, its own refusal and the playurl\'s alike', () async {
+      const view = VideoView(
+        bvid: _bv,
+        aid: 1,
+        title: '',
+        pages: [VideoPage(cid: _p1, page: 1, part: '', duration: 712)],
+      );
+      http.errors[Canned.signedViewPath] = refused;
+      final own = make();
+      await own.openVideo(_bv, view: view);
+      await settle();
+      expect(views(), 1);
+      expect(timers.activeWith(PlaybackController.detailRetryGaps.first), isNull);
+      expect(own.detailFailed, isTrue);
+      await own.appResumed();
+      await settle();
+      expect(views(), 1);
+
+      http.errors[Canned.signedViewPath] = TimeoutException('no answer');
+      http.requests.clear();
+      refusal = refused;
+      final other = make();
+      await other.openVideo(_bv, view: view);
+      await settle();
+      expect(views(), 1);
+      timers.activeWith(PlaybackController.detailRetryGaps.first)?.fire();
+      await settle();
+      expect(views(), 1);
+      expect((other.detailFailed, other.error), (true, message));
+    });
+
+    test('of refreshed addresses is not asked again', () async {
+      final controller = make();
+      await controller.open(_bv);
+      refusal = refused;
+      timers.activeWith(const Duration(seconds: 700))!.fire();
+      await settle();
+      expect(asked, [_source, _source]);
+      expect(timers.active, isEmpty);
+      engine.fatalController.add(const FatalReport(token: 'tok1', message: 'badResponse(403)'));
+      await settle();
+      expect(asked, [_source, _source]);
+    });
+  });
+
+  group('8K, which the iPhone app\'s call never asks for', () {
+    test('comes from the website\'s list when the part has it and the quality takes it', () async {
+      for (final (width, height) in [(7680, 4320), (4320, 7680)]) {
+        asked.clear();
+        http.routes[Canned.signedViewPath] = (200, _view(width: width, height: height));
+        final controller = make();
+        await controller.setQuality(127);
+        await controller.openVideo(_bv);
+        expect(asked, [_source, null]);
+        expect(lines('playurl from the website').last, {'why': '8k'});
+        expect(prepared().last, '120 12 web');
+      }
+    });
+
+    test('a 4K part, a lower ceiling, and an answer that has it cost no second call', () async {
+      final ordinary = make();
+      await ordinary.setQuality(127);
+      await ordinary.openVideo(_bv);
+      expect(asked, [_source]);
+
+      http.routes[Canned.signedViewPath] = (200, _view(width: 7680, height: 4320));
+      asked.clear();
+      final lower = make();
+      await lower.openVideo(_bv);
+      expect(asked, [_source]);
+
+      phone = _phone({127: 12, 120: 12});
+      asked.clear();
+      final has = make();
+      await has.setQuality(127);
+      await has.openVideo(_bv);
+      expect(asked, [_source]);
+      expect(prepared().last, '127 12 phone');
     });
   });
 
@@ -293,8 +619,9 @@ void main() {
 
     test('a list the warm could not get is not asked for again by the open', () async {
       websiteError = BiliError.http(500);
+      phone = _phone({120: 12, 80: 7});
+      memory.markFailed('hevc');
       final controller = make();
-      await controller.setCodec(VideoCodec.avc);
       await controller.warm(_next, detail: detail());
       expect(asked, [_source, null]);
       await controller.openVideo(_next, detail: detail());

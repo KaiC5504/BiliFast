@@ -38,6 +38,17 @@ void main() {
     expect(read.order(preferred: VideoCodec.hevc), [VideoCodec.avc]);
   });
 
+  test("what the iPhone app's files hold is remembered apart from the website's labels", () async {
+    final memory = await CodecMemory.load(path, logger: logger)
+      ..notePhoneHEV1Entry();
+    await memory.settle();
+    final read = await CodecMemory.load(path, logger: logger);
+    expect((read.phoneFilesHoldHEV1, read.hev1LabelsHoldHEV1), (true, false));
+    read.reset();
+    await read.settle();
+    expect((await CodecMemory.load(path, logger: logger)).phoneFilesHoldHEV1, isFalse);
+  });
+
   test('a reset is saved too', () async {
     final memory = await CodecMemory.load(path, logger: logger);
     memory

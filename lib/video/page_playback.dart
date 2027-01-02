@@ -12,6 +12,7 @@ import '../offline/page/offline_playback.dart';
 import '../playback/playback_controller.dart';
 import 'page_session.dart';
 import 'pip_keeper.dart';
+import 'player_prefs.dart';
 import 'player_session.dart';
 import 'queue/play_queue.dart';
 import 'story/page_story_feed.dart';
@@ -321,6 +322,7 @@ class PagePlayback extends ChangeNotifier implements KeptPlayback {
       _quietly(() => controller.player.setForwardBuffer(inlineBuffer), 'forward buffer');
       controller.setAutoPictureInPicture(false);
     }
+    _applyPicks(controller);
     _open();
     final session = _session = _createSession(
       controller: controller,
@@ -358,6 +360,19 @@ class PagePlayback extends ChangeNotifier implements KeptPlayback {
     if (controller != null) _quietly(() => controller.setRestorable(false), 'restorable');
   }
 
+  /// The saved picks, before the first open: its streams are asked for, and may be chosen, before its session is made.
+  void _applyPicks(PlaybackController controller) {
+    if (offline) return;
+    final prefs = PlayerPrefs.shared;
+    controller.preferHdr = prefs.preferHdr;
+    final vip = switch (_services.environment.account) {
+      LoggedIn(:final vip) => vip,
+      _ => false,
+    };
+    unawaited(controller.setHiRes(!_inline && prefs.hiRes && vip, reopen: false));
+    PagePlayerSession.applyPicks(controller, prefs);
+  }
+
   void _open() {
     final controller = _controller!;
     final services = _services;
@@ -366,7 +381,8 @@ class PagePlayback extends ChangeNotifier implements KeptPlayback {
       return;
     }
     unawaited(_reporter?.leave());
-    controller.sourceOf = (bvid) => bvid == _bvid ? _source : null;
+    // The official app makes none of these calls for a card playing in place.
+    controller.sourceOf = (bvid) => bvid == _bvid && !_inline ? _source : null;
     unawaited(
       controller.openVideo(
         _bvid,

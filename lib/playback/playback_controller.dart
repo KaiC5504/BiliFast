@@ -109,7 +109,8 @@ Future<(VideoView, int?)> resolveVideoLink(
     try {
       return (await signedView(bvid: link.id), link.page);
     } on BiliError catch (error) {
-      // Only a refusal is worth asking the unsigned view; a timeout or a lost connection would cost as long a wait.
+      // Only a refusal is worth asking the unsigned view; a timeout or a lost connection would cost as long a wait, and
+      // after risk control's (BiliRiskControlError) nothing more is asked.
       final refused = error is BiliHTTPError || (error is BiliAPIError && !_videoUnavailable.contains(error.code));
       if (!refused) rethrow;
       log.warn(LogCategory.player, 'signed view failed, trying the unsigned view', {'error': '$error'});
@@ -301,10 +302,6 @@ class PlaybackController extends ChangeNotifier {
   List<QualityOption> _qualities = const [];
   int _selectedQuality;
   VideoCodec _codec;
-
-  /// [_codec] is the user's pick and not only the default, so an answer without it is worth another ask
-  /// ([_websiteWhy]).
-  bool _codecPicked = false;
   bool _hiRes = false;
 
   /// This open's answer carries a FLAC track; kept through a restart of the same part, so the offer doesn't blink.
@@ -384,6 +381,14 @@ class PlaybackController extends ChangeNotifier {
 
   /// This start asked the website for the list the iPhone app's answer lacked ([_websiteInstead]), once whatever came.
   bool _askedWebsite = false;
+
+  /// The last part whose files from the iPhone app's answer could not be prepared: its next starts, a 重试 among them, go
+  /// to the website at once.
+  int? _unusableCid;
+
+  /// Risk control turned down one of this open's calls: nothing more is asked for it, by any way, until the user opens
+  /// or picks something again.
+  BiliRiskControlError? _refusal;
   bool _autoPipSet = false;
 
   /// Off while the page is covered: auto picture in picture belongs to the page on top.
@@ -592,7 +597,7 @@ class PlaybackController extends ChangeNotifier {
         final (width, height) = _usualSize(id);
         return width * height * assumedFrameRate * rate <= fileDecodeMax;
       }
-      final stream = _pick(dash, quality: id, skipHEV1: _skipHEV1)?.video;
+      final stream = _pick(dash, quality: id)?.video;
       return stream != null && stream.id == id && decodeLoad(stream, rate) <= fileDecodeMax;
     }
 
@@ -659,7 +664,7 @@ class PlaybackController extends ChangeNotifier {
     final dash = _dash;
     final choice = _choice;
     if (dash == null || choice == null || _local != null || !player.capabilities.fastNeedsFile) return null;
-    final wanted = _pick(dash, quality: _ceilingFor(_selectedQuality, dash), skipHEV1: _skipHEV1)?.video.id;
+    final wanted = _pick(dash, quality: _ceilingFor(_selectedQuality, dash))?.video.id;
     final chosen = choice.video.id;
     if (wanted == null || wanted == chosen) return null;
     if (_fileWanted && wanted < chosen) return _CapWay.up;
@@ -792,7 +797,7 @@ class PlaybackController extends ChangeNotifier {
     final choice = _choice;
     if (!player.capabilities.fastNeedsFile || _local != null || _fileWanted || !_inPlayer || _onFile) return;
     if (token == null || dash == null || choice == null) return;
-    final wanted = _pick(dash, quality: _ceilingAt(_selectedQuality, dash, readyRate), skipHEV1: _skipHEV1);
+    final wanted = _pick(dash, quality: _ceilingAt(_selectedQuality, dash, readyRate));
     if (wanted == null) return;
     if (wanted.video.id < choice.video.id) {
       if (_step == null) _startStep(_CapWay.up, armed: false);
@@ -810,7 +815,7 @@ class PlaybackController extends ChangeNotifier {
     final dash = _dash;
     final choice = _choice;
     if (!player.capabilities.fastNeedsFile || _local != null || dash == null || choice == null) return null;
-    final wanted = _pick(dash, quality: _ceilingAt(_selectedQuality, dash, readyRate), skipHEV1: _skipHEV1);
+    final wanted = _pick(dash, quality: _ceilingAt(_selectedQuality, dash, readyRate));
     if (wanted == null) return null;
     return wanted.video.id < choice.video.id ? wanted : choice;
   }
@@ -1092,7 +1097,7 @@ class PlaybackController extends ChangeNotifier {
   void _noteRule(Dash dash) {
     final cid = _page?.cid;
     if (cid == null || cid == _ruleCid || _local != null || !_fileWanted) return;
-    final free = _pick(dash, quality: _selectedQuality, skipHEV1: _skipHEV1)?.video;
+    final free = _pick(dash, quality: _selectedQuality)?.video;
     if (free == null) return;
     _ruleCid = cid;
     final (width, height) = sizeOf(free);
@@ -1240,6 +1245,7 @@ class PlaybackController extends ChangeNotifier {
           return (view, match ?? pages.first);
         }
         if (pages.length == 1) return (view, pages.first);
+        if (_refusal case final refusal?) throw refusal;
         PlayerInfo? info;
         // last_play_cid is per video, so any part's cid asks for it; the playurl answer has it too, but only after a
         // part is chosen.
@@ -1271,6 +1277,7 @@ class PlaybackController extends ChangeNotifier {
     if (cid == null || _disposed || _mode != PlaybackMode.btr || _engineClosed) return null;
     final warm = _Warm(
       bvid: bvid,
+      open: _opens,
       // Its duration comes with the playurl answer.
       page: VideoPage(cid: cid, page: 0, part: '', duration: 0),
       detail: null,
@@ -1402,6 +1409,7 @@ class PlaybackController extends ChangeNotifier {
     _warmOutcome = null;
     _parallelOutcome = null;
     _requestedBvid = null;
+    _refusal = null;
     danmaku.clear();
     duration.value = 0;
     _heldPosition = 0;
@@ -1444,7 +1452,13 @@ class PlaybackController extends ChangeNotifier {
       }
       _video = view;
       _page = page;
-      danmaku.load(bvid: view.bvid, cid: page.cid, durationMs: page.duration * 1000, source: sourceOf?.call(view.bvid));
+      if (_refusal case final refusal?) throw refusal;
+      danmaku.load(
+        bvid: view.bvid,
+        cid: page.cid,
+        durationMs: page.duration * 1000,
+        source: () => sourceOf?.call(view.bvid),
+      );
       _logger.info(LogCategory.player, 'open', {'bvid': view.bvid, 'page': page.page, 'parts': view.pages.length});
       _resumeFromHistory = start == null;
       // A hold lifted with play: false while the video resolved has already said no.
@@ -1453,7 +1467,11 @@ class PlaybackController extends ChangeNotifier {
       if (current != _epoch) return;
       if (!picked && taken != null && taken.parallel) {
         _logger.info(LogCategory.player, 'open warm dropped', {
-          'why': error == PlaybackFailure.unsupported ? 'redirect' : 'view',
+          'why': switch (error) {
+            PlaybackFailure.unsupported => 'redirect',
+            BiliRiskControlError() => 'risk',
+            _ => 'view',
+          },
         });
       }
       _fail(error, stack);
@@ -1506,6 +1524,7 @@ class PlaybackController extends ChangeNotifier {
   /// [mode] is taken as [setMode] would, without its reload.
   Future<void> replay({Future<PlaybackEngine> Function()? engine, int? quality, PlaybackMode? mode}) async {
     if (_page == null) return;
+    _refusal = null;
     _heldPosition = 0;
     final current = _advance();
     _teardownPlayback();
@@ -1547,7 +1566,6 @@ class PlaybackController extends ChangeNotifier {
     _logger.info(LogCategory.ui, 'codec', {'codec': codec.name});
     _dropWarm('codec');
     _codec = codec;
-    _codecPicked = true;
     _notify();
     await _restart(sameChoice: false);
   }
@@ -1786,7 +1804,7 @@ class PlaybackController extends ChangeNotifier {
   /// addresses naming the old listener. A detail whose asks ran out (likely while the network was away) is asked for
   /// once more.
   Future<void> appResumed() async {
-    retryDetail();
+    if (_refusal == null) retryDetail();
     final prepared = _choice != null && _token != null;
     if (!prepared && _warm == null) return;
     final current = _epoch;
@@ -1880,7 +1898,7 @@ class PlaybackController extends ChangeNotifier {
           bvid: warm.bvid,
           cid: warm.page.cid,
           quality: warm.quality,
-          source: sourceOf?.call(warm.bvid),
+          source: _streamSource(warm.bvid, warm.page.cid, codec: warm.codec, mode: PlaybackMode.btr),
         );
         warm.info = info;
         warm.answeredAt = _now();
@@ -1951,6 +1969,7 @@ class PlaybackController extends ChangeNotifier {
     } catch (error) {
       warm.failure = 'failed';
       if (warm.info == null) warm.error = error;
+      if (warm.parallel) _noteRefusal(error, warm.open);
       fields['error'] = '${error.runtimeType}';
       if (_codeOf(error) case final code?) fields['code'] = code;
     } finally {
@@ -1971,14 +1990,14 @@ class PlaybackController extends ChangeNotifier {
   /// [_websiteInstead] for a [warm] that [info] answered.
   Future<PlayURLInfo?> _warmFromWebsite(_Warm warm, PlayURLInfo info) async {
     final dash = info.dash;
-    if (dash == null || warm.askedWebsite) return null;
+    if (dash == null || warm.askedWebsite || (warm.parallel && _refusal != null)) return null;
     final why = _websiteWhy(
       dash,
       quality: _ceilingFor(warm.quality, dash),
-      codec: warm.codec,
       excluded: _memory.failedKinds,
       skipHEV1: false,
       preferHdr: _warmsHdr(warm),
+      detail: warm.detail,
     );
     if (why == null) return null;
     warm.askedWebsite = true;
@@ -1992,8 +2011,14 @@ class PlaybackController extends ChangeNotifier {
   static int? _codeOf(Object error) => switch (error) {
     BiliAPIError(:final code) => code,
     BiliHTTPError(:final status) => status,
+    BiliRiskControlError(:final code) => code,
     _ => null,
   };
+
+  /// Keeps [error] as the open's [_refusal] when risk control gave it to [open], the one still standing.
+  void _noteRefusal(Object error, int open) {
+    if (error is BiliRiskControlError && open == _opens) _refusal = error;
+  }
 
   /// The warm [openVideo] of [bvid] takes out of the slot; another video's goes.
   _Warm? _takeWarm(String bvid) {
@@ -2036,6 +2061,10 @@ class PlaybackController extends ChangeNotifier {
   Future<PlayURLInfo?> _warmAnswer(_Warm warm, int current) async {
     await warm.done;
     _ensureCurrent(current);
+    if (warm.error case final BiliRiskControlError refusal) {
+      _noteRefusal(refusal, _opens);
+      throw refusal;
+    }
     final info = warm.info;
     final answered = warm.answeredAt;
     String? why() {
@@ -2104,7 +2133,8 @@ class PlaybackController extends ChangeNotifier {
 
   /// A video that opened with only a view (a b23.tv or av link, a view handed in alone) plays at once, and its signed
   /// detail (简介, the 合集, the actions) follows when it lands, if the same open is still showing it. A failed ask is
-  /// tried again after each of [detailRetryGaps] while the open stands, then [detailFailed] is set. Another part
+  /// tried again after each of [detailRetryGaps] while the open stands, unless risk control turned it or another of the
+  /// open's calls down, then [detailFailed] is set. Another part
   /// opened while the call is out waits on the same call.
   void _fetchDetail(String bvid, {int attempt = 0}) {
     final open = _opens;
@@ -2152,16 +2182,25 @@ class PlaybackController extends ChangeNotifier {
           _detail = detail;
           _notify();
         },
-        onError: (Object _) {
+        onError: (Object error) {
           if (_disposed || _detailFor?.open != open) return;
-          if (attempt >= detailRetryGaps.length) {
+          _noteRefusal(error, open);
+          void giveUp() {
             _detailFailed = true;
             _notify();
+          }
+
+          if (attempt >= detailRetryGaps.length || _refusal != null) {
+            giveUp();
             return;
           }
           _detailRetry = _startTimer(detailRetryGaps[attempt], () {
             _detailRetry = null;
             if (_disposed || _detailFor?.open != open) return;
+            if (_refusal != null) {
+              giveUp();
+              return;
+            }
             _fetchDetail(bvid, attempt: attempt + 1);
           });
         },
@@ -2182,28 +2221,53 @@ class PlaybackController extends ChangeNotifier {
     final page = _page;
     final video = _video;
     if (page == null || video == null) throw BiliError.invalidLink;
+    if (_refusal case final refusal?) throw refusal;
+    final open = _opens;
     await _client.ensureRiskCookies();
-    return _playURL(
-      bvid: video.bvid,
-      cid: page.cid,
-      quality: _selectedQuality,
-      source: _onWebsite ? null : sourceOf?.call(video.bvid),
-    );
+    try {
+      return await _playURL(
+        bvid: video.bvid,
+        cid: page.cid,
+        quality: _selectedQuality,
+        source: _onWebsite ? null : _streamSource(video.bvid, page.cid, codec: _codec, mode: activeMode),
+      );
+    } catch (error) {
+      _noteRefusal(error, open);
+      rethrow;
+    }
+  }
+
+  /// What a part's streams are asked with: null asks the website, where the iPhone app's answer is known to be of no
+  /// use. It has HEVC at almost every quality, so another [codec] picked is the website's to give; direct mode can't
+  /// play its files once one held hev1; or the part's own could not be prepared.
+  PlaySource? _streamSource(String bvid, int cid, {required VideoCodec codec, required PlaybackMode mode}) {
+    final source = sourceOf?.call(bvid);
+    if (source == null) return null;
+    final why = cid == _unusableCid
+        ? 'unusable'
+        : _phoneHEV1Out(mode)
+        ? 'hev1'
+        : codec != VideoCodec.hevc && !_memory.failedKinds.contains(codec.name)
+        ? 'codec'
+        : null;
+    if (why == null) return source;
+    _logger.info(LogCategory.player, 'playurl from the website', {'why': why});
+    return null;
   }
 
   /// Whether [dash] is the iPhone app's answer: one codec for each quality, where the website's has up to three.
   static bool _fromPhone(Dash? dash) => dash != null && dash.video.any((stream) => !stream.located);
 
   /// Why the website should be asked in place of the iPhone app's [dash]; null when it does, or is the website's.
-  /// Either its streams at [quality] are ones that can't play here (`refused`), or [codec] is the user's pick and
-  /// another would play (`preferred`). The HDR qualities have one codec on the website too.
+  /// Either its streams at [quality] are ones that can't play here (`refused`), or it leaves out the 8K that [quality]
+  /// would take and [detail] says the video has (`8k`): the iPhone app's call never asks for it.
   String? _websiteWhy(
     Dash dash, {
     required int quality,
-    required VideoCodec codec,
     required Set<String> excluded,
     required bool skipHEV1,
     required bool preferHdr,
+    required VideoDetail? detail,
   }) {
     if (!_fromPhone(dash)) return null;
     DashStream? pick(Set<String> excluded, {bool skipHEV1 = false}) => choose(
@@ -2211,41 +2275,62 @@ class PlaybackController extends ChangeNotifier {
       quality: quality,
       codecOrder: const [],
       excluded: excluded,
-      skipHEV1: skipHEV1,
+      skipPhoneHEV1: skipHEV1,
       preferHdr: preferHdr,
     )?.video;
     final wanted = pick(excluded.intersection(const {'dolby'}));
     final playable = pick(excluded, skipHEV1: skipHEV1);
     if (playable == null || playable.id != wanted?.id) return 'refused';
-    final better =
-        _codecPicked &&
-        !excluded.contains(codec.name) &&
-        playable.codecid != codec.codecid &&
-        !TrackSelector.isHdr(playable.id);
-    return better ? 'preferred' : null;
+    final misses8K = quality >= _id8K && _is8K(detail) && dash.video.every((stream) => stream.id != _id8K);
+    return misses8K ? '8k' : null;
   }
 
-  /// The website's answer where the iPhone app's [dash] can't give what this start should play; null to go on with
-  /// [dash]. Asked once a start.
-  Future<PlayURLInfo?> _websiteInstead(Dash dash, int current) async {
+  static const _id8K = 127;
+
+  static bool _is8K(VideoDetail? detail) => detail != null && max(detail.width, detail.height) >= 7680;
+
+  /// The website's answer where the iPhone app's [dash] can't give what this start should play ([why], or what
+  /// [_websiteWhy] finds); null to go on with [dash]. Asked once a start.
+  Future<PlayURLInfo?> _websiteInstead(Dash dash, int current, {String? why}) async {
     final page = _page;
     final video = _video;
-    if (_askedWebsite || page == null || video == null) return null;
-    final why = _websiteWhy(
-      dash,
-      quality: _ceilingFor(_selectedQuality, dash),
-      codec: _codec,
-      excluded: {..._memory.failedKinds, ..._rejectedHere},
-      skipHEV1: _skipHEV1,
-      preferHdr: preferHdr,
-    );
-    if (why == null) return null;
+    if (_askedWebsite || _refusal != null || page == null || video == null || !_fromPhone(dash)) return null;
+    final reason =
+        why ??
+        _websiteWhy(
+          dash,
+          quality: _ceilingFor(_selectedQuality, dash),
+          excluded: {..._memory.failedKinds, ..._rejectedHere},
+          skipHEV1: _skipPhoneHEV1,
+          preferHdr: preferHdr,
+          detail: _detail,
+        );
+    if (reason == null) return null;
     _askedWebsite = true;
-    final website = await _askWebsite(bvid: video.bvid, cid: page.cid, quality: _selectedQuality, why: why);
+    final website = await _askWebsite(bvid: video.bvid, cid: page.cid, quality: _selectedQuality, why: reason);
     _ensureCurrent(current);
     if (website != null) _loggedPlayUrl = false;
     return website;
   }
+
+  /// The iPhone app's files of [choice] can't be prepared: whether the website's list is in hand in their place, for
+  /// the tracks to be chosen again. Asked once a start; the part's next starts begin there.
+  Future<bool> _leavePhoneFiles(TrackChoice choice, int current) async {
+    final dash = _dash;
+    if (_local != null || dash == null || _allLocated(choice)) return false;
+    _unusableCid = _page?.cid;
+    final website = await _websiteInstead(dash, current, why: 'unusable');
+    return website != null && _takeAnswer(website) != null;
+  }
+
+  static bool _allLocated(TrackChoice choice) => choice.video.located && choice.audio.located;
+
+  /// [error] says the file itself can't be used: no index where one should be, or every address refused.
+  static bool _unusableFile(Object error) => switch (error) {
+    PlaybackError(kind: PlaybackErrorKind.noSidx || PlaybackErrorKind.noSource) => true,
+    RipperError(kind: RipperErrorKind.badResponse) => true,
+    _ => false,
+  };
 
   Future<PlayURLInfo?> _askWebsite({
     required String bvid,
@@ -2394,7 +2479,7 @@ class PlaybackController extends ChangeNotifier {
   }
 
   TrackChoice _choose(Dash dash) {
-    final choice = _pickTracks(dash, skipHEV1: _skipHEV1);
+    final choice = _pickTracks(dash);
     _take(choice, dash);
     return choice;
   }
@@ -2404,7 +2489,7 @@ class PlaybackController extends ChangeNotifier {
   void _take(TrackChoice choice, Dash dash) {
     _noteRule(dash);
     final ceiling = _ceilingFor(_selectedQuality, dash);
-    final free = ceiling == _selectedQuality ? null : _pick(dash, quality: _selectedQuality, skipHEV1: _skipHEV1);
+    final free = ceiling == _selectedQuality ? null : _pick(dash, quality: _selectedQuality);
     _noteCap(free != null && free.video.id > choice.video.id ? free.video.id : null, choice.video.id);
     _choice = choice;
     _choseFlac = choice.audio == dash.flac;
@@ -2446,30 +2531,42 @@ class PlaybackController extends ChangeNotifier {
   }
 
   bool get _skipHEV1 => activeMode == PlaybackMode.direct && _memory.hev1LabelsHoldHEV1;
+  bool get _skipPhoneHEV1 => _phoneHEV1Out(activeMode);
 
-  TrackChoice? _pick(Dash dash, {required int quality, required bool skipHEV1}) => choose(
+  /// Whether the HEVC of the iPhone app's answers can't be played in [mode].
+  bool _phoneHEV1Out(PlaybackMode mode) => mode == PlaybackMode.direct && _memory.phoneFilesHoldHEV1;
+
+  TrackChoice? _pick(Dash dash, {required int quality}) => choose(
     dash,
     quality: quality,
     codecOrder: _memory.order(preferred: _codec),
     excluded: {..._memory.failedKinds, ..._rejectedHere},
-    skipHEV1: skipHEV1,
+    skipHEV1: _skipHEV1,
+    skipPhoneHEV1: _skipPhoneHEV1,
     hiRes: _hiRes && !_flacRefused && !_flacGone,
     preferHdr: preferHdr,
   );
 
-  TrackChoice _pickTracks(Dash dash, {required bool skipHEV1}) {
+  TrackChoice _pickTracks(Dash dash) {
     final quality = _ceilingFor(_selectedQuality, dash);
     final excluded = {..._memory.failedKinds, ..._rejectedHere};
-    final choice = _pick(dash, quality: quality, skipHEV1: skipHEV1);
+    final choice = _pick(dash, quality: quality);
     if (choice != null) return choice;
     final offered = TrackSelector.choose(dash, quality: quality, codecOrder: const []) != null;
     final withoutMemory =
-        choose(dash, quality: quality, codecOrder: VideoCodec.values, excluded: _rejectedHere, skipHEV1: skipHEV1) !=
+        choose(
+          dash,
+          quality: quality,
+          codecOrder: VideoCodec.values,
+          excluded: _rejectedHere,
+          skipHEV1: _skipHEV1,
+          skipPhoneHEV1: _skipPhoneHEV1,
+        ) !=
         null;
     _logger.warn(LogCategory.player, 'no track', {
       'excluded': (excluded.toList()..sort()).join(','),
       'offered': offered,
-      'skipHEV1': skipHEV1,
+      'skipHEV1': _skipHEV1 || _skipPhoneHEV1,
       'memoryDecided': withoutMemory,
     });
     if (!offered) throw const PlaybackError(PlaybackErrorKind.noTrack);
@@ -2478,13 +2575,15 @@ class PlaybackController extends ChangeNotifier {
 
   /// TrackSelector falls back to any codec the quality has, so rejected kinds are removed from the streams
   /// first. Once anything was rejected, codecs of unknown kind are left out too. [hiRes] takes the FLAC track; without
-  /// [preferHdr] HDR is passed over as [TrackSelector.choose] says.
+  /// [preferHdr] HDR is passed over as [TrackSelector.choose] says. [skipHEV1] leaves out the website's streams
+  /// labelled hev1, [skipPhoneHEV1] the HEVC of the iPhone app's answers.
   static TrackChoice? choose(
     Dash dash, {
     required int quality,
     required List<VideoCodec> codecOrder,
     required Set<String> excluded,
     bool skipHEV1 = false,
+    bool skipPhoneHEV1 = false,
     bool hiRes = false,
     bool preferHdr = true,
   }) {
@@ -2493,7 +2592,8 @@ class PlaybackController extends ChangeNotifier {
     final videos = dash.video
         .where(
           (stream) =>
-              !banned.contains(TrackSelector.codecKind(stream)) && !(skipHEV1 && stream.located && _isHEV1(stream)),
+              !banned.contains(TrackSelector.codecKind(stream)) &&
+              !((stream.located ? skipHEV1 : skipPhoneHEV1) && _isHEV1(stream)),
         )
         .toList();
     if (videos.isEmpty) return null;
@@ -2622,12 +2722,15 @@ class PlaybackController extends ChangeNotifier {
     } catch (error) {
       if (_isClosed(error)) throw _engineGone();
       final codec = error is PlaybackError && error.kind == PlaybackErrorKind.codecUnplayable;
-      // AAC is tried before BTR is given up on.
+      // AAC is tried before the file or BTR is given up on.
       final flac = _choseFlac && _flacRefusal(error);
-      if (current != _epoch || requested != PlaybackMode.btr || codec || flac) rethrow;
-      // The AAC retry failed as the FLAC load did: BTR takes the blame, and direct mode picks FLAC again.
+      final unusable = local == null && !_allLocated(choice) && _unusableFile(error);
+      if (current != _epoch || codec || flac || (requested != PlaybackMode.btr && !unusable)) rethrow;
+      // The AAC retry failed as the FLAC load did: the file or BTR takes the blame, and the next pick takes FLAC again.
       final withdrawn = _refusedAs == 'noSidx' && _flacRefusal(error);
       if (withdrawn) _withdrawRefusal('engine');
+      if (unusable && await _leavePhoneFiles(choice, current)) throw const _Reroute(fresh: true);
+      if (requested != PlaybackMode.btr) rethrow;
       _logger.warn(LogCategory.player, 'btr start failed, going direct', {'error': '$error'});
       _fellBack = true;
       _updateModeStats();
@@ -2668,15 +2771,17 @@ class PlaybackController extends ChangeNotifier {
     await _load(source, time, current);
   }
 
-  /// The iPhone app's answer doesn't say which HEVC its file holds, so [CodecMemory.hev1LabelsHoldHEV1] can't skip it:
-  /// once the file is known to hold hev1, its codec is out for this start.
+  /// The iPhone app's answer doesn't say which HEVC its file holds: once it is known to be hev1, its codec is out for
+  /// this start.
   void _refuseUnlabelled(TrackChoice choice) {
     if (!choice.video.located) _rejectedHere.add(TrackSelector.codecKind(choice.video));
   }
 
   void _noteSourceEntry(PreparedSource source, TrackChoice choice) {
     if (!_isHEV1(choice.video)) return;
-    if (source.sourceEntry == 'hev1' && choice.video.located) _memory.noteHEV1Entry();
+    if (source.sourceEntry == 'hev1') {
+      choice.video.located ? _memory.noteHEV1Entry() : _memory.notePhoneHEV1Entry();
+    }
     _logger.info(LogCategory.player, 'hev1 label', {
       'entry': source.sourceEntry ?? 'none',
       'rewritten': source.rewroteHEV1,
@@ -3102,9 +3207,7 @@ class PlaybackController extends ChangeNotifier {
     if (_switchHold != null) return;
     final dash = _dash;
     final rate = armed ? _wantedRate : readyRate;
-    final choice = dash == null
-        ? null
-        : _pick(dash, quality: _ceilingAt(_selectedQuality, dash, rate), skipHEV1: _skipHEV1);
+    final choice = dash == null ? null : _pick(dash, quality: _ceilingAt(_selectedQuality, dash, rate));
     final from = _choice;
     if (dash == null || choice == null || from == null) return;
     final now = currentSeconds;
@@ -3185,6 +3288,7 @@ class PlaybackController extends ChangeNotifier {
       step.prepareMs = prepared - began;
       _noteSourceEntry(source, step.choice);
       if (source.mode == PlaybackMode.direct && !directCanPlay(step.choice.video, sourceEntry: source.sourceEntry)) {
+        _refuseUnlabelled(step.choice);
         _dropStep('hev1');
         return;
       }
@@ -3498,6 +3602,7 @@ class PlaybackController extends ChangeNotifier {
       await _reload(_epoch);
       return;
     }
+    _refusal = null;
     final time = currentSeconds;
     // While a load is out, _playWhenLoaded is the open's own answer (a paused open stays paused); a failed one plays.
     final autoplay = _phase == PlaybackPhase.failed ? true : _playWhenLoaded;
@@ -3513,7 +3618,7 @@ class PlaybackController extends ChangeNotifier {
       return;
     }
     if (error is _Reroute) {
-      await _chooseAgain(time);
+      await _chooseAgain(time, fresh: error.fresh);
       return;
     }
     final choice = _choice;
@@ -3617,7 +3722,7 @@ class PlaybackController extends ChangeNotifier {
         await _nextCodec(kind, remember: true, time: time);
       case ItemFailureReaction.restart:
         if (!_claimNetworkRestart()) {
-          _fail(PlaybackFailure.network, StackTrace.current);
+          await _giveUpDirect(choice, time);
           return;
         }
         _logger.warn(LogCategory.player, 'restarting with fresh urls', {'at': time});
@@ -3635,6 +3740,28 @@ class PlaybackController extends ChangeNotifier {
           await _nextCodec(kind, remember: false, time: time);
         }
     }
+  }
+
+  /// Direct mode's fresh addresses failed too: files of the iPhone app's answer give way to the website's, once; any
+  /// others are the network's fault.
+  Future<void> _giveUpDirect(TrackChoice choice, double time) async {
+    if (!_allLocated(choice)) {
+      final current = _advance();
+      _cancelRefresh();
+      _phase = PlaybackPhase.loading;
+      // The failed item can report again while the website is asked.
+      _awaitingLoad = true;
+      _notify();
+      try {
+        if (await _leavePhoneFiles(choice, current)) {
+          await _chooseAgain(time, fresh: true);
+          return;
+        }
+      } on _Stale {
+        return;
+      }
+    }
+    _fail(PlaybackFailure.network, StackTrace.current);
   }
 
   /// The files hold one codec, so a refusal ends it; anything else is the local server's, which is prepared again
@@ -3794,6 +3921,9 @@ class PlaybackController extends ChangeNotifier {
         _scheduleRefresh(refreshed, current);
         return;
       }
+    } on BiliRiskControlError catch (error) {
+      _logger.warn(LogCategory.player, 'url refresh refused', {'code': error.code});
+      return;
     } catch (error) {
       _logger.warn(LogCategory.player, 'url refresh failed, retrying', {
         'error': '$error',
@@ -4294,6 +4424,7 @@ final class _Warm {
     required this.codec,
     required this.engine,
     this.parallel = false,
+    this.open = 0,
     this.startAt,
   });
 
@@ -4304,6 +4435,9 @@ final class _Warm {
   final VideoCodec codec;
   final PlaybackEngine engine;
   final bool parallel;
+
+  /// A [parallel] one's own open ([PlaybackController.opens]).
+  final int open;
   final double? startAt;
 
   /// Whether its pick took Hi-Res, as the controller had it when its answer landed; null before.
@@ -4476,7 +4610,10 @@ final class _Stale implements Exception {
   const _Stale();
 }
 
-/// Direct mode got a stream whose hev1 label holds a real hev1 entry: choose again without one.
+/// The streams are to be chosen again: direct mode got one whose hev1 label holds a real hev1 entry, or, [fresh], the
+/// website's answer has just taken the place of files that can't be used.
 final class _Reroute implements Exception {
-  const _Reroute();
+  const _Reroute({this.fresh = false});
+
+  final bool fresh;
 }
