@@ -90,6 +90,7 @@ class PlayerPrefs {
   bool _coinAlsoLike = true;
   bool _danmakuStyleHintSeen = false;
   bool _turnTakeover = true;
+  bool _opensAsPhone = true;
   int? _quality;
   VideoCodec? _codec;
   bool _cellularAutoplay = true;
@@ -147,6 +148,10 @@ class PlayerPrefs {
   /// 开发者's 旋转动画: turns drawn by Flutter (自绘) rather than animated by iOS (系统).
   bool get turnTakeover => _turnTakeover;
   set turnTakeover(bool value) => _set(() => _turnTakeover = value);
+
+  /// 开发者's 官方接口打开视频: videos open by the iPhone app's own calls first, rather than by the website's alone.
+  bool get opensAsPhone => _opensAsPhone;
+  set opensAsPhone(bool value) => _set(() => _opensAsPhone = value);
 
   /// Null until the user picks one: the controller's own default applies.
   int? get quality => _quality;
@@ -288,6 +293,7 @@ class PlayerPrefs {
     // An older file holds a turnMethod instead, where every method but 系统 draws the turn; the next write drops it
     // and its turnPicture and turnSpinStart.
     _turnTakeover = pick<bool>('turnTakeover') ?? values['turnMethod'] != 'system';
+    _opensAsPhone = pick<bool>('opensAsPhone') ?? _opensAsPhone;
     // Before 自动 saved a ceiling it saved the qn it landed on, and a saved 125/126 would now count as a hand pick that
     // 优先播放HDR清晰度 can't pass over; read as the ceiling, they still play HDR while that is on.
     _quality = switch (pick<int>('quality')) {
@@ -340,6 +346,7 @@ class PlayerPrefs {
     'coinAlsoLike': _coinAlsoLike,
     if (_danmakuStyleHintSeen) 'danmakuStyleHintSeen': true,
     if (!_turnTakeover) 'turnTakeover': false,
+    if (!_opensAsPhone) 'opensAsPhone': false,
     'quality': ?_quality,
     'codec': ?_codec?.name,
     if (!_cellularAutoplay) 'cellularAutoplay': false,

@@ -4,6 +4,8 @@ import 'dart:typed_data';
 
 import 'package:bili_core/api.dart';
 import 'package:bili_core/devlog.dart';
+import 'package:bili_core/src/api/grpc_frame.dart';
+import 'package:bili_core/src/shared/protobuf_writer.dart';
 import 'package:test/test.dart';
 
 import 'ticket_call_test.dart' show buvid, fingerprintId;
@@ -17,8 +19,16 @@ final class _Http implements HTTPTransport {
   final asked = <HTTPRequest>[];
   FutureOr<HTTPResponse> Function(HTTPRequest request) phone = (request) => answer(request, 200);
 
-  static HTTPResponse answer(HTTPRequest request, int status, {Map<String, String> headers = const {}}) =>
-      HTTPResponse(status: status, headers: headers, body: Uint8List(0), finalURL: request.url);
+  static HTTPResponse answer(
+    HTTPRequest request,
+    int status, {
+    Map<String, String> headers = const {},
+    List<int> body = const [],
+  }) => HTTPResponse(status: status, headers: headers, body: Uint8List.fromList(body), finalURL: request.url);
+
+  /// The iPhone app's good answer: `53`.
+  static HTTPResponse good(HTTPRequest request) =>
+      answer(request, 200, body: GrpcFrame.encode(ProtobufWriter.of({2: 30, 6: 53, 7: '53'}).data));
 
   List<String> get paths => [for (final request in asked) request.url.path];
 
@@ -68,6 +78,8 @@ void main() {
 
   List<String> logged() => [for (final event in sink.events) event.msg];
 
+  LogEvent failure() => sink.events.singleWhere((event) => event.msg == 'phone call failed');
+
   test('bvToAv undoes avToBv, and turns down what is no BV id', () {
     for (final aid in [2, 170001, 80433022, 116000000000000]) {
       expect(bvToAv(avToBv(aid)), aid);
@@ -89,7 +101,6 @@ void main() {
       expect(headers['authorization'], 'identify_v1 MADE-UP-ACCESS');
       expect(logged(), contains('phone call failed'));
     },
-    skip: 'waits for PlayerOnline',
   );
 
   for (final (name, change) in <(String, void Function(BiliClient client))>[
@@ -110,5 +121,135 @@ void main() {
       expect(await ask(), '7');
     }
     expect(logged().where((line) => line == 'phone call failed'), hasLength(3));
+    expect(http.paths.where((path) => path == _rpc), hasLength(3));
+    expect(http.paths.where((path) => path == _online), hasLength(5));
+  });
+
+  test('a success between failures starts the count again', () async {
+    final answers = <FutureOr<HTTPResponse> Function(HTTPRequest)>[
+      for (final good in [false, false, true, false, false, true])
+        good ? _Http.good : (request) => _Http.answer(request, 500),
+    ];
+    http.phone = (request) => answers.removeAt(0)(request);
+    expect([for (var i = 0; i < 6; i++) await ask()], ['7', '7', '53', '7', '7', '53']);
+    expect(http.paths.where((path) => path == _rpc), hasLength(6));
+  });
+
+  test("a good answer makes no website call and logs 'phone call ok'", () async {
+    http.phone = _Http.good;
+    expect(await ask(), '53');
+    expect(http.paths, [_rpc]);
+    final event = sink.events.single;
+    expect(event.msg, 'phone call ok');
+    expect(event.f.keys, ['call', 'ms']);
+    expect(event.f['call'], const LogString('online'));
+  });
+
+  test(
+    'HTTP 412 is followed by no call, reaches the caller, and leaves the call to the website from then on',
+    () async {
+      http.phone = (request) => _Http.answer(request, 412);
+      await expectLater(ask(), throwsA(const BiliError.http(412)));
+      expect(http.paths, [_rpc]);
+      http.phone = _Http.good;
+      expect(await ask(), '7');
+      expect(await ask(), '7');
+      expect(http.paths, [_rpc, _online, _online]);
+    },
+  );
+
+  test('HTTP 401 drops the ticket and falls back; the next try goes without one', () async {
+    http.phone = (request) => _Http.answer(request, 401);
+    expect(await ask(), '7');
+    expect(http.paths, [_rpc, _online]);
+    expect(logged(), contains('ticket dropped'));
+    http.phone = _Http.good;
+    expect(await ask(), '53');
+    expect(http.asked.last.headers, isNot(contains('x-bili-ticket')));
+  });
+
+  test('HTTP 500 keeps the ticket', () async {
+    http.phone = (request) => _Http.answer(request, 500);
+    await ask();
+    await ask();
+    expect(http.asked.where((request) => request.url.path == _rpc).last.headers['x-bili-ticket'], 'MADE-UP-TICKET');
+  });
+
+  for (final late in ['an answer', 'an error']) {
+    test('after 4 s the website is asked instead, and $late coming later changes nothing', () async {
+      final gate = Completer<HTTPResponse>();
+      late HTTPRequest asked;
+      http.phone = (request) {
+        asked = request;
+        return gate.future;
+      };
+      final waits = <Duration>[];
+      // Every wait is noted and over at once.
+      final answer = runZoned(
+        ask,
+        zoneSpecification: ZoneSpecification(
+          createTimer: (self, parent, zone, duration, run) {
+            waits.add(duration);
+            return parent.createTimer(zone, Duration.zero, run);
+          },
+        ),
+      );
+      expect(await answer, '7');
+      expect(waits, [const Duration(seconds: 4)]);
+      expect(http.paths, [_rpc, _online]);
+      expect(failure().f['error'], const LogString('TimeoutException'));
+
+      late == 'an answer' ? gate.complete(_Http.good(asked)) : gate.completeError(StateError('gone'));
+      await pumpEventQueue();
+      expect(http.paths, [_rpc, _online]);
+      expect(logged(), ['phone call failed', _online]);
+    });
+  }
+
+  group('an answer with no message is refused, and the website asked', () {
+    for (final (name, headers, body, why) in <(String, Map<String, String>, List<int>, String)>[
+      ('no body and no status', {}, [], 'none'),
+      ('a status alone', {'grpc-status': '16'}, [], '16'),
+      ('a status beside a message', {'grpc-status': '5'}, [0, 0, 0, 0, 0], '5'),
+    ]) {
+      test(name, () async {
+        http.phone = (request) => _Http.answer(request, 200, headers: headers, body: body);
+        expect(await ask(), '7');
+        expect(http.paths, [_rpc, _online]);
+        expect('${failure().f['grpc']}', contains(why));
+      });
+    }
+  });
+
+  test('no account, device, video or address in a log line or in what reaches the caller', () async {
+    const secrets = ['MADE-UP', '80433022', '137649199', _bvid, buvid, fingerprintId, 'grpc.biliapi.net', 'https:'];
+    final answers = <FutureOr<HTTPResponse> Function(HTTPRequest)>[
+      _Http.good,
+      (request) => _Http.answer(request, 401),
+      (request) => throw StateError('no route to ${request.url} for MADE-UP-ACCESS, aid 80433022'),
+      _Http.good,
+      (request) => _Http.answer(request, 200, body: utf8.encode('<html>80433022 MADE-UP-ACCESS</html>')),
+      (request) => _Http.answer(request, 200, body: GrpcFrame.encode(utf8.encode('80433022'))),
+      _Http.good,
+      (request) => _Http.answer(request, 412),
+    ];
+    http.phone = (request) => answers.removeAt(0)(request);
+    final told = <String>[];
+    while (answers.isNotEmpty) {
+      try {
+        await client.onlineCount(aid: 80433022, bvid: _bvid, cid: 137649199);
+      } catch (error) {
+        told.add('$error');
+      }
+    }
+    expect(told, hasLength(1), reason: 'only the 412 is the caller\'s');
+    final lines = [for (final event in sink.events) '${event.msg} ${event.f.entries.map((e) => '$e').join(' ')}'];
+    expect(lines, hasLength(8 + 4 + 1), reason: 'one a try, one a website call, and the ticket dropped');
+    expect(lines.join(), allOf(contains('online'), contains('StateError'), contains('TicketFailure')));
+    for (final text in [...lines, ...told]) {
+      for (final secret in secrets) {
+        expect(text, isNot(contains(secret)));
+      }
+    }
   });
 }
