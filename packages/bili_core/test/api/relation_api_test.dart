@@ -9,6 +9,7 @@ const _navPath = '/x/web-interface/nav';
 const _followingsPath = '/x/relation/followings';
 const _searchPath = '/x/relation/followings/search';
 const _fansPath = '/x/relation/fans';
+const _sharedPath = '/x/relation/same/followings';
 const _tagsPath = '/x/relation/tags';
 const _tagUserPath = '/x/relation/tag/user';
 const _addUsersPath = '/x/relation/tags/addUsers';
@@ -128,6 +129,19 @@ void main() {
       expect(page.users, isEmpty);
       expect(page.total, 0);
       expect(page.hasMore, isFalse);
+    });
+  });
+
+  group('我们的共同关注', () {
+    test('asks /x/relation/same/followings by pn, unsigned with the cookies, and decodes as the other lists', () async {
+      http.routes[_sharedPath] = (200, _page);
+      final page = await client.sharedFollowings(mid: 20000900, page: 1);
+      final request = http.requestsTo(_sharedPath).single;
+      expect(request.method, 'GET');
+      expect(http.query(request), {'vmid': '20000900', 'pn': '1', 'ps': '20'});
+      expect(request.headers['Cookie'], contains('SESSDATA=MADE-UP-SESSION'));
+      expect(page.users.map((user) => user.mid), [20000901, 20000902, 20000903]);
+      expect((page.total, page.hasMore, page.pageSize), (45, true, 20));
     });
   });
 

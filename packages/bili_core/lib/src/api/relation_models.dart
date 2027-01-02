@@ -37,12 +37,16 @@ final class RelationUser {
   bool get mutual => attribute == mutualValue;
 }
 
-/// A page of [RelationUser]s; [total] is the whole list's size as the call counts it.
+/// A page of [RelationUser]s, asked [pageSize] at a time; [total] is the whole list's size as the call counts it.
 final class RelationPage {
-  const RelationPage({required this.users, this.total = 0, this.hasMore = false});
+  const RelationPage({required this.users, this.total = 0, this.hasMore = false, this.pageSize = size});
+
+  /// How many each call asks for.
+  static const size = 20;
 
   final List<RelationUser> users;
   final int total;
+  final int pageSize;
   final bool hasMore;
 }
 
@@ -63,7 +67,7 @@ final class RelationTag {
 
 /// The decoders, each taking the envelope's `data`.
 abstract final class RelationDecode {
-  /// `/x/relation/followings`, its search and `/x/relation/fans`. An empty page ends the list whatever `total` says,
+  /// `/x/relation/followings`, its search, `/x/relation/fans` and `/x/relation/same/followings`. An empty page ends the list whatever `total` says,
   /// so paging can't loop.
   static RelationPage page(Object? json, {required int page, required int pageSize}) {
     final data = JsonObject.from(json, 'relation page');
@@ -75,6 +79,7 @@ abstract final class RelationDecode {
     return RelationPage(
       users: lossy(raw, _user),
       total: total,
+      pageSize: pageSize,
       hasMore: raw.isNotEmpty && (total > 0 ? page * pageSize < total : raw.length >= pageSize),
     );
   }

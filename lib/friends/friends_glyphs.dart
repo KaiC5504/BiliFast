@@ -93,13 +93,15 @@ class UnfollowActionPainter extends CustomPainter {
   bool shouldRepaint(UnfollowActionPainter oldDelegate) => false;
 }
 
-/// ＋新建分组's ＋, its arms spanning the box.
+/// ＋新建分组's ＋, its arms spanning the box; in [color], ＋ 关注's.
 class PlusPainter extends CustomPainter {
-  const PlusPainter();
+  const PlusPainter({this.color});
+
+  final Color? color;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final paint = _stroke(FriendsTheme.newGroupInk, FriendsTheme.plusStroke);
+    final paint = _stroke(color ?? FriendsTheme.newGroupInk, FriendsTheme.plusStroke);
     const half = FriendsTheme.plusStroke / 2;
     canvas
       ..drawLine(Offset(size.width / 2, half), Offset(size.width / 2, size.height - half), paint)
@@ -107,7 +109,7 @@ class PlusPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(PlusPainter oldDelegate) => false;
+  bool shouldRepaint(PlusPainter oldDelegate) => oldDelegate.color != color;
 }
 
 /// A 分组's circle (167): a grey ring, or filled pink with a white ✓ once ticked.

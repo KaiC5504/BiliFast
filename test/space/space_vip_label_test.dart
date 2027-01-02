@@ -27,8 +27,14 @@ Future<void> _show(WidgetTester tester, Widget header) => tester.pumpWidget(
   ),
 );
 
-Widget _others(SpaceProfile profile) =>
-    SpaceHeader(profile: profile, following: false, onFollow: () {}, onFollowed: () {}, onSoon: () {});
+Widget _others(SpaceProfile profile) => SpaceHeader(
+  profile: profile,
+  following: false,
+  onFollow: () {},
+  onFollowed: () {},
+  onSoon: () {},
+  onFriends: (_) {},
+);
 
 void main() {
   testWidgets('a lapsed 大会员\'s space has no label, and a long name takes its room', (tester) async {

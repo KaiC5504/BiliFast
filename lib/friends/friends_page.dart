@@ -32,10 +32,16 @@ String orderLabel(FollowingOrder order) => order == FollowingOrder.mostVisited ?
 /// 我的好友 (163-168): the bar, 关注 and 粉丝 side by side under their tab row. 关注 has 搜索我的关注, the count and
 /// the order (a tap swaps 最近关注 and 最近访问), and the followings; 粉丝 the fans, asked once its tab shows. A row
 /// opens the person's space; a grey pill brings up 166's sheet (设置分组 → 167, 取消关注), a pink one follows.
+///
+/// With an [owner], that person's Ta的好友 (316-318): 关注 opens with 我们的共同关注 and has no search, count or order, 粉丝
+/// opens with its count, and the sheet has only 取消关注.
 class FriendsPage extends StatefulWidget {
-  const FriendsPage({super.key, this.initialTab = FriendsTab.following, this.api, this.skin});
+  const FriendsPage({super.key, this.initialTab = FriendsTab.following, this.owner, this.api, this.skin});
 
   final FriendsTab initialTab;
+
+  /// Whose lists to show; null for the account's own.
+  final int? owner;
 
   /// The client's by default; the demo fake in a `--fake-account` run.
   final FriendsApi? api;
@@ -62,7 +68,12 @@ class _FriendsPageState extends State<FriendsPage> {
   final _groupSheet = ValueNotifier<RelationUser?>(null);
   late final _sheets = Listenable.merge([_followedSheet, _groupSheet]);
 
+  /// How many of 我们的共同关注 the list last drew.
+  int _sharedDrawn = 0;
+
   FriendsModel get _model => _modelOrNull!;
+
+  String get _title => _model.own ? '我的好友' : 'Ta的好友';
 
   @override
   void didChangeDependencies() {
@@ -75,6 +86,7 @@ class _FriendsPageState extends State<FriendsPage> {
     _modelOrNull = FriendsModel(
       api: api,
       mid: () => environment.mid,
+      owner: widget.owner,
       book: services.follows,
       toast: _toast,
       requestLogin: () => unawaited(_login()),
@@ -148,7 +160,7 @@ class _FriendsPageState extends State<FriendsPage> {
     if (_loggedOut || _model.needsLogin) {
       return FriendsMessage(
         key: const ValueKey('friends-logged-out'),
-        message: '登录后查看我的好友',
+        message: '登录后查看$_title',
         action: '登录',
         actionKey: const ValueKey('friends-login'),
         onAction: () => unawaited(_login()),
@@ -211,6 +223,8 @@ class _FriendsPageState extends State<FriendsPage> {
     final person = user.user;
     unawaited(openSpace(context, UploaderRef(mid: person.mid, name: person.name, face: person.face)));
   }
+
+  void _seeAllShared() => _toast('暂未开放');
 
   void _pill(RelationUser user) {
     _focus.unfocus();
@@ -294,7 +308,7 @@ class _FriendsPageState extends State<FriendsPage> {
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      _Bar(look: look, onBack: _back),
+                      _Bar(look: look, title: _title, onBack: _back),
                       _TabRow(pager: _pager, selected: _tab, onSelect: _select),
                       Expanded(
                         child: MediaQuery.removePadding(
@@ -322,10 +336,12 @@ class _FriendsPageState extends State<FriendsPage> {
                           open: _followedSheet,
                           name: 'sheet',
                           builder: (context, user, close) => FollowedSheet(
-                            onGroups: () {
-                              close();
-                              _groupSheet.value = user;
-                            },
+                            onGroups: _model.own
+                                ? () {
+                                    close();
+                                    _groupSheet.value = user;
+                                  }
+                                : null,
                             onUnfollow: () {
                               close();
                               unawaited(_model.setFollowing(user, on: false));
@@ -388,7 +404,7 @@ class _FriendsPageState extends State<FriendsPage> {
     physics: const PageScrollPhysics(parent: ClampingScrollPhysics()),
     onPageChanged: _pageChanged,
     children: [
-      _KeepAlive(child: _followingTab()),
+      _KeepAlive(child: _model.own ? _followingTab() : _otherFollowingTab()),
       _KeepAlive(
         child: NotificationListener<ScrollNotification>(
           onNotification: (notification) => _scrolled(FriendsTab.fans, notification),
@@ -402,11 +418,54 @@ class _FriendsPageState extends State<FriendsPage> {
             onRetry: () => _model.retry(FriendsTab.fans),
             onOpen: _open,
             onPill: _pill,
+            heads: [if (!_model.own) FansCountRow(total: _model.fans.total)],
           ),
         ),
       ),
     ],
   );
+
+  /// 318: 我们的共同关注 with up to three people, then everyone they follow, all scrolling together.
+  Widget _otherFollowingTab() {
+    final shared = _model.shared;
+    _keepPlace(shared.length);
+    return NotificationListener<ScrollNotification>(
+      onNotification: (notification) => _scrolled(FriendsTab.following, notification),
+      child: FriendsLane(
+        key: const ValueKey('friends-following'),
+        lane: _model.following,
+        tab: FriendsTab.following,
+        model: _model,
+        scroll: _followingScroll,
+        emptyTop: FriendsTheme.emptyTop,
+        onRetry: () => _model.retry(FriendsTab.following),
+        onOpen: _open,
+        onPill: _pill,
+        heads: [
+          const SizedBox(height: FriendsTheme.otherTop),
+          if (shared.isNotEmpty)
+            FriendsHead(
+              key: const ValueKey('friends-shared'),
+              title: '我们的共同关注',
+              height: FriendsTheme.sharedHead,
+              onSeeAll: _model.moreShared ? _seeAllShared : null,
+            ),
+          for (final user in shared)
+            FriendsRow(key: ValueKey('friends-shared-${user.mid}'), user: user, pill: null, onTap: () => _open(user)),
+          const FriendsHead(key: ValueKey('friends-all'), title: '全部关注', height: FriendsTheme.allHead),
+        ],
+      ),
+    );
+  }
+
+  /// 我们的共同关注 answering after the list was scrolled comes in above it, so the scroll moves on by its height and the
+  /// rows in view stay where they are.
+  void _keepPlace(int shared) {
+    final came = _sharedDrawn == 0 && shared > 0;
+    _sharedDrawn = shared;
+    if (!came || !_followingScroll.hasClients || _followingScroll.offset <= 0) return;
+    _followingScroll.position.correctBy(FriendsTheme.band + FriendsTheme.sharedHead + shared * FriendsTheme.row);
+  }
 
   Widget _followingTab() {
     final searching = _model.searching;
@@ -479,16 +538,17 @@ class _FriendsPageState extends State<FriendsPage> {
 }
 
 class _Bar extends StatelessWidget {
-  const _Bar({required this.look, required this.onBack});
+  const _Bar({required this.look, required this.title, required this.onBack});
 
   final FollowingBarLook look;
+  final String title;
   final VoidCallback onBack;
 
   @override
   Widget build(BuildContext context) {
     final top = MediaQuery.paddingOf(context).top;
     const half = FollowingListTheme.backTarget / 2;
-    final title = followingStyle(FriendsTheme.titleText, look.ink, line: FriendsTheme.titleLine);
+    final style = followingStyle(FriendsTheme.titleText, look.ink, line: FriendsTheme.titleLine);
     return ColoredBox(
       key: const ValueKey('friends-bar'),
       color: look.fill,
@@ -502,7 +562,7 @@ class _Bar extends StatelessWidget {
               right: 0,
               top: top,
               height: FollowingListTheme.rowCentre * 2,
-              child: Center(child: friendsLine('我的好友', title, key: const ValueKey('friends-title'))),
+              child: Center(child: friendsLine(title, style, key: const ValueKey('friends-title'))),
             ),
             Positioned(
               left: FollowingListTheme.backCentreX - half,
@@ -538,8 +598,6 @@ class _TabRow extends StatelessWidget {
   final FriendsTab selected;
   final ValueChanged<FriendsTab> onSelect;
 
-  static const _labels = {FriendsTab.following: '关注', FriendsTab.fans: '粉丝'};
-
   double _position() {
     if (pager.hasClients && pager.position.hasContentDimensions) return pager.page ?? selected.index.toDouble();
     return selected.index.toDouble();
@@ -570,7 +628,7 @@ class _TabRow extends StatelessWidget {
                     child: Semantics(
                       button: true,
                       selected: tab == selected,
-                      label: _labels[tab],
+                      label: tab.label,
                       onTap: () => onSelect(tab),
                       excludeSemantics: true,
                       child: GestureDetector(
@@ -586,7 +644,7 @@ class _TabRow extends StatelessWidget {
                               height: FriendsTheme.tabLine,
                               child: Center(
                                 child: friendsLine(
-                                  _labels[tab]!,
+                                  tab.label,
                                   followingStyle(
                                     FriendsTheme.tabText,
                                     tab == nearer ? FriendsTheme.tabChosen : FriendsTheme.tabInk,

@@ -90,6 +90,27 @@ void main() {
     await client.spaceChipVideos(mid: 10000001, chip: seriesChip);
   }
 
+  group('关注 and 粉丝 kept from others', () {
+    Future<(bool, bool)> hidden(String setting) async {
+      final answer = jsonDecode(SpaceFixtures.profile) as Map<String, Object?>;
+      (answer['data']! as Map<String, Object?>)['setting'] = jsonDecode(setting);
+      fakeHTTP.routes[spacePath] = (200, jsonEncode(answer));
+      final profile = await client.space(mid: 10000001);
+      return (profile.hidesFollowing, profile.hidesFans);
+    }
+
+    test('disable_following and disable_show_fans 1 hide each list', () async {
+      expect(await hidden('{"disable_following":1,"disable_show_fans":0}'), (true, false));
+      expect(await hidden('{"disable_following":0,"disable_show_fans":1}'), (false, true));
+    });
+
+    test('a missing, odd or 0 flag hides nothing', () async {
+      for (final setting in ['{}', 'null', '[]', '{"disable_following":"no","disable_show_fans":null}']) {
+        expect(await hidden(setting), (false, false), reason: setting);
+      }
+    });
+  });
+
   group('requests', () {
     test("are signed with the Android app's key pair over the query as sent", () async {
       await callEach();

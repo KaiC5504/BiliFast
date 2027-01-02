@@ -3,6 +3,7 @@ import 'package:bili_core/logic.dart' show CountFormat;
 import 'package:flutter/widgets.dart';
 
 import '../comments/comment_badges.dart' show DecorImage, VipMark;
+import '../friends/friends_route.dart' show FriendsTab;
 import '../shared/remote_image.dart';
 import '../shared/theme.dart';
 import '../video/intro/uploader_row.dart' show VerifiedBadge;
@@ -47,6 +48,7 @@ class SpaceHeader extends StatelessWidget {
     required this.onFollow,
     required this.onFollowed,
     required this.onSoon,
+    required this.onFriends,
     this.stretch = 0,
   });
 
@@ -61,6 +63,9 @@ class SpaceHeader extends StatelessWidget {
 
   /// 充电, ▽, 详情, the cards and link tags.
   final VoidCallback onSoon;
+
+  /// The 粉丝 and 关注 counts.
+  final ValueChanged<FriendsTab> onFriends;
   final double stretch;
 
   static double heightOf(SpaceProfile profile) {
@@ -93,6 +98,7 @@ class SpaceHeader extends StatelessWidget {
               onFollow: onFollow,
               onFollowed: onFollowed,
               onSoon: onSoon,
+              onFriends: onFriends,
             ),
           ),
           SizedBox(
@@ -138,6 +144,7 @@ class _Top extends StatelessWidget {
     required this.onFollow,
     required this.onFollowed,
     required this.onSoon,
+    required this.onFriends,
   });
 
   final SpaceProfile profile;
@@ -146,6 +153,7 @@ class _Top extends StatelessWidget {
   final VoidCallback onFollow;
   final VoidCallback onFollowed;
   final VoidCallback onSoon;
+  final ValueChanged<FriendsTab> onFriends;
 
   @override
   Widget build(BuildContext context) {
@@ -181,7 +189,7 @@ class _Top extends StatelessWidget {
           left: SpaceTheme.statsLeft,
           right: SpaceTheme.statsRight,
           top: statsTop + stretch,
-          child: _Stats(profile: profile),
+          child: _Stats(profile: profile, onFriends: onFriends),
         ),
         Positioned(
           left: SpaceTheme.followLeft,
@@ -240,9 +248,10 @@ class _Face extends StatelessWidget {
 }
 
 class _Stats extends StatelessWidget {
-  const _Stats({required this.profile});
+  const _Stats({required this.profile, required this.onFriends});
 
   final SpaceProfile profile;
+  final ValueChanged<FriendsTab> onFriends;
 
   @override
   Widget build(BuildContext context) {
@@ -259,11 +268,21 @@ class _Stats extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Expanded(
-          child: _Count(key: const ValueKey('space-fans'), count: profile.fans, label: '粉丝'),
+          child: _Count(
+            key: const ValueKey('space-fans'),
+            count: profile.fans,
+            label: '粉丝',
+            onTap: () => onFriends(FriendsTab.fans),
+          ),
         ),
         rule,
         Expanded(
-          child: _Count(key: const ValueKey('space-following'), count: profile.following, label: '关注'),
+          child: _Count(
+            key: const ValueKey('space-following'),
+            count: profile.following,
+            label: '关注',
+            onTap: () => onFriends(FriendsTab.following),
+          ),
         ),
         rule,
         Expanded(
@@ -274,44 +293,44 @@ class _Stats extends StatelessWidget {
   }
 }
 
+/// A count over its label; [onTap] makes the pair a button.
 class _Count extends StatelessWidget {
-  const _Count({super.key, required this.count, required this.label});
+  const _Count({super.key, required this.count, required this.label, this.onTap});
 
   final int count;
   final String label;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     const gap =
         (SpaceTheme.labelCentre - SpaceTheme.labelLine / 2) - (SpaceTheme.countCentre + SpaceTheme.countLine / 2);
     final value = CountFormat.short(count);
+    final pair = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SizedBox(
+          height: SpaceTheme.countLine,
+          child: Center(
+            child: spaceLine(value, spaceStyle(SpaceTheme.countText, SpaceTheme.countInk, line: SpaceTheme.countLine)),
+          ),
+        ),
+        const SizedBox(height: gap),
+        SizedBox(
+          height: SpaceTheme.labelLine,
+          child: Center(
+            child: spaceLine(label, spaceStyle(SpaceTheme.labelText, SpaceTheme.labelInk, line: SpaceTheme.labelLine)),
+          ),
+        ),
+      ],
+    );
+    final tap = onTap;
     return Semantics(
+      button: tap != null,
       label: '$value$label',
+      onTap: tap,
       excludeSemantics: true,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          SizedBox(
-            height: SpaceTheme.countLine,
-            child: Center(
-              child: spaceLine(
-                value,
-                spaceStyle(SpaceTheme.countText, SpaceTheme.countInk, line: SpaceTheme.countLine),
-              ),
-            ),
-          ),
-          const SizedBox(height: gap),
-          SizedBox(
-            height: SpaceTheme.labelLine,
-            child: Center(
-              child: spaceLine(
-                label,
-                spaceStyle(SpaceTheme.labelText, SpaceTheme.labelInk, line: SpaceTheme.labelLine),
-              ),
-            ),
-          ),
-        ],
-      ),
+      child: tap == null ? pair : GestureDetector(behavior: HitTestBehavior.opaque, onTap: tap, child: pair),
     );
   }
 }

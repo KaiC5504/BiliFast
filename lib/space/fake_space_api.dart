@@ -22,7 +22,8 @@ class FakeSpaceApi implements SpaceApi {
        _ownProfileFor = ownProfileFor ?? _plainOwn;
 
   /// The demo the PC's `--fake-account` run opens: a verified 大会员 uploader with 合集 chips and 45 videos, its
-  /// covers and face empty so nothing is fetched. The fake account's own space (mid 1) is [demoOwn] with 5 追番.
+  /// covers and face empty so nothing is fetched. [demoHidesFollowing]'s space keeps its 关注 list from others and
+  /// [demoHidesFans]'s its 粉丝. The fake account's own space (mid 1) is [demoOwn] with 5 追番.
   factory FakeSpaceApi.demo({DateTime? now}) {
     final today = now ?? DateTime.now();
     return FakeSpaceApi(
@@ -42,6 +43,8 @@ class FakeSpaceApi implements SpaceApi {
         fans: 178000,
         following: 18,
         likes: 2841000,
+        hidesFollowing: mid == demoHidesFollowing,
+        hidesFans: mid == demoHidesFans,
         videoCount: 45,
         tagLines: const [SpaceTagLine(text: 'IP属地：广东')],
         entries: const [SpaceEntry(kind: SpaceEntryKind.charge, title: '充电', note: '5人充电')],
@@ -82,6 +85,10 @@ class FakeSpaceApi implements SpaceApi {
 
   /// `AppEnvironment.useFakeAccount`'s.
   static const _fakeAccountMid = 1;
+
+  /// 演示好友2 and 演示好友3 of the demo's 我的好友.
+  static const demoHidesFollowing = 802;
+  static const demoHidesFans = 803;
 
   /// The fake account's own space: level 5 at 14805/28800, a 装扮 on the banner, every 主页 section filled and hidden
   /// from others, no videos (108's empty 投稿), and the tabs 主页 投稿 收藏 追番.
@@ -197,6 +204,8 @@ class FakeSpaceApi implements SpaceApi {
     defaultTab: profile.defaultTab,
     chips: profile.chips,
     orders: profile.orders,
+    hidesFollowing: profile.hidesFollowing,
+    hidesFans: profile.hidesFans,
   );
 
   @override

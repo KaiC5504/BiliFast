@@ -7158,6 +7158,63 @@ abstract final class FriendsTheme {
   static const emptyTextCentre = 169 / 6;
   static Color get emptyInk => BiliColors.secondaryText;
 
+  /// Ta的好友's lists start 1/3 lower than the account's own, on the whole point (317, 318).
+  static const otherTop = 1 / 3;
+
+  /// Another person's row not followed (317, 318): the same pill ringed 1 pt in pink with nothing in it, a 11.33 ＋ of 1
+  /// pt strokes centred 22 in and 13 down, and 13 pt pink 关注 from 32. A row without a pill runs its name and sign to 16
+  /// from the right (318's 我们的共同关注: its ellipses end by 418).
+  static Color get outlineInk => BiliColors.pink;
+  static const outlineWidth = 1.0;
+  static const outlinePlus = 34 / 3;
+  static const outlinePlusCentreX = 22.0;
+  static const outlinePlusCentreY = 13.0;
+  static const outlineTextLeft = 32.0;
+  static const bareTextRight = 16.0;
+
+  /// 共 80.3万 个粉丝 (317): a 40 tall row ending in a 1.33 rule; 14 pt from 12 in, the number in the text's colour 6 from
+  /// the grey words either side.
+  static const fansCountRow = 40.0;
+  static const fansCountInset = 12.0;
+  static const fansCountCentre = 62 / 3;
+  static const fansCountText = 14.0;
+  static const fansCountLine = 20.0;
+  static const fansCountGap = 6.0;
+  static Color get fansCountInk => tone(0xFF61666D, 0xFFA2A7AE);
+  static Color get fansCountNumber => BiliColors.text;
+  static const fansCountRule = 4 / 3;
+  static Color get fansCountRuleInk => BiliColors.divider;
+
+  /// 我们的共同关注 and 全部关注 (318), each under a 10 tall grey band: a 42 and a 40 tall head, 14 pt medium spaced 0.4
+  /// wide, 12 in and centred 17 above the head's end. 查看全部 13 pt grey, 1.67 higher and ending 32 from the right; its ›
+  /// 4.67 × 8.67, 1.33 higher and ending 17.67 from the right.
+  static const band = 10.0;
+  static Color get bandFill => BiliColors.pageGrey;
+  static const sharedHead = 42.0;
+  static const allHead = 40.0;
+  static const headInset = 12.0;
+  static const headCentreUp = 17.0;
+  static const headText = 14.0;
+  static const headWeight = FontWeight.w500;
+  static const headLine = 20.0;
+  static const headSpacing = 0.4;
+  static Color get headInk => BiliColors.text;
+  static const seeAllCentreUp = 56 / 3;
+  static const seeAllRight = 32.0;
+  static const seeAllText = 13.0;
+  static const seeAllLine = 18.0;
+  static Color get seeAllInk => BiliColors.secondaryText;
+  static const seeAllChevronCentreUp = 55 / 3;
+  static const seeAllChevronWidth = 14 / 3;
+  static const seeAllChevronHeight = 26 / 3;
+  static const seeAllChevronRight = 53 / 3;
+  static const seeAllChevronStroke = 2 / 3;
+  static Color get seeAllChevronInk => tone(0xFFCBCBCB, 0xFF46494D);
+  static const seeAllTarget = 96.0;
+
+  /// A hidden list (316): 165's picture in its place, Ta关闭了展示关注列表 20 lower than its words.
+  static const hiddenTextCentre = emptyTextCentre + 20;
+
   /// The sheets dim everything under the bar by 30% (166, 167: white reads 178); the bar stays as it is.
   static const sheetDim = Color(0x4D000000);
   static const sheetIn = Duration(milliseconds: 280);
