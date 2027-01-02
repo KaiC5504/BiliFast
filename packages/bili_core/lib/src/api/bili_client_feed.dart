@@ -42,8 +42,16 @@ extension BiliClientFeed on BiliClient {
     return cards ?? [];
   }
 
+  /// A page of the account's watched videos, the newest first; [after] is the last page's `HistoryPage.next`, whichever
+  /// side that page came from.
+  Future<HistoryPage> history({HistoryCursor? after}) {
+    // The app's list goes on by the time alone, and without one would start again.
+    if (after != null && after.viewAt <= 0) return _webHistory(after);
+    return _phoneFirst('history', () => _phoneHistory(after), () => _webHistory(after));
+  }
+
   /// Needs the login cookie. `type` filters to videos and `business` names the kind of cursor row, which is then always archive.
-  Future<HistoryPage> history({HistoryCursor? after}) async {
+  Future<HistoryPage> _webHistory(HistoryCursor? after) async {
     final query = {
       'max': '${after?.max ?? 0}',
       'view_at': '${after?.viewAt ?? 0}',

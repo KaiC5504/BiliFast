@@ -1,12 +1,18 @@
 part of 'bili_client.dart';
 
-/// 我的收藏's calls, the website's (as PiliPlus keeps them): the account's folders, a folder's videos, removing.
+/// 我的收藏's calls, the website's (as PiliPlus keeps them) but for the account's own folders, which the iPhone app's own
+/// list brings first: the folders, a folder's videos, removing.
 /// 视频 (every favourite, across folders) has no web call; it is the official app's own list on the same host, sent
 /// with the cookies like the rest. Removing from one folder is `updateFavourites`, making one `createFolder`.
 extension BiliClientFav on BiliClient {
   /// Page [page] (from 1) of [mid]'s folders, the default first, with their covers: all of the account's own, another's
-  /// public ones, none when they are hidden.
-  Future<FavFolderListPage> createdFolders({required int mid, int page = 1, int pageSize = 20}) async {
+  /// public ones, none when they are hidden. The account's own may all come on the first, whatever [pageSize].
+  Future<FavFolderListPage> createdFolders({required int mid, int page = 1, int pageSize = 20}) {
+    Future<FavFolderListPage> web() => _webCreatedFolders(mid: mid, page: page, pageSize: pageSize);
+    return page == 1 && mid == appToken?.mid ? _phoneFirst('folders', _phoneFolders, web) : web();
+  }
+
+  Future<FavFolderListPage> _webCreatedFolders({required int mid, required int page, required int pageSize}) async {
     final answer = await _getIfPresent(
       '/x/v3/fav/folder/created/list',
       query: {'pn': '$page', 'ps': '$pageSize', 'up_mid': '$mid'},

@@ -6,6 +6,7 @@ import 'package:bili_core/devlog.dart';
 import 'package:bili_core/logic.dart' show CountFormat;
 import 'package:flutter/foundation.dart';
 
+import '../shared/remote_image.dart' show secureImageUrl;
 import '../video/queue/play_queue.dart';
 import '../video/queue/queue_sources.dart';
 import '../video/video_route.dart';
@@ -495,7 +496,7 @@ final class PreviewFailed extends FolderPreview {
 }
 
 /// 收藏夹 (80, 99): the account's folders with their covers, one call for every 20; then in 80's cards each card's
-/// first three videos, one call at a time and only for the cards on screen.
+/// first three videos, which come with the folders or else take one call at a time, only for the cards on screen.
 class FavouriteFoldersModel extends ChangeNotifier {
   FavouriteFoldersModel({required this.api, required this.mid, required this.isLoggedIn, Logger? logger})
     : _logger = logger ?? Logger.shared;
@@ -570,6 +571,7 @@ class FavouriteFoldersModel extends ChangeNotifier {
     try {
       final folders = <FavFolder>[];
       final covers = <int, String>{};
+      final previews = <int, FolderPreview>{};
       final seen = <int>{};
       for (var page = 1; page <= _folderPagesAllowed; page++) {
         final answer = await api.folders(mid: account, page: page);
@@ -580,12 +582,17 @@ class FavouriteFoldersModel extends ChangeNotifier {
             if (seen.add(folder.id)) folder,
         ]);
         covers.addAll(answer.covers);
+        for (final MapEntry(key: folder, value: videos) in answer.previews.entries) {
+          previews[folder] = PreviewReady(videos.take(previewSize).toList());
+        }
         if (!answer.hasMore || folders.length == before) break;
       }
       _folders = folders;
       _folderCovers = covers;
       _loaded = true;
-      _previews.clear();
+      _previews
+        ..clear()
+        ..addAll(previews);
       _queue.clear();
       _error = null;
       return null;
@@ -682,7 +689,8 @@ class FavouriteFoldersModel extends ChangeNotifier {
   /// list, if it was the folder's cover, [newest]'s cover instead.
   void removedFrom(int folderId, FavouriteRow removed, {FavouriteRow? newest}) {
     final aid = removed.aid;
-    if (removed.cover.isNotEmpty && _folderCovers[folderId] == removed.cover) {
+    // The folder's and the row's may come from two answers, which name one picture under different mirrors.
+    if (removed.cover.isNotEmpty && secureImageUrl(cover(folderId)) == secureImageUrl(removed.cover)) {
       final next = newest?.cover ?? '';
       if (next.isEmpty) {
         _folderCovers.remove(folderId);

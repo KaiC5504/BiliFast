@@ -9,7 +9,13 @@ import 'json.dart';
 /// A page of somebody's folders (the account's own, or another's public ones), the default first:
 /// `/x/v3/fav/folder/created/list`'s `data`, which unlike `list-all` carries each folder's cover.
 final class FavFolderListPage {
-  const FavFolderListPage({required this.folders, this.covers = const {}, this.count = 0, required this.hasMore});
+  const FavFolderListPage({
+    required this.folders,
+    this.covers = const {},
+    this.previews = const {},
+    this.count = 0,
+    required this.hasMore,
+  });
 
   factory FavFolderListPage.fromJson(Object? json) {
     final data = JsonObject.from(json, 'folders');
@@ -34,6 +40,10 @@ final class FavFolderListPage {
 
   /// Each folder's cover by its id: the one picked for it, else its newest video's. A folder without one is absent.
   final Map<int, String> covers;
+
+  /// The newest three videos of each folder by its id, as the iPhone app's own list brings them; a folder absent here is
+  /// asked for its own.
+  final Map<int, List<FavVideo>> previews;
 
   /// The folders in all, whatever the page holds; 0 when the answer leaves it out.
   final int count;
@@ -135,6 +145,25 @@ final class FavVideo {
       parts: object.count('page'),
       // 1: taken down, 9: deleted by its uploader (PiliPlus's reading).
       invalid: const {1, 9}.contains(object.count('attr')),
+    );
+  }
+
+  /// A video as the iPhone app's folder list shows it, without its counts and the time it was favourited. Null for what
+  /// isn't a video.
+  static FavVideo? fromPreview(Object? json) {
+    final object = JsonObject.from(json, 'preview');
+    if (object.count('otype') != _videoType) return null;
+    final aid = object.required(object.integer('oid'), 'oid');
+    final upper = object.nested('upper');
+    return FavVideo(
+      aid: aid,
+      bvid: bvidOf(aid),
+      title: object.string('title') ?? '',
+      cover: object.string('cover') ?? '',
+      duration: object.count('duration'),
+      ownerMid: upper?.integer('mid') ?? 0,
+      ownerName: upper?.string('name') ?? '',
+      invalid: object.flag('is_invalid'),
     );
   }
 
