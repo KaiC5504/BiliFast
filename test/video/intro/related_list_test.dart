@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:bili_core/api.dart' show VideoCard;
+import 'package:bilifast/shared/remote_image.dart';
 import 'package:bilifast/shared/theme.dart';
 import 'package:bilifast/space/uploader_tap.dart';
 import 'package:bilifast/video/intro/related_list.dart';
@@ -346,5 +349,132 @@ void main() {
     await show(tester, [card(1)], still: true);
 
     expect(find.ancestor(of: find.text('相关视频 1'), matching: find.byType(Opacity)), findsNothing);
+  });
+
+  group('the end of the list', () {
+    late int told;
+    setUp(() => told = 0);
+
+    /// A list of [rows] rows of 100 on a 956 screen.
+    Future<ScrollController> list(WidgetTester tester, int rows, {ScrollPhysics? physics}) async {
+      tester.view.physicalSize = const Size(440, 956);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final scroll = ScrollController();
+      addTearDown(scroll.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: RelatedEndListener(
+            onNear: () => told++,
+            child: CustomScrollView(
+              controller: scroll,
+              physics: physics ?? const AlwaysScrollableScrollPhysics(),
+              slivers: [
+                SliverToBoxAdapter(
+                  child: SizedBox(
+                    height: 100,
+                    child: ListView.builder(
+                      key: const ValueKey('sideways'),
+                      scrollDirection: Axis.horizontal,
+                      itemBuilder: (_, i) => SizedBox(width: 100, child: Text('$i')),
+                      itemCount: 9,
+                    ),
+                  ),
+                ),
+                SliverFixedExtentList.builder(
+                  itemExtent: 100,
+                  itemCount: rows - 1,
+                  itemBuilder: (_, i) => Text('row $i'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      return scroll;
+    }
+
+    Future<void> drag(WidgetTester tester, double by) async {
+      await tester.dragFrom(const Offset(220, 600), Offset(0, by));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('is told of once a scroll, from a screen and a half before it', (tester) async {
+      // 4000 in all: 3044 to scroll, near from 1610.
+      final scroll = await list(tester, 40);
+      await drag(tester, -300);
+      expect(told, 0);
+      scroll.jumpTo(1560);
+      await tester.pumpAndSettle();
+      await drag(tester, -40);
+      expect(scroll.offset, inExclusiveRange(1560, 1610));
+      expect(told, 0);
+      scroll.jumpTo(1600);
+      await tester.pumpAndSettle();
+      await drag(tester, -300);
+      expect(scroll.offset, greaterThan(1610));
+      expect(told, 1);
+      await drag(tester, -100);
+      expect(told, 2, reason: 'another scroll');
+    });
+
+    testWidgets('is not told of for the page moving the list, a scroll back up, or a row scrolled sideways', (
+      tester,
+    ) async {
+      final scroll = await list(tester, 40);
+      scroll.jumpTo(3000);
+      await tester.pumpAndSettle();
+      unawaited(scroll.animateTo(3044, duration: const Duration(milliseconds: 200), curve: Curves.linear));
+      await tester.pumpAndSettle();
+      expect(told, 0);
+      await drag(tester, 200);
+      expect(told, 0);
+      final short = await list(tester, 5);
+      await tester.drag(find.byKey(const ValueKey('sideways')), const Offset(-200, 0));
+      await tester.pumpAndSettle();
+      expect((short.offset, told), (0, 0));
+    });
+
+    for (final (name, physics) in const [
+      ('bouncing', BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics())),
+      ('stopping', ClampingScrollPhysics(parent: AlwaysScrollableScrollPhysics())),
+    ]) {
+      testWidgets('already on screen counts only once the reader scrolls a $name list', (tester) async {
+        await list(tester, 5, physics: physics);
+        await tester.pumpAndSettle();
+        expect(told, 0);
+        await drag(tester, -100);
+        expect(told, 1);
+      });
+    }
+
+    testWidgets('growing, the rows drawn stay where they are with the pictures they have', (tester) async {
+      final cards = [for (var i = 0; i < 10; i++) card(i)];
+      await show(tester, cards);
+      await tester.pumpAndSettle();
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -2000));
+      await tester.pumpAndSettle();
+      final scroll = tester.state<ScrollableState>(find.byType(Scrollable).first).position;
+      final offset = scroll.pixels;
+      List<(int, Rect, Element)> drawn() => [
+        for (var i = 0; i < 10; i++)
+          if (find.text('相关视频 $i').evaluate().isNotEmpty)
+            (
+              i,
+              tester.getRect(find.text('相关视频 $i')),
+              tester.element(find.descendant(of: row(i), matching: find.byType(RemoteImage)).first),
+            ),
+      ];
+      final before = drawn();
+      expect(before.length, greaterThan(3));
+      await show(tester, [...cards, for (var i = 10; i < 40; i++) card(i)]);
+      expect(scroll.pixels, offset);
+      expect(drawn(), before);
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(drawn(), before, reason: 'nothing comes in again');
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -300));
+      await tester.pumpAndSettle();
+      expect(find.text('相关视频 11'), findsOneWidget);
+    });
   });
 }

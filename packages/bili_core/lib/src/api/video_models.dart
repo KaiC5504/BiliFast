@@ -109,6 +109,7 @@ final class SeasonEpisode {
     required this.cover,
     required this.duration,
     required this.pubdate,
+    this.dateText,
     required this.views,
     required this.danmaku,
   });
@@ -141,7 +142,13 @@ final class SeasonEpisode {
   final String title;
   final String cover;
   final int duration;
+
+  /// Unix seconds; 0 when unknown.
   final int pubdate;
+
+  /// The iPhone app's answer gives a recent episode's date only as "3天前", with [pubdate] unknown. It is true only while
+  /// the answer is fresh: show it, never save it.
+  final String? dateText;
   final int views;
   final int danmaku;
 
@@ -155,11 +162,12 @@ final class SeasonEpisode {
       other.cover == cover &&
       other.duration == duration &&
       other.pubdate == pubdate &&
+      other.dateText == dateText &&
       other.views == views &&
       other.danmaku == danmaku;
 
   @override
-  int get hashCode => Object.hash(aid, bvid, cid, title, cover, duration, pubdate, views, danmaku);
+  int get hashCode => Object.hash(aid, bvid, cid, title, cover, duration, pubdate, dateText, views, danmaku);
 }
 
 final class SeasonSection {
@@ -545,6 +553,7 @@ final class VideoCard {
     this.coins = 0,
     this.favourites = 0,
     this.shares = 0,
+    this.trackId,
   });
 
   factory VideoCard.fromJson(Object? json) {
@@ -605,6 +614,9 @@ final class VideoCard {
   final int favourites;
   final int shares;
 
+  /// What the iPhone app's own list names the card by, which goes back with every report of its play. Never logged.
+  final String? trackId;
+
   @override
   bool operator ==(Object other) =>
       other is VideoCard &&
@@ -626,7 +638,8 @@ final class VideoCard {
       other.replies == replies &&
       other.coins == coins &&
       other.favourites == favourites &&
-      other.shares == shares;
+      other.shares == shares &&
+      other.trackId == trackId;
 
   @override
   int get hashCode => Object.hash(
@@ -649,6 +662,7 @@ final class VideoCard {
     coins,
     favourites,
     shares,
+    trackId,
   );
 }
 

@@ -89,8 +89,29 @@ void main() {
       '${request.url.queryParameters['oid']}#${request.url.queryParameters['segment_index']}',
   ];
 
+  test('where the play came from is read as each segment is asked for', () async {
+    var reads = 0;
+    feed.load(
+      bvid: '',
+      source: () {
+        reads += 1;
+        return null;
+      },
+      cid: 42,
+      durationMs: 1000000,
+    );
+    expect(reads, 0);
+    feed.update(positionMs: 1000, playing: true);
+    await feed.settle();
+    expect(reads, 1);
+    feed.update(positionMs: 400000, playing: true);
+    await feed.settle();
+    expect(reads, asked().length);
+    expect(reads, greaterThan(1));
+  });
+
   test('asks for the segment under the playhead and adds it to the timeline', () async {
-    feed.load(cid: 42, durationMs: 700000);
+    feed.load(bvid: '', source: null, cid: 42, durationMs: 700000);
     expect(feed.timeline, isNull);
     feed.update(positionMs: 1000, playing: true);
     feed.update(positionMs: 1100, playing: true);
@@ -104,7 +125,7 @@ void main() {
   });
 
   test('fetches the next segment only within 30 s of it, and only while playing', () async {
-    feed.load(cid: 42, durationMs: 700000);
+    feed.load(bvid: '', source: null, cid: 42, durationMs: 700000);
     feed.update(positionMs: 340000, playing: false);
     await feed.settle();
     expect(asked(), ['42#1']);
@@ -119,7 +140,7 @@ void main() {
   });
 
   test('no segment past the end of the video', () async {
-    feed.load(cid: 42, durationMs: 350000);
+    feed.load(bvid: '', source: null, cid: 42, durationMs: 350000);
     feed.update(positionMs: 345000, playing: true);
     await feed.settle();
     expect(asked(), ['42#1']);
@@ -127,7 +148,7 @@ void main() {
 
   test('a failed segment is asked again only after the playhead moves to another segment', () async {
     http.dataRoutes[Canned.segmentPath] = (500, http.dataRoutes[Canned.segmentPath]!.$2);
-    feed.load(cid: 42, durationMs: 1000000);
+    feed.load(bvid: '', source: null, cid: 42, durationMs: 1000000);
     feed.update(positionMs: 1000, playing: true);
     await feed.settle();
     feed.update(positionMs: 2000, playing: true);
@@ -142,9 +163,77 @@ void main() {
     expect(asked(), ['42#1', '42#2', '42#1']);
   });
 
+  for (final official in [true, false]) {
+    test('after ${official ? "the iPhone app's call" : "the website"} was refused a segment the load asks for no more, '
+        'that one or another, and keeps what it has', () async {
+      const website = Canned.segmentPath;
+      const signed = '/x/v2/dm/wbi/web/seg.so';
+      const phone = '/bilibili.community.service.dm.v1.DM/DmSegMobile';
+      final logger = Logger(session: 'test');
+      final client = BiliClient(transport: http, cookies: CookieJar(Canned.cookies), logger: logger);
+      if (official) {
+        client
+          ..appBuvid = 'Y0000123456789ABCDEF0123456789ABCDEF'
+          ..appToken = AppToken(
+            accessToken: 'MADE-UP-ACCESS',
+            refreshToken: 'MADE-UP-REFRESH',
+            mid: 7,
+            expiresAt: DateTime.utc(2099),
+            identity: OfficialIdentity.iphone,
+          );
+        client.ticketStore = TicketStore(
+          client,
+          fingerprintId: '00112233445566778899AABBCCDDEEFF202701020304050123456789ABCDEF0E',
+          saved: OfficialTicket(value: 'MADE-UP-TICKET', expiresAt: DateTime.utc(2099), mid: 7),
+        );
+      }
+      final feed = DanmakuFeed(client: client, logger: logger);
+      addTearDown(feed.dispose);
+      List<String> segments() => [
+        for (final path in http.paths)
+          if (const {website, signed, phone}.contains(path)) path,
+      ];
+      void load() => feed.load(bvid: 'BV1GJ411x7h7', source: () => PlaySource.search, cid: 42, durationMs: 2000000);
+
+      // The iPhone app's first answer fails without being a refusal, so the website's segment is what shows.
+      final good = http.dataRoutes[website]!;
+      http.dataRoutes[phone] = (500, Uint8List(0));
+      load();
+      feed.update(positionMs: 1000, playing: true);
+      await feed.settle();
+      final shown = feed.timeline;
+      expect(texts(shown), ['前方高能', '来了']);
+
+      http.requests.clear();
+      http.routes['/x/frontend/finger/spi'] = (200, '{"code":0,"data":{"b_3":"made-up","b_4":"made-up"}}');
+      http.dataRoutes[phone] = http.dataRoutes[website] = http.dataRoutes[signed] = (412, Uint8List(0));
+      feed.update(positionMs: 350000, playing: true);
+      await feed.settle();
+      final refused = segments();
+      // The client sends a 412 of the website's once more with fresh cookies, then the signed call the same way.
+      expect(refused, official ? [phone] : [website, website, signed, signed]);
+
+      http.dataRoutes[website] = good;
+      feed.update(positionMs: 361000, playing: true);
+      feed.seeked(800000);
+      feed.update(positionMs: 800000, playing: true);
+      feed
+        ..holdFetches(true)
+        ..holdFetches(false);
+      await feed.settle();
+      expect(segments(), refused);
+      expect(feed.timeline, same(shown));
+
+      load();
+      feed.update(positionMs: 361000, playing: true);
+      await feed.settle();
+      expect(segments(), [...refused, website]);
+    });
+  }
+
   test('stops when the uploader closed danmaku', () async {
     http.dataRoutes[Canned.segmentPath] = (200, danmakuSegmentBytes(const [], closed: true));
-    feed.load(cid: 42, durationMs: 1000000);
+    feed.load(bvid: '', source: null, cid: 42, durationMs: 1000000);
     feed.update(positionMs: 1000, playing: true);
     await feed.settle();
     expect(feed.closed, isTrue);
@@ -157,9 +246,9 @@ void main() {
   test('a segment for the previous video is dropped', () async {
     final gate = Completer<void>();
     http.gates[Canned.segmentPath] = gate;
-    feed.load(cid: 42, durationMs: 700000);
+    feed.load(bvid: '', source: null, cid: 42, durationMs: 700000);
     feed.update(positionMs: 1000, playing: true);
-    feed.load(cid: 43, durationMs: 700000);
+    feed.load(bvid: '', source: null, cid: 43, durationMs: 700000);
     gate.complete();
     await settle();
     expect(feed.timeline, isNull);
@@ -174,7 +263,7 @@ void main() {
 
   Future<void> loaded(List<DanmakuElem> elems, {int cid = 42}) async {
     http.dataRoutes[Canned.segmentPath] = (200, segmentOf(elems));
-    feed.load(cid: cid, durationMs: 300000);
+    feed.load(bvid: '', source: null, cid: cid, durationMs: 300000);
     feed.update(positionMs: 1000, playing: true);
     await feed.settle();
   }
@@ -295,7 +384,7 @@ void main() {
 
     test('after a failed re-filter the next segment tries again', () async {
       http.dataRoutes[Canned.segmentPath] = (200, segmentOf(elems));
-      feed.load(cid: 42, durationMs: 700000);
+      feed.load(bvid: '', source: null, cid: 42, durationMs: 700000);
       feed.update(positionMs: 1000, playing: false);
       await feed.settle();
       var runs = 0;
@@ -320,7 +409,7 @@ void main() {
 
     test('a segment filtered under the old filter while a re-filter ran swaps the timeline once', () async {
       http.dataRoutes[Canned.segmentPath] = (200, segmentOf(elems));
-      feed.load(cid: 42, durationMs: 700000);
+      feed.load(bvid: '', source: null, cid: 42, durationMs: 700000);
       feed.update(positionMs: 1000, playing: false);
       await feed.settle();
 
@@ -396,7 +485,7 @@ void main() {
       http.dataRoutes[Canned.segmentPath] = (200, segmentOf(const [DanmakuElem(progressMs: 1000, content: '来了')]));
       final gate = Completer<void>();
       http.gates[Canned.segmentPath] = gate;
-      feed.load(cid: 42, durationMs: 300000);
+      feed.load(bvid: '', source: null, cid: 42, durationMs: 300000);
       feed.update(positionMs: 1000, playing: true);
       feed.addOwn(draft('抢先', progressMs: 900), dmid: 1);
       expect(texts(feed.timeline), ['抢先']);
@@ -460,7 +549,7 @@ void main() {
 
   test('closing by the uploader notifies, and nothing shows after', () async {
     http.dataRoutes[Canned.segmentPath] = (200, danmakuSegmentBytes(const [], closed: true));
-    feed.load(cid: 42, durationMs: 1000000);
+    feed.load(bvid: '', source: null, cid: 42, durationMs: 1000000);
     var notified = 0;
     feed.addListener(() => notified++);
     feed.update(positionMs: 1000, playing: true);

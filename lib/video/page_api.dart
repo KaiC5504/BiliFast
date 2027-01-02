@@ -6,7 +6,9 @@ import 'package:bili_core/danmaku.dart';
 abstract interface class PageApi {
   Future<VideoRelation> relation({required int aid, required String bvid});
 
-  Future<UploaderCard> uploaderCard({required int mid});
+  /// [pageOf] is the aid of the video whose page asks, which may get the card that came with the video; without one the
+  /// answer is always a fresh one.
+  Future<UploaderCard> uploaderCard({required int mid, int? pageOf});
 
   Future<List<VideoTag>> tags({required String bvid, required int cid});
 
@@ -112,7 +114,7 @@ class ClientPageApi implements PageApi {
   Future<VideoRelation> relation({required int aid, required String bvid}) => _client.relation(aid: aid, bvid: bvid);
 
   @override
-  Future<UploaderCard> uploaderCard({required int mid}) => _client.uploaderCard(mid: mid);
+  Future<UploaderCard> uploaderCard({required int mid, int? pageOf}) => _client.uploaderCard(mid: mid, pageOf: pageOf);
 
   @override
   Future<List<VideoTag>> tags({required String bvid, required int cid}) => _client.tags(bvid: bvid, cid: cid);
@@ -132,7 +134,8 @@ class ClientPageApi implements PageApi {
   Future<TripleResult> triple({required int aid, required String bvid}) => _client.triple(aid: aid, bvid: bvid);
 
   @override
-  Future<void> dislike({required int aid, required bool on}) => _client.officialDislike(aid: aid, on: on);
+  Future<void> dislike({required int aid, required bool on}) =>
+      _client.changingPages(() => _client.officialDislike(aid: aid, on: on));
 
   @override
   Future<void> coin({
@@ -152,7 +155,7 @@ class ClientPageApi implements PageApi {
   Future<void> _officialFirst(Future<void> Function() official, Future<void> Function() web) async {
     if (_client.appToken == null) return web();
     try {
-      return await official();
+      return await _client.changingPages(official);
     } on BiliAPIError catch (error) {
       if (!_tokenRefused.contains(error.code)) rethrow;
       return web();

@@ -1,4 +1,7 @@
-import 'package:bili_core/api.dart' show Dash, QualityOption, VideoPage, VideoView;
+import 'dart:convert';
+
+import 'package:bili_core/api.dart'
+    show Dash, QualityOption, SeasonEpisode, SeasonSection, UgcSeason, VideoDetail, VideoPage, VideoView;
 import 'package:bilifast/device/orientation.dart';
 import 'package:bilifast/offline/fake_offline_library.dart';
 import 'package:bilifast/offline/offline_models.dart';
@@ -379,6 +382,57 @@ void main() {
         [for (final entry in entries) (entry.cid, entry.request.collection?.index)],
         [(702, 2), (703, 3), (704, 4)],
       );
+    });
+
+    test('is saved without the episode\'s date in words, which goes stale', () {
+      const page = VideoPage(cid: 1, page: 1, part: '', duration: 100);
+      const episode = SeasonEpisode(
+        aid: 1,
+        bvid: 'BV1ep1',
+        cid: 1,
+        title: '第1集',
+        cover: '',
+        duration: 100,
+        pubdate: 0,
+        dateText: '3天前',
+        views: 0,
+        danmaku: 0,
+      );
+      final session = inSeason(
+        const VideoView(bvid: 'BV1ep1', aid: 1, title: '第1集', owner: 'UP', pages: [page]),
+        page,
+        inParts: false,
+      );
+      final from = session.detail!;
+      session.detail = VideoDetail(
+        bvid: from.bvid,
+        aid: from.aid,
+        title: from.title,
+        cover: from.cover,
+        pubdate: from.pubdate,
+        duration: from.duration,
+        desc: from.desc,
+        descParts: from.descParts,
+        copyright: from.copyright,
+        owner: from.owner,
+        stat: from.stat,
+        pages: from.pages,
+        season: const UgcSeason(
+          id: 4001,
+          title: '星铁',
+          intro: '',
+          sections: [
+            SeasonSection(id: 1, title: '上', episodes: [episode]),
+          ],
+        ),
+        staff: from.staff,
+        width: from.width,
+        height: from.height,
+        honor: from.honor,
+        redirectURL: from.redirectURL,
+      );
+      final saved = jsonEncode(downloadEntries(session).single.request.toJson());
+      expect(saved, allOf(contains('BV1ep1'), isNot(contains('天前'))));
     });
 
     test("is a multi-part episode's for each of its parts", () {

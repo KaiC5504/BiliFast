@@ -99,7 +99,7 @@ final class Rig {
   int loginRequests = 0;
 
   Future<void> load() async {
-    feed.load(cid: 42, durationMs: 300000);
+    feed.load(bvid: '', source: null, cid: 42, durationMs: 300000);
     feed.update(positionMs: 1000, playing: true);
     await feed.settle();
   }
@@ -245,7 +245,7 @@ void main() {
     await rig.load();
     expect(rig.session.closed, isTrue);
     expect(heard, 1);
-    rig.feed.load(cid: 43, durationMs: 300000);
+    rig.feed.load(bvid: '', source: null, cid: 43, durationMs: 300000);
     expect(rig.session.closed, isFalse);
     expect(heard, 2);
   });
@@ -340,7 +340,7 @@ void main() {
       await rig.load();
       final hold = rig.api.holds['postDanmaku'] = Completer<void>();
       final sent = rig.session.send('你好', const DanmakuStyle());
-      rig.feed.load(cid: 43, durationMs: 300000);
+      rig.feed.load(bvid: '', source: null, cid: 43, durationMs: 300000);
       rig.feed.update(positionMs: 1000, playing: true);
       await rig.feed.settle();
       hold.complete();

@@ -1023,6 +1023,28 @@ void main() {
         redirectURL: null,
       );
 
+    testWidgets('an episode shows the official words for its date, else the date, else no date line', (tester) async {
+      Episode dated(int i, {int? pubdate, String? text}) =>
+          Episode(bvid: 'BV$i', cid: i, title: '第$i集', current: i == 1, cover: '', pubdate: pubdate, dateText: text);
+      final session = season()
+        ..episodes = [
+          dated(1, text: '3天前'),
+          dated(2, pubdate: day(8, 28)),
+          dated(3, pubdate: DateTime(year - 1, 10, 11).millisecondsSinceEpoch ~/ 1000),
+          dated(4),
+          dated(5, pubdate: 0),
+        ];
+      final rig = await pumpLayer(tester, Shape.portrait, session: session);
+      await open(tester, rig, PlayerPanel.episodes);
+      final dates = find.textContaining(RegExp(r'前$|日$'), skipOffstage: false);
+      expect([for (final text in tester.widgetList<Text>(dates)) text.data], ['3天前', '8月28日', '${year - 1}年10月11日']);
+      expect(find.textContaining('1970', skipOffstage: false), findsNothing);
+      // Each on the same line of its own row.
+      double under(String date, int i) =>
+          tester.getCenter(find.text(date)).dy - tester.getTopLeft(find.textContaining('第$i集')).dy;
+      expect(under('8月28日', 2), closeTo(under('${year - 1}年10月11日', 3), 0.01));
+    });
+
     testWidgets('the 合集 name heads it, then the intro with 展开 and 选集 with 正序', (tester) async {
       final rig = await pumpLayer(tester, Shape.portrait, session: season());
       await open(tester, rig, PlayerPanel.episodes);

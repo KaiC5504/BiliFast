@@ -21,6 +21,7 @@ PreparedTrack _track(String url, {int id = 80, int size = 1000}) => PreparedTrac
     initialization: ByteRange(0, 31),
     indexRange: ByteRange(32, 63),
   ),
+  initRange: ByteRange(0, 31),
   mediaUrl: url,
   headers: Uint8List(64),
   totalSize: size,

@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:bili_core/api.dart' show AppToken, MD5, OfficialIdentity, PhoneFacts, TicketFingerprint;
 import 'package:bili_core/src/api/grpc_frame.dart';
+import 'package:bili_core/src/api/phone_call.dart';
 import 'package:bili_core/src/api/ticket_call.dart';
 import 'package:bili_core/src/danmaku/protobuf_reader.dart';
 import 'package:test/test.dart';
@@ -40,20 +41,22 @@ final phone = PhoneFacts.of(
 
 TicketCall callOf({PhoneFacts? from, String? idfv = vendorId, Duration offset = const Duration(hours: 8)}) =>
     TicketCall(
-      token: AppToken(
-        accessToken: 'MADE-UP-ACCESS',
-        refreshToken: 'MADE-UP-REFRESH',
-        mid: 7,
-        expiresAt: DateTime.utc(2027, 4, 1),
-        identity: OfficialIdentity.iphone,
+      call: PhoneCall(
+        token: AppToken(
+          accessToken: 'MADE-UP-ACCESS',
+          refreshToken: 'MADE-UP-REFRESH',
+          mid: 7,
+          expiresAt: DateTime.utc(2027, 4, 1),
+          identity: OfficialIdentity.iphone,
+        ),
+        buvid: buvid,
+        fingerprintId: fingerprintId,
+        sessionId: '0a1b2c3d',
+        phone: from ?? phone,
+        userAgent: 'MADE-UP-AGENT',
+        offset: offset,
       ),
-      buvid: buvid,
-      fingerprintId: fingerprintId,
-      sessionId: '0a1b2c3d',
-      phone: from ?? phone,
-      userAgent: 'MADE-UP-AGENT',
       now: now,
-      offset: offset,
       idfv: idfv,
     );
 
@@ -183,9 +186,9 @@ void main() {
   });
 
   test('a UTC offset is written with its sign and two digits a part', () {
-    expect(TicketCall.utcOffset(const Duration(hours: 8)), '+08:00');
-    expect(TicketCall.utcOffset(Duration.zero), '+00:00');
-    expect(TicketCall.utcOffset(-const Duration(hours: 3, minutes: 30)), '-03:30');
+    expect(PhoneCall.utcOffset(const Duration(hours: 8)), '+08:00');
+    expect(PhoneCall.utcOffset(Duration.zero), '+00:00');
+    expect(PhoneCall.utcOffset(-const Duration(hours: 3, minutes: 30)), '-03:30');
   });
 
   group('the fingerprint id', () {

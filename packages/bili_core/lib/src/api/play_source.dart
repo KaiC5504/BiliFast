@@ -1,4 +1,5 @@
 import 'feed_models.dart';
+import 'video_models.dart';
 
 /// Where a video was opened from and the page it plays on, as the official app's watch reports, 点赞 and 投币 name them.
 final class PlaySource {
@@ -42,6 +43,11 @@ final class PlaySource {
   /// 相关视频 under the video playing.
   static const related = PlaySource(fromSpmid: 'united.player-video-detail.relatedvideo.0', from: '2');
 
+  /// [related] from [card], whose own track id goes back with the play when the list gave it one.
+  factory PlaySource.relatedCard(VideoCard card) => card.trackId == null
+      ? related
+      : PlaySource(fromSpmid: related.fromSpmid, from: related.from, trackId: card.trackId);
+
   /// A search result. The official app sends 6 from some of them too; what sets those apart is not known.
   static const search = PlaySource(fromSpmid: 'search.search-result.0.0', from: '3');
 
@@ -79,6 +85,10 @@ final class PlaySource {
 
   /// The page the video plays on.
   final String spmid;
+
+  /// Whether the iPhone app asks for the video and its streams by its own calls: it does on the video page alone, never
+  /// for 竖屏 or 推荐's card in place, whose danmaku it asks for all the same.
+  bool get onVideoPage => spmid == videoPage;
 
   /// The history report's `source`; null leaves it out, as the official app does for the video page.
   final String? historySource;

@@ -92,6 +92,65 @@ header.
 The fingerprint id: 32 upper-case hex characters, the local time it was made (`yyyyMMddHHmmss`), 16 more hex characters, and
 the sum of the 31 bytes before it, modulo 256.
 
+## Opening a video
+
+gRPC on `grpc.biliapi.net`, with the ticket call's headers plus `x-bili-ticket`. Every answer was HTTP 200 with a gzip message and its
+`grpc-status` in the trailer. BiliFast asks these first and the website's call when one fails (`bili_client_phone.dart`). The field
+names are the public definitions'; the numbers are what the recording holds. `spmid` is the page the video plays on, `from_spmid`
+the page before.
+
+`View/View` and `PlayViewUnite` went out only for the video page (`spmid` `united.player-video-detail.0.0`), never for 竖屏 nor for
+推荐's card playing in place; `DmSegMobile` went out for all three, each with its own `spmid`. BiliFast does the same and asks the
+website for the other two's page and streams; with no source (离线缓存) it asks the website for the danmaku too.
+
+Risk control refuses with HTTP 412 or the code -352 or -412, in `grpc-status`, `grpc-message`, `grpc-status-details-bin` or the
+View's own error (8); `PlayViewUnite` has no such field. BiliFast then makes none of these calls until the next launch, and nothing it
+was refused is asked of the website by itself. One of these calls still out at the refusal keeps its answer if that comes, but one that
+fails after it, or leaves the video to the website, is given up with the same refusal. A refused View ends the open and its related
+list, a refused stream the open (one asked for to renew the addresses only that renewal), a refused segment the fetching of danmaku until
+the next open, a refused number the asking for it until another part; the rest of the page asks the website. So does 重试, and after a
+refused stream a quality picked. After one that timed out (4 s) or couldn't connect it asks the website alone for a minute, then tries one; the
+third timeout in a row ends them all until the next launch, as the third failure in a row ends one call.
+
+`bilibili.app.viewunite.v1.View/View`, one call for what the website answers in five:
+
+| Field | Value |
+| --- | --- |
+| 1 | aid (the definitions' 2 is the BV id, never sent beside it) |
+| 3, 4, 5 | `from`, `spmid`, `from_spmid`, as the watch reports name them |
+| 6 | 32 hex characters, new for each open |
+| 7 | the player: 1 the quality asked (BiliFast sends `80`), 3 `17364`, 5 `1`, 7 `1`, 8 two pairs `short_edge` and `long_edge`, the screen in pixels |
+| 8 | the feed card's `track_id`, only for a card that has one |
+| 9 | pairs: `autoplay` `0` |
+| 14 | `normal` |
+
+The answer: 2 the video (1 aid, 2 cid, 3 seconds, 4 counts, 5 BV id, 6 copyright, 8 cover, 10 title), 3 what the account did (1 favourite,
+2 like, 3 coins, 6 dislike; an absent one is 0, but without the message nothing is known), 4 the uploader (3 name, 4 fans as text,
+5 videos as text, 6 and 7 the follow, 11 face, 12 mid), 5.1 the tabs, whose introduction holds modules by type (the definitions' `ModuleType`), 6 an `Any` of `ViewUgcAny` with the parts
+(5). A module's data: 3 the description, tags and publish time (and 9.2, the 争议 notice), 22 the related list, 16 the season, 9 the staff,
+7 the honour, 28 the 话题 and BGM chips (3 the name, 7 the kind, 10 the id). A season's episode gives its date as text (6, `2025年1月9日` or
+`3天前`) and its length in seconds (13). A related
+card's `basic_info` carries its own `track_id`.
+
+`bilibili.app.playerunite.v1.Player/PlayViewUnite`:
+
+| Field | Value |
+| --- | --- |
+| 1 | 1 aid, 2 cid, 3 the quality asked, 5 `17364`, 8 `1`, 10 `1` |
+| 2, 3 | `spmid`, `from_spmid` |
+| 4 | pairs: `short_edge`, `long_edge`, `is_need_view_info` `true`, `is_preview` `0`, `room_id` `0` |
+| 8 | `normal` |
+
+The answer's 1 is the stream: 1 the quality given, 3 milliseconds, 5 a stream for each quality with one codec, 6 the sound, 7 Dolby, 9
+Hi-Res; a quality the account can't have comes without an address. 8.1 is where the account stopped: 1 seconds, 2 the part. 6.9 is `1` for a preview of a 充电
+or paid video, which BiliFast leaves to the website. No stream says
+where its init segment and index are, nor its full codec text: both are in the file's first bytes.
+
+`bilibili.community.service.dm.v1.DM/DmSegMobile`: 1 aid, 2 cid, 3 `1`, 4 the segment from 1, 8 `1`, 10 `spmid`. The answer is the website's own
+segment. `bilibili.app.playeronline.v1.PlayerOnline/PlayerOnline`: 1 aid, 2 cid, 3 `1` while it plays; the answer's 7 is the number as text.
+
+Chapters, 人像防挡's mask and the seek preview stay on the website's calls: no video of the recording had the first two.
+
 ## The event log: `POST dataflow.biliapi.com/log/pbmobile/{realtime,unrealtime}?ios`
 
 What the viewer does, in batches. The answer to each is 200 with the text `ok` and nothing else. Shows and stays go by
@@ -208,7 +267,8 @@ and `action_id`, `source=view_vvoucher`, `goto` empty. Like adds `channel`, `ogv
 | 稍后再看 | `6` | `main.later-watch.0.0` | no |
 | 竖屏, swiped to | `default-value` | the entry page's | yes |
 
-BiliFast's 相关视频, search and 动态 tab come from the website's API, which gives no `track_id`, so their plays send it empty.
+BiliFast's search and 动态 tab come from the website's API, which gives no `track_id`, so their plays send it empty, as does a
+相关视频 card of the website's list.
 动态's plays in place are not reported.
 
 In a 收藏 or 稍后再看 queue the videos after the first name their list, and one that follows from 相关视频 names 相关视频. That is

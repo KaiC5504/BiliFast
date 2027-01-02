@@ -65,6 +65,7 @@ DashStream _stream(int id) => DashStream(
 PreparedTrack _track(int id, Uint8List file, List<MediaSegment> segments, {int headerBytes = _headerBytes}) =>
     PreparedTrack(
       stream: _stream(id),
+      initRange: ByteRange(0, 31),
       mediaUrl: 'https://upos.invalid/$id.m4s',
       headers: Uint8List.sublistView(file, 0, headerBytes),
       totalSize: file.length,
@@ -330,6 +331,7 @@ const _nonSync = 0x01010000;
 PreparedPlayback _preparedOf(TrackFile video, TrackFile audio) {
   PreparedTrack track(int id, TrackFile file) => PreparedTrack(
     stream: _stream(id),
+    initRange: ByteRange(0, 31),
     mediaUrl: 'https://upos.invalid/$id.m4s',
     headers: file.track.init,
     totalSize: file.bytes.length,
@@ -990,6 +992,7 @@ void main() {
       final headers = Uint8List.sublistView(cdn.content, 0, headerEnd + 1);
       PreparedTrack track(int id) => PreparedTrack(
         stream: _stream(id),
+        initRange: ByteRange(0, 31),
         mediaUrl: '',
         headers: headers,
         totalSize: cdn.content.length,
@@ -1097,6 +1100,7 @@ void main() {
     final headers = Uint8List.sublistView(cdn.content, 0, headerEnd + 1);
     PreparedTrack track(int id) => PreparedTrack(
       stream: _stream(id),
+      initRange: ByteRange(0, 31),
       mediaUrl: '',
       headers: headers,
       totalSize: cdn.content.length,

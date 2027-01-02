@@ -13,6 +13,7 @@ import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding, Wi
 
 import '../playback/codec_memory.dart';
 import '../playback/playback_controller.dart';
+import '../playback/stream_answer.dart' show chooseTracks;
 import '../shared/image_disk_cache.dart';
 import '../shared/remote_image.dart' show coverImageUrl, suffixedImageUrl;
 import '../video/player_prefs.dart';
@@ -1017,7 +1018,12 @@ class DiskOfflineLibrary extends OfflineLibrary with WidgetsBindingObserver {
       try {
         final bili = client();
         await bili.ensureRiskCookies();
-        return await bili.playURL(bvid: request.bvid, cid: request.cid, quality: part.entry.ceiling ?? askQuality);
+        return await bili.playURL(
+          bvid: request.bvid,
+          cid: request.cid,
+          quality: part.entry.ceiling ?? askQuality,
+          source: null,
+        );
       } catch (error) {
         if (attempt >= retryGaps.length || !_retryable(error) || !identical(_parts[part.cid], part)) rethrow;
         logger.warn(LogCategory.app, 'offline playurl failed, retrying', {
@@ -1052,7 +1058,7 @@ class DiskOfflineLibrary extends OfflineLibrary with WidgetsBindingObserver {
     final memory = codecMemory ?? CodecMemory(logger: logger);
     final order = memory.order(preferred: _preferredCodec());
     final quality = ceiling ?? askQuality;
-    return PlaybackController.choose(dash, quality: quality, codecOrder: order, excluded: memory.failedKinds) ??
+    return chooseTracks(dash, quality: quality, codecOrder: order, excluded: memory.failedKinds) ??
         TrackSelector.choose(dash, quality: quality, codecOrder: order);
   }
 
@@ -1311,7 +1317,12 @@ class DiskOfflineLibrary extends OfflineLibrary with WidgetsBindingObserver {
       if (!live()) break;
       final index = saved + 1;
       try {
-        final bytes = await client().danmakuSegmentData(cid: cid, index: index);
+        final bytes = await client().danmakuSegmentData(
+          bvid: part.item.request.bvid,
+          cid: cid,
+          index: index,
+          source: null,
+        );
         if (!identical(_parts[cid], part)) return;
         if (!await _writeFile(part, files.danmaku(cid, index), bytes)) break;
         part.extraBytes += bytes.length;

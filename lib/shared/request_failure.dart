@@ -21,6 +21,6 @@ String requestFailureMessage(Object error, {String fallback = '加载失败，�
 /// error's text can carry the request's URL and with it the app token.
 Map<String, Object> failureLogFields(Object error) => {
   'error': '${error.runtimeType}',
-  if (error case BiliAPIError(:final code)) 'code': code,
+  if (error case BiliAPIError(:final code) || BiliRiskControlError(:final code)) 'code': code,
   if (error case BiliHTTPError(:final status)) 'status': status,
 };

@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import '../danmaku/protobuf_reader.dart';
+import '../shared/protobuf_message.dart';
 import 'grpc_frame.dart';
 
 /// Bilibili's `x-bili-ticket`, a JWT of a few hours, got with one account's token.
@@ -10,24 +10,10 @@ final class OfficialTicket {
 
   /// GetTicket's answer to [mid]'s call. Throws when it holds no ticket that can be sent and that outlives [now].
   factory OfficialTicket.answered(Uint8List body, {required int mid, required DateTime now}) {
-    final reader = ProtobufReader(GrpcFrame.decode(body));
-    var value = '';
-    var createdAt = 0;
-    var ttl = 0;
-    for (var next = reader.next(); next != null; next = reader.next()) {
-      switch ((next.field, next.wireType)) {
-        case (1, 2):
-          value = utf8.decode(reader.lengthDelimited());
-        case (2, 0):
-          createdAt = reader.varint();
-        case (3, 0):
-          ttl = reader.varint();
-        default:
-          reader.skip(next.wireType);
-      }
-    }
+    final answer = ProtobufMessage(GrpcFrame.decode(body));
+    final value = answer.text(1);
     if (!_sendable.hasMatch(value)) throw const TicketFailure('none');
-    final end = _jwtEnd(value) ?? createdAt + ttl;
+    final end = _jwtEnd(value) ?? answer.integer(2) + answer.integer(3);
     final ticket = OfficialTicket(
       value: value,
       expiresAt: DateTime.fromMillisecondsSinceEpoch(end * 1000, isUtc: true),

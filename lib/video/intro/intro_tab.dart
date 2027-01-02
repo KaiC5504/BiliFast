@@ -25,6 +25,7 @@ final class IntroContent {
     this.related = const [],
     this.relatedState = RelatedState.asking,
     this.onRetryRelated,
+    this.onMoreRelated,
     this.episodes = const [],
     this.episodesAreParts = false,
     this.detailFailed = false,
@@ -37,6 +38,7 @@ final class IntroContent {
         related: session.related,
         relatedState: session.relatedState,
         onRetryRelated: session.retryRelated,
+        onMoreRelated: session.moreRelated,
         episodes: session.episodes,
         episodesAreParts: session.episodesAreParts,
         detailFailed: session.detailFailed,
@@ -49,6 +51,9 @@ final class IntroContent {
   /// The iPad's 推荐 card offers [onRetryRelated] when they failed and says so when there are none; 简介 shows no rows.
   final RelatedState relatedState;
   final VoidCallback? onRetryRelated;
+
+  /// The reader nears the end of [related] ([RelatedEndListener]).
+  final VoidCallback? onMoreRelated;
   final List<Episode> episodes;
   final bool episodesAreParts;
 
@@ -63,6 +68,7 @@ final class IntroContent {
       identical(other.related, related) &&
       other.relatedState == relatedState &&
       other.onRetryRelated == onRetryRelated &&
+      other.onMoreRelated == onMoreRelated &&
       listEquals(other.episodes, episodes) &&
       other.episodesAreParts == episodesAreParts &&
       other.detailFailed == detailFailed &&
@@ -74,6 +80,7 @@ final class IntroContent {
     identityHashCode(related),
     relatedState,
     onRetryRelated,
+    onMoreRelated,
     Object.hashAll(episodes),
     episodesAreParts,
     detailFailed,
@@ -115,39 +122,42 @@ class IntroTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final detail = content.detail;
     final bottom = MediaQuery.paddingOf(context).bottom + PageTheme.introBottom;
-    return CustomScrollView(
-      key: const PageStorageKey('intro-scroll'),
-      primary: true,
-      slivers: [
-        SliverToBoxAdapter(
-          child: Builder(builder: (context) => SizedBox(height: PlayerReserve.of(context))),
-        ),
-        if (detail != null) ...[
+    return RelatedEndListener(
+      onNear: detail == null || content.related.isEmpty ? null : content.onMoreRelated,
+      child: CustomScrollView(
+        key: const PageStorageKey('intro-scroll'),
+        primary: true,
+        slivers: [
           SliverToBoxAdapter(
-            child: _Arrival(
-              key: ValueKey(detail.bvid),
-              child: IntroHead(
-                content: content,
-                details: details,
-                onSeek: onSeek,
-                onOpenVideo: onOpenVideo,
-                onPlayEpisode: onPlayEpisode,
-                onOpenEpisodes: onOpenEpisodes,
+            child: Builder(builder: (context) => SizedBox(height: PlayerReserve.of(context))),
+          ),
+          if (detail != null) ...[
+            SliverToBoxAdapter(
+              child: _Arrival(
+                key: ValueKey(detail.bvid),
+                child: IntroHead(
+                  content: content,
+                  details: details,
+                  onSeek: onSeek,
+                  onOpenVideo: onOpenVideo,
+                  onPlayEpisode: onPlayEpisode,
+                  onOpenEpisodes: onOpenEpisodes,
+                ),
               ),
             ),
+            RelatedSliver(cards: content.related, onOpen: onOpenRelated, onWatchLater: onWatchLater),
+          ] else if (content.detailFailed && content.onRetryDetail != null)
+            SliverFillRemaining(
+              hasScrollBody: false,
+              child: Center(child: IntroRetryLine(onRetry: content.onRetryDetail!)),
+            ),
+          SliverToBoxAdapter(
+            child: Builder(builder: (context) => SizedBox(height: QueueBarRoom.of(context))),
           ),
-          RelatedSliver(cards: content.related, onOpen: onOpenRelated, onWatchLater: onWatchLater),
-        ] else if (content.detailFailed && content.onRetryDetail != null)
-          SliverFillRemaining(
-            hasScrollBody: false,
-            child: Center(child: IntroRetryLine(onRetry: content.onRetryDetail!)),
-          ),
-        SliverToBoxAdapter(
-          child: Builder(builder: (context) => SizedBox(height: QueueBarRoom.of(context))),
-        ),
-        SliverToBoxAdapter(child: SizedBox(height: bottom)),
-        const ReserveRoom(),
-      ],
+          SliverToBoxAdapter(child: SizedBox(height: bottom)),
+          const ReserveRoom(),
+        ],
+      ),
     );
   }
 }

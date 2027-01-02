@@ -8,6 +8,7 @@ import '../../player_ui/end_screen_portrait.dart' show CountGlyph, CountPainter;
 import '../../shared/theme.dart';
 import '../intro/desc_text.dart';
 import '../intro/intro_tab.dart' show IntroContent, IntroRetryLine;
+import '../intro/related_list.dart' show RelatedEndListener;
 import '../intro/title_block.dart' show IntroDescription, openDescriptionLink;
 import 'intro/related_grid.dart';
 
@@ -39,26 +40,30 @@ class StoryIntro extends StatelessWidget {
   Widget build(BuildContext context) {
     final detail = content.detail;
     final related = content.related.take(StoryIntroTheme.relatedLimit).toList();
-    return CustomScrollView(
-      key: const PageStorageKey('story-intro-scroll'),
-      primary: true,
-      slivers: [
-        if (detail != null) ...[
-          SliverToBoxAdapter(
-            child: _Head(detail: detail, onSeek: onSeek, onOpenVideo: onOpenVideo),
-          ),
-          if (related.isNotEmpty) ...[
-            const SliverPersistentHeader(pinned: true, delegate: _HeadingDelegate()),
-            RelatedGrid(cards: related, onOpen: onOpenRelated),
-            const SliverToBoxAdapter(child: _EndLine()),
-          ],
-          SliverToBoxAdapter(child: SizedBox(height: MediaQuery.paddingOf(context).bottom)),
-        ] else if (content.detailFailed && content.onRetryDetail != null)
-          SliverFillRemaining(
-            hasScrollBody: false,
-            child: Center(child: IntroRetryLine(onRetry: content.onRetryDetail!)),
-          ),
-      ],
+    final grows = detail != null && related.isNotEmpty && related.length < StoryIntroTheme.relatedLimit;
+    return RelatedEndListener(
+      onNear: grows ? content.onMoreRelated : null,
+      child: CustomScrollView(
+        key: const PageStorageKey('story-intro-scroll'),
+        primary: true,
+        slivers: [
+          if (detail != null) ...[
+            SliverToBoxAdapter(
+              child: _Head(detail: detail, onSeek: onSeek, onOpenVideo: onOpenVideo),
+            ),
+            if (related.isNotEmpty) ...[
+              const SliverPersistentHeader(pinned: true, delegate: _HeadingDelegate()),
+              RelatedGrid(cards: related, onOpen: onOpenRelated),
+              const SliverToBoxAdapter(child: _EndLine()),
+            ],
+            SliverToBoxAdapter(child: SizedBox(height: MediaQuery.paddingOf(context).bottom)),
+          ] else if (content.detailFailed && content.onRetryDetail != null)
+            SliverFillRemaining(
+              hasScrollBody: false,
+              child: Center(child: IntroRetryLine(onRetry: content.onRetryDetail!)),
+            ),
+        ],
+      ),
     );
   }
 }

@@ -31,6 +31,13 @@ abstract interface class RangeTransport {
   void close();
 }
 
+extension RangeAnswer on ContentRange {
+  /// Whether this is what a request for [asked] got: that range, or with [mayEndEarly] its start through the end of a
+  /// file that stops inside it.
+  bool answers(ByteRange asked, {bool mayEndEarly = false}) =>
+      range == asked || (mayEndEarly && range.start == asked.start && range.end < asked.end && total == range.end + 1);
+}
+
 /// A transport that can open a connection before the first request needs it (`PlaybackEngine.preconnect`).
 /// Kept apart from [RangeTransport] so a transport without it, such as a test's, does nothing: Dart's `implements`
 /// takes no default body.

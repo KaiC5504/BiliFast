@@ -44,10 +44,39 @@ void main() {
     };
     for (final MapEntry(key: name, value: (source, from, fromSpmid, spmid)) in table.entries) {
       expect((source.from, source.fromSpmid, source.spmid), (from, fromSpmid, spmid), reason: name);
+      expect(source.onVideoPage, !const {'recommendInline', 'story'}.contains(name), reason: name);
     }
     for (final source in [recommend, PlaySource.recommendInline(card)]) {
       expect((source.trackId, source.flowData), ('track-0001', '{"flow_card_type":"made-up"}'));
     }
+  });
+
+  test('a related card is played as 相关视频 with its own track id, which the source never shows', () {
+    VideoCard card(String? trackId) => VideoCard(
+      aid: 1,
+      bvid: 'BV1test00001',
+      cid: 10,
+      title: '',
+      cover: '',
+      duration: 1,
+      ownerMid: 42,
+      ownerName: '',
+      views: 0,
+      danmaku: 0,
+      likes: 0,
+      trackId: trackId,
+    );
+    final source = PlaySource.relatedCard(card('track-0002'));
+    expect((source.from, source.fromSpmid, source.spmid), ('2', PlaySource.related.fromSpmid, videoPage));
+    expect((source.trackId, source.flowData), ('track-0002', null));
+    expect('$source ${card('track-0002')}', isNot(contains('track-0002')));
+    expect(PlaySource.relatedCard(card(null)), same(PlaySource.related));
+  });
+
+  test("竖屏's plays and the ones in place are not on the video page", () {
+    expect([PlaySource.related, PlaySource.unknown].map((source) => source.onVideoPage), everyElement(isTrue));
+    expect(PlaySource.story(entry: PlaySource.related, entered: true).onVideoPage, isFalse);
+    expect(const PlaySource(fromSpmid: '', spmid: PlaySource.recommendPage).onVideoPage, isFalse);
   });
 
   test("only 竖屏's plays and the ones in place name a history source", () {

@@ -69,8 +69,8 @@ Future<void> shareFileThroughSystem(String path, Rect? origin) async {
   await SharePlus.instance.share(ShareParams(files: [XFile(path)], sharePositionOrigin: origin));
 }
 
-/// 设置 → 开发者 (dev builds), in 设置's look: 网络 (节点测速, 速度测试), 状态, 调试 (旋转动画, 重置编码记忆, 官方接口)
-/// and 日志 (the forwarder, 导出日志, 清除日志, 测试崩溃).
+/// 设置 → 开发者 (dev builds), in 设置's look: 网络 (节点测速, 速度测试), 状态, 调试 (旋转动画, 重置编码记忆,
+/// 官方接口打开视频, 官方接口) and 日志 (the forwarder, 导出日志, 清除日志, 测试崩溃).
 class DeveloperPage extends StatefulWidget {
   const DeveloperPage({
     super.key,
@@ -139,9 +139,9 @@ class _DeveloperPageState extends State<DeveloperPage> with SingleTickerProvider
 
   PlayerPrefs get _prefs => widget.prefs ?? PlayerPrefs.shared;
 
-  /// Only the iPhone draws its own turns: the iPad and the PC leave them to the system.
-  static bool get _canTakeOverTurns =>
-      !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS && !FormFactor.device.isPad;
+  /// Only the iPhone draws its own turns and opens videos by the official app's calls: the iPad and the PC leave turns
+  /// to the system and videos to the website.
+  static bool get _isIphone => !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS && !FormFactor.device.isPad;
 
   @override
   void didChangeDependencies() {
@@ -244,6 +244,13 @@ class _DeveloperPageState extends State<DeveloperPage> with SingleTickerProvider
   void _setTurnTakeover(bool drawn) {
     setState(() => _prefs.turnTakeover = drawn);
     unawaited(AppScope.of(context).device.orientation.setTurnTakeover(drawn));
+  }
+
+  /// From the next video on.
+  void _setOpensAsPhone(bool on) {
+    setState(() => _prefs.opensAsPhone = on);
+    AppScope.of(context).environment.client.opensAsPhone = on;
+    Logger.shared.info(LogCategory.ui, 'settings developer', {'key': 'opensAsPhone', 'value': '$on'});
   }
 
   Future<void> _exportLogs(Rect? origin) async {
@@ -397,7 +404,7 @@ class _DeveloperPageState extends State<DeveloperPage> with SingleTickerProvider
       listenable: Listenable.merge([?appAuth]),
       builder: (context, _) => SettingsSection(
         children: [
-          if (_canTakeOverTurns)
+          if (_isIphone)
             SettingsRow(key: const ValueKey('dev-turn'), title: '旋转动画', value: turn, onTap: _pickTurn)
           else
             SettingsRow(key: const ValueKey('dev-turn'), title: '旋转动画', value: '$turn（仅 iPhone）', enabled: false),
@@ -406,6 +413,13 @@ class _DeveloperPageState extends State<DeveloperPage> with SingleTickerProvider
             title: '重置编码记忆',
             onTap: () => _ask(_DeveloperConfirm.codecMemory),
           ),
+          if (_isIphone)
+            SettingsSwitchRow(
+              key: const ValueKey('dev-opens-as-phone'),
+              title: '官方接口打开视频',
+              value: _prefs.opensAsPhone,
+              onChanged: _setOpensAsPhone,
+            ),
           if (appAuth != null) ...[
             SettingsRow(key: const ValueKey('app-auth-state'), title: '官方接口', value: _authState(appAuth)),
             DeveloperActionRow(

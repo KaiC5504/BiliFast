@@ -2,8 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:bili_core/api.dart'
-    show AppToken, BiliNetworkError, HTTPRequest, OfficialIdentity, PlaySource, VideoCard;
+    show AppToken, BiliNetworkError, HTTPRequest, OfficialIdentity, PlaySource, VideoCard, VideoCodec;
 import 'package:bili_core/devlog.dart';
+import 'package:bili_core/engine.dart' show PlaybackMode;
 import 'package:bili_core/shared.dart' show ManualClock;
 import 'package:bilifast/account/keychain_store.dart';
 import 'package:bilifast/account/login_gate.dart';
@@ -21,6 +22,7 @@ import 'package:bilifast/player/bili_player.dart';
 import 'package:bilifast/player/playback_clock.dart';
 import 'package:bilifast/settings/autoplay_policy.dart';
 import 'package:bilifast/video/fake_page_api.dart';
+import 'package:bilifast/video/intro/intro_tab.dart';
 import 'package:bilifast/video/page_details.dart';
 import 'package:bilifast/video/page_playback.dart';
 import 'package:bilifast/video/player_prefs.dart';
@@ -34,6 +36,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../app/fake_keychain.dart';
 import '../playback/fakes.dart';
+import '../playback/phone_streams.dart';
 import '../support/fake_player.dart';
 import '../support/fake_video_actions.dart';
 
@@ -71,6 +74,15 @@ void main() {
   late List<FakePlayer> players;
   late List<FakeEngine> engines;
 
+  /// The playurl calls: where each said its play came from, null for the website's, and the quality.
+  List<(String?, int)> streams() => [
+    for (final request in http.requests)
+      if (request.url.path == PhoneStreams.path)
+        (PhoneStreams.asked(request).fromSpmid, PhoneStreams.asked(request).quality)
+      else if (request.url.path == Canned.playUrlPath)
+        (null, int.parse(request.url.queryParameters['qn']!)),
+  ];
+
   setUp(() {
     http = Canned.http()
       ..routes[mobilePath] = (200, ok)
@@ -97,11 +109,11 @@ void main() {
     required PlaySource Function() playSource,
   }) => FakePageDetails();
 
-  Widget page(VideoRoute route, {PageDetailsFactory? details}) => VideoPage(
+  Widget page(VideoRoute route, {PageDetailsFactory? details, List<VideoRoute>? opened}) => VideoPage(
     route: route,
     createSession: pageSession,
     createDetails: details ?? fakeDetails,
-    openPage: (context, route) async {},
+    openPage: (context, route) async => opened?.add(route),
   );
 
   Future<void> host(WidgetTester tester) async {
@@ -159,6 +171,12 @@ void main() {
         home: const SizedBox(),
       ),
     );
+  }
+
+  /// The client makes the iPhone app's calls, and the one for the streams is answered.
+  void answersAsPhone() {
+    asPhone(environment.client);
+    http.dataRoutes[PhoneStreams.path] = PhoneStreams.answer(PhoneStreams.info({120: 12, 80: 12}));
   }
 
   Future<void> frames(WidgetTester tester, [int n = 10]) async {
@@ -234,6 +252,166 @@ void main() {
     expectUnknown(starts().last);
     unawaited(navigator.maybePop());
     await frames(tester, 20);
+  });
+
+  testWidgets(
+    'a card playing in place asks the website for its streams; the page that takes it over as the card\'s own '
+    'page',
+    (tester) async {
+      await host(tester);
+      answersAsPhone();
+      const inPlace = PlaySource(fromSpmid: 'tm.recommend.0.0', from: '76', spmid: 'tm.recommend.0.0');
+      final card = FeedInlinePlayback(
+        services: services,
+        video: const InlineVideo(bvid: bv, cid: p1),
+        source: () => inPlace,
+        startAt: () => 0,
+        released: (_) {},
+      );
+      addTearDown(card.dispose);
+      card.play();
+      await frames(tester, 10);
+      await plays(tester, players.single, 5);
+      final controller = card.controller!;
+      expect(streams(), [(null, 120)]);
+      expect(http.to(Canned.signedViewPath), hasLength(1));
+      expect(controller.sourceOf!(bv), same(inPlace), reason: 'its danmaku is the iPhone app\'s to give');
+
+      final inline = card.handOver()!;
+      unawaited(
+        services.navigator.currentState!.push(
+          SwipeBackPageRoute<void>(
+            builder: (_) => page(VideoRoute(bvid: bv, playback: inline, source: recommended)),
+          ),
+        ),
+      );
+      await frames(tester, 20);
+      expect(streams(), hasLength(1), reason: 'the page goes on with what plays');
+      expect(http.to(Canned.signedViewPath), hasLength(1));
+      expect(controller.sourceOf!(bv), same(recommended));
+      expect(controller.sourceOf!(other), isNull, reason: 'the page\'s source is its own video\'s');
+      unawaited(controller.setQuality(80));
+      await frames(tester, 2);
+      expect(streams(), [(null, 120), ('tm.recommend.0.0', 80)]);
+      unawaited(services.navigator.currentState!.maybePop());
+      await frames(tester, 20);
+    },
+  );
+
+  testWidgets('a related card opened as a page of its own carries the track its list gave it', (tester) async {
+    await host(tester);
+    final opened = <VideoRoute>[];
+    unawaited(
+      services.navigator.currentState!.push(
+        SwipeBackPageRoute<void>(
+          builder: (_) => page(
+            const VideoRoute(bvid: bv, cid: p1, start: 0, source: recommended),
+            opened: opened,
+          ),
+        ),
+      ),
+    );
+    await frames(tester, 20);
+    final list = tester.widget<IntroTab>(find.byType(IntroTab));
+    for (final trackId in ['TRACK-0002', null]) {
+      list.onOpenRelated(
+        VideoCard(
+          aid: 2,
+          bvid: other,
+          cid: 3,
+          title: '',
+          cover: '',
+          duration: 1,
+          ownerMid: 2,
+          ownerName: '',
+          views: 0,
+          danmaku: 0,
+          likes: 0,
+          trackId: trackId,
+        ),
+      );
+    }
+    expect(
+      [for (final route in opened) (route.bvid, route.source.from, route.source.trackId)],
+      [(other, '2', 'TRACK-0002'), (other, '2', null)],
+      reason: 'never the page\'s own',
+    );
+    unawaited(services.navigator.currentState!.maybePop());
+    await frames(tester, 20);
+  });
+
+  testWidgets('the saved quality, codec and mode are the first open\'s: one playurl call, whose answer plays', (
+    tester,
+  ) async {
+    await host(tester);
+    answersAsPhone();
+    final navigator = services.navigator.currentState!;
+    final prefs = PlayerPrefs.shared
+      ..quality = 80
+      ..codec = VideoCodec.av1;
+    for (final btr in [true, false]) {
+      prefs.btr = btr;
+      http.requests.clear();
+      unawaited(
+        navigator.push(
+          SwipeBackPageRoute<void>(
+            builder: (_) => page(const VideoRoute(bvid: bv, cidHint: p1, source: recommended)),
+          ),
+        ),
+      );
+      await frames(tester, 20);
+      expect(streams(), [(null, 80)], reason: 'btr: $btr');
+      final prepared = engines.last.prepared.single;
+      expect(prepared.choice.video.codecid, VideoCodec.av1.codecid);
+      expect(prepared.mode, btr ? PlaybackMode.btr : PlaybackMode.direct);
+      expect(players.last.loaded, isNotNull);
+      unawaited(navigator.maybePop());
+      await frames(tester, 20);
+    }
+  });
+
+  testWidgets('a saved Hi-Res is the first open\'s too, for 大会员 only, and never a card\'s', (tester) async {
+    await host(tester);
+    PlayerPrefs.shared.hiRes = true;
+    final atOpen = <bool>[];
+    PagePlayback started({bool inline = false}) {
+      final playback = PagePlayback(
+        services: services,
+        route: const VideoRoute(bvid: bv, cidHint: p1),
+        // Made right after the open went out, and setting Hi-Res itself.
+        createSession:
+            ({
+              required controller,
+              required services,
+              required open,
+              required onSeeked,
+              required requestLogin,
+              required willPlay,
+            }) {
+              atOpen.add(controller.hiRes);
+              return pageSession(
+                controller: controller,
+                services: services,
+                open: open,
+                onSeeked: onSeeked,
+                requestLogin: requestLogin,
+                willPlay: willPlay,
+              );
+            },
+        restorePage: (_) => const SizedBox(),
+        inline: inline,
+      )..start();
+      addTearDown(playback.close);
+      return playback;
+    }
+
+    final vip = started();
+    await frames(tester, 5);
+    final card = started(inline: true);
+    await frames(tester, 5);
+    expect(atOpen, [true, false]);
+    expect(vip.controller!.hiRes, isTrue);
+    expect(card.controller!.hiRes, isFalse);
   });
 
   testWidgets(

@@ -73,7 +73,7 @@ const _iphoneFeedQuery = {
   'client_attr': '1',
   'column': '2',
   'device_form': 'phone',
-  'fnval': '17364',
+  'fnval': '${IphoneLabels.fnval}',
   'fnver': '0',
   'force_host': '0',
   'fourk': '1',

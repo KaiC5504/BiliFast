@@ -1927,7 +1927,7 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
         cidHint: card.cid > 0 ? card.cid : null,
         title: card.title,
         cover: card.cover,
-        source: bili.PlaySource.related,
+        source: bili.PlaySource.relatedCard(card),
       ),
     ),
   );
@@ -2944,6 +2944,7 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
                 cards: _intro.related,
                 state: _intro.relatedState,
                 onRetry: _intro.onRetryRelated,
+                onMore: _intro.onMoreRelated,
                 onOpen: _openRelated,
                 onWatchLater: (card) => unawaited(_watchLater(card)),
               )

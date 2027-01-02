@@ -287,6 +287,19 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
   String? _relatedFor;
   String? _relatedWaiting;
   RelatedState _relatedState = RelatedState.asking;
+
+  /// The list's last ask was turned down by risk control.
+  bool _relatedRefused = false;
+
+  /// The controller's open last followed ([PlaybackController.opens]).
+  int? _openSeen;
+
+  /// The next part is opening by itself, with nobody asking.
+  bool _goingOn = false;
+
+  /// How many more times the website may be asked for what the iPhone app's short list lacks; 0 once [related] is whole.
+  int _moreRelatedAsks = 0;
+  bool _moreRelatedOut = false;
   logic.PlayItem? _current;
   PlaybackPhase? _phaseSeen;
   double? _playerRateSeen;
@@ -345,14 +358,26 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
     if (controller.fit != _prefs.fit) _quietly(() => controller.setFit(_prefs.fit), 'fit');
     if (offline) return;
     _followPreferHdr();
-    final mode = _prefs.btr ? PlaybackMode.btr : PlaybackMode.direct;
-    if (controller.mode != mode) _quietly(() => controller.setMode(mode), 'mode');
-    final quality = _prefs.quality;
+    applyPicks(controller, _prefs, logger: _logger);
+  }
+
+  /// What an open chooses its streams by, as saved: 播放内核, 清晰度 and 编码. Given before the open, what is asked for it
+  /// beside its view is asked by them; after it, that answer would be thrown away and asked for again.
+  static void applyPicks(PlaybackController controller, PlayerPrefs prefs, {Logger? logger}) {
+    void quietly(Future<void> Function() action, String what) => unawaited(
+      Future.sync(action).catchError((Object error) {
+        (logger ?? Logger.shared).warn(LogCategory.player, '$what failed', failureLogFields(error));
+      }),
+    );
+
+    final mode = prefs.btr ? PlaybackMode.btr : PlaybackMode.direct;
+    if (controller.mode != mode) quietly(() => controller.setMode(mode), 'mode');
+    final quality = prefs.quality;
     if (quality != null && quality != controller.selectedQuality) {
-      _quietly(() => controller.setQuality(quality), 'quality');
+      quietly(() => controller.setQuality(quality), 'quality');
     }
-    final codec = _prefs.codec;
-    if (codec != null && codec != controller.codec) _quietly(() => controller.setCodec(codec), 'codec');
+    final codec = prefs.codec;
+    if (codec != null && codec != controller.codec) quietly(() => controller.setCodec(codec), 'codec');
   }
 
   /// Each open chooses by 优先播放HDR清晰度 as it stands then (清晰度设置 opens over the page), and so does 竖屏's next
@@ -493,6 +518,7 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
     cover: episode.cover.isEmpty ? null : episode.cover,
     duration: _known(episode.duration),
     pubdate: _known(episode.pubdate),
+    dateText: episode.dateText,
     views: episode.views,
     danmaku: episode.danmaku,
   );
@@ -508,6 +534,7 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
     cover: episode.cover,
     duration: episode.duration,
     pubdate: episode.pubdate,
+    dateText: episode.dateText,
     views: episode.views,
     danmaku: episode.danmaku,
   );
@@ -625,6 +652,11 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
       notifyListeners();
       return;
     }
+    if (_openSeen != _controller.opens) {
+      _openSeen = _controller.opens;
+      // 重试, or another part: a list that failed is asked for again, but a refused one only when the user opened it.
+      if (_relatedState == RelatedState.failed && !(_goingOn && _relatedRefused)) _relatedFor = null;
+    }
     if (video != null) {
       _askRelated(video.bvid);
     } else if (_controller.requestedBvid case final requested?
@@ -633,11 +665,15 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
       // inactive at once, so the ask waits a microtask: a card asks only once a page takes it over, and one released
       // first costs no call.
       _relatedWaiting = requested;
-      scheduleMicrotask(() {
+      void ask() {
         if (_relatedWaiting != requested) return;
         _relatedWaiting = null;
         if (!_disposed && _active && _controller.requestedBvid == requested) _askRelated(requested);
-      });
+      }
+
+      // The iPhone app's page call brings the list too, so the ask lets that call, a few microtasks away, go out first
+      // and waits for its answer.
+      _client.callsAsPhone ? Timer.run(ask) : scheduleMicrotask(ask);
     }
     if (item != null && item != _current) {
       _current = item;
@@ -663,6 +699,8 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
     _relatedFor = bvid;
     _related = const [];
     _relatedState = RelatedState.asking;
+    _moreRelatedAsks = 0;
+    _moreRelatedOut = false;
     unawaited(_loadRelated(bvid));
   }
 
@@ -677,23 +715,68 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
 
   Future<void> _loadRelated(String bvid) async {
     try {
-      final cards = await _client.related(bvid: bvid);
+      final (:cards, :whole) = await _client.relatedVideos(bvid: bvid);
       if (_disposed || _relatedFor != bvid) return;
       _related = cards;
       _relatedState = RelatedState.loaded;
+      // The first ask and two more after failures.
+      _moreRelatedAsks = whole ? 0 : 3;
       _updateNowPlaying();
       notifyListeners();
     } catch (error) {
-      // A transport error's text carries the URL.
-      final code = switch (error) {
-        BiliAPIError(:final code) => code,
-        BiliHTTPError(:final status) => status,
-        _ => null,
-      };
-      _logger.warn(LogCategory.api, 'related failed', {'bvid': bvid, 'error': '${error.runtimeType}', 'code': ?code});
+      _logRelatedFailure('related failed', bvid, error);
       if (_disposed || _relatedFor != bvid) return;
       _relatedState = RelatedState.failed;
+      _relatedRefused = _isRefusal(error);
       notifyListeners();
+    }
+  }
+
+  static bool _isRefusal(Object error) => error is BiliError && error.isRiskControl;
+
+  /// A transport error's text carries the URL, so only its type and code are logged.
+  void _logRelatedFailure(String message, String bvid, Object error) {
+    final code = switch (error) {
+      BiliAPIError(:final code) => code,
+      BiliHTTPError(:final status) => status,
+      BiliRiskControlError(:final code) => code,
+      _ => null,
+    };
+    _logger.warn(LogCategory.api, message, {'bvid': bvid, 'error': '${error.runtimeType}', 'code': ?code});
+  }
+
+  @override
+  void moreRelated() {
+    final bvid = _relatedFor;
+    if (_disposed || bvid == null || _moreRelatedOut || _moreRelatedAsks == 0) return;
+    _moreRelatedAsks -= 1;
+    _moreRelatedOut = true;
+    unawaited(_loadMoreRelated(bvid));
+  }
+
+  Future<void> _loadMoreRelated(String bvid) async {
+    final shown = _related;
+    // Another video, or this one opened again, starts a list of its own.
+    bool dropped() => _disposed || _relatedFor != bvid || !identical(_related, shown);
+    try {
+      final cards = await _client.websiteRelated(bvid: bvid);
+      if (dropped()) return;
+      _moreRelatedOut = false;
+      _moreRelatedAsks = 0;
+      final known = {bvid, for (final card in shown) card.bvid};
+      final more = [
+        for (final card in cards)
+          if (known.add(card.bvid)) card,
+      ];
+      _logger.info(LogCategory.api, 'related more', {'bvid': bvid, 'count': more.length});
+      if (more.isEmpty) return;
+      _related = [...shown, ...more];
+      notifyListeners();
+    } catch (error) {
+      _logRelatedFailure('related more failed', bvid, error);
+      if (dropped()) return;
+      _moreRelatedOut = false;
+      if (_isRefusal(error)) _moreRelatedAsks = 0;
     }
   }
 
@@ -1213,13 +1296,13 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
           'bvid': item.bvid,
           'cid': item.cid,
         });
-        _open(item.bvid, cid: item.cid, followed: true);
+        _openFollowed(item.bvid, cid: item.cid);
       case logic.NextStop():
         // In front the end screen offers the related videos; in the background nobody sees it, so the first one plays.
         if (_related.firstOrNull case final card? when backgroundNext) {
           _logger.info(LogCategory.ui, 'background autoplay', {'bvid': card.bvid, 'related': true});
           _setEnded(false);
-          _open(card.bvid, followed: true, source: PlaySource.related);
+          _openFollowed(card.bvid, source: PlaySource.relatedCard(card));
           return;
         }
         _setEnded(true);
@@ -1291,7 +1374,17 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
       'cid': ?cid,
       if (from != null) 'queue': true,
     });
-    _open(bvid, cid: cid, followed: true, source: from?.kind.source);
+    _openFollowed(bvid, cid: cid, source: from?.kind.source);
+  }
+
+  void _openFollowed(String bvid, {int? cid, PlaySource? source}) {
+    // The open notifies [_follow] before it returns.
+    _goingOn = true;
+    try {
+      _open(bvid, cid: cid, followed: true, source: source);
+    } finally {
+      _goingOn = false;
+    }
   }
 
   @override
@@ -1413,7 +1506,7 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
   @override
   void playRelated(VideoCard card) {
     _setEnded(false);
-    _open(card.bvid, source: PlaySource.related);
+    _open(card.bvid, source: PlaySource.relatedCard(card));
   }
 
   /// Empty when it asked for the login instead.

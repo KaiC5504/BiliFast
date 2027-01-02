@@ -6,13 +6,49 @@ VideoCard? _relatedItem(Object? json) {
   return redirect.isEmpty ? attempt(() => VideoCard.fromJson(json)) : null;
 }
 
+/// A video's related list. The iPhone app's has about ten [cards]; only the website's is [whole], about forty.
+typedef RelatedVideos = ({List<VideoCard> cards, bool whole});
+
 extension BiliClientVideo on BiliClient {
-  /// One of [bvid] or [aid].
-  Future<VideoDetail> videoDetail({String? bvid, int? aid}) {
+  /// One of [bvid] or [aid]. For a [source] on the video page the iPhone app's call is tried first, as in
+  /// [BiliClient.playURL], and its answer's other parts are kept for the asks that follow ([_keptPage]).
+  Future<VideoDetail> videoDetail({String? bvid, int? aid, required PlaySource? source}) async {
     if ((bvid == null) == (aid == null)) throw ArgumentError('videoDetail needs exactly one of bvid and aid');
     final query = bvid != null ? {'bvid': bvid} : {'aid': '$aid'};
-    return get('/x/web-interface/wbi/view', query: query, signed: true, decode: VideoDetail.fromJson);
+    PhonePageAsk? ask;
+    try {
+      return await _phoneFirstFrom(
+        'view',
+        source,
+        aid ?? bvToAv(bvid!),
+        (aid, source) async {
+          final out = ask = _phonePages.ask(aid, login: _pageLogin);
+          final page = await phoneVideoPage(aid: aid, source: source);
+          out.answered(page, now: now());
+          return page.detail;
+        },
+        () {
+          ask?.settle();
+          return get('/x/web-interface/wbi/view', query: query, signed: true, decode: VideoDetail.fromJson);
+        },
+      );
+    } on BiliRiskControlError catch (refusal) {
+      ask?.settle(refusal);
+      rethrow;
+    } finally {
+      ask?.settle();
+    }
   }
+
+  /// Null unless the website's login and the app token are both held and name the same account.
+  PageLogin? get _pageLogin {
+    final (session, token) = (cookies.value('SESSDATA'), appToken);
+    if (session == null || session.isEmpty || token == null) return null;
+    final mid = cookies.value('DedeUserID');
+    return mid == null || mid == '${token.mid}' ? (session: session, accessToken: token.accessToken) : null;
+  }
+
+  KeptPhonePage? _keptPage(int? aid) => callsAsPhone ? _phonePages.of(aid, login: _pageLogin, now: now()) : null;
 
   Future<PlayerInfo> playerInfo({required String bvid, required int cid}) =>
       get('/x/player/wbi/v2', query: {'bvid': bvid, 'cid': '$cid'}, signed: true, decode: PlayerInfo.fromJson);
@@ -26,14 +62,31 @@ extension BiliClientVideo on BiliClient {
   );
 
   /// The server's display string ("1.2万+"), not a number.
-  Future<String> onlineCount({required int aid, required String bvid, required int cid}) => get(
-    '/x/player/online/total',
-    query: {'aid': '$aid', 'bvid': bvid, 'cid': '$cid'},
-    signed: false,
-    decode: (json) => JsonObject.from(json).string('total') ?? '',
+  Future<String> onlineCount({required int aid, required String bvid, required int cid}) => _phoneFirst(
+    'online',
+    () => phoneOnlineCount(aid: aid, cid: cid),
+    () => get(
+      '/x/player/online/total',
+      query: {'aid': '$aid', 'bvid': bvid, 'cid': '$cid'},
+      signed: false,
+      decode: (json) => JsonObject.from(json).string('total') ?? '',
+    ),
   );
 
-  Future<List<VideoCard>> related({required String bvid}) async {
+  Future<List<VideoCard>> related({required String bvid}) async => (await relatedVideos(bvid: bvid)).cards;
+
+  /// The page asks beside its video's own call, so while the iPhone app's is out this waits for it, and ends with it
+  /// when risk control refuses it.
+  Future<RelatedVideos> relatedVideos({required String bvid}) async {
+    final aid = bvToAv(bvid);
+    if (_phonePages.asking(aid) case final out?) {
+      if (await out case final refusal?) throw refusal;
+    }
+    if (_keptPage(aid)?.takeRelated() case final kept?) return (cards: kept, whole: false);
+    return (cards: await websiteRelated(bvid: bvid), whole: true);
+  }
+
+  Future<List<VideoCard>> websiteRelated({required String bvid}) async {
     final cards = await _getIfPresent(
       '/x/web-interface/archive/related',
       query: {'bvid': bvid},

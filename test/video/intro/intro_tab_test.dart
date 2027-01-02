@@ -355,4 +355,30 @@ void main() {
     final bottom = scroll.slivers[scroll.slivers.length - 2] as SliverToBoxAdapter;
     expect((bottom.child! as SizedBox).height, 34 + PageTheme.introBottom);
   });
+
+  testWidgets('the related videos\' end is told of as the reader scrolls to it, not before, nor without any', (
+    tester,
+  ) async {
+    var told = 0;
+    final scroll = ScrollController();
+    addTearDown(scroll.dispose);
+    IntroContent content(List<VideoCard> related) =>
+        IntroContent(detail: detail(), related: related, onMoreRelated: () => told++);
+    await host(tester, content(const []), scroll: scroll, reserve: 248);
+    await tester.drag(find.byType(CustomScrollView).first, const Offset(0, -200));
+    await tester.pumpAndSettle();
+    expect(told, 0);
+    scroll.jumpTo(0);
+    await host(tester, content([for (var i = 0; i < 30; i++) card('BV1r$i')]), scroll: scroll, reserve: 248);
+    await tester.drag(find.byType(CustomScrollView).first, const Offset(0, -200));
+    await tester.pumpAndSettle();
+    expect(told, 0, reason: 'most of the list is still to come');
+    scroll.jumpTo(scroll.position.maxScrollExtent);
+    await tester.pumpAndSettle();
+    expect(told, 0);
+    scroll.jumpTo(scroll.position.maxScrollExtent - 500);
+    await tester.drag(find.byType(CustomScrollView).first, const Offset(0, -200));
+    await tester.pumpAndSettle();
+    expect(told, 1);
+  });
 }

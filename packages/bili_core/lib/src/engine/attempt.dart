@@ -274,6 +274,7 @@ final class AttemptRunner {
     Prefix Function()? resumeBase,
     CancelToken? cancel,
     RequestLane lane = RequestLane.any,
+    bool mayEndEarly = false,
   }) => run(
     claim: () {
       ctx.nodes.begin(url);
@@ -289,12 +290,13 @@ final class AttemptRunner {
     resumeBase: resumeBase,
     cancel: cancel,
     lane: lane,
+    mayEndEarly: mayEndEarly,
   );
 
   /// One request for [piece] (or its missing tail): waits for a connection, then [claim] picks the URL and counts the
   /// request on its node (`NodeStats.begin`), so a request that waited for a permit goes where there is room by then.
   /// Enforces BTR's three timeouts, checks the 206 Content-Range and the length, and reports the outcome to the
-  /// resolver, meter, stats and automatic connection count.
+  /// resolver, meter, stats and automatic connection count. With [mayEndEarly] the answer may stop at the file's end.
   Future<AttemptOutput> run({
     required String Function() claim,
     required ByteRange piece,
@@ -307,6 +309,7 @@ final class AttemptRunner {
     Prefix Function()? resumeBase,
     CancelToken? cancel,
     RequestLane lane = RequestLane.any,
+    bool mayEndEarly = false,
   }) async {
     final permit = await ctx.acquire(
       priority: priority,
@@ -324,7 +327,7 @@ final class AttemptRunner {
         if (base.bytes >= piece.length) base = Prefix.empty;
         final part = ByteRange.of(piece.start + base.bytes, piece.end);
         if (part == null) throw const RipperError(RipperErrorKind.invalidURL);
-        return await _attempt(url, part, base, progress, resolver, copy, cancel);
+        return await _attempt(url, part, base, progress, resolver, copy, cancel, mayEndEarly: mayEndEarly);
       } finally {
         ctx.nodes.end(url, receiving: progress.gotHeaders);
       }
@@ -341,24 +344,26 @@ final class AttemptRunner {
     AttemptProgress progress,
     Resolver resolver,
     int copy,
-    CancelToken? cancel,
-  ) async {
+    CancelToken? cancel, {
+    required bool mayEndEarly,
+  }) async {
     final started = ctx.clock.nowMs();
     progress.begin(at: started, length: part.length, base: base);
     final node = NodeCatalog.nodeKey(url);
     ctx.stats.started(node);
     try {
-      final output = await _transfer(url, part, progress, started, node, cancel);
+      final output = await _transfer(url, part, progress, started, node, cancel, mayEndEarly: mayEndEarly);
       final now = ctx.clock.nowMs();
       final elapsed = max(1.0, now - started);
-      ctx.meter.record(bytes: part.length, elapsedMs: elapsed);
-      ctx.nodes.body(url, bytes: part.length, ms: now - progress.headersAt);
-      resolver.success(url, bps: part.length >= Meter.sampleMinBytes ? part.length * 1000 / elapsed : 0);
+      final bytes = progress.received;
+      ctx.meter.record(bytes: bytes, elapsedMs: elapsed);
+      ctx.nodes.body(url, bytes: bytes, ms: now - progress.headersAt);
+      resolver.success(url, bps: bytes >= Meter.sampleMinBytes ? bytes * 1000 / elapsed : 0);
       ctx.logger.debug(LogCategory.engine, 'piece', {
         'node': node,
         'range': '$part',
         'firstByteMs': (progress.headersAt - started).roundToDouble(),
-        'bytes': part.length,
+        'bytes': bytes,
         'ms': elapsed.roundToDouble(),
         'resumed': base.bytes,
         if (copy > 1) 'copy': copy,
@@ -425,8 +430,9 @@ final class AttemptRunner {
     AttemptProgress progress,
     double started,
     String node,
-    CancelToken? cancel,
-  ) {
+    CancelToken? cancel, {
+    required bool mayEndEarly,
+  }) {
     final done = Completer<AttemptOutput>();
     final request = CancelToken(cancel);
     StreamSubscription<List<int>>? body;
@@ -470,8 +476,9 @@ final class AttemptRunner {
     }
 
     void onDone(ContentRange contentRange) {
-      if (progress.received != part.length) {
-        fail(RipperError.lengthMismatch(got: progress.received, expected: part.length));
+      final expected = contentRange.range.length;
+      if (progress.received != expected) {
+        fail(RipperError.lengthMismatch(got: progress.received, expected: expected));
         return;
       }
       final builder = BytesBuilder(copy: false);
@@ -493,7 +500,7 @@ final class AttemptRunner {
       ctx.stats.firstByte(node, ms: now - started);
       ctx.nodes.firstByte(url, ms: now - started);
       final contentRange = ContentRange.parse(response.headers['content-range']);
-      if (response.status != 206 || contentRange == null || contentRange.range != part) {
+      if (response.status != 206 || contentRange == null || !contentRange.answers(part, mayEndEarly: mayEndEarly)) {
         unawaited(response.body.listen(null).cancel());
         throw RipperError.badResponse(response.status);
       }

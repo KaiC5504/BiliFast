@@ -123,7 +123,7 @@ void main() {
       expect(nav.vipLabel, '');
       expect(nav.vipBadge, isFalse);
       expect(nav.pendant, isNull);
-      await client.playURL(bvid: 'BV1GJ411x7h7', cid: 1, quality: 120);
+      await client.playURL(bvid: 'BV1GJ411x7h7', cid: 1, quality: 120, source: null);
       expect(http.query(http.requestsTo(playPath).single)['w_rid']?.length, 32);
       expect(http.requestsTo(navPath), hasLength(1));
     });

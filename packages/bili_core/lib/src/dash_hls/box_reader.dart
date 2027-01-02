@@ -57,24 +57,30 @@ abstract final class BoxReader {
     final result = <BoxHeader>[];
     var offset = from;
     final limit = to < bytes.length ? to : bytes.length;
-    while (offset >= 0 && limit - offset >= 8) {
-      var size = uint32(bytes, offset);
-      var header = 8;
-      if (size == 1) {
-        if (offset + 16 > limit) break;
-        final large = uint64(bytes, offset + 8);
-        // Negative means above Int64.max.
-        if (large < 0) break;
-        size = large;
-        header = 16;
-      } else if (size == 0) {
-        size = limit - offset;
-      }
-      // Compared as a remaining length so a hostile 64-bit size cannot overflow the addition.
-      if (size < header || size > limit - offset) break;
-      result.add(BoxHeader(type: type(bytes, offset + 4), start: offset, headerSize: header, end: offset + size));
-      offset += size;
+    while (offset >= 0) {
+      final box = header(bytes, offset, limit: limit);
+      if (box == null || box.end > limit) break;
+      result.add(box);
+      offset = box.end;
     }
     return result;
+  }
+
+  /// The box starting at [offset], whose end may lie past [limit]; null when its header is malformed or doesn't fit
+  /// before [limit]. A box that says it runs to the end of the file ends at [limit].
+  static BoxHeader? header(Uint8List bytes, int offset, {required int limit}) {
+    if (limit - offset < 8) return null;
+    var size = uint32(bytes, offset);
+    var header = 8;
+    if (size == 1) {
+      if (limit - offset < 16) return null;
+      size = uint64(bytes, offset + 8);
+      header = 16;
+    } else if (size == 0) {
+      size = limit - offset;
+    }
+    // A 64-bit size above Int64.max reads back negative, and a hostile one under it overflows the addition.
+    if (size < header || offset + size < offset) return null;
+    return BoxHeader(type: type(bytes, offset + 4), start: offset, headerSize: header, end: offset + size);
   }
 }

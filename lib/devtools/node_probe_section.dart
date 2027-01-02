@@ -74,7 +74,7 @@ Future<NodeProbeSource> loadNodeProbeSource(AppServices services) async {
   final (:bvid, :cid, :title) = recent != null
       ? (bvid: recent.bvid, cid: recent.cid, title: recent.title)
       : await _fallbackPart(client);
-  final info = await client.playURL(bvid: bvid, cid: cid, quality: nodeProbeQuality);
+  final info = await client.playURL(bvid: bvid, cid: cid, quality: nodeProbeQuality, source: null);
   final streams = info.dash?.video ?? const <DashStream>[];
   final asked = streams.where((stream) => stream.id == info.quality).toList();
   final pool = asked.isEmpty ? streams : asked;

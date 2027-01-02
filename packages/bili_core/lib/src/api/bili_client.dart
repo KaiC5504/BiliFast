@@ -1,4 +1,4 @@
-import 'dart:async' show Timer, unawaited;
+import 'dart:async' show TimeoutException, Timer, unawaited;
 import 'dart:convert';
 import 'dart:math' show Random;
 import 'dart:typed_data';
@@ -11,6 +11,7 @@ import 'action_models.dart';
 import 'app_token.dart';
 import 'bili_error.dart';
 import 'bili_hosts.dart';
+import 'bvid.dart';
 import 'comment_models.dart';
 import 'cookie_jar.dart';
 import 'dynamic_models.dart';
@@ -20,6 +21,7 @@ import 'fav_models.dart';
 import 'feed_models.dart';
 import 'form_encoding.dart';
 import 'grpc_frame.dart';
+import 'grpc_refusal.dart';
 import 'http.dart';
 import 'json.dart';
 import 'link_parser.dart';
@@ -31,6 +33,11 @@ import 'models.dart';
 import 'official_identity.dart';
 import 'official_ticket.dart';
 import 'phone_facts.dart';
+import 'phone_call.dart';
+import 'phone_play_url.dart';
+import 'phone_small_calls.dart';
+import 'phone_video_page.dart';
+import 'phone_view.dart';
 import 'play_source.dart';
 import 'popular_models.dart';
 import 'relation_models.dart';
@@ -56,6 +63,8 @@ part 'bili_client_feed.dart';
 part 'bili_client_feed_official.dart';
 part 'bili_client_live.dart';
 part 'bili_client_official.dart';
+part 'bili_client_phone.dart';
+part 'bili_client_phone_video.dart';
 part 'bili_client_popular.dart';
 part 'bili_client_actions_official.dart';
 part 'bili_client_relation.dart';
@@ -131,6 +140,13 @@ final class BiliClient {
 
   /// The iPhone app's event log, given by the app; null reports nothing.
   EventLog? eventLog;
+
+  /// Whether videos open by the iPhone app's own calls where they can be made; off leaves every one to the website's.
+  bool opensAsPhone = true;
+
+  final _phoneCalls = _PhoneCallRecord();
+
+  final _phonePages = KeptPhonePages();
 
   /// The cookie every write call must echo back as the `csrf` form field.
   String? get csrf {
@@ -210,7 +226,23 @@ final class BiliClient {
     }
   }
 
-  Future<PlayURLInfo> playURL({required String bvid, required int cid, required int quality}) async {
+  /// [source] is where the play came from: for one on the video page the iPhone app's call is tried first. Any other, or
+  /// null (a 离线缓存, a probe), leaves it to the website's, which offers every codec and says where each stream's index
+  /// is.
+  Future<PlayURLInfo> playURL({
+    required String bvid,
+    required int cid,
+    required int quality,
+    required PlaySource? source,
+  }) => _phoneFirstFrom(
+    'play',
+    source,
+    bvToAv(bvid),
+    (aid, source) => phonePlayURL(aid: aid, cid: cid, quality: quality, source: source),
+    () => _webPlayURL(bvid: bvid, cid: cid, quality: quality),
+  );
+
+  Future<PlayURLInfo> _webPlayURL({required String bvid, required int cid, required int quality}) async {
     final query = {'bvid': bvid, 'cid': '$cid', 'qn': '$quality', 'fnval': '$dashFnval', 'fnver': '0', 'fourk': '1'};
     final info = await get('/x/player/wbi/playurl', query: query, signed: true, decode: PlayURLInfo.fromJson);
     if (info.dash == null) throw BiliError.notDash;

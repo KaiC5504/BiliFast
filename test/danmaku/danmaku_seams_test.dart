@@ -55,7 +55,7 @@ final class Seam {
   double position = 5;
 
   void load() {
-    feed.load(cid: 42, durationMs: 300000);
+    feed.load(bvid: '', source: null, cid: 42, durationMs: 300000);
     feed.update(positionMs: 1000, playing: true);
   }
 

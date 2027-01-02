@@ -393,6 +393,23 @@ void main() {
     final retry = inLists(find.byKey(const ValueKey('intro-retry')));
     final empty = inLists(find.text('这里还什么都没有呢～'));
 
+    testWidgets('scrolled to its end by the reader asks for more, sideways and upright', (tester) async {
+      await host(tester);
+      await opened(tester);
+      final session = sessions.single;
+      for (final list in [PadRelatedColumn, IntroTab]) {
+        if (list == IntroTab) await turn(tester, tall);
+        session.relatedMores = 0;
+        final position = listOf(tester, list);
+        position.jumpTo(position.maxScrollExtent - 300);
+        await frames(tester, 2);
+        expect(session.relatedMores, 0);
+        await tester.drag(find.byType(list), const Offset(0, -200));
+        await frames(tester, 4);
+        expect(session.relatedMores, 1, reason: '$list');
+      }
+    });
+
     testWidgets('that failed offers the retry; that has none says so', (tester) async {
       await host(tester);
       await opened(tester);

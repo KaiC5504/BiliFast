@@ -3,47 +3,70 @@ part of 'bili_client.dart';
 String _videoReferer(String bvid) => 'https://www.bilibili.com/video/$bvid';
 
 extension BiliClientActions on BiliClient {
-  Future<VideoRelation> relation({required int aid, required String bvid}) => get(
-    '/x/web-interface/archive/relation',
-    query: {'aid': '$aid', 'bvid': bvid},
-    signed: false,
-    decode: VideoRelation.fromJson,
-  );
+  Future<VideoRelation> relation({required int aid, required String bvid}) async =>
+      _keptPage(aid)?.takeRelation() ??
+      await get(
+        '/x/web-interface/archive/relation',
+        query: {'aid': '$aid', 'bvid': bvid},
+        signed: false,
+        decode: VideoRelation.fromJson,
+      );
 
-  Future<UploaderCard> uploaderCard({required int mid}) => get(
-    '/x/web-interface/card',
-    query: {'mid': '$mid', 'photo': 'false'},
-    signed: false,
-    decode: UploaderCard.fromJson,
-  );
+  /// [pageOf] is the video whose page asks, which may get the card that came with it; without one the answer is always
+  /// a fresh one.
+  Future<UploaderCard> uploaderCard({required int mid, int? pageOf}) async =>
+      (pageOf == null ? null : _keptPage(pageOf)?.takeUploader(mid: mid)) ??
+      await get(
+        '/x/web-interface/card',
+        query: {'mid': '$mid', 'photo': 'false'},
+        signed: false,
+        decode: UploaderCard.fromJson,
+      );
 
-  Future<void> like({required int aid, required String bvid, required bool on}) => postVoid(
-    '/x/web-interface/archive/like',
-    form: {'aid': '$aid', 'like': on ? '1' : '2'},
-    referer: _videoReferer(bvid),
+  /// Around every write that changes what the account did to a video or an uploader: what came with a page call before
+  /// the end of [write] answers nothing after it.
+  Future<T> changingPages<T>(Future<T> Function() write) async {
+    _phonePages.changed();
+    try {
+      return await write();
+    } finally {
+      _phonePages.changed();
+    }
+  }
+
+  Future<void> like({required int aid, required String bvid, required bool on}) => changingPages(
+    () => postVoid(
+      '/x/web-interface/archive/like',
+      form: {'aid': '$aid', 'like': on ? '1' : '2'},
+      referer: _videoReferer(bvid),
+    ),
   );
 
   /// 一键三连: like, coin and favourite in one call. The server spends up to two coins and says how many.
-  Future<TripleResult> triple({required int aid, required String bvid}) => post(
-    '/x/web-interface/archive/like/triple',
-    form: {
-      'aid': '$aid',
-      'eab_x': '2',
-      'ramval': '0',
-      'source': 'web_normal',
-      'ga': '1',
-      'spmid': '333.788.0.0',
-      'statistics': '{"appId":100,"platform":5}',
-    },
-    referer: _videoReferer(bvid),
-    decode: TripleResult.fromJson,
+  Future<TripleResult> triple({required int aid, required String bvid}) => changingPages(
+    () => post(
+      '/x/web-interface/archive/like/triple',
+      form: {
+        'aid': '$aid',
+        'eab_x': '2',
+        'ramval': '0',
+        'source': 'web_normal',
+        'ga': '1',
+        'spmid': '333.788.0.0',
+        'statistics': '{"appId":100,"platform":5}',
+      },
+      referer: _videoReferer(bvid),
+      decode: TripleResult.fromJson,
+    ),
   );
 
   Future<void> coin({required int aid, required String bvid, required int multiply, required bool alsoLike}) =>
-      postVoid(
-        '/x/web-interface/coin/add',
-        form: {'aid': '$aid', 'multiply': '$multiply', 'select_like': alsoLike ? '1' : '0'},
-        referer: _videoReferer(bvid),
+      changingPages(
+        () => postVoid(
+          '/x/web-interface/coin/add',
+          form: {'aid': '$aid', 'multiply': '$multiply', 'select_like': alsoLike ? '1' : '0'},
+          referer: _videoReferer(bvid),
+        ),
       );
 
   Future<double> coinBalance() => get(
@@ -65,15 +88,17 @@ extension BiliClientActions on BiliClient {
   }
 
   /// `rid`/`type` is the single-video form and `resources` the batch form; sending both keeps either reading working.
-  Future<void> updateFavourites({required int aid, required List<int> add, required List<int> remove}) => postVoid(
-    '/x/v3/fav/resource/batch-deal',
-    form: {
-      'rid': '$aid',
-      'type': '2',
-      'resources': '$aid:2',
-      'add_media_ids': add.join(','),
-      'del_media_ids': remove.join(','),
-    },
+  Future<void> updateFavourites({required int aid, required List<int> add, required List<int> remove}) => changingPages(
+    () => postVoid(
+      '/x/v3/fav/resource/batch-deal',
+      form: {
+        'rid': '$aid',
+        'type': '2',
+        'resources': '$aid:2',
+        'add_media_ids': add.join(','),
+        'del_media_ids': remove.join(','),
+      },
+    ),
   );
 
   /// [cover] is an address from `uploadFolderCover`; without one the folder shows its newest video's.
@@ -95,19 +120,24 @@ extension BiliClientActions on BiliClient {
 
   Future<void> countShare({required int aid}) => postVoid('/x/web-interface/share/add', form: {'aid': '$aid'});
 
-  Future<void> follow({required int mid, required bool on}) => postVoid(
-    '/x/relation/modify',
-    form: {'fid': '$mid', 'act': on ? '1' : '2', 're_src': '14'},
-    referer: 'https://space.bilibili.com/$mid',
+  Future<void> follow({required int mid, required bool on}) => changingPages(
+    () => postVoid(
+      '/x/relation/modify',
+      form: {'fid': '$mid', 'act': on ? '1' : '2', 're_src': '14'},
+      referer: 'https://space.bilibili.com/$mid',
+    ),
   );
 
   /// 订阅 (the 合集 sheet's 收藏) adds or removes a whole 合集.
-  Future<void> favSeason({required int seasonId, required bool on}) => postVoid(
-    on ? '/x/v3/fav/season/fav' : '/x/v3/fav/season/unfav',
-    form: {'platform': 'web', 'season_id': '$seasonId'},
+  Future<void> favSeason({required int seasonId, required bool on}) => changingPages(
+    () => postVoid(
+      on ? '/x/v3/fav/season/fav' : '/x/v3/fav/season/unfav',
+      form: {'platform': 'web', 'season_id': '$seasonId'},
+    ),
   );
 
   Future<List<VideoTag>> tags({required String bvid, required int cid}) async {
+    if (_keptPage(bvToAv(bvid))?.takeTags(cid: cid) case final kept?) return kept;
     final tags = await _getIfPresent(
       '/x/web-interface/view/detail/tag',
       query: {'bvid': bvid, 'cid': '$cid'},

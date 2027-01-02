@@ -35,6 +35,7 @@ void main() {
     expect(prefs.danmakuOn, isTrue);
     expect(prefs.coinAlsoLike, isTrue);
     expect(prefs.turnTakeover, isTrue);
+    expect(prefs.opensAsPhone, isTrue);
     expect(prefs.quality, isNull);
     expect(prefs.codec, isNull);
     expect(File(path).existsSync(), isFalse, reason: 'nothing is written until something changes');
@@ -78,6 +79,18 @@ void main() {
     final cleared = jsonDecode(File(path).readAsStringSync()) as Map<String, Object?>;
     expect(cleared.keys.where((key) => key.startsWith('turn')), isEmpty);
     expect((await PlayerPrefs.load(path, logger: logger)).turnTakeover, isTrue);
+  });
+
+  test('官方接口打开视频 is written only as off; turned back on it leaves the file', () async {
+    final prefs = await PlayerPrefs.load(path, logger: logger)
+      ..opensAsPhone = false;
+    await prefs.settle();
+    expect(jsonDecode(File(path).readAsStringSync()), containsPair('opensAsPhone', false));
+    expect((await PlayerPrefs.load(path, logger: logger)).opensAsPhone, isFalse);
+    prefs.opensAsPhone = true;
+    await prefs.settle();
+    expect(jsonDecode(File(path).readAsStringSync()), isNot(contains('opensAsPhone')));
+    expect((await PlayerPrefs.load(path, logger: logger)).opensAsPhone, isTrue);
   });
 
   group('旋转动画 from earlier builds', () {

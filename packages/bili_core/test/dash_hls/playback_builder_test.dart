@@ -204,7 +204,7 @@ void main() {
       final fixture = headerFixture(withMoov: true, videoEntry: 'hvc1');
       final video = fixture.choice.video;
       final cut = TrackChoice(
-        video: video.withInitialization(ByteRange(0, video.initialization.end - 1)),
+        video: video.withInitialization(ByteRange(0, video.initialization!.end - 1)),
         audio: fixture.choice.audio,
       );
       await expectLater(
@@ -510,7 +510,7 @@ void main() {
 
       final playlists = assets.playlists;
       expect(playlists.keys.toSet(), {'master.m3u8', 'v.m3u8', 'a.m3u8'});
-      final initLength = fixture.choice.video.initialization.length;
+      final initLength = fixture.choice.video.initialization!.length;
       expect(playlists['v.m3u8'], contains('#EXT-X-MAP:URI="v.mp4",BYTERANGE="$initLength@0"'));
       expect(playlists['v.m3u8'], contains('#EXT-X-BYTERANGE:1000@${fixture.bytes.length}\nv.mp4\n'));
       expect(playlists['a.m3u8'], contains('\na.mp4\n'));
@@ -652,7 +652,7 @@ v.m3u8
         expect(master, contains('AVERAGE-BANDWIDTH=1960000,'));
       }
       expect(ripper.media['a.mp4']!.prefix, flac.bytes);
-      final initLength = flac.stream.initialization.length;
+      final initLength = flac.stream.initialization!.length;
       expect(ripper.playlists['a.m3u8'], contains('#EXT-X-MAP:URI="a.mp4",BYTERANGE="$initLength@0"'));
       expect(ripper.playlists['a.m3u8'], contains('#EXT-X-BYTERANGE:600000@${flac.bytes.length}\na.mp4\n'));
       expect(
@@ -675,31 +675,17 @@ v.m3u8
 }
 
 extension on DashStream {
-  DashStream withInitialization(ByteRange initialization) => copy(initialization: initialization);
+  DashStream withInitialization(ByteRange initialization) =>
+      copyWith(ranges: (initialization: initialization, indexRange: indexRange!));
 
-  DashStream withAddresses(String baseURL, List<String> backupURLs) => copy(baseURL: baseURL, backupURLs: backupURLs);
-
-  DashStream copy({String? baseURL, List<String>? backupURLs, ByteRange? initialization, ByteRange? indexRange}) =>
-      DashStream(
-        id: id,
-        baseURL: baseURL ?? this.baseURL,
-        backupURLs: backupURLs ?? this.backupURLs,
-        bandwidth: bandwidth,
-        mimeType: mimeType,
-        codecs: codecs,
-        codecid: codecid,
-        width: width,
-        height: height,
-        frameRate: frameRate,
-        initialization: initialization ?? this.initialization,
-        indexRange: indexRange ?? this.indexRange,
-      );
+  DashStream withAddresses(String baseURL, List<String> backupURLs) =>
+      copyWith(baseURL: baseURL, backupURLs: backupURLs);
 }
 
 extension on TrackChoice {
   /// The audio stream's init and index ranges taken from [other]'s audio.
   TrackChoice withAudioRanges(TrackChoice other) => TrackChoice(
     video: video,
-    audio: audio.copy(initialization: other.audio.initialization, indexRange: other.audio.indexRange),
+    audio: audio.copyWith(ranges: other.audio.ranges),
   );
 }

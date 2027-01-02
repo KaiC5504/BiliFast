@@ -149,7 +149,7 @@ void main() {
     choice,
     fetchHeaders: (kind, stream) async {
       final file = files[kind]!;
-      return (bytes: Uint8List.sublistView(file, 0, stream.indexRange.end + 1), total: file.length);
+      return (bytes: Uint8List.sublistView(file, 0, stream.indexRange!.end + 1), total: file.length);
     },
   );
 

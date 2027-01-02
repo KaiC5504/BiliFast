@@ -425,6 +425,7 @@ void main() {
       ('-352', const BiliAPIError(code: -352, message: '')),
       ('-412', const BiliAPIError(code: -412, message: '')),
       ('HTTP 412', const BiliHTTPError(412)),
+      ("an official call's refusal", const BiliRiskControlError(412)),
     ]) {
       test('risk control ($name) stops asking for the page\'s life, the next feed on it too', () async {
         final feed = make();
@@ -440,7 +441,7 @@ void main() {
         expect(relatedAsks, isEmpty);
         expect(feedLines().single, containsPair('stopped', true));
         expect(feedLines().single.containsKey('handover'), isFalse);
-        expect(feedLines().single['code'], error is BiliHTTPError ? 412 : (error as BiliAPIError).code);
+        expect(feedLines().single['code'], error is BiliAPIError ? error.code : 412);
 
         host = FakeHost(playing: enteredEntry())..halted = true;
         final again = make();

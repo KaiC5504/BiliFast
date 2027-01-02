@@ -233,7 +233,11 @@ final class VideoView {
   int get hashCode => Object.hash(bvid, aid, title, owner, Object.hashAll(pages));
 }
 
+/// Where a file's init segment and its index (`sidx`) are.
+typedef HeadRanges = ({ByteRange initialization, ByteRange indexRange});
+
 final class DashStream {
+  /// Both ranges or neither.
   const DashStream({
     required this.id,
     required this.baseURL,
@@ -245,14 +249,17 @@ final class DashStream {
     required this.width,
     required this.height,
     required this.frameRate,
-    required this.initialization,
-    required this.indexRange,
-  });
+    ByteRange? initialization,
+    ByteRange? indexRange,
+  }) : assert((initialization == null) == (indexRange == null), 'one range without the other'),
+       ranges = initialization == null || indexRange == null
+           ? null
+           : (initialization: initialization, indexRange: indexRange);
 
   factory DashStream.fromJson(Object? json) {
     final object = JsonObject.from(json);
     final rate = object.string('frameRate', 'frame_rate');
-    ({ByteRange start, ByteRange index})? ranges;
+    HeadRanges? ranges;
     for (final key in const ['SegmentBase', 'segment_base']) {
       final segmentBase = object.nested(key);
       if (segmentBase == null) continue;
@@ -261,7 +268,7 @@ final class DashStream {
       final startRange = start == null ? null : ByteRange.parse(start);
       final indexRange = index == null ? null : ByteRange.parse(index);
       if (startRange != null && indexRange != null) {
-        ranges = (start: startRange, index: indexRange);
+        ranges = (initialization: startRange, indexRange: indexRange);
         break;
       }
     }
@@ -277,8 +284,8 @@ final class DashStream {
       width: object.integer('width') ?? 0,
       height: object.integer('height') ?? 0,
       frameRate: rate == null || rate.isEmpty ? null : rate,
-      initialization: ranges.start,
-      indexRange: ranges.index,
+      initialization: ranges.initialization,
+      indexRange: ranges.indexRange,
     );
   }
 
@@ -292,8 +299,16 @@ final class DashStream {
   final int width;
   final int height;
   final String? frameRate;
-  final ByteRange initialization;
-  final ByteRange indexRange;
+
+  /// Null when the answer didn't say, as the iPhone app's doesn't. [codecs] is then only the sample entry's name
+  /// (`hev1`), and the file's first bytes hold all three.
+  final HeadRanges? ranges;
+
+  ByteRange? get initialization => ranges?.initialization;
+  ByteRange? get indexRange => ranges?.indexRange;
+
+  /// Whether the answer said where the file's index is.
+  bool get located => ranges != null;
 
   /// The playurl answer's own shape, which [DashStream.fromJson] reads back: a 离线缓存 part keeps its streams
   /// this way, with [withoutAddresses]'s blank addresses.
@@ -308,26 +323,29 @@ final class DashStream {
     'width': width,
     'height': height,
     'frameRate': ?frameRate,
-    'SegmentBase': {
-      'Initialization': '${initialization.start}-${initialization.end}',
-      'indexRange': '${indexRange.start}-${indexRange.end}',
-    },
+    if (ranges case (:final initialization, :final indexRange)?)
+      'SegmentBase': {
+        'Initialization': '${initialization.start}-${initialization.end}',
+        'indexRange': '${indexRange.start}-${indexRange.end}',
+      },
   };
 
   /// The stream with its signed addresses blanked, for keeping on the phone.
-  DashStream withoutAddresses() => DashStream(
+  DashStream withoutAddresses() => copyWith(baseURL: '', backupURLs: const []);
+
+  DashStream copyWith({String? baseURL, List<String>? backupURLs, String? codecs, HeadRanges? ranges}) => DashStream(
     id: id,
-    baseURL: '',
-    backupURLs: const [],
+    baseURL: baseURL ?? this.baseURL,
+    backupURLs: backupURLs ?? this.backupURLs,
     bandwidth: bandwidth,
     mimeType: mimeType,
-    codecs: codecs,
+    codecs: codecs ?? this.codecs,
     codecid: codecid,
     width: width,
     height: height,
     frameRate: frameRate,
-    initialization: initialization,
-    indexRange: indexRange,
+    initialization: (ranges ?? this.ranges)?.initialization,
+    indexRange: (ranges ?? this.ranges)?.indexRange,
   );
 
   @override
@@ -343,8 +361,7 @@ final class DashStream {
       other.width == width &&
       other.height == height &&
       other.frameRate == frameRate &&
-      other.initialization == initialization &&
-      other.indexRange == indexRange;
+      other.ranges == ranges;
 
   @override
   int get hashCode => Object.hash(
@@ -358,8 +375,7 @@ final class DashStream {
     width,
     height,
     frameRate,
-    initialization,
-    indexRange,
+    ranges,
   );
 }
 
