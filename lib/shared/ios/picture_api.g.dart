@@ -86,6 +86,9 @@ int _deepHash(Object? value) {
   return value.hashCode;
 }
 
+/// What came of saving a picture to Photos; [refused] is the user's no to the access.
+enum PictureSave { saved, refused, failed }
+
 /// A picture decoded by ImageIO: [pixels] are RGBA, 8 bits each, alpha premultiplied, [rowBytes] per row.
 class DecodedPicture {
   DecodedPicture({
@@ -159,8 +162,11 @@ class _PigeonCodec extends StandardMessageCodec {
     if (value is int) {
       buffer.putUint8(4);
       buffer.putInt64(value);
-    } else if (value is DecodedPicture) {
+    } else if (value is PictureSave) {
       buffer.putUint8(129);
+      writeValue(buffer, value.index);
+    } else if (value is DecodedPicture) {
+      buffer.putUint8(130);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -171,6 +177,9 @@ class _PigeonCodec extends StandardMessageCodec {
   Object? readValueOfType(int type, ReadBuffer buffer) {
     switch (type) {
       case 129:
+        final value = readValue(buffer) as int?;
+        return value == null ? null : PictureSave.values[value];
+      case 130:
         return DecodedPicture.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
@@ -178,7 +187,7 @@ class _PigeonCodec extends StandardMessageCodec {
   }
 }
 
-/// Apple's own decoder (PictureDecoder.swift), for the formats Flutter's engine can't read (AVIF).
+/// Apple's own decoder (PictureDecoder.swift), for the formats Flutter's engine can't read (AVIF), and Photos.
 class PictureHostApi {
   /// Constructor for [PictureHostApi]. The [binaryMessenger] named argument is
   /// available for dependency injection. If it is left null, the default
@@ -211,5 +220,25 @@ class PictureHostApi {
       isNullValid: true,
     );
     return pigeonVar_replyValue as DecodedPicture?;
+  }
+
+  /// Adds the file at [path] to Photos as it is, so a GIF keeps moving.
+  Future<PictureSave> saveToPhotos(String path) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.bilifast.PictureHostApi.saveToPhotos$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[path]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as PictureSave;
   }
 }

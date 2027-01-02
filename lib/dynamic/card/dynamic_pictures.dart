@@ -262,10 +262,7 @@ class _PictureViewerRoute extends PopupRoute<void> {
     key: const ValueKey('dynamic-picture-viewer'),
     type: MaterialType.transparency,
     child: PictureViewer(
-      pictures: [
-        for (final picture in pictures)
-          CommentPicture(url: picture.url, width: picture.width.toDouble(), height: picture.height.toDouble()),
-      ],
+      pictures: [for (final picture in pictures) picture.asComment],
       initialIndex: index,
       onClose: _close,
     ),

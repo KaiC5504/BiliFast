@@ -2398,6 +2398,42 @@ abstract final class CommentTextTheme {
   static const viewerThrowFlick = 700.0;
   static const viewerThrowAway = Duration(milliseconds: 220);
   static const viewerThrowBack = Duration(milliseconds: 250);
+
+  /// The viewer's row (103, 287, 288), its tops from the safe area's: ×, 查看原图 in the middle of the screen, the count
+  /// and ⋮, all centred on one line. The art is 24 square, shadow included.
+  static const viewerRowCentre = 30.0;
+  static const viewerRowTarget = 44.0;
+  static const viewerRowIcon = 24.0;
+  static const viewerCloseCentreLeft = 34.0;
+  static const viewerMoreCentreRight = 34.0;
+  static const viewerCountRight = 61.0;
+
+  /// 查看原图's pill: 22.67 tall, its words 14.67 in from the left; the closing full-width bracket carries its own space.
+  static const viewerPillHeight = 68 / 3;
+  static const viewerPillPad = 44 / 3;
+  static const viewerPillFill = Color(0xFF333333);
+  static const viewerPillText = 14.0;
+}
+
+/// The picture viewer's ⋮ sheet (104), its tops from the sheet's own: 分享's targets, a rule, then 保存图片.
+abstract final class PictureSheetTheme {
+  static const dim = Color(0x40000000);
+  static Color get fill => BiliColors.card;
+  static Color get ink => tone(0xFF61666D, 0xFFA2A7AE);
+  static const height = 656 / 3;
+  static const radius = 12.0;
+  static const rise = HotListTheme.sheetIn;
+  static const fall = HotListTheme.sheetOut;
+  static const titleCentre = 22.17;
+  static const closeCentreRight = 26.0;
+  static const targetIconTop = 44.0;
+  static const ruleTop = 138.0;
+  static const saveTop = 452 / 3;
+
+  /// 保存图片: a 20 × 19.33 glyph on a 44 circle.
+  static Color get saveFill => tone(0xFFF4F4F4, 0xFF2F3134);
+  static Color get saveInk => tone(0xFF757575, 0xFFA2A7AE);
+  static const saveGlyph = Size(20, 58 / 3);
 }
 
 /// An upright video's full screen with 竖屏模式设置 off, measured on an official screenshot (430 × 932 pt, 59 above and

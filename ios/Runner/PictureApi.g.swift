@@ -184,6 +184,13 @@ private func nilOrValue<T>(_ value: Any?) -> T? {
 }
 
 
+/// What came of saving a picture to Photos; [refused] is the user's no to the access.
+enum PictureSave: Int, CaseIterable {
+  case saved = 0
+  case refused = 1
+  case failed = 2
+}
+
 /// A picture decoded by ImageIO: [pixels] are RGBA, 8 bits each, alpha premultiplied, [rowBytes] per row.
 ///
 /// Generated class from Pigeon that represents data sent in messages.
@@ -246,6 +253,12 @@ private class PictureApiPigeonCodecReader: FlutterStandardReader {
   override func readValue(ofType type: UInt8) -> Any? {
     switch type {
     case 129:
+      let enumResultAsInt: Int? = nilOrValue(self.readValue() as! Int?)
+      if let enumResultAsInt = enumResultAsInt {
+        return PictureSave(rawValue: enumResultAsInt)
+      }
+      return nil
+    case 130:
       return DecodedPicture.fromList(self.readValue() as! [Any?])
     default:
       return super.readValue(ofType: type)
@@ -255,8 +268,11 @@ private class PictureApiPigeonCodecReader: FlutterStandardReader {
 
 private class PictureApiPigeonCodecWriter: FlutterStandardWriter {
   override func writeValue(_ value: Any) {
-    if let value = value as? DecodedPicture {
+    if let value = value as? PictureSave {
       super.writeByte(129)
+      super.writeValue(value.rawValue)
+    } else if let value = value as? DecodedPicture {
+      super.writeByte(130)
       super.writeValue(value.toList())
     } else {
       super.writeValue(value)
@@ -279,13 +295,15 @@ class PictureApiPigeonCodec: FlutterStandardMessageCodec, @unchecked Sendable {
 }
 
 
-/// Apple's own decoder (PictureDecoder.swift), for the formats Flutter's engine can't read (AVIF).
+/// Apple's own decoder (PictureDecoder.swift), for the formats Flutter's engine can't read (AVIF), and Photos.
 ///
 /// Generated protocol from Pigeon that represents a handler of messages from Flutter.
 protocol PictureHostApi {
   /// Decodes [data] small enough to cover a [boxWidth] × [boxHeight] px box, never larger than the picture itself;
   /// null when ImageIO can't read it.
   func decodeCover(data: FlutterStandardTypedData, boxWidth: Int64, boxHeight: Int64) async throws -> DecodedPicture?
+  /// Adds the file at [path] to Photos as it is, so a GIF keeps moving.
+  func saveToPhotos(path: String) async throws -> PictureSave
 }
 
 /// Generated setup class from Pigeon to handle messages through the `binaryMessenger`.
@@ -314,6 +332,24 @@ class PictureHostApiSetup {
       }
     } else {
       decodeCoverChannel.setMessageHandler(nil)
+    }
+    /// Adds the file at [path] to Photos as it is, so a GIF keeps moving.
+    let saveToPhotosChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.bilifast.PictureHostApi.saveToPhotos\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      saveToPhotosChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let pathArg = args[0] as! String
+        Task { @MainActor in
+          do {
+            let result = try await api.saveToPhotos(path: pathArg)
+            reply(wrapResult(result))
+          } catch {
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      saveToPhotosChannel.setMessageHandler(nil)
     }
   }
 }

@@ -81,6 +81,10 @@ enum PictureDecoder {
 }
 
 final class PictureHostApiImpl: PictureHostApi {
+  func saveToPhotos(path: String) async throws -> PictureSave {
+    .failed
+  }
+
   func decodeCover(data: FlutterStandardTypedData, boxWidth: Int64, boxHeight: Int64) async throws -> DecodedPicture? {
     let encoded = data.data
     let width = Int(boxWidth)

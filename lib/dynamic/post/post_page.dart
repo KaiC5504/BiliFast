@@ -439,10 +439,8 @@ class _DynamicPostPageState extends State<DynamicPostPage> {
     }
   }
 
-  void _viewPictures(List<DynamicPicture> pictures, int index) => _overlays.viewPictures([
-    for (final picture in pictures)
-      CommentPicture(url: picture.url, width: picture.width.toDouble(), height: picture.height.toDouble()),
-  ], index);
+  void _viewPictures(List<DynamicPicture> pictures, int index) =>
+      _overlays.viewPictures([for (final picture in pictures) picture.asComment], index);
 
   void _toComments() {
     if (!_scroll.hasClients) return;

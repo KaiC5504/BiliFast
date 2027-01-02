@@ -29,11 +29,18 @@ class DecodedPicture {
   double decodeMs;
 }
 
-/// Apple's own decoder (PictureDecoder.swift), for the formats Flutter's engine can't read (AVIF).
+/// What came of saving a picture to Photos; [refused] is the user's no to the access.
+enum PictureSave { saved, refused, failed }
+
+/// Apple's own decoder (PictureDecoder.swift), for the formats Flutter's engine can't read (AVIF), and Photos.
 @HostApi()
 abstract class PictureHostApi {
   /// Decodes [data] small enough to cover a [boxWidth] × [boxHeight] px box, never larger than the picture itself;
   /// null when ImageIO can't read it.
   @async
   DecodedPicture? decodeCover(Uint8List data, int boxWidth, int boxHeight);
+
+  /// Adds the file at [path] to Photos as it is, so a GIF keeps moving.
+  @async
+  PictureSave saveToPhotos(String path);
 }
