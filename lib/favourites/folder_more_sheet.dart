@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 
+import '../dynamic/card/dynamic_open.dart' show DynamicArt;
 import '../offline/sheet/sheet_art.dart';
 import '../settings/settings_page.dart' show SettingsSwitch;
 import '../shared/theme.dart';
@@ -7,7 +8,7 @@ import 'favourite_rows.dart';
 import 'favourites_glyphs.dart';
 
 /// The official icon font's glyphs 275 draws, and 播放全部's from the same font (assets/README.md), white at 3× for
-/// tinting; 缓存全部 and 自动缓存 take the 缓存 sheet's.
+/// tinting; 缓存全部 and 自动缓存 take the 缓存 sheet's, 举报 (313) the 动态 sheet's.
 abstract final class FolderMoreArt {
   static const top = 'assets/images/favourites/folder_more_top.png';
   static const clear = 'assets/images/favourites/folder_more_clear.png';
@@ -16,38 +17,90 @@ abstract final class FolderMoreArt {
   static const delete = 'assets/images/favourites/folder_more_delete.png';
   static const cache = SheetArt.download;
   static const autoCache = SheetArt.download;
+  static const report = DynamicArt.report;
 }
 
-/// A folder's ⋮ (275): the page dims and a sheet rises with 置顶收藏夹, 清除所有失效视频, 播放全部, 缓存全部 and 自动缓存
-/// (ours), 编辑信息 and 删除收藏夹. An in-page layer, not a route: [open] true shows it; a tap on the dim, on a row other
-/// than 自动缓存 or back sets it false.
+/// A folder's ⋮: the page dims and a sheet rises with [FolderMoreSheet.own]'s rows or [FolderMoreSheet.visitor]'s. An
+/// in-page layer, not a route: [open] true shows it; a tap on the dim, on a row without a switch or back sets it
+/// false.
 class FolderMoreSheet extends StatefulWidget {
-  const FolderMoreSheet({
+  /// The account's own folder (275): 置顶收藏夹, 清除所有失效视频, 播放全部, 缓存全部 and 自动缓存 (ours), 编辑信息 and
+  /// 删除收藏夹. [autoCache] is 自动缓存's switch, null without the row; [onSoon] answers the rows that do nothing else.
+  FolderMoreSheet.own({
     super.key,
     required this.open,
-    required this.onPlayAll,
-    required this.onCacheAll,
-    required this.autoCache,
-    required this.onAutoCache,
-    required this.onSoon,
-  });
+    required VoidCallback onPlayAll,
+    required VoidCallback onCacheAll,
+    required bool? autoCache,
+    required ValueChanged<bool> onAutoCache,
+    required VoidCallback onSoon,
+  }) : _rows = [
+         _Row(
+           name: '置顶收藏夹',
+           note: '将收藏夹调整到默认收藏夹后',
+           icon: FolderMoreArt.top,
+           iconWidth: FavouritesTheme.moreTopIcon,
+           onTap: onSoon,
+           tapKey: 'fav-more-top',
+         ),
+         _Row(
+           name: '清除所有失效视频',
+           icon: FolderMoreArt.clear,
+           iconWidth: FavouritesTheme.moreClearIcon,
+           onTap: onSoon,
+           tapKey: 'fav-more-clear',
+         ),
+         _Row.playAll(onPlayAll),
+         _Row.cacheAll(onCacheAll),
+         if (autoCache case final on?)
+           _Row(
+             name: '自动缓存',
+             note: '收藏到这里的视频会自动缓存',
+             icon: FolderMoreArt.autoCache,
+             iconWidth: FavouritesTheme.moreCacheIcon,
+             onTap: () => onAutoCache(!on),
+             tapKey: 'fav-more-auto-cache',
+             toggled: on,
+           ),
+         _Row(
+           name: '编辑信息',
+           icon: FolderMoreArt.edit,
+           iconWidth: FavouritesTheme.moreEditIcon,
+           onTap: onSoon,
+           tapKey: 'fav-more-edit',
+           chevron: true,
+         ),
+         _Row(
+           name: '删除收藏夹',
+           icon: FolderMoreArt.delete,
+           iconWidth: FavouritesTheme.moreDeleteIcon,
+           onTap: onSoon,
+           tapKey: 'fav-more-delete',
+         ),
+       ];
+
+  /// Somebody else's folder (313): 播放全部 and 缓存全部 (ours), then 举报, which [onSoon] answers.
+  FolderMoreSheet.visitor({
+    super.key,
+    required this.open,
+    required VoidCallback onPlayAll,
+    required VoidCallback onCacheAll,
+    required VoidCallback onSoon,
+  }) : _rows = [
+         _Row.playAll(onPlayAll),
+         _Row.cacheAll(onCacheAll),
+         _Row(
+           name: '举报',
+           icon: FolderMoreArt.report,
+           iconWidth: FavouritesTheme.moreReportIcon,
+           onTap: onSoon,
+           tapKey: 'fav-more-report',
+           chevron: true,
+         ),
+       ];
 
   final ValueNotifier<bool> open;
-
-  /// 播放全部; the sheet closes first.
-  final VoidCallback onPlayAll;
-
-  /// 缓存全部; the sheet closes first.
-  final VoidCallback onCacheAll;
-
-  /// 自动缓存's switch; null hides the row.
-  final bool? autoCache;
-
-  /// 自动缓存 flipped to the value given; the sheet stays up so the switch is seen moving.
-  final ValueChanged<bool> onAutoCache;
-
-  /// Every other row; the sheet closes first.
-  final VoidCallback onSoon;
+  final List<_Row> _rows;
 
   @override
   State<FolderMoreSheet> createState() => _FolderMoreSheetState();
@@ -118,10 +171,11 @@ class _FolderMoreSheetState extends State<FolderMoreSheet> with SingleTickerProv
 
   void _close() => widget.open.value = false;
 
-  VoidCallback _closeThen(VoidCallback action) => () {
-    _close();
-    action();
-  };
+  /// The sheet closes before the row acts, but stays up for a switch so it is seen moving.
+  void _press(_Row row) {
+    if (row.toggled == null) _close();
+    row.onTap();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -152,13 +206,7 @@ class _FolderMoreSheetState extends State<FolderMoreSheet> with SingleTickerProv
                 bottom: 0,
                 child: SlideTransition(
                   position: Tween(begin: const Offset(0, 1), end: Offset.zero).animate(_curve),
-                  child: _Sheet(
-                    onSoon: _closeThen(widget.onSoon),
-                    onPlayAll: _closeThen(widget.onPlayAll),
-                    onCacheAll: _closeThen(widget.onCacheAll),
-                    autoCache: widget.autoCache,
-                    onAutoCache: widget.onAutoCache,
-                  ),
+                  child: _Sheet(rows: widget._rows, onPress: _press),
                 ),
               ),
             ],
@@ -170,79 +218,13 @@ class _FolderMoreSheetState extends State<FolderMoreSheet> with SingleTickerProv
 }
 
 class _Sheet extends StatelessWidget {
-  const _Sheet({
-    required this.onSoon,
-    required this.onPlayAll,
-    required this.onCacheAll,
-    required this.autoCache,
-    required this.onAutoCache,
-  });
+  const _Sheet({required this.rows, required this.onPress});
 
-  final VoidCallback onSoon;
-  final VoidCallback onPlayAll;
-  final VoidCallback onCacheAll;
-  final bool? autoCache;
-  final ValueChanged<bool> onAutoCache;
+  final List<_Row> rows;
+  final ValueChanged<_Row> onPress;
 
   @override
   Widget build(BuildContext context) {
-    final rows = [
-      _Row(
-        name: '置顶收藏夹',
-        note: '将收藏夹调整到默认收藏夹后',
-        icon: FolderMoreArt.top,
-        iconWidth: FavouritesTheme.moreTopIcon,
-        onTap: onSoon,
-        tapKey: 'fav-more-top',
-      ),
-      _Row(
-        name: '清除所有失效视频',
-        icon: FolderMoreArt.clear,
-        iconWidth: FavouritesTheme.moreClearIcon,
-        onTap: onSoon,
-        tapKey: 'fav-more-clear',
-      ),
-      _Row(
-        name: '播放全部',
-        icon: FolderMoreArt.play,
-        // No reference draws this row: the circle takes 编辑信息's ink width, the nearest shape in the sheet.
-        iconWidth: FavouritesTheme.moreEditIcon,
-        onTap: onPlayAll,
-        tapKey: 'fav-more-play',
-      ),
-      _Row(
-        name: '缓存全部',
-        icon: FolderMoreArt.cache,
-        iconWidth: FavouritesTheme.moreCacheIcon,
-        onTap: onCacheAll,
-        tapKey: 'fav-more-cache',
-      ),
-      if (autoCache case final on?)
-        _Row(
-          name: '自动缓存',
-          note: '收藏到这里的视频会自动缓存',
-          icon: FolderMoreArt.autoCache,
-          iconWidth: FavouritesTheme.moreCacheIcon,
-          onTap: () => onAutoCache(!on),
-          tapKey: 'fav-more-auto-cache',
-          toggled: on,
-        ),
-      _Row(
-        name: '编辑信息',
-        icon: FolderMoreArt.edit,
-        iconWidth: FavouritesTheme.moreEditIcon,
-        onTap: onSoon,
-        tapKey: 'fav-more-edit',
-        chevron: true,
-      ),
-      _Row(
-        name: '删除收藏夹',
-        icon: FolderMoreArt.delete,
-        iconWidth: FavouritesTheme.moreDeleteIcon,
-        onTap: onSoon,
-        tapKey: 'fav-more-delete',
-      ),
-    ];
     return DecoratedBox(
       key: const ValueKey('fav-more-sheet'),
       decoration: BoxDecoration(
@@ -282,7 +264,10 @@ class _Sheet extends StatelessWidget {
                 color: FavouritesTheme.moreCardFill,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [for (final (index, row) in rows.indexed) row.build(last: index == rows.length - 1)],
+                  children: [
+                    for (final (index, row) in rows.indexed)
+                      row.build(onTap: () => onPress(row), last: index == rows.length - 1),
+                  ],
                 ),
               ),
             ),
@@ -305,6 +290,25 @@ class _Row {
     this.toggled,
   });
 
+  // No reference draws this row: the circle takes 编辑信息's ink width, the nearest shape in the sheet.
+  const _Row.playAll(VoidCallback onTap)
+    : this(
+        name: '播放全部',
+        icon: FolderMoreArt.play,
+        iconWidth: FavouritesTheme.moreEditIcon,
+        onTap: onTap,
+        tapKey: 'fav-more-play',
+      );
+
+  const _Row.cacheAll(VoidCallback onTap)
+    : this(
+        name: '缓存全部',
+        icon: FolderMoreArt.cache,
+        iconWidth: FavouritesTheme.moreCacheIcon,
+        onTap: onTap,
+        tapKey: 'fav-more-cache',
+      );
+
   final String name;
   final String? note;
   final String icon;
@@ -316,7 +320,7 @@ class _Row {
   /// The switch's state, drawn at the row's end; null for a row without one.
   final bool? toggled;
 
-  Widget build({required bool last}) {
+  Widget build({required VoidCallback onTap, required bool last}) {
     final words = favStyle(FavouritesTheme.moreText, FavouritesTheme.moreInk, line: FavouritesTheme.moreLine);
     final grey = favStyle(
       FavouritesTheme.moreNoteText,

@@ -21,9 +21,10 @@ class FakeSpaceApi implements SpaceApi {
   }) : _profileFor = profileFor ?? _plain,
        _ownProfileFor = ownProfileFor ?? _plainOwn;
 
-  /// The demo the PC's `--fake-account` run opens: a verified 大会员 uploader with 合集 chips and 45 videos, its
-  /// covers and face empty so nothing is fetched. [demoHidesFollowing]'s space keeps its 关注 list from others and
-  /// [demoHidesFans]'s its 粉丝. The fake account's own space (mid 1) is [demoOwn] with 5 追番.
+  /// The demo the PC's `--fake-account` run opens: a verified 大会员 uploader with 合集 chips, 45 videos and a
+  /// 收藏 tab (`FakeFavouritesApi.demo` has its folders), its covers and face empty so nothing is fetched.
+  /// [demoHidesFollowing]'s space keeps its 关注 list from others and [demoHidesFans]'s its 粉丝. The fake account's
+  /// own space (mid 1) is [demoOwn] with 5 追番.
   factory FakeSpaceApi.demo({DateTime? now}) {
     final today = now ?? DateTime.now();
     return FakeSpaceApi(
@@ -53,6 +54,7 @@ class FakeSpaceApi implements SpaceApi {
           SpaceTab(kind: SpaceTabKind.home, title: '主页'),
           SpaceTab(kind: SpaceTabKind.dynamic, title: '动态'),
           SpaceTab(kind: SpaceTabKind.contribute, title: '投稿'),
+          SpaceTab(kind: SpaceTabKind.favourite, title: '收藏'),
         ],
         chips: const [
           SpaceChip(kind: SpaceChipKind.video, title: '视频'),

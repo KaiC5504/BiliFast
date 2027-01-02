@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:bili_core/api.dart';
 import 'package:bili_core/devlog.dart';
+import 'package:bili_core/logic.dart' show CountFormat;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
 
@@ -9,6 +10,7 @@ import '../account/login_gate.dart';
 import '../app/app_environment.dart';
 import '../app/app_scope.dart';
 import '../history/history_glyphs.dart' show HistoryBackPainter;
+import '../home/hot/hot_share_sheet.dart' show showVideoShareSheet;
 import '../offline/auto/folder_cache.dart';
 import '../offline/offline_models.dart' show OfflineFavFolder;
 import '../player_ui/end_screen_portrait.dart' show ShareLink, shareThroughSystem;
@@ -35,11 +37,15 @@ typedef OpenFavourite = void Function(BuildContext context, VideoRoute route);
 /// A folder (81), from its card: the bar with 🔍, multi-select and ⋮ (275's sheet), the title, 创建者 and the count,
 /// 点赞, 收藏 and 分享, then its videos 20 at a time. A row opens its video with the folder as the page's queue (303);
 /// its ⋮ opens 82's sheet.
+///
+/// Somebody else's folder (312, [creator] set) offers nothing only its owner can do: a row's ⋮ opens the share panel,
+/// the bar's ⋮ 313's sheet, and it opens logged out.
 class FolderPage extends StatefulWidget {
   const FolderPage({
     super.key,
     required this.folder,
     required this.api,
+    this.creator,
     this.onRemoved,
     this.loginGate,
     this.share = shareThroughSystem,
@@ -48,6 +54,9 @@ class FolderPage extends StatefulWidget {
 
   final FavFolder folder;
   final FavouritesApi api;
+
+  /// Whose folder it is when it is somebody else's; null for the account's own.
+  final String? creator;
 
   /// Told when a video left this folder, with the newest left, so the folder list follows.
   final void Function(FavouriteRow removed, FavouriteRow? newest)? onRemoved;
@@ -87,6 +96,7 @@ class _FolderPageState extends State<FolderPage> {
     _model = FolderVideosModel(
       api: widget.api,
       folder: widget.folder,
+      opensLoggedOut: !_own,
       onRemoved: widget.onRemoved,
       isLoggedIn: () => switch (environment.account) {
         LoggedOut() || LoginExpired() => false,
@@ -111,6 +121,8 @@ class _FolderPageState extends State<FolderPage> {
     _model?.dispose();
     super.dispose();
   }
+
+  bool get _own => widget.creator == null;
 
   void _soon() => showToast(context, '暂未开放');
 
@@ -145,10 +157,9 @@ class _FolderPageState extends State<FolderPage> {
     );
     if (!confirmed || !mounted) return;
     showToast(context, '正在加入缓存…');
-    final title = _title(model);
     FolderCacheOutcome? outcome;
     try {
-      outcome = await cache.cacheAll(OfflineFavFolder(id: folderId, title: title));
+      outcome = await cache.cacheAll(OfflineFavFolder(id: folderId, title: _cacheTitle(model)));
     } catch (error) {
       Logger.shared.warn(LogCategory.ui, 'favourites cache all failed', {
         'folder': folderId,
@@ -224,6 +235,13 @@ class _FolderPageState extends State<FolderPage> {
 
   String _title(FolderVideosModel model) => model.info.title.isEmpty ? widget.folder.title : model.info.title;
 
+  /// The title of the folder's line in 离线缓存, where another's 默认收藏夹 would read as the account's own.
+  String _cacheTitle(FolderVideosModel model) {
+    final title = _title(model);
+    final owner = _owner;
+    return _own || owner.isEmpty ? title : '$owner的$title';
+  }
+
   /// A 已失效 row opens alone, as it isn't in the queue.
   void _open(FavouriteRow row) {
     final model = _model;
@@ -286,6 +304,14 @@ class _FolderPageState extends State<FolderPage> {
     if (failure != null && mounted) showToast(context, failure);
   }
 
+  void _rowMore(FavouriteRow row) {
+    if (_own) {
+      _sheet.value = row;
+    } else {
+      unawaited(showVideoShareSheet(context, aid: row.aid, bvid: row.bvid, share: widget.share));
+    }
+  }
+
   Future<void> _share() async {
     try {
       await widget.share(FavouriteFormat.folderLink(widget.folder.id));
@@ -298,18 +324,39 @@ class _FolderPageState extends State<FolderPage> {
   String get _owner {
     final named = _model?.info.ownerName ?? '';
     if (named.isNotEmpty) return named;
-    // Only the account's own folders are listed, so before the first page the creator is the account.
+    if (widget.creator case final creator?) return creator;
     return switch (_environment?.account) {
       LoggedIn(:final name) => name,
       _ => '',
     };
   }
 
+  Widget _ownMoreSheet() {
+    final prefs = AppScope.of(context).offlinePrefs;
+    return ListenableBuilder(
+      listenable: prefs,
+      builder: (context, _) => FolderMoreSheet.own(
+        open: _more,
+        onPlayAll: () => unawaited(_playAll()),
+        onCacheAll: () => unawaited(_cacheAll()),
+        autoCache: prefs.autoCacheFavourites ? prefs.autoCachesFolder(widget.folder.id) : null,
+        onAutoCache: (on) => unawaited(_setAutoCache(on)),
+        onSoon: _soon,
+      ),
+    );
+  }
+
+  Widget _visitorMoreSheet() => FolderMoreSheet.visitor(
+    open: _more,
+    onPlayAll: () => unawaited(_playAll()),
+    onCacheAll: () => unawaited(_cacheAll()),
+    onSoon: _soon,
+  );
+
   @override
   Widget build(BuildContext context) {
     final model = _model!;
     final top = MediaQuery.paddingOf(context).top;
-    final prefs = AppScope.of(context).offlinePrefs;
     return ListenableBuilder(
       listenable: _sheets,
       builder: (context, page) => PopScope<Object?>(
@@ -347,6 +394,7 @@ class _FolderPageState extends State<FolderPage> {
                                 child: _FolderHeader(
                                   info: model.info,
                                   owner: _owner,
+                                  own: _own,
                                   onSoon: _soon,
                                   onShare: () => unawaited(_share()),
                                 ),
@@ -358,7 +406,8 @@ class _FolderPageState extends State<FolderPage> {
                                 stateTop: LoadingTvTheme.stateTop - FavouritesTheme.folderHeader,
                                 onLogin: () => unawaited(_login()),
                                 onOpen: _open,
-                                onMore: (row) => _sheet.value = row,
+                                onMore: _rowMore,
+                                endLine: _own,
                               ),
                             ],
                           ),
@@ -367,22 +416,11 @@ class _FolderPageState extends State<FolderPage> {
                     ),
                   ],
                 ),
-                Positioned.fill(
-                  child: UnfavouriteSheet(row: _sheet, onRemove: (row) => unawaited(_remove(row))),
-                ),
-                Positioned.fill(
-                  child: ListenableBuilder(
-                    listenable: prefs,
-                    builder: (context, _) => FolderMoreSheet(
-                      open: _more,
-                      onPlayAll: () => unawaited(_playAll()),
-                      onCacheAll: () => unawaited(_cacheAll()),
-                      autoCache: prefs.autoCacheFavourites ? prefs.autoCachesFolder(widget.folder.id) : null,
-                      onAutoCache: (on) => unawaited(_setAutoCache(on)),
-                      onSoon: _soon,
-                    ),
+                if (_own)
+                  Positioned.fill(
+                    child: UnfavouriteSheet(row: _sheet, onRemove: (row) => unawaited(_remove(row))),
                   ),
-                ),
+                Positioned.fill(child: _own ? _ownMoreSheet() : _visitorMoreSheet()),
               ],
             ),
           ),
@@ -476,16 +514,30 @@ class _FolderBar extends StatelessWidget {
 
 /// The title, 创建者 and the count on the left; 点赞, 收藏 and 分享 on the right.
 class _FolderHeader extends StatelessWidget {
-  const _FolderHeader({required this.info, required this.owner, required this.onSoon, required this.onShare});
+  const _FolderHeader({
+    required this.info,
+    required this.owner,
+    required this.own,
+    required this.onSoon,
+    required this.onShare,
+  });
 
   final FavFolderInfo info;
   final String owner;
+
+  /// The account's own folder.
+  final bool own;
   final VoidCallback onSoon;
   final VoidCallback onShare;
 
   @override
   Widget build(BuildContext context) {
-    final title = favStyle(FavouritesTheme.folderTitleText, BiliColors.text, line: FavouritesTheme.folderTitleLine);
+    final title = favStyle(
+      FavouritesTheme.folderTitleText,
+      BiliColors.text,
+      line: FavouritesTheme.folderTitleLine,
+      weight: own ? FavouritesTheme.folderTitleWeight : FavouritesTheme.visitedTitleWeight,
+    );
     final meta = favStyle(
       FavouritesTheme.folderMetaText,
       FavouritesTheme.folderMetaInk,
@@ -510,7 +562,7 @@ class _FolderHeader extends StatelessWidget {
         strutStyle: BiliFonts.strut(style),
       ),
     );
-    Widget action(int index, String name, String key, Widget glyph, VoidCallback onTap) {
+    Widget action(int index, String name, String key, Widget glyph, VoidCallback onTap, {String? count}) {
       final centreRight = FavouritesTheme.folderActionRights[index];
       return Positioned(
         right: centreRight - FavouritesTheme.folderActionWidth / 2,
@@ -519,7 +571,7 @@ class _FolderHeader extends StatelessWidget {
         bottom: 0,
         child: FavTap(
           key: ValueKey(key),
-          label: name,
+          label: count == null ? name : '$name $count',
           onTap: onTap,
           child: Stack(
             children: [
@@ -534,7 +586,12 @@ class _FolderHeader extends StatelessWidget {
                 left: 0,
                 right: 0,
                 top: FavouritesTheme.folderActionLabelCentre - FavouritesTheme.folderActionLine / 2,
-                child: Text(name, textAlign: TextAlign.center, style: label, strutStyle: BiliFonts.strut(label)),
+                child: Text(
+                  count ?? name,
+                  textAlign: TextAlign.center,
+                  style: label,
+                  strutStyle: BiliFonts.strut(label),
+                ),
               ),
             ],
           ),
@@ -565,6 +622,7 @@ class _FolderHeader extends StatelessWidget {
               color: FavouritesTheme.folderActionInk,
             ),
             onSoon,
+            count: info.likes > 0 ? CountFormat.short(info.likes) : null,
           ),
           action(
             1,
@@ -576,7 +634,7 @@ class _FolderHeader extends StatelessWidget {
                 FavGlyph.folderAdd,
                 width: FavouritesTheme.folderAddWidth,
                 height: FavouritesTheme.folderAddHeight,
-                color: FavouritesTheme.folderActionFaint,
+                color: own ? FavouritesTheme.folderActionFaint : FavouritesTheme.folderActionInk,
                 stroke: FavouritesTheme.folderAddStroke,
               ),
             ),

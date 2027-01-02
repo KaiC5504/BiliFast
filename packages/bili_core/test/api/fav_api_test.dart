@@ -18,7 +18,8 @@ const okEmpty = '{"code":0,"message":"0","ttl":1,"data":null}';
 const resourcesAnswer = r'''
 {"code":0,"message":"0","ttl":1,"data":{
 "info":{"id":1000201,"fid":10002,"mid":101,"attr":3,"title":"私密的","cover":"https://i0.hdslb.com/bfs/archive/c0.jpg",
- "upper":{"mid":101,"name":"测试用户","face":"https://i0.hdslb.com/bfs/face/f0.jpg"},"media_count":8},
+ "upper":{"mid":101,"name":"测试用户","face":"https://i0.hdslb.com/bfs/face/f0.jpg"},"cnt_info":{"collect":2,"play":9,"thumb_up":4},
+ "media_count":8},
 "medias":[
  {"id":80433022,"type":2,"title":"第一个","cover":"https://i0.hdslb.com/bfs/archive/c1.jpg","duration":11,
   "upper":{"mid":201,"name":"UP甲"},"attr":0,"cnt_info":{"collect":3,"play":8040,"danmaku":0},"fav_time":1700000000,
@@ -102,6 +103,8 @@ void main() {
     expect(info.count, 8);
     expect(info.ownerName, '测试用户');
     expect(info.isPrivate, isTrue);
+    expect(info.likes, 4);
+    expect(info.withCount(7).likes, 4, reason: 'a removal keeps the likes');
     expect([for (final video in page.videos) video.aid], [80433022, 170001]);
     final first = page.videos.first;
     expect(first.bvid, 'BV1GJ411x7h7');
@@ -131,6 +134,7 @@ void main() {
     expect(page.videos, isEmpty);
     expect(page.hasMore, isFalse);
     expect(page.info!.count, 0);
+    expect(page.info!.likes, 0, reason: 'an answer without cnt_info');
     http.routes[resourcesPath] = (200, okEmpty);
     final none = await client.favFolderVideos(folderId: 1, page: 1);
     expect(none.videos, isEmpty);
