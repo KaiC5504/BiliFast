@@ -1232,7 +1232,7 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
     final services = _services!;
     final environment = services.environment;
     final old = _comments;
-    _commentOverlays.close();
+    _commentOverlays.dismiss();
     final comments = CommentsModel(
       aid: aid,
       upMid: detail?.owner.mid ?? 0,
@@ -1855,7 +1855,7 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
   /// out of sight, they would be back over 详情页. A composer that is posting stays, so a failure still shows.
   void _closeSheetOverlays() {
     if (_commentOverlays.value case final overlay? when overlay is! ComposeOverlay || !_drafts.anyPosting) {
-      _commentOverlays.close();
+      _commentOverlays.dismiss();
     }
   }
 
