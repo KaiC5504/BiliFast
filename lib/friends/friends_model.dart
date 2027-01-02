@@ -20,6 +20,8 @@ final class RelationLane {
     this.hasMore = true,
     this.loading = false,
     this.error,
+    this.hidden = false,
+    this.cut = false,
   });
 
   final List<RelationUser> users;
@@ -35,6 +37,12 @@ final class RelationLane {
   /// Why the last call failed, in the user's words.
   final String? error;
 
+  /// The person keeps the list from others: Ta关闭了展示关注列表 (316).
+  final bool hidden;
+
+  /// Bilibili stopped giving rows before the list's end, as it does to others after about a hundred.
+  final bool cut;
+
   bool get loaded => page > 0;
   bool get canLoadMore => loaded && hasMore && !loading && error == null;
 
@@ -45,6 +53,8 @@ final class RelationLane {
     hasMore: hasMore,
     loading: loading ?? this.loading,
     error: error,
+    hidden: hidden,
+    cut: cut,
   );
 
   /// [answer] under the rows, without anyone already there (a follow between pages shifts them). A page that adds
@@ -62,10 +72,27 @@ final class RelationLane {
       hasMore: answer.hasMore && added.isNotEmpty,
     );
   }
+
+  /// [answer] as [appended], for another person's list: nobody on the first page of a list that counts someone is a
+  /// hidden one, and nobody on a later page before the count is reached a [cut] one.
+  RelationLane appendedOf(RelationPage answer, int page) {
+    final next = appended(answer, page);
+    if (next.users.length > users.length) return next;
+    final total = answer.total > 0 ? answer.total : this.total;
+    if (page == 1) return total > 0 ? hiddenList : next;
+    return (page - 1) * answer.pageSize < total ? cutShort() : next;
+  }
+
+  RelationLane cutShort() => RelationLane(users: users, page: page, total: total, hasMore: false, cut: true);
+
+  static const hiddenList = RelationLane(page: 1, hasMore: false, hidden: true);
 }
 
 /// 我的好友 (163-168): the followings in the chosen order and 搜索我的关注's results, the fans once their tab shows, and
 /// 关注 changed from either. [FollowBook] outranks a list's answer, so a 关注 changed on a space shows here too.
+///
+/// With an [owner], that person's Ta的好友 (316-318): their followings beside 我们的共同关注, and their fans, as far as
+/// they and Bilibili show them to the account.
 ///
 /// The search goes once typing pauses for [searchPause], one call at a time: text that changes while one is out waits
 /// for its answer, which is dropped, and then only the latest text goes. The text is never logged.
@@ -77,6 +104,7 @@ class FriendsModel extends ChangeNotifier {
   FriendsModel({
     required this._api,
     required this.mid,
+    this.owner,
     required this._book,
     required this._toast,
     required this._requestLogin,
@@ -88,17 +116,31 @@ class FriendsModel extends ChangeNotifier {
 
   /// The account's, read as each call goes out; null while the account is unknown or logged out.
   final int? Function() mid;
+
+  /// Whose lists these are; null for the account's own.
+  final int? owner;
   final FollowBook _book;
   final void Function(String message) _toast;
   final VoidCallback _requestLogin;
   final Duration searchPause;
   final Logger _logger;
 
+  /// How many of 我们的共同关注 the page shows.
+  static const sharedShown = 3;
+
+  /// The codes a person's hidden 关注 and 粉丝 answer, and the one past the rows Bilibili gives others.
+  static const _hiddenCodes = {22115, 22118};
+  static const _cutCode = 22007;
+
   FollowingOrder _order = FollowingOrder.recent;
   RelationLane _following = const RelationLane();
   RelationLane _results = const RelationLane();
   RelationLane _fans = const RelationLane();
+  RelationPage? _shared;
   bool _started = false;
+
+  /// The account the lists were asked for: another one sees other people as followed, and shares others.
+  int? _startedFor;
   bool _fansWanted = false;
   bool _needsLogin = false;
   bool _disposed = false;
@@ -123,6 +165,16 @@ class FriendsModel extends ChangeNotifier {
   RelationLane get results => _results;
   RelationLane get fans => _fans;
 
+  /// The lists are the account's own.
+  bool get own => owner == null || owner == mid();
+
+  /// The first of 我们的共同关注, none until 关注 has loaded with someone in it.
+  List<RelationUser> get shared =>
+      _following.users.isEmpty ? const [] : _shared?.users.take(sharedShown).toList() ?? const [];
+
+  /// The logged-in account in another person's list, which can't follow itself.
+  bool isSelf(RelationUser user) => !own && user.mid == mid();
+
   /// A list answered that the login has expired.
   bool get needsLogin => _needsLogin;
 
@@ -140,12 +192,17 @@ class FriendsModel extends ChangeNotifier {
   /// A 关注 change for [user] is out.
   bool isBusy(RelationUser user) => _pending.containsKey(user.mid);
 
-  /// The followings, any search typed meanwhile and the fans if their tab has shown, once there is a mid; again after
-  /// [signOut].
+  /// The followings, another person's with 我们的共同关注, any search typed meanwhile and the fans if their tab has shown,
+  /// once there is a mid; again after [signOut], or when the account is another than the lists were asked for.
   void start() {
-    if (_disposed || _started || mid() == null) return;
+    final account = mid();
+    if (_disposed || account == null) return;
+    if (_started && account != _startedFor) signOut();
+    if (_started) return;
     _started = true;
+    _startedFor = account;
     unawaited(_loadFollowing());
+    if (!own) unawaited(_loadShared());
     if (_fansWanted) unawaited(_loadFans());
     if (_typed.isNotEmpty) _askSearch();
   }
@@ -167,6 +224,7 @@ class FriendsModel extends ChangeNotifier {
     _following = const RelationLane();
     _results = const RelationLane();
     _fans = const RelationLane();
+    _shared = null;
     _query = '';
     _searchAgain = false;
     _pending.clear();
@@ -200,9 +258,9 @@ class FriendsModel extends ChangeNotifier {
     _following = _following.copyWith(loading: true);
     _notify();
     try {
-      final answer = await _api.followings(mid, order: order, page: page);
+      final answer = await _api.followings(owner ?? mid, order: order, page: page);
       if (_disposed || round != _followingRound) return;
-      _following = _following.appended(answer, page);
+      _following = own ? _following.appended(answer, page) : _following.appendedOf(answer, page);
     } catch (error) {
       if (_disposed || round != _followingRound) return;
       _logger.warn(LogCategory.ui, 'friends following failed', {
@@ -210,10 +268,32 @@ class FriendsModel extends ChangeNotifier {
         'page': page,
         'error': searchLogReason(error),
       });
-      _following = _following.copyWith(loading: false, error: _failure(error));
+      _following = _withheld(_following, error, page) ?? _following.copyWith(loading: false, error: _failure(error));
     }
     _notify();
   }
+
+  Future<void> _loadShared() async {
+    final round = _followingRound;
+    try {
+      final answer = await _api.sharedFollowings(owner!, page: 1);
+      if (_disposed || round != _followingRound) return;
+      _shared = answer;
+    } catch (error) {
+      if (_disposed || round != _followingRound) return;
+      _logger.warn(LogCategory.ui, 'friends shared failed', {'error': searchLogReason(error)});
+      _failure(error);
+    }
+    _notify();
+  }
+
+  /// What another person's [lane] becomes when [error] is Bilibili keeping the list, or the rest of it, back.
+  RelationLane? _withheld(RelationLane lane, Object error, int page) => switch (error) {
+    _ when own => null,
+    BiliAPIError(:final code) when page == 1 && _hiddenCodes.contains(code) => RelationLane.hiddenList,
+    BiliAPIError(code: _cutCode) when page > 1 => lane.cutShort(),
+    _ => null,
+  };
 
   Future<void> _loadFans() async {
     final mid = this.mid();
@@ -223,13 +303,13 @@ class FriendsModel extends ChangeNotifier {
     _fans = _fans.copyWith(loading: true);
     _notify();
     try {
-      final answer = await _api.fans(mid, page: page);
+      final answer = await _api.fans(owner ?? mid, page: page);
       if (_disposed || round != _fansRound) return;
-      _fans = _fans.appended(answer, page);
+      _fans = own ? _fans.appended(answer, page) : _fans.appendedOf(answer, page);
     } catch (error) {
       if (_disposed || round != _fansRound) return;
       _logger.warn(LogCategory.ui, 'friends fans failed', {'page': page, 'error': searchLogReason(error)});
-      _fans = _fans.copyWith(loading: false, error: _failure(error));
+      _fans = _withheld(_fans, error, page) ?? _fans.copyWith(loading: false, error: _failure(error));
     }
     _notify();
   }

@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:bili_core/api.dart';
+import 'package:bili_core/logic.dart' show CountFormat;
 import 'package:flutter/cupertino.dart';
 
 import '../dynamic/following/following_page.dart' show followingStyle;
@@ -23,12 +24,14 @@ Widget friendsLine(String text, TextStyle style, {Key? key, TextAlign align = Te
   textAlign: align,
 );
 
-/// What a row's pill says: grey with ≡ while the account follows the person, pink to follow (again, or back).
+/// What a row's pill says: grey with ≡ while the account follows the person, pink to follow (again, or back), and in
+/// another person's lists ringed in pink with a ＋ to follow.
 enum RelationPillKind {
   followed('已关注'),
   mutual('已互粉'),
   follow('关注'),
-  followBack('回关');
+  followBack('回关'),
+  outlined('关注');
 
   const RelationPillKind(this.label);
 
@@ -36,16 +39,21 @@ enum RelationPillKind {
 
   bool get grey => this == followed || this == mutual;
 
-  /// [user]'s pill in [tab], [following] being what the row shows now.
-  static RelationPillKind of(RelationUser user, {required FriendsTab tab, required bool following}) => switch (tab) {
-    FriendsTab.following when following => user.mutual ? mutual : followed,
-    FriendsTab.following => follow,
-    FriendsTab.fans => following ? mutual : followBack,
-  };
+  /// [user]'s pill in [tab], [following] being what the row shows now. Following a fan is 互粉 only in the account's [own]
+  /// lists: another person's fans needn't be the account's.
+  static RelationPillKind of(RelationUser user, {required FriendsTab tab, required bool following, bool own = true}) =>
+      switch (tab) {
+        _ when !own && !following => outlined,
+        _ when !own => user.mutual ? mutual : followed,
+        FriendsTab.following when following => user.mutual ? mutual : followed,
+        FriendsTab.following => follow,
+        FriendsTab.fans => following ? mutual : followBack,
+      };
 }
 
-/// A list on the page: the TV while its first page loads, its failure with 重试, the empty picture, or the rows with
-/// the footer's spinner or 加载失败，点击重试. [emptyTop] places the picture as 165 does under the tab row.
+/// A list on the page: the TV while its first page loads, its failure with 重试, the empty or the hidden picture, or the
+/// rows under [heads] with the footer's spinner, 加载失败，点击重试 or the line that ends a cut list. [emptyTop] places the
+/// picture as 165 does under the tab row.
 class FriendsLane extends StatelessWidget {
   const FriendsLane({
     super.key,
@@ -57,6 +65,7 @@ class FriendsLane extends StatelessWidget {
     required this.onRetry,
     required this.onOpen,
     required this.onPill,
+    this.heads = const [],
   });
 
   final RelationLane lane;
@@ -67,6 +76,9 @@ class FriendsLane extends StatelessWidget {
   final VoidCallback onRetry;
   final ValueChanged<RelationUser> onOpen;
   final ValueChanged<RelationUser> onPill;
+
+  /// Above the rows, scrolling with them.
+  final List<Widget> heads;
 
   @override
   Widget build(BuildContext context) {
@@ -81,29 +93,46 @@ class FriendsLane extends StatelessWidget {
         onAction: onRetry,
       );
     }
+    if (lane.hidden) {
+      return FriendsEmpty(
+        key: ValueKey('friends-hidden-${tab.name}'),
+        top: emptyTop,
+        words: 'Ta关闭了展示${tab.label}列表',
+        textCentre: FriendsTheme.hiddenTextCentre,
+      );
+    }
     if (lane.users.isEmpty) return FriendsEmpty(key: ValueKey('friends-empty-${tab.name}'), top: emptyTop);
     final media = MediaQuery.of(context);
     final bottom = math.max(media.viewInsets.bottom, media.padding.bottom);
     final users = lane.users;
-    return ListView.builder(
+    return CustomScrollView(
       controller: scroll,
       physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-      padding: EdgeInsets.only(bottom: bottom),
-      itemCount: users.length + 1,
-      itemBuilder: (context, index) {
-        if (index == users.length) {
-          return _Footer(tab: tab, loading: lane.loading, error: lane.error, onRetry: onRetry);
-        }
-        final user = users[index];
-        return FriendsRow(
-          user: user,
-          pill: RelationPillKind.of(user, tab: tab, following: model.isFollowing(user)),
-          busy: model.isBusy(user),
-          onTap: () => onOpen(user),
-          onPill: () => onPill(user),
-        );
-      },
+      slivers: [
+        for (final head in heads) SliverToBoxAdapter(child: head),
+        SliverPadding(
+          padding: EdgeInsets.only(bottom: bottom),
+          sliver: SliverList.builder(
+            itemCount: users.length + 1,
+            itemBuilder: (context, index) {
+              if (index == users.length) {
+                return _Footer(tab: tab, loading: lane.loading, error: lane.error, cut: lane.cut, onRetry: onRetry);
+              }
+              final user = users[index];
+              return FriendsRow(
+                user: user,
+                pill: model.isSelf(user)
+                    ? null
+                    : RelationPillKind.of(user, tab: tab, following: model.isFollowing(user), own: model.own),
+                busy: model.isBusy(user),
+                onTap: () => onOpen(user),
+                onPill: () => onPill(user),
+              );
+            },
+          ),
+        ),
+      ],
     );
   }
 }
@@ -115,29 +144,34 @@ class FriendsRow extends StatelessWidget {
     super.key,
     required this.user,
     required this.pill,
-    required this.busy,
+    this.busy = false,
     required this.onTap,
-    required this.onPill,
+    this.onPill,
   });
 
   final RelationUser user;
-  final RelationPillKind pill;
+
+  /// Null for a row without one.
+  final RelationPillKind? pill;
 
   /// A 关注 change is out: the pill shows it and takes no taps.
   final bool busy;
   final VoidCallback onTap;
-  final VoidCallback onPill;
+  final VoidCallback? onPill;
 
   @override
   Widget build(BuildContext context) {
     final person = user.user;
+    final pill = this.pill;
     final name = followingStyle(
       FriendsTheme.nameText,
       person.vipPink ? FriendsTheme.vipName : FriendsTheme.name,
       line: FriendsTheme.nameLine,
     );
     final sign = followingStyle(FriendsTheme.signText, FriendsTheme.sign, line: FriendsTheme.signLine);
-    const textRight = FriendsTheme.pillRight + FriendsTheme.pillWidth + FriendsTheme.textGap;
+    final textRight = pill == null
+        ? FriendsTheme.bareTextRight
+        : FriendsTheme.pillRight + FriendsTheme.pillWidth + FriendsTheme.textGap;
     final nameCentre = person.sign.isEmpty ? FriendsTheme.row / 2 : FriendsTheme.nameCentre;
     final body = Semantics(
       button: true,
@@ -197,20 +231,21 @@ class FriendsRow extends StatelessWidget {
       child: Stack(
         children: [
           Positioned.fill(child: body),
-          Positioned(
-            right: FriendsTheme.pillRight,
-            top: FriendsTheme.pillTop,
-            width: FriendsTheme.pillWidth,
-            height: FriendsTheme.pillHeight,
-            child: RelationPill(key: ValueKey('friends-pill-${user.mid}'), kind: pill, onTap: busy ? null : onPill),
-          ),
+          if (pill != null)
+            Positioned(
+              right: FriendsTheme.pillRight,
+              top: FriendsTheme.pillTop,
+              width: FriendsTheme.pillWidth,
+              height: FriendsTheme.pillHeight,
+              child: RelationPill(key: ValueKey('friends-pill-${user.mid}'), kind: pill, onTap: busy ? null : onPill),
+            ),
         ],
       ),
     );
   }
 }
 
-/// ≡ 已关注 / ≡ 已互粉 on grey, or 关注 / 回关 on pink.
+/// ≡ 已关注 / ≡ 已互粉 on grey, 关注 / 回关 on pink, or ＋ 关注 in a pink ring.
 class RelationPill extends StatelessWidget {
   const RelationPill({super.key, required this.kind, required this.onTap});
 
@@ -220,11 +255,12 @@ class RelationPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final grey = kind.grey;
-    final style = followingStyle(
-      FriendsTheme.pillText,
-      grey ? FriendsTheme.pillInk : FriendsTheme.pillActionInk,
-      line: FriendsTheme.pillLine,
-    );
+    final outlined = kind == RelationPillKind.outlined;
+    final style = followingStyle(FriendsTheme.pillText, switch (kind) {
+      _ when grey => FriendsTheme.pillInk,
+      RelationPillKind.outlined => FriendsTheme.outlineInk,
+      _ => FriendsTheme.pillActionInk,
+    }, line: FriendsTheme.pillLine);
     final words = friendsLine(kind.label, style, key: const ValueKey('friends-pill-label'));
     return Semantics(
       button: true,
@@ -237,10 +273,37 @@ class RelationPill extends StatelessWidget {
         onTap: onTap,
         child: DecoratedBox(
           decoration: ShapeDecoration(
-            color: grey ? FriendsTheme.pillFill : FriendsTheme.pillActionFill,
-            shape: const StadiumBorder(),
+            color: outlined
+                ? null
+                : grey
+                ? FriendsTheme.pillFill
+                : FriendsTheme.pillActionFill,
+            shape: StadiumBorder(
+              side: outlined
+                  ? BorderSide(color: FriendsTheme.outlineInk, width: FriendsTheme.outlineWidth)
+                  : BorderSide.none,
+            ),
           ),
-          child: grey
+          child: outlined
+              ? Stack(
+                  children: [
+                    Positioned(
+                      left: FriendsTheme.outlinePlusCentreX - FriendsTheme.outlinePlus / 2,
+                      top: FriendsTheme.outlinePlusCentreY - FriendsTheme.outlinePlus / 2,
+                      width: FriendsTheme.outlinePlus,
+                      height: FriendsTheme.outlinePlus,
+                      child: CustomPaint(painter: PlusPainter(color: FriendsTheme.outlineInk)),
+                    ),
+                    Positioned(
+                      left: FriendsTheme.outlineTextLeft,
+                      right: 0,
+                      top: 0.5,
+                      bottom: 0,
+                      child: Align(alignment: Alignment.centerLeft, child: words),
+                    ),
+                  ],
+                )
+              : grey
               ? Stack(
                   children: [
                     Positioned(
@@ -264,6 +327,105 @@ class RelationPill extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 共 80.3万 个粉丝 (317), the whole list's size.
+class FansCountRow extends StatelessWidget {
+  const FansCountRow({super.key, required this.total});
+
+  final int total;
+
+  @override
+  Widget build(BuildContext context) {
+    final count = CountFormat.short(total);
+    final words = followingStyle(
+      FriendsTheme.fansCountText,
+      FriendsTheme.fansCountInk,
+      line: FriendsTheme.fansCountLine,
+    );
+    return Semantics(
+      label: '共$count个粉丝',
+      excludeSemantics: true,
+      child: SizedBox(
+        height: FriendsTheme.otherTop + FriendsTheme.fansCountRow,
+        child: Stack(
+          children: [
+            Positioned(
+              left: FriendsTheme.fansCountInset,
+              right: FriendsTheme.fansCountInset,
+              top: FriendsTheme.otherTop + FriendsTheme.fansCountCentre - FriendsTheme.fansCountLine / 2,
+              height: FriendsTheme.fansCountLine,
+              child: Row(
+                spacing: FriendsTheme.fansCountGap,
+                children: [
+                  friendsLine('共', words),
+                  friendsLine(
+                    count,
+                    words.copyWith(color: FriendsTheme.fansCountNumber),
+                    key: const ValueKey('friends-fans-count'),
+                  ),
+                  friendsLine('个粉丝', words),
+                ],
+              ),
+            ),
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: FriendsTheme.fansCountRule,
+              child: ColoredBox(color: FriendsTheme.fansCountRuleInk),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A grey band and a heading under it, 我们的共同关注 or 全部关注 (318).
+class FriendsHead extends StatelessWidget {
+  const FriendsHead({super.key, required this.title, required this.height});
+
+  final String title;
+
+  /// The heading's own, without the band.
+  final double height;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      SizedBox(
+        height: FriendsTheme.band,
+        child: ColoredBox(color: FriendsTheme.bandFill),
+      ),
+      SizedBox(
+        height: height,
+        child: Stack(
+          children: [
+            Positioned(
+              left: FriendsTheme.headInset,
+              right: FriendsTheme.headInset,
+              bottom: FriendsTheme.headCentreUp - FriendsTheme.headLine / 2,
+              height: FriendsTheme.headLine,
+              child: Semantics(
+                header: true,
+                child: friendsLine(
+                  title,
+                  followingStyle(
+                    FriendsTheme.headText,
+                    FriendsTheme.headInk,
+                    line: FriendsTheme.headLine,
+                    weight: FriendsTheme.headWeight,
+                  ).copyWith(letterSpacing: FriendsTheme.headSpacing),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ],
+  );
 }
 
 class _Face extends StatelessWidget {
@@ -316,11 +478,21 @@ class _Face extends StatelessWidget {
   }
 }
 
-/// 165: the APK's empty picture, [top] under where the list starts, and 这里还什么都没有呢～ under it.
+/// 165: the APK's empty picture, [top] under where the list starts, and 这里还什么都没有呢～ under it; 316's hidden list has
+/// other [words], lower.
 class FriendsEmpty extends StatelessWidget {
-  const FriendsEmpty({super.key, required this.top});
+  const FriendsEmpty({
+    super.key,
+    required this.top,
+    this.words = '这里还什么都没有呢～',
+    this.textCentre = FriendsTheme.emptyTextCentre,
+  });
 
   final double top;
+  final String words;
+
+  /// How far under the picture the words centre.
+  final double textCentre;
 
   @override
   Widget build(BuildContext context) => Align(
@@ -335,11 +507,11 @@ class FriendsEmpty extends StatelessWidget {
             width: FriendsTheme.emptyPicture,
             height: FriendsTheme.emptyPicture,
           ),
-          const SizedBox(height: FriendsTheme.emptyTextCentre - FriendsTheme.emptyLine / 2),
+          SizedBox(height: textCentre - FriendsTheme.emptyLine / 2),
           SizedBox(
             height: FriendsTheme.emptyLine,
             child: friendsLine(
-              '这里还什么都没有呢～',
+              words,
               followingStyle(FriendsTheme.emptyText, FriendsTheme.emptyInk, line: FriendsTheme.emptyLine),
             ),
           ),
@@ -398,13 +570,21 @@ class FriendsMessage extends StatelessWidget {
   );
 }
 
-/// Under the rows: the small spinner while the next page loads, or 加载失败，点击重试.
+/// Under the rows: the small spinner while the next page loads, 加载失败，点击重试, or, where Bilibili cut another person's
+/// list, a line saying so.
 class _Footer extends StatelessWidget {
-  const _Footer({required this.tab, required this.loading, required this.error, required this.onRetry});
+  const _Footer({
+    required this.tab,
+    required this.loading,
+    required this.error,
+    required this.cut,
+    required this.onRetry,
+  });
 
   final FriendsTab tab;
   final bool loading;
   final String? error;
+  final bool cut;
   final VoidCallback onRetry;
 
   @override
@@ -419,8 +599,15 @@ class _Footer extends StatelessWidget {
         ),
       );
     }
-    if (error == null) return const SizedBox.shrink();
+    if (error == null && !cut) return const SizedBox.shrink();
     final style = followingStyle(FollowingListTheme.footerText, FollowingListTheme.footerInk);
+    if (error == null) {
+      return Padding(
+        key: ValueKey('friends-cut-${tab.name}'),
+        padding: padding,
+        child: Text('受B站限制，仅展示部分${tab.label}', style: style, textAlign: TextAlign.center),
+      );
+    }
     return Semantics(
       button: true,
       label: '加载失败，点击重试',

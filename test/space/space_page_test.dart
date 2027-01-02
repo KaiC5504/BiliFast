@@ -12,6 +12,8 @@ import 'package:bilifast/app/swipe_back_route.dart';
 import 'package:bilifast/dynamic/card/dynamic_card.dart';
 import 'package:bilifast/dynamic/card/dynamic_open.dart';
 import 'package:bilifast/dynamic/fake_dynamic_api.dart';
+import 'package:bilifast/friends/friends_page.dart';
+import 'package:bilifast/friends/friends_route.dart';
 import 'package:bilifast/home/recent_store.dart';
 import 'package:bilifast/playback/playback_controller.dart';
 import 'package:bilifast/shared/loading_tv.dart';
@@ -41,6 +43,8 @@ SpaceProfile _profile({
   SpaceTabKind defaultTab = SpaceTabKind.contribute,
   String? banner,
   bool chargeable = true,
+  bool hidesFollowing = false,
+  bool hidesFans = false,
 }) => SpaceProfile(
   mid: _mid,
   name: '演示UP主',
@@ -50,6 +54,8 @@ SpaceProfile _profile({
   fans: 178000,
   following: 18,
   likes: 2841000,
+  hidesFollowing: hidesFollowing,
+  hidesFans: hidesFans,
   banner: banner,
   tagLines: const [
     SpaceTagLine(text: 'IP属地：广东'),
@@ -304,6 +310,72 @@ void main() {
     expect(key('space-follow'), findsNothing);
     expect(harness.services.follows.last, (mid: _mid, following: true));
     await expectToast(tester, '关注成功');
+  });
+
+  group('粉丝 and 关注', () {
+    testWidgets('each opens the uploader\'s lists on its tab, to touch and to VoiceOver; 获赞 is no button', (
+      tester,
+    ) async {
+      await show(tester);
+      for (final (count, tab) in [('space-fans', FriendsTab.fans), ('space-following', FriendsTab.following)]) {
+        await tester.tap(key(count));
+        await frames(tester, 20);
+        final page = tester.widget<FriendsPage>(find.byType(FriendsPage));
+        expect((page.owner, page.initialTab), (_mid, tab));
+        navigator.currentState!.pop();
+        await frames(tester, 20);
+      }
+      await press(tester, '17.8万粉丝');
+      await frames(tester, 20);
+      expect(find.byType(FriendsPage), findsOneWidget);
+      navigator.currentState!.pop();
+      await frames(tester, 20);
+      expect(
+        tester.getSemantics(find.bySemanticsLabel('284.1万获赞')).getSemanticsData().flagsCollection.isButton,
+        isFalse,
+      );
+    });
+
+    testWidgets('a hidden list only toasts, the other still opens', (tester) async {
+      await show(tester, profile: _profile(hidesFollowing: true));
+      await tester.tap(key('space-following'));
+      await frames(tester);
+      expect(find.byType(FriendsPage), findsNothing);
+      await expectToast(tester, '由于该用户隐私设置，关注列表不可见');
+      await tester.tap(key('space-fans'));
+      await frames(tester, 20);
+      expect(find.byType(FriendsPage), findsOneWidget);
+    });
+
+    testWidgets('a hidden 粉丝 names 粉丝, and asks for no login', (tester) async {
+      final harness = await show(tester, profile: _profile(hidesFans: true), loggedIn: false);
+      await tester.tap(key('space-fans'));
+      await frames(tester);
+      expect(find.byType(FriendsPage), findsNothing);
+      expect(harness.gate.requests, 0);
+      await expectToast(tester, '由于该用户隐私设置，粉丝列表不可见');
+    });
+
+    for (final expired in [false, true]) {
+      testWidgets('${expired ? 'expired' : 'logged out'}, the login comes first and the list opens once logged in', (
+        tester,
+      ) async {
+        var answer = false;
+        final harness = await show(tester, loggedIn: false, login: (_, _) async => answer);
+        if (!expired) await harness.services.environment.logout();
+        expect(harness.services.environment.account, expired ? isA<LoginExpired>() : isA<LoggedOut>());
+        await tester.tap(key('space-following'));
+        await frames(tester, 20);
+        expect(harness.gate.requests, 1);
+        expect(find.byType(FriendsPage), findsNothing);
+
+        answer = true;
+        await tester.tap(key('space-following'));
+        await frames(tester, 20);
+        expect(harness.gate.requests, 2);
+        expect(tester.widget<FriendsPage>(find.byType(FriendsPage)).initialTab, FriendsTab.following);
+      });
+    }
   });
 
   testWidgets('已关注 opens the sheet; 取消关注 unfollows and toasts 取消关注成功', (tester) async {

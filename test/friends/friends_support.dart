@@ -39,12 +39,13 @@ Future<AppServices> friendsServices({bool loggedIn = true, LoginGate? loginGate}
   );
 }
 
-/// A page with one button that pushes 我的好友 over [api] on [tab], as [openFriends] does.
+/// A page with one button that pushes 我的好友, or [owner]'s Ta的好友, over [api] on [tab], as [openFriends] does.
 class FriendsLauncher extends StatelessWidget {
-  const FriendsLauncher({super.key, required this.api, this.tab = FriendsTab.following});
+  const FriendsLauncher({super.key, required this.api, this.tab = FriendsTab.following, this.owner});
 
   final FakeFriendsApi api;
   final FriendsTab tab;
+  final int? owner;
 
   @override
   Widget build(BuildContext context) => Center(
@@ -53,7 +54,7 @@ class FriendsLauncher extends StatelessWidget {
       behavior: HitTestBehavior.opaque,
       onTap: () => Navigator.of(context).push(
         SwipeBackPageRoute<void>(
-          builder: (_) => FriendsPage(initialTab: tab, api: api),
+          builder: (_) => FriendsPage(initialTab: tab, owner: owner, api: api),
         ),
       ),
       child: const SizedBox.square(dimension: 80),
@@ -82,16 +83,17 @@ Future<void> pumpFriendsApp(WidgetTester tester, AppServices services, Widget ho
   );
 }
 
-/// Opens 我的好友 over [api] on [tab]; returns the services.
+/// Opens 我的好友, or [owner]'s Ta的好友, over [api] on [tab]; returns the services.
 Future<AppServices> openFriendsPage(
   WidgetTester tester,
   FakeFriendsApi api, {
   FriendsTab tab = FriendsTab.following,
+  int? owner,
   bool loggedIn = true,
   LoginGate? loginGate,
 }) async {
   final services = await friendsServices(loggedIn: loggedIn, loginGate: loginGate);
-  await pumpFriendsApp(tester, services, FriendsLauncher(api: api, tab: tab));
+  await pumpFriendsApp(tester, services, FriendsLauncher(api: api, tab: tab, owner: owner));
   await tester.tap(find.byKey(const ValueKey('open-friends')));
   await settle(tester);
   return services;
@@ -118,3 +120,6 @@ List<FollowingUser> friends(int count) => [for (var i = 1; i <= count; i++) frie
 Finder byKey(String key) => find.byKey(ValueKey(key));
 
 int callCount(FakeFriendsApi api, String prefix) => api.calls.where((call) => call.startsWith(prefix)).length;
+
+/// The person whose Ta的好友 the tests open.
+const otherMid = 4242;

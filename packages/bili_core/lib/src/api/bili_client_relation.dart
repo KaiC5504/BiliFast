@@ -1,17 +1,15 @@
 part of 'bili_client.dart';
 
-const _relationPageSize = 20;
-
-/// 我的好友's calls beyond 我的关注's: the lists with how the account stands with each person, the account's fans and
-/// its 分组 (特别关注).
+/// 我的好友's and Ta的好友's calls beyond 我的关注's: anyone's lists with how the account stands with each person, who the
+/// account follows too, and its 分组 (特别关注).
 extension BiliClientRelation on BiliClient {
-  /// The account's followings, page [page] from 1; [FollowingOrder.recent] is 最近关注, [FollowingOrder.mostVisited]
+  /// [mid]'s followings, page [page] from 1; [FollowingOrder.recent] is 最近关注, [FollowingOrder.mostVisited]
   /// 最近访问.
   Future<RelationPage> relationFollowings({required int mid, required FollowingOrder order, required int page}) => get(
     '/x/relation/followings',
-    query: {'vmid': '$mid', 'pn': '$page', 'ps': '$_relationPageSize', 'order': 'desc', 'order_type': order.rawValue},
+    query: {'vmid': '$mid', 'pn': '$page', 'ps': '${RelationPage.size}', 'order': 'desc', 'order_type': order.rawValue},
     signed: false,
-    decode: (json) => RelationDecode.page(json, page: page, pageSize: _relationPageSize),
+    decode: (json) => RelationDecode.page(json, page: page, pageSize: RelationPage.size),
   );
 
   /// 搜索我的关注 with each person's relation.
@@ -21,20 +19,28 @@ extension BiliClientRelation on BiliClient {
       'vmid': '$mid',
       'name': name,
       'pn': '$page',
-      'ps': '$_relationPageSize',
+      'ps': '${RelationPage.size}',
       'order': 'desc',
       'order_type': 'attention',
     },
     signed: true,
-    decode: (json) => RelationDecode.page(json, page: page, pageSize: _relationPageSize),
+    decode: (json) => RelationDecode.page(json, page: page, pageSize: RelationPage.size),
   );
 
   /// The people following [mid], page [page] from 1.
   Future<RelationPage> fans({required int mid, required int page}) => get(
     '/x/relation/fans',
-    query: {'vmid': '$mid', 'pn': '$page', 'ps': '$_relationPageSize', 'order': 'desc'},
+    query: {'vmid': '$mid', 'pn': '$page', 'ps': '${RelationPage.size}', 'order': 'desc'},
     signed: false,
-    decode: (json) => RelationDecode.page(json, page: page, pageSize: _relationPageSize),
+    decode: (json) => RelationDecode.page(json, page: page, pageSize: RelationPage.size),
+  );
+
+  /// 我们的共同关注: who both the account and [mid] follow, page [page] from 1.
+  Future<RelationPage> sharedFollowings({required int mid, required int page}) => get(
+    '/x/relation/same/followings',
+    query: {'vmid': '$mid', 'pn': '$page', 'ps': '${RelationPage.size}'},
+    signed: false,
+    decode: (json) => RelationDecode.page(json, page: page, pageSize: RelationPage.size),
   );
 
   /// The account's 分组, 特别关注 and 默认分组 among them.

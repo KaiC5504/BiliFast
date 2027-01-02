@@ -162,11 +162,11 @@ class _FriendsSheetLayerState extends State<FriendsSheetLayer> with SingleTicker
       : sheet;
 }
 
-/// 已关注's sheet (166): 设置分组 and 取消关注, then 取消 in its own block.
+/// 已关注's sheet (166): 设置分组 (left out without [onGroups]) and 取消关注, then 取消 in its own block.
 class FollowedSheet extends StatelessWidget {
-  const FollowedSheet({super.key, required this.onGroups, required this.onUnfollow, required this.onCancel});
+  const FollowedSheet({super.key, this.onGroups, required this.onUnfollow, required this.onCancel});
 
-  final VoidCallback onGroups;
+  final VoidCallback? onGroups;
   final VoidCallback onUnfollow;
   final VoidCallback onCancel;
 
@@ -175,17 +175,19 @@ class FollowedSheet extends StatelessWidget {
     mainAxisSize: MainAxisSize.min,
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      const _Rule(),
-      _ActionRow(
-        key: const ValueKey('friends-sheet-groups'),
-        label: '设置分组',
-        glyph: const SizedBox(
-          width: FriendsTheme.groupGlyphWidth,
-          height: FriendsTheme.groupGlyphHeight,
-          child: CustomPaint(painter: GroupActionPainter()),
+      if (onGroups case final onGroups?) ...[
+        const _Rule(),
+        _ActionRow(
+          key: const ValueKey('friends-sheet-groups'),
+          label: '设置分组',
+          glyph: const SizedBox(
+            width: FriendsTheme.groupGlyphWidth,
+            height: FriendsTheme.groupGlyphHeight,
+            child: CustomPaint(painter: GroupActionPainter()),
+          ),
+          onTap: onGroups,
         ),
-        onTap: onGroups,
-      ),
+      ],
       const _Rule(),
       _ActionRow(
         key: const ValueKey('friends-sheet-unfollow'),
