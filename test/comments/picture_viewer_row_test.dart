@@ -1,10 +1,14 @@
 import 'dart:async';
+import 'dart:io';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:bili_core/api.dart' hide RichText;
 import 'package:bilifast/comments/picture_sheet.dart';
 import 'package:bilifast/comments/picture_viewer.dart';
 import 'package:bilifast/comments/picture_viewer_row.dart';
 import 'package:bilifast/dynamic/card/dynamic_pictures.dart';
+import 'package:bilifast/shared/image_disk_cache.dart';
 import 'package:bilifast/shared/original_picture.dart';
 import 'package:bilifast/shared/theme.dart';
 import 'package:flutter/gestures.dart';
@@ -12,6 +16,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../shared/stored_pictures.dart';
 import '../support/look_alike.dart';
 
 const _pictures = [
@@ -63,10 +68,91 @@ final class _Original extends OriginalPicture {
   }
 }
 
+/// Originals as the app has them, stored in a temporary folder: the scaled picture is there when asked for, the
+/// original once the test answers.
+final class _Cdn {
+  _Cdn._(this._folder, this._bytes);
+
+  static const photo = CommentPicture(url: 'https://i0.hdslb.com/bfs/new_dyn/photo.png', width: 108, height: 192);
+  static const long = CommentPicture(url: 'https://i0.hdslb.com/bfs/new_dyn/long.png', width: 108, height: 800);
+
+  final Directory _folder;
+  final Uint8List _bytes;
+
+  /// The original's downloads not answered yet.
+  final _asked = <Completer<Uint8List>>[];
+  late final _cache = ImageDiskCache(
+    folder: _folder.path,
+    fetch: (url, _) {
+      if ('$url'.contains('@')) return Future.value(_bytes);
+      _asked.add(Completer());
+      return _asked.last.future;
+    },
+  );
+
+  static Future<_Cdn> serve(WidgetTester tester, CommentPicture picture) async {
+    PaintingBinding.instance.imageCache
+      ..clear()
+      ..clearLiveImages();
+    final cdn = (await tester.runAsync(() async {
+      final recorder = ui.PictureRecorder();
+      Canvas(recorder).drawColor(const Color(0xFF00FF00), BlendMode.src);
+      final image = await recorder.endRecording().toImage(picture.width.toInt(), picture.height.toInt());
+      final png = (await image.toByteData(format: ui.ImageByteFormat.png))!;
+      image.dispose();
+      return _Cdn._(await Directory.systemTemp.createTemp('viewer_originals'), png.buffer.asUint8List());
+    }))!;
+    ImageDiskCache.shared = cdn._cache;
+    addTearDown(() => ImageDiskCache.shared = null);
+    return cdn;
+  }
+
+  /// The original is in and drawn in the scaled picture's place, the test's clock standing still meanwhile.
+  Future<void> arrive(WidgetTester tester) async {
+    final asked = await _download(tester);
+    expect(_whole, findsNothing);
+    asked.complete(_bytes);
+    await pumpUntil(tester, () => _whole.evaluate().isNotEmpty, 'the original was never drawn');
+    expect(_scaled, findsNothing);
+  }
+
+  Future<void> refuse(WidgetTester tester) async => (await _download(tester)).completeError(Exception('refused'));
+
+  Future<Completer<Uint8List>> _download(WidgetTester tester) async {
+    await pumpUntil(tester, () => _asked.isNotEmpty, 'the original was never asked for');
+    return _asked.removeLast();
+  }
+
+  Future<void> close(WidgetTester tester) async {
+    await tester.pumpWidget(const SizedBox());
+    PaintingBinding.instance.imageCache
+      ..clear()
+      ..clearLiveImages();
+    await picturesStored(tester, _cache);
+    await tester.runAsync(() => _folder.delete(recursive: true));
+  }
+}
+
 final class _Rig {
   final sheetOpen = ValueNotifier(false);
   final originals = <_Original>[];
   int closes = 0;
+
+  /// [picture] with the app's own originals, the scaled picture drawn and 查看原图 tapped.
+  Future<void> mountReal(WidgetTester tester, CommentPicture picture, {Future<void> Function()? beforeTap}) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PictureViewer(pictures: [picture], initialIndex: 0, sheetOpen: sheetOpen, onClose: () => closes++),
+      ),
+    );
+    await picturesArrive(tester);
+    await beforeTap?.call();
+    expect(_scaled, findsOneWidget);
+    await tester.tap(_pill);
+    await tester.pump();
+    expect(_pillText(tester), '0%');
+    expect(_scaled, findsOneWidget, reason: 'until the original is in');
+  }
 
   Future<void> mount(WidgetTester tester, {List<CommentPicture> pictures = _pictures, bool offered = true}) async {
     await tester.pumpWidget(
@@ -103,8 +189,11 @@ Finder _art(String name) => find.byWidgetPredicate(
 Matrix4 _zoom(WidgetTester tester) =>
     tester.widget<InteractiveViewer>(find.byType(InteractiveViewer)).transformationController!.value;
 
-/// The picture Bilibili scaled, which stays under its original.
-Finder get _scaled => find.descendant(of: find.byType(PageView), matching: find.byType(Image));
+/// The picture Bilibili scaled, drawn until its original is.
+Finder get _scaled => find.descendant(of: find.byKey(const ValueKey('original-under')), matching: find.byType(Image));
+
+/// The original, drawn.
+Finder get _whole => find.byKey(const ValueKey('original-whole'));
 
 Future<void> _swipe(WidgetTester tester, double dx) async {
   await tester.timedDragFrom(Offset(220 - dx / 2, 478), Offset(dx, 0), const Duration(milliseconds: 200));
@@ -188,7 +277,7 @@ void main() {
   });
 
   group('查看原图', () {
-    testWidgets('shows its progress, takes no tap meanwhile, and goes once the original is drawn', (tester) async {
+    testWidgets('shows its progress, takes no tap meanwhile, and goes once the original is loaded', (tester) async {
       showAsPhone(tester);
       final rig = _Rig();
       await rig.mount(tester);
@@ -205,7 +294,6 @@ void main() {
       await _tapAway(tester, tester.getCenter(_pill));
       expect(original.asked, hasLength(1));
       expect(rig.closes, 0);
-      expect(find.byType(OriginalPictureView), findsNothing);
 
       original.end(loaded: true);
       await tester.pumpAndSettle();
@@ -228,7 +316,6 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
       expect(find.text('加载失败'), findsOneWidget);
       expect(_pillText(tester), '查看原图（1.3M）');
-      expect(find.byType(OriginalPictureView), findsNothing);
       await tester.pump(const Duration(seconds: 3));
       await tester.pumpAndSettle();
 
@@ -237,8 +324,31 @@ void main() {
       expect(original.asked, hasLength(2));
       original.end(loaded: true);
       await tester.pumpAndSettle();
-      expect(find.byType(OriginalPictureView), findsOneWidget);
+      expect(_pill, findsNothing);
       expect(find.text('加载失败'), findsNothing);
+    });
+
+    testWidgets('the original is drawn in the place of the scaled picture, which a failure leaves there', (
+      tester,
+    ) async {
+      showAsPhone(tester);
+      final cdn = await _Cdn.serve(tester, _Cdn.photo);
+      await _Rig().mountReal(tester, _Cdn.photo);
+      await cdn.refuse(tester);
+      await pumpUntil(tester, () => _pillText(tester) == '查看原图', 'the failure never came');
+      expect(_scaled, findsOneWidget);
+      expect(_whole, findsNothing);
+
+      await tester.tap(_pill);
+      await tester.pump();
+      await cdn.arrive(tester);
+      expect(_pill, findsNothing);
+      expect(tester.getRect(_whole), const Rect.fromLTWH(0, 0, 440, 956));
+      for (var second = 0; second < 4; second++) {
+        await tester.pump(const Duration(seconds: 1));
+      }
+      expect(find.text('加载失败'), findsNothing);
+      await cdn.close(tester);
     });
 
     testWidgets('each picture keeps its own progress while others are shown, and its original', (tester) async {
@@ -268,32 +378,42 @@ void main() {
       expect(rig.originals, hasLength(3), reason: 'one each, however often it is shown');
     });
 
-    testWidgets('a long picture asks for its original as a long one, and keeps its place', (tester) async {
+    testWidgets('a long picture asks for its original as a long one', (tester) async {
       showAsPhone(tester);
       final rig = _Rig();
       await rig.mount(tester, pictures: const [CommentPicture(url: '', width: 1080, height: 8000, sizeKb: 4000)]);
-      await tester.timedDragFrom(const Offset(220, 800), const Offset(0, -500), const Duration(milliseconds: 500));
-      await tester.pumpAndSettle();
-      final scrolled = _zoom(tester).clone();
-      expect(scrolled.getTranslation().y, lessThan(-300));
       await tester.tap(_pill);
       await tester.pump();
       expect(rig.originals.single.asked.single.long, isTrue);
-      rig.originals.single.end(loaded: true);
-      await tester.pumpAndSettle();
-      expect(_zoom(tester), scrolled);
-      final drawn = tester.widget<OriginalPictureView>(find.byType(OriginalPictureView));
-      expect(drawn.long, isTrue);
-      expect(drawn.transform.value, scrolled);
+      expect(tester.widget<OriginalPictureView>(find.byType(OriginalPictureView)).long, isTrue);
     });
 
-    testWidgets('the swap leaves a pinch and the loaded picture as they were', (tester) async {
+    testWidgets('a scrolled long picture keeps its place as its original arrives', (tester) async {
       showAsPhone(tester);
-      final rig = _Rig();
-      await rig.mount(tester);
-      await tester.tap(_pill);
-      await tester.pump();
-      final image = tester.state(_scaled);
+      final cdn = await _Cdn.serve(tester, _Cdn.long);
+      late final Matrix4 scrolled;
+      await _Rig().mountReal(
+        tester,
+        _Cdn.long,
+        beforeTap: () async {
+          await tester.timedDragFrom(const Offset(220, 800), const Offset(0, -500), const Duration(milliseconds: 500));
+          await tester.pumpAndSettle();
+          scrolled = _zoom(tester).clone();
+        },
+      );
+      final top = scrolled.getTranslation().y;
+      expect(top, lessThan(-300));
+      await cdn.arrive(tester);
+      await tester.pumpAndSettle();
+      expect(_zoom(tester), scrolled);
+      expect(tester.getRect(_whole), rectMoreOrLessEquals(Rect.fromLTWH(0, top, 440, 440 * 800 / 108), epsilon: 0.01));
+      await cdn.close(tester);
+    });
+
+    testWidgets('the same pinch goes on as the original arrives', (tester) async {
+      showAsPhone(tester);
+      final cdn = await _Cdn.serve(tester, _Cdn.photo);
+      await _Rig().mountReal(tester, _Cdn.photo);
 
       final fingers = [
         await tester.startGesture(const Offset(170, 478)),
@@ -310,34 +430,33 @@ void main() {
       await spread();
       final half = _zoom(tester).getMaxScaleOnAxis();
       expect(half, greaterThan(1.1));
-      rig.originals.first.end(loaded: true);
-      await tester.pump();
-      expect(find.byType(OriginalPictureView), findsOneWidget);
+      await cdn.arrive(tester);
       expect(_zoom(tester).getMaxScaleOnAxis(), half);
       await spread();
-      expect(_zoom(tester).getMaxScaleOnAxis(), greaterThan(half + 0.1), reason: 'the same pinch goes on');
+      expect(_zoom(tester).getMaxScaleOnAxis(), greaterThan(half + 0.1));
       for (final finger in fingers) {
         await finger.up();
       }
       await tester.pumpAndSettle();
-      expect(tester.state(_scaled), same(image));
+      expect(_whole, findsOneWidget);
+      await cdn.close(tester);
     });
 
     testWidgets('a zoom animating as the original arrives runs to its end', (tester) async {
       showAsPhone(tester);
-      final rig = _Rig();
-      await rig.mount(tester);
-      await tester.tap(_pill);
-      await tester.pump();
+      final cdn = await _Cdn.serve(tester, _Cdn.photo);
+      await _Rig().mountReal(tester, _Cdn.photo);
       await _doubleTap(tester, const Offset(300, 500));
       await tester.pump();
       await tester.pump(CommentTextTheme.viewerZoomDuration ~/ 2);
       final half = _zoom(tester).getMaxScaleOnAxis();
       expect(half, inExclusiveRange(1, CommentTextTheme.viewerDoubleTapScale));
-      rig.originals.first.end(loaded: true);
+      await cdn.arrive(tester);
+      expect(_zoom(tester).getMaxScaleOnAxis(), half);
       await tester.pumpAndSettle();
       expect(_zoom(tester).getMaxScaleOnAxis(), moreOrLessEquals(CommentTextTheme.viewerDoubleTapScale));
-      expect(find.byType(OriginalPictureView), findsOneWidget);
+      expect(_whole, findsOneWidget);
+      await cdn.close(tester);
     });
 
     testWidgets('originals go with the viewer, or with its pictures when those change', (tester) async {
@@ -397,6 +516,38 @@ void main() {
         expect(touched(at).whereType<RenderPointerListener>(), isNotEmpty);
       }
       await _tapAway(tester, places.first);
+      expect(rig.closes, 1);
+    });
+
+    testWidgets("a drag on its dim moves neither sheet nor picture, which the same drag throws once it is down", (
+      tester,
+    ) async {
+      showAsPhone(tester);
+      final rig = _Rig();
+      await rig.mount(tester);
+      Matrix4 thrown() => tester.widget<Transform>(find.byKey(const ValueKey('picture-thrown'))).transform;
+      Future<void> drag() async {
+        final finger = await tester.startGesture(const Offset(220, 300));
+        for (var step = 0; step < 10; step++) {
+          await finger.moveBy(const Offset(0, 20));
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        await finger.up();
+      }
+
+      await tester.tap(_art('viewer_more'));
+      await tester.pumpAndSettle();
+      await drag();
+      expect(thrown(), Matrix4.identity());
+      await tester.pumpAndSettle();
+      expect(rig.sheetOpen.value, isTrue);
+      expect(rig.closes, 0);
+
+      rig.sheetOpen.value = false;
+      await tester.pumpAndSettle();
+      await drag();
+      expect(thrown().getTranslation().y, greaterThan(100));
+      await tester.pumpAndSettle();
       expect(rig.closes, 1);
     });
 

@@ -550,6 +550,25 @@ void main() {
       await back(tester);
     });
 
+    testWidgets("its 评论 closing takes the picture viewer with it, whose ⋮ sheet is up", (tester) async {
+      await vertical(tester);
+      for (final close in [() => sheet(tester).close(), () => orientation.exitToInline()]) {
+        ui(tester).onComments!();
+        await frames(tester, 20);
+        final overlays = tester.widget<CommentOverlays>(find.byType(CommentOverlays)).controller;
+        overlays.viewPictures(const [CommentPicture(url: '', width: 1080, height: 1920)], 0);
+        (overlays.value! as PicturesOverlay).sheetOpen.value = true;
+        await frames(tester);
+        expect(find.byKey(const ValueKey('picture-sheet')), findsOneWidget);
+
+        close();
+        expect(overlays.value, isNull, reason: 'whole, as the sheet starts down');
+        await frames(tester);
+        expect(find.byType(PictureViewer), findsNothing);
+      }
+      await back(tester);
+    });
+
     testWidgets("the left edge's swipe is back too, over the sheet and above it", (tester) async {
       await vertical(tester);
       ui(tester).onComments!();

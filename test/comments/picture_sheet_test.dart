@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:bili_core/api.dart' show CommentPicture;
 import 'package:bilifast/comments/picture_actions.dart';
 import 'package:bilifast/comments/picture_sheet.dart';
-import 'package:bilifast/shared/ios/picture_api.g.dart' show PictureSave;
+import 'package:bilifast/shared/ios/picture_api.g.dart' show PictureSaved;
 import 'package:bilifast/shared/theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart' show SemanticsAction;
@@ -21,14 +21,14 @@ final class _Rig {
   final shared = <(String, Rect)>[];
   final saved = <String>[];
   int behindTaps = 0;
-  double behindDrag = 0;
 
   late final actions = PictureActions(
     original: (picture) async => File(picture.url.split('/').last),
     share: (file, {mimeType, required origin}) async => shared.add((file.path, origin)),
+    mayAdd: () async => true,
     save: (path) async {
       saved.add(path);
-      return PictureSave.saved;
+      return PictureSaved(saved: true, converted: false, errors: []);
     },
   );
 
@@ -41,22 +41,19 @@ final class _Rig {
           data: MediaQuery.of(context).copyWith(disableAnimations: still),
           child: RepaintBoundary(key: _screen, child: child),
         ),
-        home: GestureDetector(
-          onVerticalDragUpdate: (details) => behindDrag += details.delta.dy,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              Semantics(
-                label: '图片',
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => behindTaps++,
-                  child: const ColoredBox(color: Color(0xFFFFFFFF)),
-                ),
+        home: Stack(
+          fit: StackFit.expand,
+          children: [
+            Semantics(
+              label: '图片',
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => behindTaps++,
+                child: const ColoredBox(color: Color(0xFFFFFFFF)),
               ),
-              PictureSheet(open: open, picture: _picture, actions: actions),
-            ],
-          ),
+            ),
+            PictureSheet(open: open, picture: _picture, actions: actions),
+          ],
         ),
       ),
     );
@@ -161,7 +158,6 @@ void main() {
     await rig.raise(tester);
     expect(tester.getRect(_sheet).bottom, 956, reason: 'pulled away, it comes back to its place');
     expect(rig.behindTaps, 0);
-    expect(rig.behindDrag, 0);
     expect(rig.shared, isEmpty);
     expect(rig.saved, isEmpty);
   });

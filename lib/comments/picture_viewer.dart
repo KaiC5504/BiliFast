@@ -10,6 +10,7 @@ import 'package:flutter/widgets.dart';
 
 import '../app/form_factor.dart';
 import '../shared/original_picture.dart';
+import '../shared/original_strips.dart' show StripPlan;
 import '../shared/remote_image.dart';
 import '../shared/theme.dart';
 import '../shared/toast.dart';
@@ -315,10 +316,12 @@ class _PicturePageState extends State<_PicturePage> with SingleTickerProviderSta
   Offset _doubleTapAt = Offset.zero;
   bool _zoomed = false;
 
-  /// Keeps the picture loaded while the [InteractiveViewer] around it is replaced, and as its original covers it.
+  /// Keeps the picture loaded while the [InteractiveViewer] around it is replaced.
   final _image = GlobalKey();
 
-  /// How a picture too tall for one WebP came in: null until its first strips have, or none could.
+  /// The cut of a picture too tall for one WebP, null for any other, and how its strips came in: null until the first
+  /// have, or none could.
+  StripPlan? _cut;
   bool? _stripsCame;
 
   bool get _long => isLongPicture(widget.picture, widget.box, pad: widget.pad);
@@ -397,6 +400,12 @@ class _PicturePageState extends State<_PicturePage> with SingleTickerProviderSta
     final picture = widget.picture;
     final long = _long;
     final inStrips = long && PictureStrips.needed(picture, pixelWidth: pixels.width);
+    final cut = inStrips ? StripPlan.scaled(picture, pixelWidth: pixels.width) : null;
+    if (cut != _cut) {
+      // Another width brings other strips; one that leaves the picture at its own size keeps those there are.
+      _cut = cut;
+      _stripsCame = null;
+    }
     final loading = _LoadingPicture(
       key: inStrips ? null : _image,
       address: inStrips ? null : viewerAddress(picture, pixels, long: long),

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -875,6 +876,64 @@ void main() {
       expect(thrown(), Offset.zero);
       await tester.pumpAndSettle();
       expect(rig.closes, 0);
+    });
+
+    for (final (came, name) in [(true, 'in'), (false, 'refused')]) {
+      testWidgets('a turn that asks for new strips waits for them as at first, the old ones $name', (tester) async {
+        // Wider than the screen either way, so each way up has strips of its own.
+        const tall = CommentPicture(url: 'https://i0.hdslb.com/bfs/new_dyn/tall.png', width: 1200, height: 30000);
+        _clearImages();
+        final strips = (await tester.runAsync(
+          () async => {'834': await _solid(834, 4094), '1194': await _solid(1194, 3510)},
+        ))!;
+        final turned = Completer<void>();
+        final folder = (await tester.runAsync(() => Directory.systemTemp.createTemp('turned_strips')))!;
+        final cache = ImageDiskCache.shared = ImageDiskCache(
+          folder: folder.path,
+          fetch: (url, _) async {
+            final width = RegExp(r'_(\d+)w\.webp$').firstMatch('$url')!.group(1)!;
+            if (width == '1194') await turned.future;
+            if (width == '834' && !came) throw Exception('refused');
+            return strips[width]!;
+          },
+        );
+        addTearDown(() => ImageDiskCache.shared = null);
+        final glyph = find.byType(PictureFailedGlyph);
+        final rig = Rig();
+        await rig.mountIn(tester, upright, tall);
+        expect(_spinner, findsOneWidget);
+        await pumpUntil(tester, () => _spinner.evaluate().isEmpty, 'the strips never settled');
+        expect(glyph, came ? findsNothing : findsOneWidget);
+
+        await rig.mountIn(tester, sideways, tall);
+        expect(_spinner, findsOneWidget);
+        expect(glyph, findsNothing);
+        turned.complete();
+        await pumpUntil(tester, () => _spinner.evaluate().isEmpty, 'the new strips never came');
+        expect(glyph, findsNothing);
+
+        await tester.pumpWidget(const SizedBox());
+        await picturesStored(tester, cache);
+        await tester.runAsync(() => folder.delete(recursive: true));
+      });
+    }
+
+    testWidgets('a turn that keeps the strips, the picture being no wider than the screen, shows no spinner', (
+      tester,
+    ) async {
+      const tall = CommentPicture(url: 'https://i0.hdslb.com/bfs/new_dyn/tall.png', width: 16, height: 40000);
+      _clearImages();
+      // Bytes that are no strip: none comes, and the glyph stays.
+      final stored = await StoredPictures.keep(tester);
+      final rig = Rig();
+      await rig.mountIn(tester, upright, tall);
+      await pumpUntil(tester, () => _spinner.evaluate().isEmpty, 'never settled');
+      await rig.mountIn(tester, sideways, tall);
+      await tester.pump();
+      expect(_spinner, findsNothing);
+      expect(find.byType(PictureFailedGlyph), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      await stored.drop(tester);
     });
 
     testWidgets('a turn keeps a loaded long picture on the screen', (tester) async {

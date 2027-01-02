@@ -26,12 +26,14 @@ Future<void> sharePictureThroughSystem(File file, {String? mimeType, required Re
 /// What the picture viewer's ⋮ sheet does with a picture's original file: 分享 and 保存图片. Each says how it went in a
 /// toast and never throws.
 class PictureActions {
-  /// [save] adds a file to Photos; null, the default off iOS, is a device without it.
+  /// [mayAdd] asks for Photos and [save] adds a file to it; null, the default off iOS, is a device without it.
   PictureActions({
     this._original = OriginalPicture.file,
     this._share = sharePictureThroughSystem,
-    Future<PictureSave> Function(String path)? save,
-  }) : _save = save ?? (Platform.isIOS ? PictureHostApi().saveToPhotos : null);
+    Future<bool> Function()? mayAdd,
+    Future<PictureSaved> Function(String path)? save,
+  }) : _mayAdd = mayAdd ?? (Platform.isIOS ? PictureHostApi().mayAddToPhotos : null),
+       _save = save ?? (Platform.isIOS ? PictureHostApi().saveToPhotos : null);
 
   /// The app's: one for every viewer, so a picture still being saved after its viewer closed isn't saved twice.
   static final PictureActions shared = PictureActions();
@@ -41,23 +43,32 @@ class PictureActions {
 
   final Future<File> Function(CommentPicture picture) _original;
   final SharePicture _share;
-  final Future<PictureSave> Function(String path)? _save;
+  final Future<bool> Function()? _mayAdd;
+  final Future<PictureSaved> Function(String path)? _save;
 
   final _fetching = <String, Future<File>>{};
-  final _saving = <String>{};
-  final _sharing = <String>{};
 
-  /// Opens the share sheet over [context], from [from] on an iPad; not once [context]'s page is gone.
+  /// The saves under way by address: false while iOS's question may be up.
+  final _saving = <String, bool>{};
+
+  /// Who waits for each address, the newest last.
+  final _sharing = <String, List<_ShareRequest>>{};
+
+  /// Opens the share sheet over [context], from [from] on an iPad; not once [context]'s page is gone. Asked again while
+  /// the file is still coming, it opens once, for the newest request whose page is there.
   Future<void> share(BuildContext context, CommentPicture picture, {required Rect from}) async {
     // Windows' share window freezes the app.
     if (Platform.isWindows && identical(_share, sharePictureThroughSystem)) {
       Logger.shared.info(LogCategory.ui, 'picture share skipped', {'platform': Platform.operatingSystem});
       return;
     }
-    if (!_sharing.add(picture.url)) {
+    final request = (context: context, from: from);
+    if (_sharing[picture.url] case final waiting?) {
+      waiting.add(request);
       showToast(context, '正在加载…');
       return;
     }
+    final requests = _sharing[picture.url] = [request];
     final notice = Timer(noticeAfter, () {
       if (context.mounted) showToast(context, '正在加载…');
     });
@@ -69,50 +80,69 @@ class PictureActions {
         notice.cancel();
         _sharing.remove(picture.url);
       }
-      if (!context.mounted) return;
-      await _share(file, mimeType: _mimeType(file.path), origin: _onScreen(from, MediaQuery.sizeOf(context)));
+      for (final (:context, :from) in requests.reversed) {
+        if (!context.mounted) continue;
+        await _share(file, mimeType: _mimeType(file.path), origin: _onScreen(from, MediaQuery.sizeOf(context)));
+        break;
+      }
     } catch (error) {
       Logger.shared.warn(LogCategory.ui, 'picture share failed', failureLogFields(error));
-      if (context.mounted) showToast(context, '分享失败');
+      for (final (:context, from: _) in requests.reversed) {
+        if (!context.mounted) continue;
+        showToast(context, '分享失败');
+        break;
+      }
     }
   }
 
-  /// Adds the original to Photos, to the end even if [context]'s page closes meanwhile.
+  /// Adds the original to Photos, to the end even if [context]'s page closes meanwhile. Downloads nothing unless the
+  /// user lets it in.
   Future<void> save(BuildContext context, CommentPicture picture) async {
-    final save = _save;
-    if (save == null) {
+    final (mayAdd, save) = (_mayAdd, _save);
+    if (mayAdd == null || save == null) {
       Logger.shared.warn(LogCategory.ui, 'picture save failed', {'error': 'unsupported'});
       showToast(context, '保存失败');
       return;
     }
-    if (!_saving.add(picture.url)) {
-      showToast(context, '正在保存…');
+    if (_saving[picture.url] case final begun?) {
+      if (begun) showToast(context, '正在保存…');
       return;
     }
+    _saving[picture.url] = false;
     final toasts = _LastingToasts(context);
-    final notice = Timer(noticeAfter, () => toasts.show('正在保存…'));
+    Timer? notice;
     String message;
     try {
-      final file = await _file(picture);
-      final result = await save(file.path);
-      if (result != PictureSave.saved) {
-        Logger.shared.warn(LogCategory.ui, 'picture save failed', {'error': result.name});
+      if (await mayAdd()) {
+        _saving[picture.url] = true;
+        notice = Timer(noticeAfter, () => toasts.show('正在保存…'));
+        final file = await _file(picture);
+        final result = await save(file.path);
+        _logSave(result);
+        message = result.saved ? '已保存到相册' : '保存失败';
+      } else {
+        Logger.shared.warn(LogCategory.ui, 'picture save failed', {'error': 'refused'});
+        message = '请在系统设置中允许访问相册';
       }
-      message = switch (result) {
-        PictureSave.saved => '已保存到相册',
-        PictureSave.refused => '请在系统设置中允许访问相册',
-        PictureSave.failed => '保存失败',
-      };
     } catch (error) {
       Logger.shared.warn(LogCategory.ui, 'picture save failed', failureLogFields(error));
       message = '保存失败';
     } finally {
-      notice.cancel();
+      notice?.cancel();
       _saving.remove(picture.url);
     }
     toasts
       ..show(message)
       ..close();
+  }
+
+  /// Nothing for a file Photos took as it is.
+  static void _logSave(PictureSaved result) {
+    if (result.saved && !result.converted) return;
+    Logger.shared.warn(LogCategory.ui, result.saved ? 'picture saved converted' : 'picture save failed', {
+      'converted': result.converted,
+      'errors': result.errors.join(', '),
+    });
   }
 
   Future<File> _file(CommentPicture picture) => _fetching[picture.url] ??= _fetch(picture);
@@ -127,6 +157,8 @@ class PictureActions {
     }
   }
 }
+
+typedef _ShareRequest = ({BuildContext context, Rect from});
 
 /// Toasts that outlive the viewer they began in: an empty entry in the root overlay keeps the place a toast needs,
 /// until [close].
@@ -152,7 +184,8 @@ class _LastingToasts {
   }
 }
 
-/// [from] cut to [screen], which may have turned since the tap: iOS refuses an origin that is empty or off the screen.
+/// [from] cut to [screen], which may have turned since the tap: an iPad's share sheet would point at a place out of
+/// sight.
 Rect _onScreen(Rect from, Size screen) {
   final cut = from.intersect(Offset.zero & screen);
   if (!cut.isEmpty) return cut;

@@ -29,8 +29,16 @@ class DecodedPicture {
   double decodeMs;
 }
 
-/// What came of saving a picture to Photos; [refused] is the user's no to the access.
-enum PictureSave { saved, refused, failed }
+/// What came of saving a picture to Photos: whether it is there, and the errors on the way by domain and code.
+class PictureSaved {
+  PictureSaved({required this.saved, required this.converted, required this.errors});
+
+  bool saved;
+
+  /// Photos refused the file as it is, so a PNG or JPEG copy was tried.
+  bool converted;
+  List<String> errors;
+}
 
 /// Apple's own decoder (PictureDecoder.swift), for the formats Flutter's engine can't read (AVIF), and Photos.
 @HostApi()
@@ -40,7 +48,11 @@ abstract class PictureHostApi {
   @async
   DecodedPicture? decodeCover(Uint8List data, int boxWidth, int boxHeight);
 
-  /// Adds the file at [path] to Photos as it is, so a GIF keeps moving.
+  /// Whether the app may add to Photos, asking the user the first time.
   @async
-  PictureSave saveToPhotos(String path);
+  bool mayAddToPhotos();
+
+  /// Adds the file at [path] to Photos as it is, so a GIF keeps moving. Asks for no access: [mayAddToPhotos] does.
+  @async
+  PictureSaved saveToPhotos(String path);
 }

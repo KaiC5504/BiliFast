@@ -342,8 +342,8 @@ class _DynamicPostPageState extends State<DynamicPostPage> {
 
   void _back() => unawaited(Navigator.of(context).maybePop());
 
-  /// Closes the composer, the picture viewer or the delete confirm, else 评论详情. False when none is up. A composer
-  /// that is posting stays, so a failed post still shows with its text.
+  /// Closes the composer, the picture viewer (its open ⋮ sheet first, by itself) or the delete confirm, else 评论详情.
+  /// False when none is up. A composer that is posting stays, so a failed post still shows with its text.
   bool _closeComments() {
     if (_overlays.value case final overlay?) {
       if (overlay is! ComposeOverlay || !_drafts.anyPosting) _overlays.close();
