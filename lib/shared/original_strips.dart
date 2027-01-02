@@ -166,12 +166,35 @@ class PictureStripSet extends ChangeNotifier {
   /// Whether any strip on screen can be drawn.
   bool get drawnOnScreen => _onScreen.any((index) => _strips[index]?.image != null);
 
-  void show(PictureSight sight) {
-    if (_disposed || sight.box.isEmpty) return;
+  ({double scale, double top, double seen}) _rowsIn(PictureSight sight) {
     final scale = math.max(sight.transform.getMaxScaleOnAxis(), 0.01);
     final rowsPerPoint = plan.width / sight.box.width;
     final seen = math.min(sight.box.height / scale * rowsPerPoint, plan.height.toDouble());
     final top = (-sight.transform.storage[13] / scale * rowsPerPoint).clamp(0.0, plan.height - seen);
+    return (scale: scale, top: top, seen: seen);
+  }
+
+  /// Whether every strip [sight] shows can be drawn, so that nothing under them is seen.
+  bool covers(PictureSight sight) {
+    if (_disposed || sight.box.isEmpty) return false;
+    final (scale: _, :top, :seen) = _rowsIn(sight);
+    return _between(top, top + seen).every((index) => _strips[index]?.image != null);
+  }
+
+  /// Lets every strip go until the next look.
+  void rest() {
+    if (_disposed || _strips.isEmpty) return;
+    for (final strip in _strips.values) {
+      strip.letGo();
+    }
+    _strips.clear();
+    _onScreen = const {};
+    notifyListeners();
+  }
+
+  void show(PictureSight sight) {
+    if (_disposed || sight.box.isEmpty) return;
+    final (:scale, :top, :seen) = _rowsIn(sight);
     final bottom = top + seen;
 
     final onScreen = _between(top, bottom);

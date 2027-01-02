@@ -1162,6 +1162,77 @@ void main() {
       await picturesStored(tester, cache);
     });
 
+    testWidgets("the scaled strips under an original's rest while it covers the screen", (tester) async {
+      const picture = CommentPicture(url: 'https://i0.hdslb.com/bfs/both.jpg', width: 128, height: 60000);
+      final sharp = StripPlan.original(picture)!;
+      final scaled = StripPlan.scaled(picture, pixelWidth: 64)!;
+      await tester.runAsync(() async {
+        await cut(sharp, color: const Color(0xFF00FF00));
+        await cut(scaled, color: const Color(0xFF0000FF));
+      });
+      answers.remove(sharp.address(9));
+      final alive = countImages();
+      final original = OriginalPicture(picture);
+      addTearDown(original.dispose);
+      final transform = ValueNotifier(Matrix4.identity());
+      addTearDown(transform.dispose);
+      final settled = <bool>[];
+      await tester.pumpWidget(
+        page(
+          ValueListenableBuilder(
+            valueListenable: transform,
+            builder: (context, value, child) => Transform(transform: value, child: child),
+            child: OriginalPictureView(
+              original: original,
+              box: _box,
+              long: true,
+              transform: transform,
+              under: PictureStrips(
+                picture: picture,
+                box: _box,
+                transform: transform,
+                under: under,
+                onSettled: settled.add,
+              ),
+            ),
+          ),
+          height: 30000,
+        ),
+      );
+      await pumpUntil(tester, () => settled.isNotEmpty, 'never settled');
+      await tester.pump();
+      expect(await pixel(tester, 32, 64), 0x0000FFFF);
+      expect(alive(), 1);
+
+      bool? loaded;
+      unawaited(original.load(box: _box, devicePixelRatio: 1, long: true).then((value) => loaded = value));
+      await pumpUntil(tester, () => loaded != null, 'never loaded');
+      await tester.pump();
+      expect(await pixel(tester, 32, 64), 0x00FF00FF);
+      expect(alive(), 1, reason: "the original's only");
+
+      Future<void> settle() async {
+        await picturesStored(tester, cache);
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+        await tester.pump();
+      }
+
+      // The original's second strip comes, then a place it covers with the scaled picture's second just below.
+      transform.value = Matrix4.translationValues(0, -2000, 0);
+      await settle();
+      expect(asked, contains(sharp.address(1)));
+      transform.value = Matrix4.translationValues(0, -3900, 0);
+      await settle();
+      expect(asked, contains(sharp.address(2)));
+      expect(asked, isNot(contains(scaled.address(1))));
+
+      transform.value = Matrix4.translationValues(0, -19000, 0);
+      await settle();
+      expect(asked, contains(sharp.address(9)));
+      expect(await pixel(tester, 32, 64), 0x0000FFFF, reason: 'the scaled one where the original has none');
+      await tester.pumpWidget(const SizedBox());
+    });
+
     testWidgets("PictureStrips draws the scaled picture's strips and says whether any came", (tester) async {
       const picture = CommentPicture(url: 'https://i0.hdslb.com/bfs/scaled.jpg', width: 128, height: 60000);
       final plan = StripPlan.scaled(picture, pixelWidth: 64)!;

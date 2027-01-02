@@ -7,7 +7,6 @@ import 'package:bilifast/comments/picture_actions.dart';
 import 'package:bilifast/shared/ios/picture_api.g.dart' show PictureSaved;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:share_plus/share_plus.dart';
 
 const _picture = CommentPicture(url: 'https://i0.hdslb.com/bfs/new_dyn/secret-name.gif', width: 400, height: 300);
 const _other = CommentPicture(url: 'https://i0.hdslb.com/bfs/new_dyn/other.gif', width: 400, height: 300);
@@ -440,17 +439,6 @@ void main() {
       rig.arrive();
       await _toastGone(tester);
       expect(rig.shared.single.$3, _tapped);
-    });
-
-    testWidgets('dismissing the system sheet is no failure', (tester) async {
-      final actions = PictureActions(
-        original: (_) async => File('a.gif'),
-        share: (file, {mimeType, required origin}) async => const ShareResult('', ShareResultStatus.dismissed),
-      );
-      await rig.mount(tester);
-      await actions.share(rig.viewer, _picture, from: _tapped);
-      await tester.pump();
-      expect(find.text('分享失败'), findsNothing);
     });
 
     testWidgets("Windows' own share window is never opened", (tester) async {

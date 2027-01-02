@@ -124,6 +124,9 @@ class _PictureStripsState extends State<PictureStrips> {
   bool _uncut = false;
   StoredNetworkImage? _whole;
 
+  /// The original's strips drawn over these.
+  PictureStripSet? _over;
+
   @override
   void initState() {
     super.initState();
@@ -133,6 +136,11 @@ class _PictureStripsState extends State<PictureStrips> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final over = context.dependOnInheritedWidgetOfExactType<_Under>()?.strips;
+    if (!identical(_over, over)) {
+      _over?.removeListener(_look);
+      _over = over?..addListener(_look);
+    }
     _plan();
   }
 
@@ -153,6 +161,7 @@ class _PictureStripsState extends State<PictureStrips> {
   @override
   void dispose() {
     widget.transform.removeListener(_look);
+    _over?.removeListener(_look);
     _strips?.dispose();
     super.dispose();
   }
@@ -208,11 +217,14 @@ class _PictureStripsState extends State<PictureStrips> {
   }
 
   void _look() {
-    _strips?.show((
+    final sight = (
       box: widget.box,
       devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
       transform: widget.transform.value,
-    ));
+    );
+    // Out of sight, they would take as much again as the original's.
+    if (_over?.covers(sight) ?? false) return _strips?.rest();
+    _strips?.show(sight);
     _cameAfterAll();
   }
 
@@ -258,10 +270,20 @@ class StripsOver extends StatelessWidget {
         ClipPath(
           clipper: strips == null ? null : UncoveredRows(strips),
           clipBehavior: strips == null ? Clip.none : Clip.hardEdge,
-          child: under,
+          child: _Under(strips: strips, child: under),
         ),
         if (strips != null) CustomPaint(painter: PictureStripsPainter(strips)),
       ],
     );
   }
+}
+
+/// Tells what [StripsOver] has under its strips which those are.
+class _Under extends InheritedWidget {
+  const _Under({required this.strips, required super.child});
+
+  final PictureStripSet? strips;
+
+  @override
+  bool updateShouldNotify(_Under oldWidget) => !identical(oldWidget.strips, strips);
 }
