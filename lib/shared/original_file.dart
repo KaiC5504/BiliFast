@@ -27,8 +27,13 @@ abstract final class OriginalFiles {
     final file = File('${own.path}${Platform.pathSeparator}${_stem(url)}.${extension(bytes) ?? _told(url) ?? 'jpg'}');
     // Renamed into place, as the same picture may be being read by another app.
     final temporary = File('${own.path}${Platform.pathSeparator}${_serial++}.tmp');
-    await temporary.writeAsBytes(bytes);
-    return temporary.rename(file.path);
+    try {
+      await temporary.writeAsBytes(bytes);
+      return await temporary.rename(file.path);
+    } catch (_) {
+      await temporary.delete().then<void>((_) {}, onError: (_) {});
+      rethrow;
+    }
   }
 
   static Future<void> _clean({required String except}) async {

@@ -122,7 +122,15 @@ class PictureStripSet extends ChangeNotifier {
   /// The halvings last asked for; far past any before the first look.
   int _halved = -2;
   final _arrived = Completer<bool>();
+  bool _uncuttable = false;
   bool _disposed = false;
+
+  /// How long a strip that failed rests on screen before another look asks for it again.
+  @visibleForTesting
+  static const retryAfter = Duration(seconds: 5);
+
+  @visibleForTesting
+  static DateTime Function() now = DateTime.now;
 
   /// How often the strips' width is halved as they are decoded for what was last shown.
   @visibleForTesting
@@ -131,6 +139,10 @@ class PictureStripSet extends ChangeNotifier {
   /// True once every strip then on screen has been drawn or has failed and one of them can be drawn; false when none
   /// can.
   Future<bool> get arrived => _arrived.future;
+
+  /// Once [arrived] said false: whether the CDN answered, but refused the cut or cut a picture of another size than
+  /// Bilibili told, so that only the picture uncut can be had.
+  bool get uncuttable => _uncuttable;
 
   /// How much of the strips on screen is here.
   double get progress {
@@ -150,8 +162,9 @@ class PictureStripSet extends ChangeNotifier {
     final bottom = top + seen;
 
     final onScreen = _between(top, bottom);
+    final before = _onScreen;
     _onScreen = onScreen.toSet();
-    final halvings = _halvings(sight.box.width * sight.devicePixelRatio * scale, onScreen);
+    final halvings = _halvings(sight.box.width * sight.devicePixelRatio * scale, seen);
     var bytes = 0;
     final kept = <int>{};
     bool keep(int index) {
@@ -184,8 +197,11 @@ class PictureStripSet extends ChangeNotifier {
     }
     for (final index in kept) {
       final strip = _strips.putIfAbsent(index, _Strip.new)..halvings = halvings;
-      if (!strip.busy && !strip.failed && (strip.image == null || strip.held != halvings)) {
-        strip.busy = true;
+      if (strip.busy || (strip.image != null && strip.held == halvings)) continue;
+      if (strip.failure == null || _mayRetry(index, strip, entered: !before.contains(index))) {
+        strip
+          ..busy = true
+          ..failure = null;
         unawaited(_bring(index, strip));
       }
     }
@@ -193,22 +209,32 @@ class PictureStripSet extends ChangeNotifier {
     _settle();
   }
 
+  /// A strip that failed is asked again only on screen: as it comes there, and after a rest while it stays. One cut in
+  /// the wrong size would be so every time.
+  bool _mayRetry(int index, _Strip strip, {required bool entered}) =>
+      strip.failure is! _WrongStrip &&
+      _onScreen.contains(index) &&
+      (entered || now().difference(strip.failedAt) >= retryAfter);
+
   List<int> _between(double top, double bottom) {
     final first = (top / plan.rows).floor().clamp(0, plan.count - 1);
     final last = ((bottom / plan.rows).ceil() - 1).clamp(first, plan.count - 1);
     return [for (var index = first; index <= last; index++) index];
   }
 
-  /// How often the strips' width is halved as they are decoded: as often as [needed] pixels across allow, and until
-  /// those on screen fit the budget.
-  int _halvings(double needed, List<int> onScreen) {
+  /// How often the strips' width is halved as they are decoded: as often as [needed] pixels across allow, and until as
+  /// many as [seen] rows can touch fit the budget. Were it those on screen now, each scrolled over an edge could decode
+  /// them all anew.
+  int _halvings(double needed, double seen) {
     var halvings = 0;
     while (plan.width >> (halvings + 1) >= needed) {
       halvings += 1;
     }
     // A pinch resting where the size changes would decode every strip anew with each tremble.
     if (halvings == _halved + 1 && needed > (plan.width >> halvings) * 0.75) halvings = _halved;
-    while (onScreen.fold(0, (sum, index) => sum + _bytesOf(index, halvings)) > pictureBudget) {
+    final most = math.min((seen / plan.rows).ceil() + 1, plan.count);
+    final rows = math.min(plan.rows + 2 * StripPlan.overlap, plan.height);
+    while (most * _bytes(rows, halvings) > pictureBudget) {
       halvings += 1;
     }
     return _halved = halvings;
@@ -216,8 +242,10 @@ class PictureStripSet extends ChangeNotifier {
 
   int _bytesOf(int index, int halvings) {
     final (:top, :bottom) = plan.asked(index);
-    return (plan.width >> halvings) * ((bottom - top) >> halvings) * 4;
+    return _bytes(bottom - top, halvings);
   }
+
+  int _bytes(int rows, int halvings) => (plan.width >> halvings) * (rows >> halvings) * 4;
 
   Future<void> _bring(int index, _Strip strip) async {
     final address = plan.address(index);
@@ -232,7 +260,13 @@ class PictureStripSet extends ChangeNotifier {
             onProgress?.call();
           },
         );
-        final bytes = await ask.bytes;
+        final Uint8List bytes;
+        try {
+          bytes = await ask.bytes;
+        } finally {
+          // It holds the whole file.
+          strip.ask = null;
+        }
         if (strip.gone) return;
         final halvings = strip.halvings;
         final ui.Image image;
@@ -255,8 +289,9 @@ class PictureStripSet extends ChangeNotifier {
     } catch (error) {
       if (strip.gone) return;
       logOriginalFailure(address, error);
-      // Tried again once it has been away.
-      strip.failed = true;
+      strip
+        ..failure = error
+        ..failedAt = now();
     } finally {
       strip.busy = false;
     }
@@ -288,8 +323,10 @@ class PictureStripSet extends ChangeNotifier {
   void _settle() {
     if (_arrived.isCompleted || _onScreen.isEmpty) return;
     final strips = [for (final index in _onScreen) _strips[index]];
-    if (strips.any((strip) => strip == null || (strip.image == null && !strip.failed))) return;
-    _arrived.complete(strips.any((strip) => strip!.image != null));
+    if (strips.any((strip) => strip == null || (strip.image == null && strip.failure == null))) return;
+    final drawable = strips.any((strip) => strip!.image != null);
+    _uncuttable = !drawable && strips.any((strip) => strip!.refused);
+    _arrived.complete(drawable);
   }
 
   @override
@@ -319,189 +356,19 @@ final class _Strip {
   PictureAsk? ask;
   double progress = 0;
   bool busy = false;
-  bool failed = false;
   bool gone = false;
+
+  /// What its last try ended with and when, until the next begins. [image] may still be there from one before, less
+  /// sharp than wanted.
+  Object? failure;
+  DateTime failedAt = DateTime(0);
+
+  bool get refused => failure is _WrongStrip || failure is NetworkImageLoadException;
 
   void letGo() {
     gone = true;
     ask?.cancel();
     image?.dispose();
     image = null;
-  }
-}
-
-/// Draws the strips there are, each over its own rows.
-class PictureStripsPainter extends CustomPainter {
-  PictureStripsPainter(this.strips) : super(repaint: strips);
-
-  final PictureStripSet strips;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final plan = strips.plan;
-    final row = size.height / plan.height;
-    // Neighbours share an edge that seldom falls on a whole pixel: smoothed, both would let what is under show there.
-    final paint = Paint()
-      ..isAntiAlias = false
-      ..filterQuality = FilterQuality.medium;
-    for (final MapEntry(key: index, value: image) in strips.images.entries) {
-      final drawn = plan.drawn(index);
-      final asked = plan.asked(index);
-      final scale = image.height / (asked.bottom - asked.top);
-      canvas.drawImageRect(
-        image,
-        Rect.fromLTRB(0, (drawn.top - asked.top) * scale, image.width.toDouble(), (drawn.bottom - asked.top) * scale),
-        Rect.fromLTRB(0, drawn.top * row, size.width, drawn.bottom * row),
-        paint,
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(PictureStripsPainter oldDelegate) => !identical(oldDelegate.strips, strips);
-}
-
-/// The rows no strip covers, so what is under doesn't show through a transparent picture.
-class UncoveredRows extends CustomClipper<Path> {
-  UncoveredRows(this.strips) : super(reclip: strips);
-
-  final PictureStripSet strips;
-
-  @override
-  Path getClip(Size size) {
-    final plan = strips.plan;
-    final row = size.height / plan.height;
-    final path = Path();
-    var from = 0;
-    void gap(int to) {
-      if (to > from) path.addRect(Rect.fromLTRB(0, from * row, size.width, to * row));
-    }
-
-    for (final index in strips.images.keys.toList()..sort()) {
-      final (:top, :bottom) = plan.drawn(index);
-      gap(top);
-      from = bottom;
-    }
-    gap(plan.height);
-    return path;
-  }
-
-  @override
-  bool shouldReclip(UncoveredRows oldClipper) => !identical(oldClipper.strips, strips);
-}
-
-/// A long [picture] at the screen's width, drawn as strips because whole it would be taller than a WebP can be; for
-/// the full width and height of the picture in a viewer of [box]. [under] shows wherever a strip is not there.
-class PictureStrips extends StatefulWidget {
-  const PictureStrips({
-    super.key,
-    required this.picture,
-    required this.box,
-    required this.transform,
-    required this.under,
-    this.onSettled,
-  });
-
-  final CommentPicture picture;
-
-  /// The viewer's size.
-  final Size box;
-
-  /// The viewer's zoom and scroll.
-  final ValueListenable<Matrix4> transform;
-  final Widget under;
-
-  /// Called once the strips first on screen are there (true), or none of them could be had (false).
-  final ValueChanged<bool>? onSettled;
-
-  /// The tallest a WebP can be.
-  static const _tallest = 16383;
-
-  /// Whether [picture] scaled to [pixelWidth] is too tall for the CDN's one WebP.
-  static bool needed(CommentPicture picture, {required double pixelWidth}) {
-    final plan = StripPlan.scaled(picture, pixelWidth: pixelWidth);
-    return plan != null && plan.height > _tallest;
-  }
-
-  @override
-  State<PictureStrips> createState() => _PictureStripsState();
-}
-
-class _PictureStripsState extends State<PictureStrips> {
-  PictureStripSet? _strips;
-
-  @override
-  void initState() {
-    super.initState();
-    widget.transform.addListener(_look);
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _plan();
-  }
-
-  @override
-  void didUpdateWidget(PictureStrips oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (!identical(oldWidget.transform, widget.transform)) {
-      oldWidget.transform.removeListener(_look);
-      widget.transform.addListener(_look);
-    }
-    _plan();
-  }
-
-  @override
-  void dispose() {
-    widget.transform.removeListener(_look);
-    _strips?.dispose();
-    super.dispose();
-  }
-
-  void _plan() {
-    final pixelWidth = widget.box.width * MediaQuery.devicePixelRatioOf(context);
-    final plan = StripPlan.scaled(widget.picture, pixelWidth: pixelWidth);
-    if (_strips?.plan != plan) {
-      _strips?.dispose();
-      final strips = _strips = plan == null ? null : PictureStripSet(plan);
-      strips?.arrived.then((shown) {
-        if (mounted && identical(_strips, strips)) widget.onSettled?.call(shown);
-      });
-    }
-    _look();
-  }
-
-  void _look() => _strips?.show((
-    box: widget.box,
-    devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
-    transform: widget.transform.value,
-  ));
-
-  @override
-  Widget build(BuildContext context) => StripsOver(strips: _strips, under: widget.under);
-}
-
-/// [strips] over [under], which keeps its state whether there are any or not.
-class StripsOver extends StatelessWidget {
-  const StripsOver({super.key, required this.strips, required this.under});
-
-  final PictureStripSet? strips;
-  final Widget under;
-
-  @override
-  Widget build(BuildContext context) {
-    final strips = this.strips;
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        ClipPath(
-          clipper: strips == null ? null : UncoveredRows(strips),
-          clipBehavior: strips == null ? Clip.none : Clip.hardEdge,
-          child: under,
-        ),
-        if (strips != null) CustomPaint(painter: PictureStripsPainter(strips)),
-      ],
-    );
   }
 }

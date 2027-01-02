@@ -10,9 +10,10 @@ import 'package:flutter/widgets.dart';
 import 'image_disk_cache.dart';
 import 'original_file.dart';
 import 'original_strips.dart';
+import 'original_strips_view.dart';
 import 'remote_image.dart';
 
-export 'original_strips.dart' show PictureStrips;
+export 'original_strips_view.dart' show PictureStrips;
 
 enum OriginalStage { idle, loading, ready }
 
@@ -63,6 +64,9 @@ class OriginalPicture extends ChangeNotifier {
   DecodedOriginal? _whole;
   PictureStripSet? _strips;
 
+  /// Whether the CDN turned out unable to cut it, so that it is drawn whole however it looks.
+  bool _uncut = false;
+
   /// The view showing it, and what that looks like; the last one's once it has gone.
   Object? _viewer;
   bool _seen = false;
@@ -73,9 +77,13 @@ class OriginalPicture extends ChangeNotifier {
   int _redraw = 0;
   bool _redrawing = false;
 
+  /// The look it was last decoded for whole or a redraw failed for, which a rebuild that changes nothing doesn't ask
+  /// for again. None once the view has gone.
+  _Look? _tried;
+
   OriginalStage get stage => _stage;
 
-  /// 0 to 1 while [OriginalStage.loading].
+  /// 0 to 1 while [OriginalStage.loading]; it starts over when the picture couldn't be cut and is fetched whole.
   double get progress => _progress;
 
   /// Downloads and decodes it for a viewer of [box]; true once it can be drawn. On a failure it is
@@ -89,19 +97,34 @@ class OriginalPicture extends ChangeNotifier {
   Future<bool> _load(_Look look) async {
     _stage = OriginalStage.loading;
     _progress = 0;
+    _tried = null;
     notifyListeners();
-    bool drawable;
-    final plan = stripsFor(picture, look);
+    var drawable = false;
+    final plan = _cutFor(look);
     if (plan != null) {
       final strips = _cutInto(plan);
       _showStrips(look);
       drawable = await strips.arrived;
-      if (!drawable && identical(_strips, strips)) _dropStrips();
-    } else {
+      if (!drawable && identical(_strips, strips)) {
+        _uncut = strips.uncuttable;
+        _dropStrips();
+      }
+    }
+    if (!drawable && !_disposed && (plan == null || _uncut)) {
+      final shown = plan == null ? look : _look ?? look;
+      if (_progress > 0) {
+        _progress = 0;
+        notifyListeners();
+      }
       try {
-        final whole = await _fetch(look, _reached);
+        final whole = await _fetch(shown, _reached);
         drawable = !_disposed;
-        drawable ? _whole = whole : whole.letGo();
+        if (drawable) {
+          _whole = whole;
+          _tried = shown;
+        } else {
+          whole.letGo();
+        }
       } catch (error) {
         logOriginalFailure(picture.url, error);
         drawable = false;
@@ -130,20 +153,66 @@ class OriginalPicture extends ChangeNotifier {
   }
 
   Future<DecodedOriginal> _fetch(_Look look, ValueChanged<double>? onProgress) async {
-    final asked = _asked = _ask(picture, onProgress);
-    final bytes = await asked.bytes;
-    if (identical(_asked, asked)) _asked = null;
+    if (scaledFor(picture, look) case final scaled?) {
+      try {
+        return await _decoded(
+          scaled,
+          ImageDiskCache.current.ask(scaled, headers: BiliClient.mediaHeaders, onProgress: onProgress),
+          look,
+          own: (width: picture.width.round(), height: picture.height.round()),
+        );
+      } on NetworkImageLoadException catch (error) {
+        logOriginalFailure(scaled, error);
+      }
+    }
+    return _decoded(secureImageUrl(picture.url), _ask(picture, onProgress), look);
+  }
+
+  Future<DecodedOriginal> _decoded(
+    String address,
+    PictureAsk asked,
+    _Look look, {
+    ({int width, int height})? own,
+  }) async {
+    _asked = asked;
+    final Uint8List bytes;
+    try {
+      bytes = await asked.bytes;
+    } finally {
+      if (identical(_asked, asked)) _asked = null;
+    }
     try {
       return await DecodedOriginal.decode(
         bytes,
         (width, height) =>
             originalDecodeSize(width, height, box: look.box, devicePixelRatio: look.devicePixelRatio, long: look.long),
+        own: own,
       );
     } catch (_) {
-      unawaited(ImageDiskCache.current.forget(secureImageUrl(picture.url)));
+      unawaited(ImageDiskCache.current.forget(address));
       rethrow;
     }
   }
+
+  /// The address of [picture] scaled by the CDN to the size it is decoded at for [look]; null where the original itself
+  /// is asked. Only a JPEG is decoded straight to a smaller size: anything else the engine decodes whole first, which
+  /// for 81 million pixels takes 400 MB on top of the result. A GIF would stand still.
+  @visibleForTesting
+  static String? scaledFor(CommentPicture picture, ({Size box, double devicePixelRatio, bool long}) look) {
+    final url = cdnOriginalUrl(picture.url);
+    final width = picture.width.round();
+    final height = picture.height.round();
+    if (url == null || width <= 0 || height <= 0 || width * height <= _largestWhole) return null;
+    if (RegExp(r'\.(jpe?g|gif)$', caseSensitive: false).hasMatch(url)) return null;
+    final scale = _decodeScale(width, height, look.box, look.devicePixelRatio, long: look.long);
+    int side(int own) => math.max((own * scale).floor(), 1);
+    // A PNG stays one: it loses nothing, and is smaller than the original as it has fewer pixels. Any other kind would
+    // grow many times over as a PNG.
+    final kind = url.toLowerCase().endsWith('.png') ? '.png' : '_100q.webp';
+    return '$url@${side(width)}w_${side(height)}h$kind';
+  }
+
+  static const _largestWhole = 40 * 1000 * 1000;
 
   /// How [picture] is cut when, drawn for [look], it is too tall to be one texture or takes more than the budget; null
   /// when it is drawn whole. A GIF is never cut, as its strips would stand still.
@@ -158,6 +227,8 @@ class OriginalPicture extends ChangeNotifier {
   }
 
   static const _tallestWhole = 8192;
+
+  StripPlan? _cutFor(_Look look) => _uncut ? null : stripsFor(picture, look);
 
   PictureStripSet _cutInto(StripPlan plan) {
     _dropStrips();
@@ -201,11 +272,16 @@ class OriginalPicture extends ChangeNotifier {
     if (_look case final look? when identical(_viewer, viewer)) _showStrips(look);
   }
 
-  void _letGo() {
+  void _endRedraw() {
     _redraw += 1;
     _redrawing = false;
     _asked?.cancel();
     _asked = null;
+  }
+
+  void _letGo() {
+    _endRedraw();
+    _tried = null;
     _whole?.letGo();
     _whole = null;
     _dropStrips();
@@ -214,14 +290,20 @@ class OriginalPicture extends ChangeNotifier {
   /// Makes what is decoded right for the view there is: what a view that went let go, or a turned screen asks for.
   void _fit() {
     final look = _look!;
-    final plan = stripsFor(picture, look);
+    if (_tried != look) _tried = null;
+    final plan = _cutFor(look);
     if (plan != null) {
+      if (_redrawing) _endRedraw();
       if (_strips?.plan != plan) {
+        if (_tried == look) return;
         final strips = _cutInto(plan);
         unawaited(strips.arrived.then((drawable) => _stripsRedrawn(strips, drawable)));
       }
       _showStrips(look);
-    } else if (!(_whole?.fits(look.box, look.devicePixelRatio, long: look.long) ?? false) && !_redrawing) {
+    } else if (_tried == look || (_whole?.fits(look.box, look.devicePixelRatio, long: look.long) ?? false)) {
+      // Strips still coming for the look before would take its place.
+      if (_whole != null) _dropStrips();
+    } else if (!_redrawing) {
       _redrawing = true;
       unawaited(_redrawWhole(look, ++_redraw));
     }
@@ -232,9 +314,16 @@ class OriginalPicture extends ChangeNotifier {
     if (drawable) {
       _whole?.letGo();
       _whole = null;
+      _tried = null;
     } else {
+      _uncut = strips.uncuttable;
       _dropStrips();
-      if (_whole == null) _stage = OriginalStage.idle;
+      if (_uncut || _redrawing) {
+        _fit();
+      } else {
+        _tried = _look;
+        if (_whole == null) _stage = OriginalStage.idle;
+      }
     }
     notifyListeners();
   }
@@ -251,14 +340,15 @@ class OriginalPicture extends ChangeNotifier {
       return;
     }
     _redrawing = false;
+    _tried = look;
     if (whole != null) {
       _whole?.letGo();
       _whole = whole;
       _dropStrips();
-      if (_look != look) _fit();
     } else if (_whole == null && _strips == null) {
       _stage = OriginalStage.idle;
     }
+    if (_look != look && _stage == OriginalStage.ready) _fit();
     notifyListeners();
   }
 
@@ -313,16 +403,18 @@ final class DecodedOriginal {
 
   ImageProvider get image => _HeldImage(_completer);
 
-  /// [bytes] with the first frame ready, at the size [target] gives for the picture's own.
+  /// [bytes] with the first frame ready, at the size [target] gives for theirs. [own] is the original's size when they
+  /// are a smaller copy of it.
   static Future<DecodedOriginal> decode(
     Uint8List bytes,
-    ui.TargetImageSize Function(int width, int height) target,
-  ) async {
-    var own = (width: 0, height: 0);
+    ui.TargetImageSize Function(int width, int height) target, {
+    ({int width, int height})? own,
+  }) async {
+    var size = own ?? (width: 0, height: 0);
     final codec = await PaintingBinding.instance.instantiateImageCodecWithSize(
       await ui.ImmutableBuffer.fromUint8List(bytes),
       getTargetSize: (width, height) {
-        own = (width: width, height: height);
+        size = own ?? (width: width, height: height);
         return target(width, height);
       },
     );
@@ -332,7 +424,7 @@ final class DecodedOriginal {
     final listener = ImageStreamListener(
       (image, _) {
         // The longer side says it best: the shorter one's rounding can be a good part of it.
-        final scale = math.max(image.image.width, image.image.height) / math.max(own.width, own.height);
+        final scale = math.max(image.image.width, image.image.height) / math.max(size.width, size.height);
         image.dispose();
         if (!first.isCompleted) first.complete(scale);
       },
@@ -345,7 +437,7 @@ final class DecodedOriginal {
       final scale = await first.future;
       // A GIF cut short stops at its last good frame.
       completer.addEphemeralErrorListener((_, _) {});
-      return DecodedOriginal._(completer, handle, own, scale);
+      return DecodedOriginal._(completer, handle, size, scale);
     } catch (_) {
       handle.dispose();
       rethrow;
