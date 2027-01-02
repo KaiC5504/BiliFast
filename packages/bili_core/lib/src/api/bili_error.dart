@@ -12,6 +12,8 @@ sealed class BiliError implements Exception {
   /// An official-API account call with no app token yet (or one just dropped as rejected).
   static const BiliError noAppToken = BiliNoAppTokenError();
 
+  const factory BiliError.riskControl(int code) = BiliRiskControlError;
+
   const factory BiliError.network(String type, {String? domain, int? code}) = BiliNetworkError;
 
   bool get needsLogin => switch (this) {
@@ -20,7 +22,7 @@ sealed class BiliError implements Exception {
   };
 
   String get userMessage => switch (this) {
-    BiliHTTPError(status: 412) => 'B 站暂时拒绝了请求（风控），稍后再试',
+    BiliHTTPError(status: 412) || BiliRiskControlError() => 'B 站暂时拒绝了请求（风控），稍后再试',
     BiliHTTPError(:final status) => '网络请求失败（HTTP $status）',
     BiliAPIError(code: -101) => '需要登录',
     BiliAPIError(code: -352 || -412) => '请求过于频繁，请稍后再试',
@@ -101,6 +103,23 @@ final class BiliNoAppTokenError extends BiliError {
 
   @override
   String toString() => 'BiliError.noAppToken';
+}
+
+/// Risk control turned down one of the iPhone app's own calls, over HTTP (412) or in its gRPC answer (-352, -412). What
+/// it was asked for ends here: neither the website nor another official call is asked in its place.
+final class BiliRiskControlError extends BiliError {
+  const BiliRiskControlError(this.code);
+
+  final int code;
+
+  @override
+  bool operator ==(Object other) => other is BiliRiskControlError && other.code == code;
+
+  @override
+  int get hashCode => code.hashCode;
+
+  @override
+  String toString() => 'BiliError.riskControl($code)';
 }
 
 /// The request got no answer: offline, timed out, refused. It keeps only the transport error's type and an NSError's
