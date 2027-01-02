@@ -139,6 +139,38 @@ void main() {
     expect(gate.requests, 1);
   });
 
+  testWidgets('opened for a video by its ids alone, it shares and adds that video', (tester) async {
+    final shared = <Uri>[];
+    await pumpHot(
+      tester,
+      await hotServices(pageApi: pageApi, gate: gate),
+      Builder(
+        builder: (context) => GestureDetector(
+          key: const ValueKey('by-ids'),
+          behavior: HitTestBehavior.opaque,
+          onTap: () => showVideoShareSheet(
+            context,
+            aid: 81,
+            bvid: 'BV1ids',
+            share: (link) async {
+              shared.add(link);
+              return true;
+            },
+          ),
+        ),
+      ),
+    );
+    for (final target in ['hot-share-weChat', 'hot-share-watch-later']) {
+      await tester.tap(find.byKey(const ValueKey('by-ids')));
+      await settle(tester);
+      await tester.tap(find.byKey(ValueKey(target)));
+      await settle(tester);
+    }
+    expect(shared, [Uri.parse('https://www.bilibili.com/video/BV1ids')]);
+    expect(pageApi.calls, ['addToWatchLater aid=81']);
+    await toastGone(tester);
+  });
+
   testWidgets('× and the dim close it, doing nothing', (tester) async {
     await open(tester);
     await tester.tap(find.byKey(const ValueKey('hot-share-close')));

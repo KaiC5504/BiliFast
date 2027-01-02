@@ -388,7 +388,8 @@ class _OwnSpacePageState extends State<OwnSpacePage> with RouteAware {
     );
   }
 
-  /// Every account has 默认收藏夹, so a 0 means the answer left 收藏 out; the list then counts the folders itself.
+  /// Every account has 默认收藏夹, so a 0 means the answer left 收藏 out; the header then takes the first page's
+  /// count until the list is whole.
   static int? _folderCount(SpaceProfile profile) => switch (profile.own?.favourites.count) {
     final count? when count > 0 => count,
     _ => null,
