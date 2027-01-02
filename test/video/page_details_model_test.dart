@@ -75,8 +75,8 @@ class _HeldApi extends FakePageApi {
   void open(String name, int index) => waiting[name]![index].complete();
 
   @override
-  Future<UploaderCard> uploaderCard({required int mid}) async {
-    final answer = super.uploaderCard(mid: mid)..ignore();
+  Future<UploaderCard> uploaderCard({required int mid, int? pageOf}) async {
+    final answer = super.uploaderCard(mid: mid, pageOf: pageOf)..ignore();
     await _wait('uploaderCard');
     return answer;
   }

@@ -13,9 +13,53 @@ extension BiliClientVideo on BiliClient {
     final query = bvid != null ? {'bvid': bvid} : {'aid': '$aid'};
     Future<VideoDetail> web() =>
         get('/x/web-interface/wbi/view', query: query, signed: true, decode: VideoDetail.fromJson);
-    if (source == null) return web();
-    return _phoneFirst('view', () async => (await phoneVideoPage(aid: aid, bvid: bvid, source: source)).detail, web);
+    final id = aid ?? bvToAv(bvid!);
+    return source == null || id == null ? web() : _phoneDetail(id, source: source, web: web);
   }
+
+  /// The detail of the iPhone app's page call, whose other parts are kept for the asks that follow ([_keptPage]).
+  Future<VideoDetail> _phoneDetail(
+    int aid, {
+    required PlaySource source,
+    required Future<VideoDetail> Function() web,
+  }) async {
+    final ask = _phonePages.ask(aid, login: _pageLogin);
+    try {
+      final detail = await _phoneFirst<VideoDetail?>(
+        'view',
+        () async {
+          try {
+            final page = await phoneVideoPage(aid: aid, source: source);
+            ask.answered(page, now: now());
+            return page.detail;
+          } on LeftToWebsite catch (left) {
+            // The call itself worked, so this is no failure of it.
+            _logger.info(LogCategory.api, 'phone page left to the website', {'why': left.why});
+            return null;
+          }
+        },
+        () {
+          ask.settle();
+          return web();
+        },
+      );
+      if (detail != null) return detail;
+      ask.settle();
+      return await web();
+    } finally {
+      ask.settle();
+    }
+  }
+
+  /// Null unless the website's login and the app token are both held and name the same account.
+  PageLogin? get _pageLogin {
+    final (session, token) = (cookies.value('SESSDATA'), appToken);
+    if (session == null || session.isEmpty || token == null) return null;
+    final mid = cookies.value('DedeUserID');
+    return mid == null || mid == '${token.mid}' ? (session: session, accessToken: token.accessToken) : null;
+  }
+
+  KeptPhonePage? _keptPage(int? aid) => _phonePages.of(aid, login: _pageLogin, now: now());
 
   Future<PlayerInfo> playerInfo({required String bvid, required int cid}) =>
       get('/x/player/wbi/v2', query: {'bvid': bvid, 'cid': '$cid'}, signed: true, decode: PlayerInfo.fromJson);
@@ -40,7 +84,11 @@ extension BiliClientVideo on BiliClient {
     ),
   );
 
+  /// The page asks beside its video's own call, so while the iPhone app's is out this waits for it.
   Future<List<VideoCard>> related({required String bvid}) async {
+    final aid = bvToAv(bvid);
+    if (_phonePages.asking(aid) case final out?) await out;
+    if (_keptPage(aid)?.takeRelated() case final kept?) return kept;
     final cards = await _getIfPresent(
       '/x/web-interface/archive/related',
       query: {'bvid': bvid},

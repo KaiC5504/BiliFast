@@ -1,0 +1,198 @@
+import 'dart:async';
+import 'dart:io' show gzip;
+import 'dart:typed_data';
+
+import 'package:bili_core/api.dart';
+import 'package:bili_core/devlog.dart';
+import 'package:bilifast/playback/playback_controller.dart';
+import 'package:bilifast/space/follow_book.dart';
+import 'package:bilifast/space/space_follow.dart';
+import 'package:bilifast/video/page_api.dart';
+import 'package:bilifast/video/page_details_model.dart';
+import 'package:bilifast/video/page_session.dart';
+import 'package:bilifast/video/player_prefs.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../../packages/bili_core/test/api/phone_view_answer.dart';
+import '../playback/fakes.dart';
+import '../support/fake_player.dart';
+
+const _bv = PhoneViewAnswer.bvid;
+const _relation = '/x/web-interface/archive/relation';
+const _card = '/x/web-interface/card';
+const _tags = '/x/web-interface/view/detail/tag';
+const _related = '/x/web-interface/archive/related';
+
+/// Every value is made up.
+const _buvid = 'Y0000123456789ABCDEF0123456789ABCDEF';
+const _fingerprintId = '00112233445566778899AABBCCDDEEFF202701020304050123456789ABCDEF0E';
+
+(int, Uint8List) _answer(Uint8List message) {
+  final body = gzip.encode(message);
+  final frame = Uint8List(5 + body.length)
+    ..[0] = 1
+    ..setAll(5, body);
+  ByteData.sublistView(frame).setUint32(1, body.length);
+  return (200, frame);
+}
+
+/// A video page's models on one client, as the page has them.
+final class _Page {
+  _Page(this.http, {required PlaySource? source, bool phone = true}) {
+    client = BiliClient(
+      transport: http,
+      cookies: CookieJar({...Canned.cookies, 'DedeUserID': '7'}),
+      logger: Logger(session: 'test'),
+    );
+    if (phone) {
+      client
+        ..appBuvid = _buvid
+        ..appToken = AppToken(
+          accessToken: 'MADE-UP-ACCESS',
+          refreshToken: 'MADE-UP-REFRESH',
+          mid: 7,
+          expiresAt: DateTime.utc(2099),
+          identity: OfficialIdentity.iphone,
+        );
+      client.ticketStore = TicketStore(
+        client,
+        fingerprintId: _fingerprintId,
+        saved: OfficialTicket(value: 'MADE-UP-TICKET', expiresAt: DateTime.utc(2099), mid: 7),
+      );
+    }
+    controller = PlaybackController(
+      client: client,
+      engine: FakeEngine(),
+      player: FakePlayer(),
+      startTimer: FakeTimers().start,
+      logger: Logger(session: 'test'),
+    )..sourceOf = (_) => source;
+    session = PagePlayerSession(
+      controller: controller,
+      client: client,
+      open: (bvid, {cid, followed = false, source}) => sources.add(source),
+      isVip: () => false,
+      isLoggedIn: () => true,
+      requestLogin: () {},
+      prefs: PlayerPrefs.memory(),
+      startTimer: FakeTimers().start,
+      logger: Logger(session: 'test'),
+    );
+    details = VideoPageDetailsModel(
+      session: session,
+      api: ClientPageApi(client),
+      isLoggedIn: () => true,
+      accountMid: () => 7,
+      requestLogin: () {},
+      toast: (_) {},
+      periodic: (_, _) => FakeTimer(Duration.zero, () {}),
+      logger: Logger(session: 'test'),
+    );
+  }
+
+  final CannedHttp http;
+  final sources = <PlaySource?>[];
+  late final BiliClient client;
+  late final PlaybackController controller;
+  late final PagePlayerSession session;
+  late final VideoPageDetailsModel details;
+
+  Future<void> open() async {
+    unawaited(controller.openVideo(_bv));
+    await settle();
+  }
+
+  /// The page's own calls, in order.
+  List<String> get asked => [
+    for (final path in http.paths)
+      if (const {PhoneViewAnswer.method, Canned.signedViewPath, _relation, _card, _tags, _related}.contains(path)) path,
+  ];
+
+  void dispose() {
+    details.dispose();
+    session.dispose();
+    controller.dispose();
+  }
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  late CannedHttp http;
+
+  setUp(() {
+    http = Canned.http()
+      ..dataRoutes[PhoneViewAnswer.method] = _answer(PhoneViewAnswer.page())
+      ..routes[_relation] = (200, '{"code":0,"data":{"coin":1}}')
+      ..routes[_card] = (200, '{"code":0,"data":{"card":{"mid":"4242","name":"网页"},"follower":5}}')
+      ..routes[_tags] = (200, '{"code":0,"data":[{"tag_id":1,"tag_name":"网页"}]}')
+      ..routes[_related] = (200, '{"code":0,"data":[{"aid":9,"bvid":"BV1EF411e9oF","title":"网页"}]}');
+  });
+
+  _Page page({PlaySource? source = PlaySource.search, bool phone = true}) {
+    final page = _Page(http, source: source, phone: phone);
+    addTearDown(page.dispose);
+    return page;
+  }
+
+  test('a page opened as the iPhone app does makes one call for the five things it shows', () async {
+    final shown = page();
+    await shown.open();
+    expect(shown.asked, [PhoneViewAnswer.method]);
+    expect(shown.session.detail?.title, '测试视频');
+    expect(shown.details.uploader?.fans, 475000);
+    expect(shown.details.tags.single.name, '测试标签');
+    expect(shown.details.actions?.coins, 2);
+    expect(shown.session.related.single.title, '相关视频一');
+
+    shown.session.playRelated(shown.session.related.single);
+    final source = shown.sources.single!;
+    expect((source.from, source.fromSpmid), (PlaySource.related.from, PlaySource.related.fromSpmid));
+    expect(source.trackId, 'TRACK-0001');
+  });
+
+  test('关注 on a space always asks for itself, even right after the page', () async {
+    final shown = page();
+    final follow = SpaceFollow(
+      mid: PhoneViewAnswer.mid,
+      api: ClientPageApi(shown.client),
+      book: FollowBook(),
+      isLoggedIn: () => true,
+      requestLogin: () {},
+      toast: (_) {},
+    );
+    addTearDown(follow.dispose);
+    await shown.client.videoDetail(bvid: _bv, source: PlaySource.search);
+    await follow.load();
+    expect(shown.asked, [PhoneViewAnswer.method, _card]);
+  });
+
+  for (final (name, phone, source) in [
+    ('where the iPhone app\'s calls can\'t be made', false, PlaySource.search),
+    ('for a play from nowhere known', true, null),
+  ]) {
+    test('$name the website is asked for the five, each once', () async {
+      final shown = page(phone: phone, source: source);
+      await shown.open();
+      expect(shown.asked, unorderedEquals([_related, Canned.signedViewPath, _card, _relation, _tags]));
+      expect(shown.details.uploader?.fans, 5);
+      expect(shown.session.related.single.title, '网页');
+      shown.session.playRelated(shown.session.related.single);
+      expect(shown.sources, [same(PlaySource.related)]);
+    });
+  }
+
+  test('when the call fails the website is asked for the five, each once', () async {
+    http.dataRoutes[PhoneViewAnswer.method] = (500, Uint8List(0));
+    final shown = page();
+    await shown.open();
+    expect(
+      shown.asked,
+      allOf(
+        hasLength(6),
+        containsAll([PhoneViewAnswer.method, _related, Canned.signedViewPath, _card, _relation, _tags]),
+      ),
+    );
+    expect(shown.session.related.single.title, '网页');
+  });
+}

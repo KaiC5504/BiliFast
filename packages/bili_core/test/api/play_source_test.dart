@@ -50,6 +50,28 @@ void main() {
     }
   });
 
+  test('a related card is played as 相关视频 with its own track id, which the source never shows', () {
+    VideoCard card(String? trackId) => VideoCard(
+      aid: 1,
+      bvid: 'BV1test00001',
+      cid: 10,
+      title: '',
+      cover: '',
+      duration: 1,
+      ownerMid: 42,
+      ownerName: '',
+      views: 0,
+      danmaku: 0,
+      likes: 0,
+      trackId: trackId,
+    );
+    final source = PlaySource.relatedCard(card('track-0002'));
+    expect((source.from, source.fromSpmid, source.spmid), ('2', PlaySource.related.fromSpmid, videoPage));
+    expect((source.trackId, source.flowData), ('track-0002', null));
+    expect('$source ${card('track-0002')}', isNot(contains('track-0002')));
+    expect(PlaySource.relatedCard(card(null)), same(PlaySource.related));
+  });
+
   test("only 竖屏's plays and the ones in place name a history source", () {
     expect(PlaySource.story(entry: PlaySource.search, entered: true).historySource, 'story-single');
     expect(PlaySource.story(entry: PlaySource.search, entered: false).historySource, 'story-series');

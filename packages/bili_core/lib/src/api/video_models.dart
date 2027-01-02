@@ -545,6 +545,7 @@ final class VideoCard {
     this.coins = 0,
     this.favourites = 0,
     this.shares = 0,
+    this.trackId,
   });
 
   factory VideoCard.fromJson(Object? json) {
@@ -605,6 +606,9 @@ final class VideoCard {
   final int favourites;
   final int shares;
 
+  /// What the iPhone app's own list names the card by, which goes back with every report of its play. Never logged.
+  final String? trackId;
+
   @override
   bool operator ==(Object other) =>
       other is VideoCard &&
@@ -626,7 +630,8 @@ final class VideoCard {
       other.replies == replies &&
       other.coins == coins &&
       other.favourites == favourites &&
-      other.shares == shares;
+      other.shares == shares &&
+      other.trackId == trackId;
 
   @override
   int get hashCode => Object.hash(
@@ -649,6 +654,7 @@ final class VideoCard {
     coins,
     favourites,
     shares,
+    trackId,
   );
 }
 
