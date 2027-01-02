@@ -184,13 +184,6 @@ private func nilOrValue<T>(_ value: Any?) -> T? {
 }
 
 
-/// What came of saving a picture to Photos; [refused] is the user's no to the access.
-enum PictureSave: Int, CaseIterable {
-  case saved = 0
-  case refused = 1
-  case failed = 2
-}
-
 /// A picture decoded by ImageIO: [pixels] are RGBA, 8 bits each, alpha premultiplied, [rowBytes] per row.
 ///
 /// Generated class from Pigeon that represents data sent in messages.
@@ -249,17 +242,61 @@ struct DecodedPicture: Hashable, CustomStringConvertible {
   }
 }
 
+/// What came of saving a picture to Photos: whether it is there, and the errors on the way by domain and code.
+///
+/// Generated class from Pigeon that represents data sent in messages.
+struct PictureSaved: Hashable, CustomStringConvertible {
+  var saved: Bool
+  /// Photos refused the file as it is, so a PNG or JPEG copy was tried.
+  var converted: Bool
+  var errors: [String]
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> PictureSaved? {
+    let saved = pigeonVar_list[0] as! Bool
+    let converted = pigeonVar_list[1] as! Bool
+    let errors = pigeonVar_list[2] as! [String]
+
+    return PictureSaved(
+      saved: saved,
+      converted: converted,
+      errors: errors
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      saved,
+      converted,
+      errors,
+    ]
+  }
+  static func == (lhs: PictureSaved, rhs: PictureSaved) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return PictureApiPigeonInternal.deepEquals(lhs.saved, rhs.saved) && PictureApiPigeonInternal.deepEquals(lhs.converted, rhs.converted) && PictureApiPigeonInternal.deepEquals(lhs.errors, rhs.errors)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("PictureSaved")
+    PictureApiPigeonInternal.deepHash(value: saved, hasher: &hasher)
+    PictureApiPigeonInternal.deepHash(value: converted, hasher: &hasher)
+    PictureApiPigeonInternal.deepHash(value: errors, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "PictureSaved(saved: \(String(describing: saved)), converted: \(String(describing: converted)), errors: \(String(describing: errors)))"
+  }
+}
+
 private class PictureApiPigeonCodecReader: FlutterStandardReader {
   override func readValue(ofType type: UInt8) -> Any? {
     switch type {
     case 129:
-      let enumResultAsInt: Int? = nilOrValue(self.readValue() as! Int?)
-      if let enumResultAsInt = enumResultAsInt {
-        return PictureSave(rawValue: enumResultAsInt)
-      }
-      return nil
-    case 130:
       return DecodedPicture.fromList(self.readValue() as! [Any?])
+    case 130:
+      return PictureSaved.fromList(self.readValue() as! [Any?])
     default:
       return super.readValue(ofType: type)
     }
@@ -268,10 +305,10 @@ private class PictureApiPigeonCodecReader: FlutterStandardReader {
 
 private class PictureApiPigeonCodecWriter: FlutterStandardWriter {
   override func writeValue(_ value: Any) {
-    if let value = value as? PictureSave {
+    if let value = value as? DecodedPicture {
       super.writeByte(129)
-      super.writeValue(value.rawValue)
-    } else if let value = value as? DecodedPicture {
+      super.writeValue(value.toList())
+    } else if let value = value as? PictureSaved {
       super.writeByte(130)
       super.writeValue(value.toList())
     } else {
@@ -302,8 +339,10 @@ protocol PictureHostApi {
   /// Decodes [data] small enough to cover a [boxWidth] × [boxHeight] px box, never larger than the picture itself;
   /// null when ImageIO can't read it.
   func decodeCover(data: FlutterStandardTypedData, boxWidth: Int64, boxHeight: Int64) async throws -> DecodedPicture?
-  /// Adds the file at [path] to Photos as it is, so a GIF keeps moving.
-  func saveToPhotos(path: String) async throws -> PictureSave
+  /// Whether the app may add to Photos, asking the user the first time.
+  func mayAddToPhotos() async throws -> Bool
+  /// Adds the file at [path] to Photos as it is, so a GIF keeps moving. Asks for no access: [mayAddToPhotos] does.
+  func saveToPhotos(path: String) async throws -> PictureSaved
 }
 
 /// Generated setup class from Pigeon to handle messages through the `binaryMessenger`.
@@ -333,7 +372,23 @@ class PictureHostApiSetup {
     } else {
       decodeCoverChannel.setMessageHandler(nil)
     }
-    /// Adds the file at [path] to Photos as it is, so a GIF keeps moving.
+    /// Whether the app may add to Photos, asking the user the first time.
+    let mayAddToPhotosChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.bilifast.PictureHostApi.mayAddToPhotos\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      mayAddToPhotosChannel.setMessageHandler { _, reply in
+        Task { @MainActor in
+          do {
+            let result = try await api.mayAddToPhotos()
+            reply(wrapResult(result))
+          } catch {
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      mayAddToPhotosChannel.setMessageHandler(nil)
+    }
+    /// Adds the file at [path] to Photos as it is, so a GIF keeps moving. Asks for no access: [mayAddToPhotos] does.
     let saveToPhotosChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.bilifast.PictureHostApi.saveToPhotos\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {
       saveToPhotosChannel.setMessageHandler { message, reply in

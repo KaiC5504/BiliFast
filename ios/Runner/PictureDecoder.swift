@@ -81,17 +81,17 @@ enum PictureDecoder {
     return Pixels(bytes: bytes, width: outWidth, height: outHeight, rowBytes: rowBytes, ms: ms)
   }
 
-  /// The file itself becomes the asset, so its bytes stay as they are and a GIF keeps moving.
-  static func addToPhotos(_ file: URL) async -> Bool {
+  /// The file itself becomes the asset, so its bytes stay as they are and a GIF keeps moving. Nil once it is there,
+  /// else the error's domain and code.
+  static func addToPhotos(_ file: URL) async -> String? {
     do {
       try await PHPhotoLibrary.shared().performChanges {
         PHAssetCreationRequest.forAsset().addResource(with: .photo, fileURL: file, options: nil)
       }
-      return true
+      return nil
     } catch {
       let failure = error as NSError
-      NSLog("%@", "picture not added to photos: \(failure.domain) \(failure.code)")
-      return false
+      return "\(failure.domain) \(failure.code)"
     }
   }
 
@@ -126,22 +126,24 @@ enum PictureDecoder {
 }
 
 final class PictureHostApiImpl: PictureHostApi {
-  func saveToPhotos(path: String) async throws -> PictureSave {
-    if let status = await FrameCapture.photosRefusal() {
-      NSLog("%@", "photos access refused: \(status)")
-      return .refused
-    }
+  func mayAddToPhotos() async throws -> Bool {
+    await FrameCapture.photosRefusal() == nil
+  }
+
+  func saveToPhotos(path: String) async throws -> PictureSaved {
     let file = URL(fileURLWithPath: path)
-    if await PictureDecoder.addToPhotos(file) { return .saved }
+    guard let refusal = await PictureDecoder.addToPhotos(file) else {
+      return PictureSaved(saved: true, converted: false, errors: [])
+    }
     let converted = await withCheckedContinuation { (continuation: CheckedContinuation<URL?, Never>) in
       DispatchQueue.global(qos: .userInitiated).async {
         continuation.resume(returning: PictureDecoder.convertedForPhotos(file))
       }
     }
-    guard let converted else { return .failed }
-    let added = await PictureDecoder.addToPhotos(converted)
+    guard let converted else { return PictureSaved(saved: false, converted: false, errors: [refusal]) }
+    let failure = await PictureDecoder.addToPhotos(converted)
     try? FileManager.default.removeItem(at: converted)
-    return added ? .saved : .failed
+    return PictureSaved(saved: failure == nil, converted: true, errors: [refusal, failure].compactMap { $0 })
   }
 
   func decodeCover(data: FlutterStandardTypedData, boxWidth: Int64, boxHeight: Int64) async throws -> DecodedPicture? {
