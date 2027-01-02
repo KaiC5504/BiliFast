@@ -2,16 +2,21 @@
 """Build on a Mac over SSH (the `mac` host in ~/.ssh/config) and run the result on an iPhone or a simulator.
 
     python scripts/mac.py phone [--pad] [--build N] # build HEAD, install on the iPhone (or iPad) over Wi-Fi
+    python scripts/mac.py build                     # the same build, neither signed nor installed
     python scripts/mac.py sim [--pad] [--wait 8] [--name shot] [--dark] [--glass]
                                                     # build HEAD for the simulator, launch it, screenshot
     python scripts/mac.py stop                      # shut the simulators down
     python scripts/mac.py drive Measure/testDrags [--env VIDEOS=BV1bXsh6vE1m --env MODES=portrait]
                                                     # run a tools/phone_drive UI test on the iPhone
 
-Everything runs headless: nothing opens on the Mac's screen. HEAD is pushed to the Mac's own repo
-(the `mac` remote), never through GitHub, so uncommitted changes are left out. Each script goes through the Mac's
+`phone` and `build` are the same in every project, for Feresa, which runs `phone` after a merge. They end with 0, with 75
+when the iPhone or the Mac is not there now (the next `phone` then installs what this one built), or with another code
+for a fault, and the last line says the build on the iPhone or what to do.
+
+Everything runs headless: nothing opens on the Mac's screen. HEAD's files go to the Mac's own repo,
+never through GitHub, so uncommitted changes are left out. Each script goes through the Mac's
 own `~/.mac-dev/bin/mac-run`, which every project shares: it sets up that Mac's tools and signing values
-(`~/.mac-dev/env.sh`), refuses `sim` and `stop` where ~/.mac-dev/NO_SIMULATOR is and any build on battery below 30%,
+(`~/.mac-dev/env.sh`), refuses `sim` where ~/.mac-dev/NO_SIMULATOR is and any build on battery below 30%,
 and keeps the Mac awake for the run. Only BiliFast's own steps are here.
 
 The phone build is development-signed, release mode, with DEV_INSTALL so its profile doesn't count as a
@@ -38,6 +43,16 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SHOTS = ROOT / "build" / "mac-shots"
 BUNDLE_ID = "com.kaichuan.bilifast"
+# Feresa installs this app after a merge that changes: lib, ios, assets, packages, pubspec.yaml, pubspec.lock, scripts/mac.py
+# The project's folder in the Mac's ~/.mac-dev.
+PROJECT = "bilifast"
+REMOTE = f"mac:.mac-dev/{PROJECT}/BiliFast.git"
+# What tells Feresa that the iPhone or the Mac is not there now, and that it may try again later.
+NOT_NOW = 75
+# What the Mac's `mac-install put` ends with when it keeps no app built from these files.
+NOT_BUILT = 10
+# What `ssh` ends with when it has no connection, or loses it.
+NO_SSH = 255
 SIMULATORS = {
     "phone": ("BiliFast iPhone", "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro-Max"),
     "pad": ("BiliFast iPad", "com.apple.CoreSimulator.SimDeviceType.iPad-Pro-11-inch-M5-12GB"),
@@ -49,15 +64,13 @@ export PATH="$TOOLS/flutter-3.47.7/bin:$PATH"
 HERE=~/.mac-dev/bilifast
 LOGS=$HERE/logs
 mkdir -p "$LOGS"
-cd $HERE/BiliFast
-git fetch -q origin build
-git checkout -q -f --detach FETCH_HEAD
-git log --oneline -1
+mac-source "$HERE/BiliFast" "$commit"
+cd "$HERE/BiliFast"
 # Every phone build's number makes a new ~125 MB folder here that nothing reuses; keep the last three builds'.
 { ls -dt .dart_tool/flutter_build/*/ 2>/dev/null || true; } | tail -n +7 | while read -r old; do rm -rf "$old"; done
 """
 
-PHONE = r"""
+BUILD = r"""
 # A build number from the clock (yymmddHHMM), so the phone shows which install it runs; a release's own number when
 # the phone is given that release (--build).
 build={build}
@@ -69,6 +82,9 @@ if ! nice -n 10 flutter build ios --release --no-codesign --build-number="$build
   exit 1
 fi
 echo "built"
+"""
+
+PHONE = r"""
 app=build/ios/iphoneos/Runner.app
 profile=$(ls "$HERE"/profiles/*.mobileprovision | head -1)
 cp "$profile" "$app/embedded.mobileprovision"
@@ -86,11 +102,6 @@ done
 sign --entitlements build/entitlements.plist "$app" || { tail -5 "$LOGS/sign.log"; exit 1; }
 codesign --verify --strict "$app" >> "$LOGS/sign.log" 2>&1 || { tail -5 "$LOGS/sign.log"; exit 1; }
 echo "signed"
-xcrun devicectl device install app --device "{udid}" "$app" \
-  > "$LOGS/install.log" 2>&1 || { tail -5 "$LOGS/install.log"; exit 1; }
-installed=$(xcrun devicectl device info apps --device "{udid}" --bundle-id com.kaichuan.bilifast 2>/dev/null \
-  | grep -oE "[0-9]+\.[0-9]+\.[0-9]+ +[0-9]+" | head -1)
-echo "installed on the {device}: $installed (this build: $build)"
 """
 
 SIM = r"""
@@ -180,20 +191,50 @@ echo "simulators shut down"
 """
 
 
-def push_head() -> None:
-    dirty = subprocess.run(["git", "status", "--porcelain", "--untracked-files=no"], cwd=ROOT,
-                           capture_output=True, text=True, check=True).stdout.strip()
-    if dirty:
+def git(*args: str) -> str:
+    return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip()
+
+
+def sources() -> tuple[str, str]:
+    """The tree to build, and what to call it."""
+    if git("status", "--porcelain", "--untracked-files=no"):
         print("note: uncommitted changes are not in this build", file=sys.stderr)
-    subprocess.run(["git", "push", "-q", "--force", "mac", "HEAD:refs/heads/build"], cwd=ROOT, check=True)
+    return git("rev-parse", "HEAD^{tree}"), git("rev-parse", "--short", "HEAD")
+
+
+def send(tree: str, label: str) -> str:
+    """Sends the files as one commit with no history, which is all a build needs, and answers the commit."""
+    commit = git("commit-tree", tree, "-m", f"build of {label}")
+    push = ["git", "push", "-q", REMOTE, f"{commit}:refs/builds/{commit}"]
+    if subprocess.run(push, cwd=ROOT).returncode:
+        # Ends here when the Mac is away. One that dropped the connection and is back gets it once more.
+        on_mac("true", "plain")
+        if subprocess.run(push, cwd=ROOT).returncode:
+            sys.exit(1)
+    return commit
+
+
+def source(tree: str, label: str) -> str:
+    return f"commit={send(tree, label)}\n"
+
+
+def run_on_mac(script: str, kind: str = "build") -> int:
+    # `plain` never waits for another run: it touches nothing the runs share.
+    turn = [] if kind == "plain" else [PROJECT]
+    # A Mac that falls asleep would otherwise hold the run up for hours.
+    command = ["ssh", "-o", "BatchMode=yes", "-o", "ServerAliveInterval=15", "mac", "~/.mac-dev/bin/mac-run", kind, *turn]
+    # Bytes, not text: on Windows a text pipe sends \r\n, and bash then reads `set -e\r`.
+    code = subprocess.run(command, input=script.encode()).returncode
+    if code == NO_SSH:
+        print("the Mac cannot be reached: is it on and awake?", flush=True)
+        return NOT_NOW
+    return code
 
 
 def on_mac(script: str, kind: str = "build") -> None:
-    # Bytes, not text: on Windows a text pipe sends \r\n, and bash then reads `set -e\r`.
-    result = subprocess.run(["ssh", "-o", "BatchMode=yes", "mac", "~/.mac-dev/bin/mac-run", kind],
-                            input=script.encode())
-    if result.returncode:
-        sys.exit(result.returncode)
+    code = run_on_mac(script, kind)
+    if code:
+        sys.exit(code)
 
 
 def main() -> None:
@@ -201,6 +242,7 @@ def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("build")
     phone = commands.add_parser("phone")
     phone.add_argument("--pad", action="store_true", help="onto the iPad (the Mac's PAD_UDID) instead of the iPhone")
     phone.add_argument("--build", type=int, metavar="N", help="a release's build number, in place of the clock's")
@@ -217,16 +259,27 @@ def main() -> None:
     args = parser.parse_args()
 
     if args.command == "stop":
-        on_mac(STOP, "sim")
+        # Not "sim": the Mac refuses that on a low battery, when a simulator should go most of all.
+        on_mac(STOP, "plain")
         return
     if args.command == "sim":
         # Asked before HEAD is pushed, so a Mac that runs no simulator turns it down at once.
         on_mac("true", "sim")
-    push_head()
+    tree, label = sources()
+    clock = "$(date +%y%m%d%H%M)"
     if args.command == "phone":
-        build = str(args.build) if args.build else "$(date +%y%m%d%H%M)"
-        udid, device = ("$PAD_UDID", "iPad") if args.pad else ("$PHONE_UDID", "iPhone")
-        on_mac(PREPARE + PHONE.replace("{build}", build).replace("{udid}", udid).replace("{device}", device))
+        key = f"{tree}-{args.build or 'clock'}"
+        install = f"export DEVICE={'iPad' if args.pad else 'iPhone'}\nmac-install put {PROJECT} {key}\n"
+        # What an earlier run built from the same files and could not install.
+        code = run_on_mac(install)
+        if code != NOT_BUILT:
+            sys.exit(code)
+        build = BUILD.replace("{build}", str(args.build or clock))
+        keep = f'mac-install keep {PROJECT} {key} "$app"\n'
+        on_mac(source(tree, label) + PREPARE + build + PHONE + keep + install)
+        return
+    if args.command == "build":
+        on_mac(source(tree, label) + PREPARE + BUILD.replace("{build}", clock))
         return
     if args.command == "drive":
         exports = []
@@ -238,10 +291,10 @@ def main() -> None:
             exports.append(f"export TEST_RUNNER_DRIVE_{key}={value}")
         if not all(c.isalnum() or c in "/_" for c in args.test):
             parser.error("test: Class/testMethod")
-        on_mac(PREPARE + DRIVE.replace("{env}", "\n".join(exports)).replace("{test}", args.test))
+        on_mac(source(tree, label) + PREPARE + DRIVE.replace("{env}", "\n".join(exports)).replace("{test}", args.test))
         return
     name, device_type = SIMULATORS["pad" if args.pad else "phone"]
-    on_mac(PREPARE + SIM.format(
+    on_mac(source(tree, label) + PREPARE + SIM.format(
         name=name, type=device_type, bundle=BUNDLE_ID, wait=args.wait, shot=args.name, dark=str(args.dark).lower(),
         glass=str(args.glass).lower()
     ), "sim")
