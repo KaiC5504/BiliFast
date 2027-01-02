@@ -248,6 +248,7 @@ abstract final class PlaybackBuilder {
     if (codecs == null) {
       throw PlaybackError(PlaybackErrorKind.codecUnplayable, '${kind.name} codec unreadable in the init segment');
     }
+    Logger.shared.info(LogCategory.player, 'codec read', {'track': kind.name, 'codecs': codecs});
     return DashStream(
       id: stream.id,
       baseURL: stream.baseURL,
@@ -322,8 +323,8 @@ abstract final class PlaybackBuilder {
     };
   }
 
-  /// Bilibili's own address first, then its backups; the first that answers with the stream's whole head wins. Some accounts get a primary that refuses everything (403) next to
-  /// working backups on the same host.
+  /// Bilibili's own address first, then its backups; the first that answers with the stream's whole head wins. Some
+  /// accounts get a primary that refuses everything (403) next to working backups on the same host.
   static Future<_Fetched> _directHeaders(
     DashStream stream,
     RangeTransport transport,

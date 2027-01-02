@@ -89,6 +89,27 @@ void main() {
       '${request.url.queryParameters['oid']}#${request.url.queryParameters['segment_index']}',
   ];
 
+  test('where the play came from is read as each segment is asked for', () async {
+    var reads = 0;
+    feed.load(
+      bvid: '',
+      source: () {
+        reads += 1;
+        return null;
+      },
+      cid: 42,
+      durationMs: 1000000,
+    );
+    expect(reads, 0);
+    feed.update(positionMs: 1000, playing: true);
+    await feed.settle();
+    expect(reads, 1);
+    feed.update(positionMs: 400000, playing: true);
+    await feed.settle();
+    expect(reads, asked().length);
+    expect(reads, greaterThan(1));
+  });
+
   test('asks for the segment under the playhead and adds it to the timeline', () async {
     feed.load(bvid: '', source: null, cid: 42, durationMs: 700000);
     expect(feed.timeline, isNull);

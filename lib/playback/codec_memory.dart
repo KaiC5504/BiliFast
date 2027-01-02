@@ -8,9 +8,9 @@ import 'package:bili_core/devlog.dart';
 /// support folder.
 final class CodecMemory {
   /// Kept in memory only, for tests and for platforms without a support folder.
-  CodecMemory({Logger? logger}) : this._(null, const {}, false, logger ?? Logger.shared);
+  CodecMemory({Logger? logger}) : this._(null, const {}, false, false, logger ?? Logger.shared);
 
-  CodecMemory._(this._path, Set<String> failed, this._hev1LabelsHoldHEV1, this._logger) {
+  CodecMemory._(this._path, Set<String> failed, this._hev1LabelsHoldHEV1, this._phoneFilesHoldHEV1, this._logger) {
     _failed.addAll(failed);
   }
 
@@ -18,9 +18,9 @@ final class CodecMemory {
   /// remembered; entries of the wrong type are dropped.
   static Future<CodecMemory> load(String? path, {Logger? logger}) async {
     final log = logger ?? Logger.shared;
-    if (path == null) return CodecMemory._(null, const {}, false, log);
+    if (path == null) return CodecMemory._(null, const {}, false, false, log);
     final file = File(path);
-    if (!await file.exists()) return CodecMemory._(path, const {}, false, log);
+    if (!await file.exists()) return CodecMemory._(path, const {}, false, false, log);
     try {
       final json = jsonDecode(await file.readAsString());
       if (json is! Map<String, Object?>) throw const FormatException('not an object');
@@ -29,6 +29,7 @@ final class CodecMemory {
         path,
         {if (failed is List) ...failed.whereType<String>()},
         json['hev1LabelsHoldHEV1'] == true,
+        json['phoneFilesHoldHEV1'] == true,
         log,
       );
     } catch (error) {
@@ -39,7 +40,7 @@ final class CodecMemory {
     } catch (error) {
       log.warn(LogCategory.app, 'codec memory not set aside', {'error': _reason(error)});
     }
-    return CodecMemory._(path, const {}, false, log);
+    return CodecMemory._(path, const {}, false, false, log);
   }
 
   static const fallbackOrder = [VideoCodec.hevc, VideoCodec.av1, VideoCodec.avc];
@@ -48,6 +49,7 @@ final class CodecMemory {
   final Logger _logger;
   final Set<String> _failed = {};
   bool _hev1LabelsHoldHEV1;
+  bool _phoneFilesHoldHEV1;
   Future<void> _writing = Future.value();
 
   Set<String> get failedKinds => Set.unmodifiable(_failed);
@@ -71,16 +73,28 @@ final class CodecMemory {
     _save();
   }
 
+  /// [hev1LabelsHoldHEV1] for the iPhone app's answers, whose HEVC says nothing of which kind its file holds. Kept
+  /// apart: the website's files are other ones.
+  bool get phoneFilesHoldHEV1 => _phoneFilesHoldHEV1;
+
+  void notePhoneHEV1Entry() {
+    if (_phoneFilesHoldHEV1) return;
+    _phoneFilesHoldHEV1 = true;
+    _save();
+  }
+
   void reset() {
-    if (_failed.isEmpty && !_hev1LabelsHoldHEV1) return;
+    if (_failed.isEmpty && !_hev1LabelsHoldHEV1 && !_phoneFilesHoldHEV1) return;
     _failed.clear();
     _hev1LabelsHoldHEV1 = false;
+    _phoneFilesHoldHEV1 = false;
     _save();
   }
 
   Map<String, Object?> toJson() => {
     'failedCodecs': (_failed.toList()..sort()),
     if (_hev1LabelsHoldHEV1) 'hev1LabelsHoldHEV1': true,
+    if (_phoneFilesHoldHEV1) 'phoneFilesHoldHEV1': true,
   };
 
   void _save() {

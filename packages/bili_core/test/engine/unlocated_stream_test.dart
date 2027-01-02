@@ -199,6 +199,28 @@ void main() {
     });
   });
 
+  test('the codec read from each file is logged once, and only for a stream that didn\'t give it', () async {
+    serve(_file(realHEV1InitSegment, seed: 7), _file(aacInit, seed: 11));
+    final log = CapturedLog();
+    addTearDown(log.stop);
+    for (final mode in [PlaybackMode.btr, PlaybackMode.direct]) {
+      log.events.clear();
+      await engine.prepare(request(choice(located: true, videoCodecs: 'hev1.4.10.L30.9E.8'), mode));
+      await engine.prepare(request(choice(located: false, videoCodecs: 'hev1.4.10.L30.9E.8'), mode));
+      // The engine's isolate sends its lines in batches, in order.
+      for (var wait = 0; wait < 100 && log.named('codec read').isEmpty; wait++) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      expect(
+        [for (final event in log.named('codec read')) event.f.map((key, value) => MapEntry(key, value.toJson()))],
+        [
+          {'track': 'video', 'codecs': 'hev1.4.10.L30.9E.8'},
+          {'track': 'audio', 'codecs': 'mp4a.40.2'},
+        ],
+      );
+    }
+  });
+
   for (final mode in [PlaybackMode.btr, PlaybackMode.direct]) {
     test('${mode.name}: a file shorter than the first read, and an index longer than it', () async {
       // A sound track of a few KB, and a video whose 700 segments say nothing of its length.

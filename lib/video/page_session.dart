@@ -349,14 +349,26 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
     if (controller.fit != _prefs.fit) _quietly(() => controller.setFit(_prefs.fit), 'fit');
     if (offline) return;
     _followPreferHdr();
-    final mode = _prefs.btr ? PlaybackMode.btr : PlaybackMode.direct;
-    if (controller.mode != mode) _quietly(() => controller.setMode(mode), 'mode');
-    final quality = _prefs.quality;
+    applyPicks(controller, _prefs, logger: _logger);
+  }
+
+  /// What an open chooses its streams by, as saved: 播放内核, 清晰度 and 编码. Given before the open, what is asked for it
+  /// beside its view is asked by them; after it, that answer would be thrown away and asked for again.
+  static void applyPicks(PlaybackController controller, PlayerPrefs prefs, {Logger? logger}) {
+    void quietly(Future<void> Function() action, String what) => unawaited(
+      Future.sync(action).catchError((Object error) {
+        (logger ?? Logger.shared).warn(LogCategory.player, '$what failed', failureLogFields(error));
+      }),
+    );
+
+    final mode = prefs.btr ? PlaybackMode.btr : PlaybackMode.direct;
+    if (controller.mode != mode) quietly(() => controller.setMode(mode), 'mode');
+    final quality = prefs.quality;
     if (quality != null && quality != controller.selectedQuality) {
-      _quietly(() => controller.setQuality(quality), 'quality');
+      quietly(() => controller.setQuality(quality), 'quality');
     }
-    final codec = _prefs.codec;
-    if (codec != null && codec != controller.codec) _quietly(() => controller.setCodec(codec), 'codec');
+    final codec = prefs.codec;
+    if (codec != null && codec != controller.codec) quietly(() => controller.setCodec(codec), 'codec');
   }
 
   /// Each open chooses by 优先播放HDR清晰度 as it stands then (清晰度设置 opens over the page), and so does 竖屏's next
