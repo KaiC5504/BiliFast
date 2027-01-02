@@ -87,9 +87,17 @@ extension BiliClientActions on BiliClient {
     return folders ?? [];
   }
 
-  /// `rid`/`type` is the single-video form and `resources` the batch form; sending both keeps either reading working.
-  Future<void> updateFavourites({required int aid, required List<int> add, required List<int> remove}) => changingPages(
-    () => postVoid(
+  /// [source] is the play whose page asks: on the video page only adding, or taking the video out of the last folders
+  /// that keep it ([inNoFolder]), is the iPhone app's own call, and every other change the website's.
+  Future<void> updateFavourites({
+    required int aid,
+    required List<int> add,
+    required List<int> remove,
+    bool inNoFolder = false,
+    PlaySource? source,
+  }) => changingPages(() {
+    // `rid`/`type` is the single-video form and `resources` the batch form; sending both keeps either reading working.
+    Future<void> web() => postVoid(
       '/x/v3/fav/resource/batch-deal',
       form: {
         'rid': '$aid',
@@ -98,8 +106,16 @@ extension BiliClientActions on BiliClient {
         'add_media_ids': add.join(','),
         'del_media_ids': remove.join(','),
       },
-    ),
-  );
+    );
+    if (source == null || !source.onVideoPage) return web();
+    if (add.isNotEmpty && remove.isEmpty) {
+      return _phoneWrite('favourite', () => _phoneFavourite(aid: aid, folders: add, source: source), web);
+    }
+    if (add.isEmpty && remove.isNotEmpty && inNoFolder) {
+      return _phoneWrite('unfavourite', () => _phoneUnfavourite(aid: aid, source: source), web);
+    }
+    return web();
+  });
 
   /// [cover] is an address from `uploadFolderCover`; without one the folder shows its newest video's.
   Future<FavFolder> createFolder({
@@ -120,13 +136,22 @@ extension BiliClientActions on BiliClient {
 
   Future<void> countShare({required int aid}) => postVoid('/x/web-interface/share/add', form: {'aid': '$aid'});
 
-  Future<void> follow({required int mid, required bool on}) => changingPages(
-    () => postVoid(
-      '/x/relation/modify',
-      form: {'fid': '$mid', 'act': on ? '1' : '2', 're_src': '14'},
-      referer: 'https://space.bilibili.com/$mid',
-    ),
-  );
+  /// The video page names its play's [source], the part's [cid] and its own id ([BiliClientPhoneActions.newPageId]),
+  /// which the iPhone app's call says; every other place leaves them out and gets the website's.
+  Future<void> follow({required int mid, required bool on, PlaySource? source, int? cid, String? pageId}) =>
+      changingPages(() {
+        Future<void> web() => postVoid(
+          '/x/relation/modify',
+          form: {'fid': '$mid', 'act': on ? '1' : '2', 're_src': '14'},
+          referer: 'https://space.bilibili.com/$mid',
+        );
+        if (source == null || !source.onVideoPage || cid == null || pageId == null) return web();
+        return _phoneWrite(
+          'follow',
+          () => _phoneFollow(mid: mid, on: on, cid: cid, source: source, pageId: pageId),
+          web,
+        );
+      });
 
   /// 订阅 (the 合集 sheet's 收藏) adds or removes a whole 合集.
   Future<void> favSeason({required int seasonId, required bool on}) => changingPages(

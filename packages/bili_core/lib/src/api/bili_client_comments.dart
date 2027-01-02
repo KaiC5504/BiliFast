@@ -63,8 +63,24 @@ extension BiliClientComments on BiliClient {
     );
   }
 
-  Future<void> likeComment({required int aid, required int rpid, required bool on, int type = 1}) =>
-      postVoid(_commentLikePath, form: _reaction(aid, rpid, on, type));
+  /// A video page's list names its play's [source] and its own id ([BiliClientPhoneActions.newCommentListId]), which
+  /// the iPhone app's call says; every other list leaves them out and gets the website's.
+  Future<void> likeComment({
+    required int aid,
+    required int rpid,
+    required bool on,
+    int type = 1,
+    PlaySource? source,
+    String? listId,
+  }) {
+    Future<void> web() => postVoid(_commentLikePath, form: _reaction(aid, rpid, on, type));
+    if (type != 1 || source == null || !source.onVideoPage || listId == null) return web();
+    return _phoneWrite(
+      'comment like',
+      () => _phoneLikeComment(aid: aid, rpid: rpid, on: on, source: source, listId: listId),
+      web,
+    );
+  }
 
   Future<void> hateComment({required int aid, required int rpid, required bool on, int type = 1}) =>
       postVoid('/x/v2/reply/hate', form: _reaction(aid, rpid, on, type));

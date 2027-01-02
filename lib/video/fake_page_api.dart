@@ -68,7 +68,7 @@ class FakePageApi implements PageApi {
   /// Every call, as its method name with the arguments that matter (`like on=true`, `coin multiply=2 like=true`).
   final List<String> calls = [];
 
-  /// The source each 点赞 and 投币 named, in order.
+  /// The source each 点赞, 投币, 关注, 收藏 and comment's 点赞 named, in order; one that named none adds nothing.
   final List<PlaySource> sources = [];
 
   /// A method named here (`like`, `coinBalance`, ...) throws this instead of answering.
@@ -85,8 +85,9 @@ class FakePageApi implements PageApi {
 
   List<FavFolder> get folders => List.unmodifiable(_folders);
 
-  Future<T> _answer<T>(String name, String call, T Function() value) async {
+  Future<T> _answer<T>(String name, String call, T Function() value, {PlaySource? source}) async {
     calls.add(call);
+    if (source != null) sources.add(source);
     if (delay > Duration.zero) await Future<void>.delayed(delay);
     if (holds[name] case final hold?) await hold.future;
     if (failures[name] case final failure?) throw failure;
@@ -173,24 +174,34 @@ class FakePageApi implements PageApi {
       _answer('favouriteFolders', 'favouriteFolders', () => folders);
 
   @override
-  Future<void> updateFavourites({required int aid, required List<int> add, required List<int> remove}) =>
-      _answer('updateFavourites', 'updateFavourites add=${add.join(',')} remove=${remove.join(',')}', () {
-        for (var i = 0; i < _folders.length; i++) {
-          final folder = _folders[i];
-          final added = add.contains(folder.id) && !folder.contains;
-          final removed = remove.contains(folder.id) && folder.contains;
-          if (!added && !removed) continue;
-          _folders[i] = FavFolder(
-            id: folder.id,
-            title: folder.title,
-            count: folder.count + (added ? 1 : -1),
-            isPrivate: folder.isPrivate,
-            contains: added,
-            isDefault: folder.isDefault,
-          );
-        }
-        relationValue = _relation(favorite: _folders.any((folder) => folder.contains));
-      });
+  Future<void> updateFavourites({
+    required int aid,
+    required List<int> add,
+    required List<int> remove,
+    bool inNoFolder = false,
+    PlaySource? source,
+  }) => _answer(
+    'updateFavourites',
+    'updateFavourites add=${add.join(',')} remove=${remove.join(',')}',
+    source: source,
+    () {
+      for (var i = 0; i < _folders.length; i++) {
+        final folder = _folders[i];
+        final added = add.contains(folder.id) && !folder.contains;
+        final removed = remove.contains(folder.id) && folder.contains;
+        if (!added && !removed) continue;
+        _folders[i] = FavFolder(
+          id: folder.id,
+          title: folder.title,
+          count: folder.count + (added ? 1 : -1),
+          isPrivate: folder.isPrivate,
+          contains: added,
+          isDefault: folder.isDefault,
+        );
+      }
+      relationValue = _relation(favorite: _folders.any((folder) => folder.contains));
+    },
+  );
 
   @override
   Future<FavFolder> createFolder({required String title, required bool isPrivate}) =>
@@ -211,22 +222,23 @@ class FakePageApi implements PageApi {
   Future<void> countShare({required int aid}) => _answer('countShare', 'countShare', () {});
 
   @override
-  Future<void> follow({required int mid, required bool on}) => _answer('follow', 'follow on=$on', () {
-    relationValue = _relation(attention: on);
-    // The card answers for every uploader, so a space opened again shows the change too.
-    if (uploader case final card?) {
-      uploader = UploaderCard(
-        mid: card.mid,
-        name: card.name,
-        face: card.face,
-        fans: card.fans,
-        videos: card.videos,
-        isVip: card.isVip,
-        following: on,
-        official: card.official,
-      );
-    }
-  });
+  Future<void> follow({required int mid, required bool on, PlaySource? source, int? cid, String? pageId}) =>
+      _answer('follow', 'follow on=$on', source: source, () {
+        relationValue = _relation(attention: on);
+        // The card answers for every uploader, so a space opened again shows the change too.
+        if (uploader case final card?) {
+          uploader = UploaderCard(
+            mid: card.mid,
+            name: card.name,
+            face: card.face,
+            fans: card.fans,
+            videos: card.videos,
+            isVip: card.isVip,
+            following: on,
+            official: card.official,
+          );
+        }
+      });
 
   @override
   Future<void> favSeason({required int seasonId, required bool on}) =>
@@ -374,13 +386,19 @@ class FakePageApi implements PageApi {
   });
 
   @override
-  Future<void> likeComment({required int aid, required int rpid, required bool on, int type = 1}) =>
-      _answer('likeComment', 'likeComment rpid=$rpid on=$on', () {
-        _change(rpid, (comment) {
-          if (on == (comment.action == 1)) return comment;
-          return comment.copyWith(likes: max(0, comment.likes + (on ? 1 : -1)), action: on ? 1 : 0);
-        });
-      });
+  Future<void> likeComment({
+    required int aid,
+    required int rpid,
+    required bool on,
+    int type = 1,
+    PlaySource? source,
+    String? listId,
+  }) => _answer('likeComment', 'likeComment rpid=$rpid on=$on', source: source, () {
+    _change(rpid, (comment) {
+      if (on == (comment.action == 1)) return comment;
+      return comment.copyWith(likes: max(0, comment.likes + (on ? 1 : -1)), action: on ? 1 : 0);
+    });
+  });
 
   @override
   Future<void> hateComment({required int aid, required int rpid, required bool on, int type = 1}) =>

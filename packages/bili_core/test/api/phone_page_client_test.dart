@@ -282,6 +282,14 @@ void main() {
       ('三连', (client) => client.triple(aid: _A.aid, bvid: _A.bvid)),
       ('a favourite', (client) => client.updateFavourites(aid: _A.aid, add: [1], remove: [])),
       ('a follow', (client) => client.follow(mid: _A.mid, on: true)),
+      (
+        'a follow by the iPhone app\'s own call',
+        (client) => client.follow(mid: _A.mid, on: true, source: PlaySource.related, cid: _A.cid, pageId: '0A1B2C3D'),
+      ),
+      (
+        'a favourite by the iPhone app\'s own call',
+        (client) => client.updateFavourites(aid: _A.aid, add: [1], remove: [], source: PlaySource.related),
+      ),
       ('a 合集 followed', (client) => client.favSeason(seasonId: 1, on: true)),
       (
         'a write of the iPhone app\'s that failed',

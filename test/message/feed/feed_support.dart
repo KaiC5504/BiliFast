@@ -99,9 +99,16 @@ class RecordingPageApi extends FakePageApi {
   }
 
   @override
-  Future<void> likeComment({required int aid, required int rpid, required bool on, int type = 1}) {
+  Future<void> likeComment({
+    required int aid,
+    required int rpid,
+    required bool on,
+    int type = 1,
+    PlaySource? source,
+    String? listId,
+  }) {
     areas.add((call: 'like', aid: aid, type: type));
-    return super.likeComment(aid: aid, rpid: rpid, on: on, type: type);
+    return super.likeComment(aid: aid, rpid: rpid, on: on, type: type, source: source, listId: listId);
   }
 }
 
