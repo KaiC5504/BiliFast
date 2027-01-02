@@ -315,6 +315,18 @@ void main() {
     });
   });
 
+  test('直连 fetches each answer\'s files as the app they are signed for', () async {
+    final controller = make(mode: PlaybackMode.direct);
+    await controller.open(_bv);
+    expect(prepared(), ['120 12 phone']);
+    expect(player.loaded!.headers, {'User-Agent': 'Bilibili Freedoooooom/MarkII'});
+
+    engine.prepareErrors.add(const PlaybackError(PlaybackErrorKind.noSource));
+    await controller.open(_bv);
+    expect(prepared().last, '120 12 web');
+    expect(player.loaded!.headers, BiliClient.mediaHeaders);
+  });
+
   group('files that can\'t be prepared', () {
     for (final (name, mode, error) in [
       ('no index', PlaybackMode.btr, const PlaybackError(PlaybackErrorKind.noSidx)),
@@ -336,6 +348,26 @@ void main() {
         expect(asked(), ['phone', 'web', 'web'], reason: 'the part\'s files are known to be of no use');
       });
     }
+
+    test('found beside the view: the website\'s list is asked without trying the files again', () async {
+      engine.prepareErrors.add(const PlaybackError(PlaybackErrorKind.noSource));
+      final controller = make();
+      await controller.openVideo(_bv, cidHint: _p1);
+      expect(asked(), ['phone', 'web']);
+      expect(prepared(), ['120 12 phone', '120 12 web']);
+      expect(lines('playurl from the website').single, {'why': 'unusable'});
+      expect(player.loaded, isNotNull);
+    });
+
+    test('found beside the view, with no website: the files get their second try, the website no second ask', () async {
+      websiteFails();
+      engine.prepareErrors.add(const PlaybackError(PlaybackErrorKind.noSource));
+      final controller = make();
+      await controller.openVideo(_bv, cidHint: _p1);
+      expect(asked(), ['phone', 'web']);
+      expect(prepared(), ['120 12 phone', '120 12 phone']);
+      expect(player.loaded, isNotNull);
+    });
 
     test('with no website either, BTR goes 直连, then the open fails; 重试 asks the website alone', () async {
       websiteFails();

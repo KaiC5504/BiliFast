@@ -28,7 +28,9 @@ void main() {
   Future<List<int>> collect(Stream<List<int>> body) async => [for (final chunk in await body.toList()) ...chunk];
 
   test('sends the Range and its headers and streams a 206 body', () async {
-    final transport = IoRangeTransport(headers: {'User-Agent': 'Safari', 'Referer': 'https://www.bilibili.com/'});
+    final transport = IoRangeTransport(
+      headersFor: (url) => {'User-Agent': 'Safari ${url.path}', 'Referer': 'https://www.bilibili.com/'},
+    );
     addTearDown(transport.close);
     final response = await transport.fetch(server.url('/complete'), range);
     expect(response.status, 206);
@@ -36,7 +38,7 @@ void main() {
     expect(await collect(response.body), LoopbackServer.pattern(0, 99999));
     final sent = server.headers('/complete').single;
     expect(sent['range'], 'bytes=0-99999');
-    expect(sent['user-agent'], 'Safari');
+    expect(sent['user-agent'], 'Safari /complete');
     expect(sent['referer'], 'https://www.bilibili.com/');
     expect(sent.containsKey('accept-encoding'), isFalse);
     expect(transport.name, 'dart:io');

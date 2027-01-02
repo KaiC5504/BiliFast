@@ -103,6 +103,10 @@ the page before.
 推荐's card playing in place; `DmSegMobile` went out for all three, each with its own `spmid`. BiliFast does the same and asks the
 website for the other two's page and streams; with no source (离线缓存) it asks the website for the danmaku too.
 
+The files themselves are signed with `platform=iphone`. The app fetches them with the User-Agent `Bilibili Freedoooooom/MarkII`
+and no Referer. With a browser's headers a node answers 403, unless it already holds a copy (seen on Akamai), so
+`BiliClient.mediaHeadersFor` picks the headers by the address.
+
 Risk control refuses with HTTP 412 or the code -352 or -412, in `grpc-status`, `grpc-message`, `grpc-status-details-bin` or the
 View's own error (8); `PlayViewUnite` has no such field. BiliFast then makes none of these calls until the next launch, and nothing it
 was refused is asked of the website by itself. One of these calls still out at the refusal keeps its answer if that comes, but one that

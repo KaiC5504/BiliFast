@@ -34,7 +34,8 @@ abstract final class PhoneStreams {
   static PlayURLInfo info(Map<int, int> codecs, {String tag = 'a', bool flac = false, String frameRate = '30'}) {
     DashStream stream(int id, int codecid, String codec) => DashStream(
       id: id,
-      baseURL: 'https://upos-sz-mirrorcos.bilivideo.com/p/$id-$codecid.m4s?deadline=${Canned.deadline}&upsig=$tag',
+      baseURL:
+          'https://upos-sz-mirrorcos.bilivideo.com/p/$id-$codecid.m4s?platform=iphone&deadline=${Canned.deadline}&upsig=$tag',
       backupURLs: const [],
       bandwidth: 2000000,
       mimeType: 'video/mp4',

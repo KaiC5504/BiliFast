@@ -92,6 +92,13 @@ final class BiliClient {
   static const referer = 'https://www.bilibili.com/';
   static Map<String, String> get mediaHeaders => {'User-Agent': userAgent, 'Referer': referer};
 
+  static const _phoneMediaHeaders = {'User-Agent': 'Bilibili Freedoooooom/MarkII'};
+
+  /// What a media file's address is fetched with. One signed for the iPhone app is refused (403) with a browser's
+  /// Referer and User-Agent, by every node that has no copy of the file yet; so it goes as the app's own player.
+  static Map<String, String> mediaHeadersFor(Uri? url) =>
+      url?.queryParameters['platform'] == 'iphone' ? _phoneMediaHeaders : mediaHeaders;
+
   /// DASH | HDR | 4K | Dolby audio | Dolby Vision | 8K | AV1.
   static const dashFnval = 4048;
 

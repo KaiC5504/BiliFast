@@ -7,14 +7,16 @@ import 'transport.dart';
 
 /// dart:io (HTTP/1.1): Windows, Android and the tests.
 final class IoRangeTransport implements RangeTransport, WarmableTransport {
-  IoRangeTransport({this.headers = const {}, this.connectionsPerHost = 8})
+  IoRangeTransport({this.headersFor = _noHeaders, this.connectionsPerHost = 8})
     : _client = HttpClient()
         ..maxConnectionsPerHost = connectionsPerHost
         // Byte ranges must arrive as the bytes they name.
         ..autoUncompress = false;
 
-  /// Sent with every request: the Safari User-Agent and Bilibili's Referer.
-  final Map<String, String> headers;
+  /// What a request for an address carries: the User-Agent, and the Referer where its node wants one.
+  final Map<String, String> Function(Uri url) headersFor;
+
+  static Map<String, String> _noHeaders(Uri url) => const {};
 
   @override
   final int? connectionsPerHost;
@@ -70,7 +72,7 @@ final class IoRangeTransport implements RangeTransport, WarmableTransport {
         return;
       }
       request = opened;
-      headers.forEach(opened.headers.set);
+      headersFor(url).forEach(opened.headers.set);
       opened.headers
         ..removeAll(HttpHeaders.acceptEncodingHeader)
         ..set(HttpHeaders.rangeHeader, range.headerValue);

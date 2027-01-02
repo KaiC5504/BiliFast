@@ -14,16 +14,14 @@ import 'package:objective_c/objective_c.dart' show NSDataExtensions;
 /// requests, fail with anything but a network error, the engine carries on over dart:io and the stats overlay says
 /// `dart:io (fallback)`.
 RangeTransport createCupertinoTransport({int connectionsPerHost = 8}) {
-  final headers = BiliClient.mediaHeaders;
   try {
     return _FallbackTransport(
-      CupertinoRangeTransport(headers: headers, maxConnectionsPerHost: connectionsPerHost),
-      headers,
+      CupertinoRangeTransport(headersFor: BiliClient.mediaHeadersFor, maxConnectionsPerHost: connectionsPerHost),
       connectionsPerHost,
     );
   } catch (error) {
     _logFallback(error);
-    return _FallbackTransport(null, headers, connectionsPerHost);
+    return _FallbackTransport(null, connectionsPerHost);
   }
 }
 
@@ -34,17 +32,17 @@ void _logFallback(Object error) => Logger.shared.warn(
 );
 
 final class _FallbackTransport implements RangeTransport, WarmableTransport {
-  _FallbackTransport(this._primary, this._headers, this._perHost);
+  _FallbackTransport(this._primary, this._perHost);
 
   CupertinoRangeTransport? _primary;
-  final Map<String, String> _headers;
   final int _perHost;
   IoRangeTransport? _io;
 
   /// After one response URLSession is known to work here; later errors are the network's.
   bool _proven = false;
 
-  IoRangeTransport get _fallback => _io ??= IoRangeTransport(headers: _headers, connectionsPerHost: _perHost);
+  IoRangeTransport get _fallback =>
+      _io ??= IoRangeTransport(headersFor: BiliClient.mediaHeadersFor, connectionsPerHost: _perHost);
 
   @override
   int? get connectionsPerHost => _primary?.connectionsPerHost ?? _fallback.connectionsPerHost;
@@ -91,7 +89,7 @@ final class _FallbackTransport implements RangeTransport, WarmableTransport {
 /// at once rather than when URLSession reports the cancellation, so a cancelled hedge copy gives its connection permit
 /// back immediately.
 final class CupertinoRangeTransport implements RangeTransport, WarmableTransport {
-  CupertinoRangeTransport({this.headers = const {}, int maxConnectionsPerHost = 8})
+  CupertinoRangeTransport({required this.headersFor, int maxConnectionsPerHost = 8})
     : connectionsPerHost = maxConnectionsPerHost {
     final configuration = URLSessionConfiguration.ephemeralSessionConfiguration()
       ..httpMaximumConnectionsPerHost = maxConnectionsPerHost
@@ -101,7 +99,7 @@ final class CupertinoRangeTransport implements RangeTransport, WarmableTransport
     _session = URLSession.sessionWithConfiguration(configuration);
   }
 
-  final Map<String, String> headers;
+  final Map<String, String> Function(Uri url) headersFor;
 
   @override
   final int? connectionsPerHost;
@@ -117,7 +115,7 @@ final class CupertinoRangeTransport implements RangeTransport, WarmableTransport
     if (cancel?.isCancelled ?? false) return Future.error(const CancelledException());
     final request = MutableURLRequest.fromUrl(url);
     // cupertino_http's parameter names are swapped: the header name goes first.
-    headers.forEach(request.setValueForHttpHeaderField);
+    headersFor(url).forEach(request.setValueForHttpHeaderField);
     request.setValueForHttpHeaderField('Range', range.headerValue);
     final task = _session.dataTaskWithRequest(request);
     final result = Completer<TransportResponse>();

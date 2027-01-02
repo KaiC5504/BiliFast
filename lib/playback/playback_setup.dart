@@ -14,10 +14,10 @@ import 'playback_controller.dart';
 import 'playback_tuning.dart';
 import 'shared_engine.dart';
 
-/// dart:io with Bilibili's media headers, 8 connections per host by default. Top-level: it runs in the engine
+/// dart:io with the media headers each address wants, 8 connections per host by default. Top-level: it runs in the engine
 /// isolate.
 RangeTransport createIoTransport({int connectionsPerHost = 8}) =>
-    IoRangeTransport(headers: BiliClient.mediaHeaders, connectionsPerHost: connectionsPerHost);
+    IoRangeTransport(headersFor: BiliClient.mediaHeadersFor, connectionsPerHost: connectionsPerHost);
 
 /// The engine as the app runs it: the config's defaults plus BiliFast's own startup and seek speed-ups. 8K runs
 /// 15-25 MB per 5 s segment, so prefetch may hold up to 256 MiB of video ahead and 96 MiB of it behind the playhead,

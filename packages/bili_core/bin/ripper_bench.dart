@@ -374,7 +374,7 @@ final class Bench {
   }
 
   _Session _open(DashStream video) {
-    final transport = IoRangeTransport(headers: BiliClient.mediaHeaders, connectionsPerHost: 8);
+    final transport = IoRangeTransport(headersFor: BiliClient.mediaHeadersFor, connectionsPerHost: 8);
     final session = RipperSession(
       sources: {TrackKind.video: (primary: video.baseURL, backups: video.backupURLs)},
       mode: options.mode,
@@ -389,7 +389,7 @@ final class Bench {
   /// The first of the primary and backup URLs that answers a small probe with 206; some accounts get 403 from the
   /// primary node while a backup works. Probed on a throwaway client so the timed run starts cold.
   Future<({String url, String label})?> baselineURL(DashStream video) async {
-    final probe = IoRangeTransport(headers: BiliClient.mediaHeaders);
+    final probe = IoRangeTransport(headersFor: BiliClient.mediaHeadersFor);
     try {
       for (final (index, candidate) in [video.baseURL, ...video.backupURLs].indexed) {
         final label = index == 0 ? 'primary' : 'backup $index';
@@ -429,7 +429,7 @@ final class Bench {
     if (chosen != null) {
       singleSource = '${chosen.label} on ${NodeCatalog.nodeKey(chosen.url)}';
       // Each run gets its own client so neither starts with the other's warm connections.
-      final transport = IoRangeTransport(headers: BiliClient.mediaHeaders);
+      final transport = IoRangeTransport(headersFor: BiliClient.mediaHeadersFor);
       try {
         final clock = Stopwatch()..start();
         final response = await transport.fetch(Uri.parse(chosen.url), singleRange).timeout(_requestTimeout);
@@ -605,7 +605,7 @@ final class Bench {
   /// Seeks inside one session, as the app makes them: the playhead moves to the segment, the player reads it and
   /// the one after, then plays on for [watchSeconds] while prefetch runs, until the next seek.
   Future<void> appSeeks(DashStream video, SeededGenerator generator, {double watchSeconds = 3}) async {
-    final transport = IoRangeTransport(headers: BiliClient.mediaHeaders, connectionsPerHost: 8);
+    final transport = IoRangeTransport(headersFor: BiliClient.mediaHeadersFor, connectionsPerHost: 8);
     final memory = NodeMemory()..signature = 'bench';
     final session = RipperSession(
       sources: {TrackKind.video: (primary: video.baseURL, backups: video.backupURLs)},
