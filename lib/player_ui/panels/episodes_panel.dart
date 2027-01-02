@@ -737,6 +737,7 @@ class _CoverRow extends StatelessWidget {
     final playing = episode.current;
     final duration = episode.duration;
     final pubdate = episode.pubdate;
+    final date = episode.dateText ?? (pubdate != null && pubdate > 0 ? EpisodesPanel.date(pubdate) : null);
     final titleStyle = TextStyle(
       fontSize: BiliMetrics.sheetEpisodeTitleText,
       height: BiliMetrics.sheetEpisodeTitleLine / BiliMetrics.sheetEpisodeTitleText,
@@ -828,11 +829,13 @@ class _CoverRow extends StatelessWidget {
                           strutStyle: BiliFonts.strutOf(context, titleStyle),
                         ),
                       ),
-                      if (pubdate != null && pubdate > 0)
+                      if (date != null)
                         _line(
                           BiliMetrics.sheetDateCentre,
                           Text(
-                            EpisodesPanel.date(pubdate),
+                            date,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: _meta,
                             strutStyle: BiliFonts.strutOf(context, _meta),
                           ),

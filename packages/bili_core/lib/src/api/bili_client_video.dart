@@ -6,6 +6,9 @@ VideoCard? _relatedItem(Object? json) {
   return redirect.isEmpty ? attempt(() => VideoCard.fromJson(json)) : null;
 }
 
+/// A video's related list. The iPhone app's has about ten [cards]; only the website's is [whole], about forty.
+typedef RelatedVideos = ({List<VideoCard> cards, bool whole});
+
 extension BiliClientVideo on BiliClient {
   /// One of [bvid] or [aid]. With a [source] the iPhone app's call is tried first, as in [BiliClient.playURL].
   Future<VideoDetail> videoDetail({String? bvid, int? aid, required PlaySource? source}) {
@@ -84,11 +87,17 @@ extension BiliClientVideo on BiliClient {
     ),
   );
 
+  Future<List<VideoCard>> related({required String bvid}) async => (await relatedVideos(bvid: bvid)).cards;
+
   /// The page asks beside its video's own call, so while the iPhone app's is out this waits for it.
-  Future<List<VideoCard>> related({required String bvid}) async {
+  Future<RelatedVideos> relatedVideos({required String bvid}) async {
     final aid = bvToAv(bvid);
     if (_phonePages.asking(aid) case final out?) await out;
-    if (_keptPage(aid)?.takeRelated() case final kept?) return kept;
+    if (_keptPage(aid)?.takeRelated() case final kept?) return (cards: kept, whole: false);
+    return (cards: await websiteRelated(bvid: bvid), whole: true);
+  }
+
+  Future<List<VideoCard>> websiteRelated({required String bvid}) async {
     final cards = await _getIfPresent(
       '/x/web-interface/archive/related',
       query: {'bvid': bvid},

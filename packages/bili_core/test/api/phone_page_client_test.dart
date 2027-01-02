@@ -146,6 +146,16 @@ void main() {
     expect(http.paths, [_A.method]);
   });
 
+  test('the iPhone app\'s related list says it is not the whole one; the website\'s is', () async {
+    await open();
+    expect((await client.websiteRelated(bvid: _A.bvid)).single.title, '网页');
+    final short = await client.relatedVideos(bvid: _A.bvid);
+    expect((short.cards.single.trackId, short.whole), ('TRACK-0001', false), reason: 'the other ask left it kept');
+    final full = await client.relatedVideos(bvid: _A.bvid);
+    expect((full.cards.single.title, full.whole), ('网页', true));
+    expect(http.paths, [_A.method, _related, _related]);
+  });
+
   test('the call names the play and is new each time; no id, track or address reaches the log', () async {
     await open();
     http.phone = (request) => _Http.status(request, 500);

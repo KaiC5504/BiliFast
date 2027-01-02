@@ -169,7 +169,7 @@ void main() {
       expect((season.id, season.title, season.intro), (5001, '测试合集', '合集简介'));
       expect([for (final section in season.sections) (section.id, section.title)], [(6001, '正片'), (6002, '特别篇')]);
       final [first, second] = season.sections.first.episodes;
-      expect(first.pubdate, _A.pubdate);
+      expect((first.pubdate, first.dateText), (_A.pubdate, null));
       expect(
         second,
         SeasonEpisode(
@@ -206,17 +206,52 @@ void main() {
       expect([for (final section in season.sections) section.title], ['冰', '火']);
     });
 
-    test('that came cut short, or with a date that is no date, is the website\'s', () {
-      Uint8List page(String date, int total) => _A.page(
-        modules: [
-          _A.season([
-            ('正片', [_A.episode(1, 11, '一', date)]),
-          ], total: total),
-        ],
-      );
-      expect(() => _read(page('2024年1月1日', 30)), _left('season cut short'));
-      expect(() => _read(page('3天前', 1)), _left('season dates'));
-      expect(() => _read(page('', 1)), _left('season dates'));
+    Uint8List dated(String date, {int total = 1}) => _A.page(
+      modules: [
+        _A.season([
+          ('正片', [_A.episode(1, 11, '一', date)]),
+        ], total: total),
+      ],
+    );
+
+    test('that came cut short is the website\'s', () {
+      expect(() => _read(dated('2024年1月1日', total: 30)), _left('season cut short'));
+    });
+
+    for (final (text, whole, shown) in <(String, DateTime?, String?)>[
+      ('3天前', null, '3天前'),
+      ('4小时前', null, '4小时前'),
+      ('刚刚', null, '刚刚'),
+      ('昨天 12:30', null, '昨天 12:30'),
+      ('1月9日', null, '1月9日'),
+      ('2025年1月9日', DateTime(2025, 1, 9), null),
+      ('2025年01月09日 12:30', DateTime(2025, 1, 9), null),
+      ('2025-1-9', DateTime(2025, 1, 9), null),
+      ('2025年13月9日', null, null),
+      ('2025年2月30日', null, null),
+      ('', null, null),
+      ('  ', null, null),
+      ('1760000000', null, null),
+      ('3\u{fffd}前', null, null),
+      ('-', null, null),
+    ]) {
+      test('has an episode dated "$text" ${whole != null ? 'on its day' : 'as ${shown ?? 'undated'}'}', () {
+        final episode = _read(dated(text)).detail.season!.sections.single.episodes.single;
+        expect(episode.dateText, shown);
+        if (whole == null) {
+          expect(episode.pubdate, 0);
+        } else {
+          final day = DateTime.fromMillisecondsSinceEpoch(episode.pubdate * 1000);
+          expect(DateTime(day.year, day.month, day.day), whole);
+        }
+      });
+    }
+
+    test('episodes are equal only with the same date text', () {
+      SeasonEpisode of(String text) => _read(dated(text)).detail.season!.sections.single.episodes.single;
+      expect(of('3天前'), of('3天前'));
+      expect(of('3天前').hashCode, of('3天前').hashCode);
+      expect(of('3天前'), isNot(of('4天前')));
     });
   });
 

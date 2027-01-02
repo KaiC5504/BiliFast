@@ -287,6 +287,10 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
   String? _relatedFor;
   String? _relatedWaiting;
   RelatedState _relatedState = RelatedState.asking;
+
+  /// How many more times the website may be asked for what the iPhone app's short list lacks; 0 once [related] is whole.
+  int _moreRelatedAsks = 0;
+  bool _moreRelatedOut = false;
   logic.PlayItem? _current;
   PlaybackPhase? _phaseSeen;
   double? _playerRateSeen;
@@ -493,6 +497,7 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
     cover: episode.cover.isEmpty ? null : episode.cover,
     duration: _known(episode.duration),
     pubdate: _known(episode.pubdate),
+    dateText: episode.dateText,
     views: episode.views,
     danmaku: episode.danmaku,
   );
@@ -508,6 +513,7 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
     cover: episode.cover,
     duration: episode.duration,
     pubdate: episode.pubdate,
+    dateText: episode.dateText,
     views: episode.views,
     danmaku: episode.danmaku,
   );
@@ -667,6 +673,8 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
     _relatedFor = bvid;
     _related = const [];
     _relatedState = RelatedState.asking;
+    _moreRelatedAsks = 0;
+    _moreRelatedOut = false;
     unawaited(_loadRelated(bvid));
   }
 
@@ -681,23 +689,62 @@ class PagePlayerSession extends ChangeNotifier with WidgetsBindingObserver imple
 
   Future<void> _loadRelated(String bvid) async {
     try {
-      final cards = await _client.related(bvid: bvid);
+      final (:cards, :whole) = await _client.relatedVideos(bvid: bvid);
       if (_disposed || _relatedFor != bvid) return;
       _related = cards;
       _relatedState = RelatedState.loaded;
+      // The first ask and two more after failures.
+      _moreRelatedAsks = whole ? 0 : 3;
       _updateNowPlaying();
       notifyListeners();
     } catch (error) {
-      // A transport error's text carries the URL.
-      final code = switch (error) {
-        BiliAPIError(:final code) => code,
-        BiliHTTPError(:final status) => status,
-        _ => null,
-      };
-      _logger.warn(LogCategory.api, 'related failed', {'bvid': bvid, 'error': '${error.runtimeType}', 'code': ?code});
+      _logRelatedFailure('related failed', bvid, error);
       if (_disposed || _relatedFor != bvid) return;
       _relatedState = RelatedState.failed;
       notifyListeners();
+    }
+  }
+
+  /// A transport error's text carries the URL, so only its type and code are logged.
+  void _logRelatedFailure(String message, String bvid, Object error) {
+    final code = switch (error) {
+      BiliAPIError(:final code) => code,
+      BiliHTTPError(:final status) => status,
+      _ => null,
+    };
+    _logger.warn(LogCategory.api, message, {'bvid': bvid, 'error': '${error.runtimeType}', 'code': ?code});
+  }
+
+  @override
+  void moreRelated() {
+    final bvid = _relatedFor;
+    if (_disposed || bvid == null || _moreRelatedOut || _moreRelatedAsks == 0) return;
+    _moreRelatedAsks -= 1;
+    _moreRelatedOut = true;
+    unawaited(_loadMoreRelated(bvid));
+  }
+
+  Future<void> _loadMoreRelated(String bvid) async {
+    final shown = _related;
+    // Another video, or this one opened again, starts a list of its own.
+    bool dropped() => _disposed || _relatedFor != bvid || !identical(_related, shown);
+    try {
+      final cards = await _client.websiteRelated(bvid: bvid);
+      if (dropped()) return;
+      _moreRelatedOut = false;
+      _moreRelatedAsks = 0;
+      final known = {bvid, for (final card in shown) card.bvid};
+      final more = [
+        for (final card in cards)
+          if (known.add(card.bvid)) card,
+      ];
+      _logger.info(LogCategory.api, 'related more', {'bvid': bvid, 'count': more.length});
+      if (more.isEmpty) return;
+      _related = [...shown, ...more];
+      notifyListeners();
+    } catch (error) {
+      _logRelatedFailure('related more failed', bvid, error);
+      if (!dropped()) _moreRelatedOut = false;
     }
   }
 

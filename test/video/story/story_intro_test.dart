@@ -54,14 +54,18 @@ class _Rig {
   final opened = <int>[];
   final seeks = <double>[];
   final videos = <String>[];
-  final scroll = ScrollController();
+  late final scroll = _disposed(ScrollController());
+
+  static ScrollController _disposed(ScrollController scroll) {
+    addTearDown(scroll.dispose);
+    return scroll;
+  }
 
   Future<void> mount(WidgetTester tester, IntroContent content) async {
     tester.view
       ..physicalSize = const Size(440, 956)
       ..devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    addTearDown(scroll.dispose);
     await tester.pumpWidget(
       MaterialApp(
         theme: appTheme(),
@@ -326,5 +330,44 @@ void main() {
     await tester.drag(find.byType(CustomScrollView), const Offset(0, -200));
     await tester.pump();
     expect(rig.scroll.offset, greaterThan(100));
+  });
+
+  testWidgets('a short 相关视频 tells of its end as the sheet scrolls there, up to its 20 cards', (tester) async {
+    for (final (count, asks) in [(10, 1), (19, 1), (20, 0), (0, 0)]) {
+      var told = 0;
+      final rig = _Rig();
+      await rig.mount(tester, IntroContent(detail: _detail(), related: _cards(count), onMoreRelated: () => told++));
+      expect(told, 0);
+      rig.scroll.jumpTo(rig.scroll.position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      expect(told, 0);
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -100), warnIfMissed: false);
+      await tester.pumpAndSettle();
+      expect(told, asks, reason: '$count cards');
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
+  testWidgets('相关视频 growing from 11 cards to 20 keeps the cards drawn, where they are', (tester) async {
+    final rig = _Rig();
+    final cards = _cards(40);
+    await rig.mount(tester, IntroContent(detail: _detail(), related: cards.take(11).toList()));
+    rig.scroll.jumpTo(rig.scroll.position.maxScrollExtent);
+    await tester.pumpAndSettle();
+    final offset = rig.scroll.offset;
+    List<(int, Rect, Element)> drawn() => [
+      for (var i = 0; i < 11; i++)
+        if (_card(i).evaluate().isNotEmpty) (i, tester.getRect(_card(i)), tester.element(_card(i))),
+    ];
+    final before = drawn();
+    expect(before.last.$1, 10);
+    await rig.mount(tester, IntroContent(detail: _detail(), related: cards));
+    expect(rig.scroll.offset, offset);
+    expect(drawn(), before);
+    expect(_card(11), findsOneWidget);
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -3000));
+    await tester.pumpAndSettle();
+    expect(_card(19), findsOneWidget);
+    expect(_card(20), findsNothing);
   });
 }

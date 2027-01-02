@@ -4,6 +4,7 @@ import 'package:bili_core/api.dart' show VideoCard;
 import 'package:bili_core/logic.dart' show CountFormat, TimeFormat;
 import 'package:flutter/foundation.dart' show clampDouble;
 import 'package:flutter/material.dart' show Icons, Material, MaterialType;
+import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/widgets.dart';
 
 import '../../app/form_factor.dart';
@@ -75,7 +76,7 @@ class _RelatedSliverState extends State<RelatedSliver> {
     if (_revealing) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _revealing = false);
     }
-    final revealing = _revealing && !MediaQuery.disableAnimationsOf(context);
+    final still = MediaQuery.disableAnimationsOf(context);
     final seen = <String>{};
     final heroes = [for (final card in cards) seen.add(card.bvid)];
     final pad = FormFactor.of(context).isPad;
@@ -94,8 +95,9 @@ class _RelatedSliverState extends State<RelatedSliver> {
       );
       return KeyedSubtree(
         key: ValueKey((_generation, card.bvid)),
-        child: revealing && index < IntroListTheme.revealRows
-            ? _Reveal(delay: IntroListTheme.revealStagger * index, child: row)
+        // Kept once the row is in: a list that grows would otherwise build the first rows' pictures anew.
+        child: !still && index < IntroListTheme.revealRows
+            ? _Reveal(plays: _revealing, delay: IntroListTheme.revealStagger * index, child: row)
             : row,
       );
     }
@@ -143,6 +145,49 @@ class _RelatedSliverState extends State<RelatedSliver> {
       sliver: list,
     );
   }
+}
+
+/// Calls [onNear] as the reader scrolls [child]'s own list down to within [screens] of its end, at most once a scroll.
+/// The page moving the list itself, or a list so short that its end shows unscrolled, calls nothing.
+class RelatedEndListener extends StatefulWidget {
+  const RelatedEndListener({super.key, required this.onNear, required this.child});
+
+  final VoidCallback? onNear;
+  final Widget child;
+
+  static const screens = 1.5;
+
+  @override
+  State<RelatedEndListener> createState() => _RelatedEndListenerState();
+}
+
+class _RelatedEndListenerState extends State<RelatedEndListener> {
+  /// The reader's direction: idle while anything but a finger or a wheel moves the list.
+  var _direction = ScrollDirection.idle;
+  var _told = false;
+
+  bool _heard(ScrollNotification notification) {
+    if (notification.depth != 0) return false;
+    switch (notification) {
+      case UserScrollNotification(:final direction):
+        _direction = direction;
+      case ScrollStartNotification():
+        _told = false;
+      // A list with no way left to go reports the drag as an overscroll where it doesn't bounce.
+      case ScrollUpdateNotification(:final metrics) || OverscrollNotification(:final metrics):
+        final near = metrics.extentAfter <= metrics.viewportDimension * RelatedEndListener.screens;
+        if (_told || !near || _direction != ScrollDirection.reverse) break;
+        if (widget.onNear case final onNear?) {
+          _told = true;
+          onNear();
+        }
+    }
+    return false;
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      NotificationListener<ScrollNotification>(onNotification: _heard, child: widget.child);
 }
 
 /// A related row's sizes, the iPhone's or the iPad's.
@@ -697,8 +742,10 @@ class _RelatedMenuRoute extends PopupRoute<void> {
 
 /// Fades a row in while it rises into place, after [delay].
 class _Reveal extends StatefulWidget {
-  const _Reveal({required this.delay, required this.child});
+  const _Reveal({required this.plays, required this.delay, required this.child});
 
+  /// Read as the row is first built; without it the row just appears.
+  final bool plays;
   final Duration delay;
   final Widget child;
 
@@ -719,7 +766,7 @@ class _RevealState extends State<_Reveal> with SingleTickerProviderStateMixin {
   @override
   void initState() {
     super.initState();
-    _in.forward().ignore();
+    widget.plays ? _in.forward().ignore() : _in.value = 1;
   }
 
   @override
