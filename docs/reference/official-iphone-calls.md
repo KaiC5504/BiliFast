@@ -52,6 +52,9 @@ Store outside China), `<iOS version>` the full one (`27.2.1`). `network/2` was r
 known. The app also sends `x-bili-ticket` and `x-bili-mid` (below), and `x-bili-trace-id`, `x-bili-aurora-eid`, `guestid`,
 region headers and `x-bili-locale-bin`, which BiliFast doesn't.
 
+On an iPad BiliFast names the iPad's own model, system and screen in these places and keeps every other label, `device`
+included: no iPad's requests have been read.
+
 ### The newer calls
 
 The app's calls leave through two networking stacks. The newer one's carry ` request_type/ktor`, the `engine` and

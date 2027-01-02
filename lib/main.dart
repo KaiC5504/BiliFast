@@ -168,7 +168,7 @@ Future<void> main(List<String> args) async {
       ? FakeAppAuth()
       : Platform.isWindows
       ? NoAppAuth()
-      : TokenAppAuth(environment: environment, navigator: navigator, phone: phoneFactsFor(formFactor.kind));
+      : TokenAppAuth(environment: environment, navigator: navigator, phone: hostPhoneFacts);
   final device = PlayerDevice.platform();
   applyTurnTakeover(device.orientation, PlayerPrefs.shared);
   PhoneFrame.follow(device.orientation);

@@ -179,15 +179,16 @@ void main() {
       expect(logged(sink), ['feedReports=false', 'feedReports=true']);
     });
 
-    testWidgets('no 上报浏览记录 on the iPad, which tells nothing', (tester) async {
+    testWidgets('the iPad has 上报浏览记录 too', (tester) async {
       tester.view
         ..physicalSize = const Size(834, 1194) * 2
         ..devicePixelRatio = 2;
       addTearDown(tester.view.reset);
       await tester.pumpWidget(MaterialApp(home: HomeFeedSettingsPage(prefs: prefs)));
       expect(find.text('每次刷新数量'), findsOneWidget);
-      expect(row('home-feed-reports-on'), findsNothing);
-      expect(find.text('上报浏览记录（优化推荐）'), findsNothing);
+      expect(find.text('上报浏览记录（优化推荐）'), findsOneWidget);
+      await tap(tester, 'home-feed-reports-off');
+      expect(prefs.feedReports, isFalse);
     });
 
     testWidgets('a saved 上报浏览记录 关闭 loads', (tester) async {

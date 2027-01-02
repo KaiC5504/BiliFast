@@ -67,9 +67,10 @@ void main() {
     for (var i = 0; i < count; i++) officialItem('BV1$prefix$i', trackId: track),
   ];
 
-  /// [inset] puts 首页 alone over a bar's row that high, as a dressed bar or the glass one has it.
-  Future<void> show(WidgetTester tester, {bool on = true, double? inset}) async {
-    showAsPhone(tester);
+  /// [inset] puts 首页 alone over a bar's row that high, as a dressed bar or the glass one has it. [pad] is the iPad,
+  /// upright or on its side.
+  Future<void> show(WidgetTester tester, {bool on = true, double? inset, Orientation? pad}) async {
+    pad == null ? showAsPhone(tester) : showAsPad(tester, landscape: pad == Orientation.landscape);
     log = RecordedExposure(tester.binding.clock.now())..on = on;
     HomePage.feedExposure = (_) => FeedExposure(log: log, now: tester.binding.clock.now);
     final logger = Logger(session: 'test');
@@ -206,6 +207,34 @@ void main() {
     expect(seen.ever.length, lessThan(12), reason: 'some stay below the screen');
     expect(log.lines, unorderedEquals([for (final bvid in seen.ever) 'show $bvid first']));
   });
+
+  for (final pad in Orientation.values) {
+    testWidgets("the iPad's columns, ${pad.name}: shown and stayed as the cards really stood, and a tap told once", (
+      tester,
+    ) async {
+      http.officialPages[0] = page('a', 40);
+      await show(tester, pad: pad);
+      final seen = _Seen(tester, 40, 'a');
+      await frames(tester, 40, seen);
+      final first = Set.of(seen.ever);
+      expect(first.length, greaterThan(5));
+      await drag(tester, -600, seen: seen);
+      await drag(tester, 600, seen: seen);
+      await tester.tap(card('BV1a0'));
+      await frames(tester, 60);
+
+      expect(seen.ever.length, greaterThan(first.length));
+      expect(log.shownCards, seen.ever);
+      expect(log.starting('show').where((line) => line.endsWith('first')), hasLength(first.length));
+      final stays = <String, int>{};
+      for (final stay in log.stays) {
+        stays[stay.card] = (stays[stay.card] ?? 0) + 1;
+      }
+      expect(stays, seen.turns, reason: 'the video page over it ends them all');
+      expect(log.starting('tap'), hasLength(1));
+      expect(log.pages, hasLength(1));
+    });
+  }
 
   for (final inset in [null, 120.0]) {
     final where = inset == null ? '' : ", above a dressed bar's row";

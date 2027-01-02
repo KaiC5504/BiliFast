@@ -48,6 +48,14 @@ void main() {
       'iPhone19,3': 'iPhone 18 Pro Max',
       'iPhone19,4': 'iPhone Duo',
       'iPhone19,7': 'iPhone 18 Pro Max',
+      'iPad7,12': 'iPad (7th generation)',
+      'iPad8,1': 'iPad Pro 11-inch',
+      'iPad11,3': 'iPad Air (3rd generation)',
+      'iPad13,7': 'iPad Pro 11-inch (3rd generation)',
+      'iPad14,1': 'iPad mini (6th generation)',
+      'iPad15,8': 'iPad (A16)',
+      'iPad16,5': 'iPad Pro 13-inch (M4)',
+      'iPad17,2': 'iPad Pro 11-inch (M5)',
     };
     for (final MapEntry(key: identifier, value: name) in names.entries) {
       expect(phone(identifier).model, name, reason: identifier);
@@ -55,9 +63,11 @@ void main() {
     expect(phone('iPhone99,1').model, 'iPhone99,1');
   });
 
-  test('without its points a phone counts as a true 3x', () {
+  test('without its points a phone counts as a true 3x, an iPad as a 2x', () {
     final facts = phone('iPhone18,1');
     expect((facts.shortPoints, facts.longPoints), (402, 874));
+    final pad = phone('iPad13,4');
+    expect((pad.shortPoints, pad.longPoints), (603, 1311));
     expect((PhoneFacts.recorded.shortPoints, PhoneFacts.recorded.longPoints), (440, 956));
   });
 
