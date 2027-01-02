@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:math' as math;
+import 'dart:typed_data' show BytesBuilder;
 
 import 'package:bili_core/api.dart' show BiliClient, ClientHTTPTransport, HTTPRequest, HTTPResponse, HTTPTransport;
 import 'package:bili_core/devlog.dart';
@@ -20,6 +21,10 @@ typedef ImageFetch = Future<Uint8List> Function(Uri url, Map<String, String>? he
 /// A picture that came over the network: ms until its answer's headers were in and until its body was, and its size.
 typedef PictureDownload = ({int firstByteMs, int totalMs, int bytes});
 
+/// Hears of a body coming in: its bytes so far, and the whole's when the answer's headers say (null or below 1 when
+/// not).
+typedef PictureReceived = void Function(int received, int? total);
+
 /// The pictures shown through `StoredNetworkImage`, kept on the phone, so a picture asked for again (iOS emptied the
 /// memory cache, a page came back, the app relaunched) comes from storage instead of the network. Files are named by a
 /// hash of the address, in the caches folder iOS may empty when storage runs short; past [capBytes] the least recently
@@ -31,21 +36,29 @@ class ImageDiskCache {
     this.capBytes = defaultCapBytes,
     this._fetch,
     Future<TrimResult> Function(TrimPlan plan)? trimRunner,
-  }) : _runTrim = trimRunner ?? _trimInIsolate;
+  }) : _runTrim = trimRunner ?? _trimInIsolate,
+       _stores = true;
+
+  ImageDiskCache._unkept() : folder = '', capBytes = 0, _fetch = null, _runTrim = _trimInIsolate, _stores = false;
 
   static const defaultCapBytes = 500 * 1024 * 1024;
 
-  /// How long a download, request and body together, may take.
+  /// How long a download, request and body together, may take; [ask]'s have no such limit.
   static const downloadTimeout = Duration(seconds: 30);
 
   /// The app's, set at launch; null in tests and when launch couldn't get the caches folder, and pictures then come
   /// straight from the network.
   static ImageDiskCache? shared;
 
+  /// [shared], or without one a stand-in that shares downloads but keeps nothing.
+  static ImageDiskCache get current => shared ?? _unstored;
+  static final ImageDiskCache _unstored = ImageDiskCache._unkept();
+
   final String folder;
   final int capBytes;
   final ImageFetch? _fetch;
   final Future<TrimResult> Function(TrimPlan plan) _runTrim;
+  final bool _stores;
 
   /// Asks in flight by address, so a second ask for one shares the first's download.
   final _loads = <String, _Load>{};
@@ -115,14 +128,36 @@ class ImageDiskCache {
   /// this ask made, never of a stored copy or a download another ask had under way; it is called before the bytes are
   /// handed back. An injected fetch can't tell when its headers came, so its first byte is its total.
   Future<Uint8List> bytes(String url, {Map<String, String>? headers, ValueChanged<PictureDownload>? onDownloaded}) {
-    final running = _loads[url];
-    if (running != null) return running.bytes.future;
-    final load = _Load();
+    final load = _loads[url] ?? _begin(url, headers, _Load(patient: false), onDownloaded);
+    load.kept = true;
+    return load.bytes.future;
+  }
+
+  /// As [bytes], for a picture that may be tens of MB: however long it takes, its download goes on while data comes
+  /// (only [PictureSession.requestTimeout] without any ends it), tells its progress, and can be called off.
+  /// [onProgress] hears 0 to 1, never backwards, measured against [expectedBytes] when the answer doesn't say its
+  /// length.
+  PictureAsk ask(String url, {Map<String, String>? headers, int expectedBytes = 0, ValueChanged<double>? onProgress}) {
+    final ask = PictureAsk._(this, url, headers, expectedBytes, onProgress);
+    ask._join(_loads[url] ?? _begin(url, headers, _Load(patient: true), null));
+    return ask;
+  }
+
+  _Load _begin(String url, Map<String, String>? headers, _Load load, ValueChanged<PictureDownload>? onDownloaded) {
     _loads[url] = load;
     load.done = _load(url, headers, load, onDownloaded).whenComplete(() {
       if (identical(_loads[url], load)) _loads.remove(url);
     });
-    return load.bytes.future;
+    return load;
+  }
+
+  /// Ends [load], whose last ask was called off; the next ask for [url] starts afresh.
+  void _callOff(String url, _Load load) {
+    if (load.bytes.isCompleted) return;
+    load.bytes.future.ignore();
+    load.bytes.completeError(const PictureDownloadException(PictureDownloadException.calledOff));
+    load.calledOff.complete();
+    if (identical(_loads[url], load)) _loads.remove(url);
   }
 
   /// As [bytes], but answers the picture's stored file once it is written; null when nothing was stored (an empty
@@ -148,7 +183,8 @@ class ImageDiskCache {
     final result = load.bytes;
     try {
       final file = fileOf(url);
-      final stored = await _read(file);
+      final stored = _stores ? await _read(file) : null;
+      if (load.calledOff.isCompleted) return;
       if (stored != null) {
         result.complete(stored);
         load.stored = file;
@@ -163,13 +199,22 @@ class ImageDiskCache {
       final fetch = _fetch;
       final fetched = fetch != null
           ? await fetch(address, headers)
-          : await download(address, headers, onAnswered: () => answeredMs ??= clock.elapsedMilliseconds);
+          : await download(
+              address,
+              headers,
+              timeout: load.patient ? null : downloadTimeout,
+              onAnswered: () => answeredMs ??= clock.elapsedMilliseconds,
+              onReceived: load.received,
+              abort: load.calledOff.future,
+            );
+      if (load.calledOff.isCompleted) return;
       final totalMs = clock.elapsedMilliseconds;
       onDownloaded?.call((firstByteMs: answeredMs ?? totalMs, totalMs: totalMs, bytes: fetched.length));
       result.complete(fetched);
-      if (fetched.isEmpty || generation != _generation) return;
+      if (!_stores || fetched.isEmpty || generation != _generation) return;
       if (await _store(file, fetched, generation)) load.stored = file;
     } catch (error, stack) {
+      if (load.calledOff.isCompleted) return;
       if (!result.isCompleted) {
         result.completeError(error, stack);
       } else {
@@ -302,6 +347,7 @@ class ImageDiskCache {
   /// Deletes the stored copy of [url], as one that would not decode; the next ask downloads it again.
   Future<void> forget(String url) async {
     await _loads[url]?.done;
+    if (!_stores) return;
     final file = fileOf(url);
     try {
       final size = await file.length();
@@ -416,15 +462,29 @@ class ImageDiskCache {
   static PictureSession? session = PictureSession.platform();
 
   /// The app's download: through [session] on the iPhone, otherwise as [NetworkImage] makes it; a [TimeoutException]
-  /// once [timeout] has passed. [onAnswered] is called as the answer's headers come in.
+  /// once [timeout] has passed, or with a null one once no data has come for [PictureSession.requestTimeout].
+  /// [onAnswered] is called as the answer's headers come in, [onReceived] as its body does. Completing [abort] cancels
+  /// it.
   static Future<Uint8List> download(
     Uri url,
     Map<String, String>? headers, {
-    Duration timeout = downloadTimeout,
+    Duration? timeout = downloadTimeout,
     VoidCallback? onAnswered,
+    PictureReceived? onReceived,
+    Future<void>? abort,
   }) {
     final pictures = session;
-    if (pictures != null) return pictures.download(url, headers, timeout: timeout, onAnswered: onAnswered);
+    if (pictures != null) {
+      return pictures.download(
+        url,
+        headers,
+        timeout: timeout,
+        onAnswered: onAnswered,
+        onReceived: onReceived,
+        abort: abort,
+      );
+    }
+    if (timeout == null) return _patiently(url, headers, onAnswered, onReceived, abort);
     HttpClientRequest? request;
     Future<Uint8List> fetch() async {
       final asking = request = await _client.getUrl(url);
@@ -435,7 +495,7 @@ class ImageDiskCache {
         await response.drain<List<int>>(<int>[]);
         throw NetworkImageLoadException(statusCode: response.statusCode, uri: url);
       }
-      return consolidateHttpClientResponseBytes(response);
+      return consolidateHttpClientResponseBytes(response, onBytesReceived: onReceived);
     }
 
     return fetch().timeout(
@@ -446,6 +506,71 @@ class ImageDiskCache {
         throw TimeoutException('picture download', timeout);
       },
     );
+  }
+
+  static Future<Uint8List> _patiently(
+    Uri url,
+    Map<String, String>? headers,
+    VoidCallback? onAnswered,
+    PictureReceived? onReceived,
+    Future<void>? abort,
+  ) {
+    const wait = PictureSession.requestTimeout;
+    final result = Completer<Uint8List>();
+    HttpClientRequest? request;
+    StreamSubscription<List<int>>? body;
+    Timer? stall;
+    void fail(Object error, [StackTrace? stack]) {
+      if (result.isCompleted) return;
+      stall?.cancel();
+      // Once the answer is in, abort() does nothing: cancelling its body is what closes the connection.
+      request?.abort();
+      body?.cancel().ignore();
+      result.completeError(error, stack);
+    }
+
+    void moving() {
+      stall?.cancel();
+      stall = Timer(wait, () => fail(TimeoutException('picture download', wait)));
+    }
+
+    Future<void> fetch() async {
+      moving();
+      final asking = await _client.getUrl(url);
+      if (result.isCompleted) return asking.abort();
+      request = asking;
+      headers?.forEach(asking.headers.add);
+      final response = await asking.close();
+      if (result.isCompleted) return response.listen(null).cancel();
+      moving();
+      onAnswered?.call();
+      if (response.statusCode != HttpStatus.ok) {
+        body = response.listen(
+          null,
+          onError: fail,
+          onDone: () => fail(NetworkImageLoadException(statusCode: response.statusCode, uri: url)),
+        );
+        return;
+      }
+      final bytes = BytesBuilder(copy: false);
+      body = response.listen(
+        (chunk) {
+          moving();
+          bytes.add(chunk);
+          onReceived?.call(bytes.length, response.contentLength);
+        },
+        onError: fail,
+        onDone: () {
+          stall?.cancel();
+          if (!result.isCompleted) result.complete(bytes.takeBytes());
+        },
+        cancelOnError: true,
+      );
+    }
+
+    abort?.then((_) => fail(const PictureDownloadException(PictureDownloadException.calledOff)));
+    fetch().catchError(fail);
+    return result.future;
   }
 
   // The same client setup as NetworkImage's, with a connection timeout.
@@ -460,6 +585,77 @@ class ImageDiskCache {
       return true;
     }());
     return client ?? _sharedClient;
+  }
+}
+
+/// One asker of a picture that may be large ([ImageDiskCache.ask]).
+final class PictureAsk {
+  PictureAsk._(this._cache, this._url, this._headers, this._expected, this._onProgress);
+
+  final ImageDiskCache _cache;
+  final String _url;
+  final Map<String, String>? _headers;
+  final int _expected;
+  final ValueChanged<double>? _onProgress;
+
+  final _bytes = Completer<Uint8List>();
+
+  /// Null once it is over, as it holds the file even for an ask that was called off.
+  _Load? _load;
+  double _progress = 0;
+
+  Future<Uint8List> get bytes => _bytes.future;
+
+  /// Gives up on it; the download ends unless someone else waits for it. [bytes] then fails with a
+  /// [PictureDownloadException], which may go unheard.
+  void cancel() {
+    if (_bytes.isCompleted) return;
+    _bytes.future.ignore();
+    _bytes.completeError(const PictureDownloadException(PictureDownloadException.calledOff));
+    final load = _load!;
+    _load = null;
+    load.asks.remove(this);
+    if (!load.kept && load.asks.isEmpty) _cache._callOff(_url, load);
+  }
+
+  void _join(_Load load) {
+    _load = load;
+    load.asks.add(this);
+    load.bytes.future.then<void>(
+      (bytes) {
+        if (_bytes.isCompleted) return;
+        _reached(1);
+        if (_bytes.isCompleted) return;
+        _load = null;
+        _bytes.complete(bytes);
+      },
+      onError: (Object error, StackTrace stack) {
+        if (_bytes.isCompleted) return;
+        if (error is TimeoutException && !load.patient) {
+          // It had joined a download with a limit on the whole, which was no stall.
+          final running = _cache._loads[_url];
+          _join(
+            running == null || identical(running, load)
+                ? _cache._begin(_url, _headers, _Load(patient: true), null)
+                : running,
+          );
+          return;
+        }
+        _load = null;
+        _bytes.completeError(error, stack);
+      },
+    );
+  }
+
+  void _received(int received, int? total) {
+    final whole = total != null && total > 0 ? total : _expected;
+    if (whole > 0) _reached(math.min(received / whole, 1));
+  }
+
+  void _reached(double progress) {
+    if (progress <= _progress) return;
+    _progress = progress;
+    _onProgress?.call(progress);
   }
 }
 
@@ -520,30 +716,51 @@ final class PictureSession {
   /// Whether a [warm] is out.
   bool get warming => _warming;
 
-  /// As [ImageDiskCache.download]; a failure on the way is a [PictureDownloadException]. [onAnswered] is called only
-  /// over a client that tells ([PictureSession.over]).
+  /// As [ImageDiskCache.download]; a failure on the way is a [PictureDownloadException]. [onAnswered] and
+  /// [onReceived] are called only over a client that tells ([PictureSession.over]).
   Future<Uint8List> download(
     Uri url,
     Map<String, String>? headers, {
-    Duration timeout = ImageDiskCache.downloadTimeout,
+    Duration? timeout = ImageDiskCache.downloadTimeout,
     VoidCallback? onAnswered,
+    PictureReceived? onReceived,
+    Future<void>? abort,
   }) async {
-    final abort = Completer<void>();
-    final request = HTTPRequest(url: url, headers: {...?headers}, timeout: requestTimeout, abort: abort.future);
+    final cancel = Completer<void>();
+    var calledOff = false;
+    abort?.then((_) {
+      calledOff = true;
+      if (!cancel.isCompleted) cancel.complete();
+    });
+    final request = HTTPRequest(url: url, headers: {...?headers}, timeout: requestTimeout, abort: cancel.future);
+    void received(int bytes, int? total) {
+      // A long download keeps its connection in use, whenever it was last answered.
+      if (timeout == null) _answered = _now();
+      onReceived?.call(bytes, total);
+    }
+
     final HTTPResponse response;
     try {
-      response = await runZoned(() => _transport.send(request), zoneValues: {_onAnswered: onAnswered}).timeout(
-        timeout,
-        onTimeout: () {
-          // The transport gives up only on a 15 s wait between chunks, so a trickling body would run on.
-          abort.complete();
-          throw TimeoutException('picture download', timeout);
-        },
+      final sent = runZoned(
+        () => _transport.send(request),
+        zoneValues: {_onAnswered: onAnswered, _onReceived: received},
       );
+      response = timeout == null
+          ? await sent
+          : await sent.timeout(
+              timeout,
+              onTimeout: () {
+                // The transport gives up only on a 15 s wait between chunks, so a trickling body would run on.
+                if (!cancel.isCompleted) cancel.complete();
+                throw TimeoutException('picture download', timeout);
+              },
+            );
     } on TimeoutException {
       _answered = null;
       rethrow;
     } on Exception catch (error) {
+      // Calling one off says nothing of the connection the others share.
+      if (calledOff) throw const PictureDownloadException(PictureDownloadException.calledOff);
       _answered = null;
       throw PictureDownloadException.of(error);
     }
@@ -594,6 +811,9 @@ final class PictureDownloadException implements IOException {
     _ => '${error.runtimeType}',
   });
 
+  /// The [reason] of a download nobody waits for any more.
+  static const calledOff = 'called off';
+
   /// The failure's type, or URLSession's error code.
   final String reason;
 
@@ -605,6 +825,9 @@ final class PictureDownloadException implements IOException {
 /// between them answers only once the whole body is in.
 final _onAnswered = Object();
 
+/// As [_onAnswered], a [PictureReceived].
+final _onReceived = Object();
+
 final class _AnsweredClient extends http.BaseClient {
   _AnsweredClient(this._inner);
 
@@ -614,7 +837,22 @@ final class _AnsweredClient extends http.BaseClient {
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
     final response = await _inner.send(request);
     if (Zone.current[_onAnswered] case final VoidCallback onAnswered) onAnswered();
-    return response;
+    final onReceived = Zone.current[_onReceived];
+    if (onReceived is! PictureReceived || response.statusCode != HttpStatus.ok) return response;
+    var received = 0;
+    return http.StreamedResponse(
+      response.stream.map((chunk) {
+        onReceived(received += chunk.length, response.contentLength);
+        return chunk;
+      }),
+      response.statusCode,
+      contentLength: response.contentLength,
+      request: response.request,
+      headers: response.headers,
+      isRedirect: response.isRedirect,
+      persistentConnection: response.persistentConnection,
+      reasonPhrase: response.reasonPhrase,
+    );
   }
 
   @override
@@ -713,6 +951,22 @@ final class TrimResult {
 }
 
 final class _Load {
+  _Load({required this.patient});
+
+  /// Whether its download goes on as long as data comes, with no limit on the whole.
+  final bool patient;
+
+  /// Whether a plain [ImageDiskCache.bytes] waits for it, which is never called off.
+  bool kept = false;
+  final asks = <PictureAsk>{};
+  final calledOff = Completer<void>();
+
+  void received(int received, int? total) {
+    for (final ask in asks.toList()) {
+      ask._received(received, total);
+    }
+  }
+
   final bytes = Completer<Uint8List>();
   late final Future<void> done;
 

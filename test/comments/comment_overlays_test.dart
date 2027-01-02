@@ -4,6 +4,7 @@ import 'package:bilifast/comments/comment_callbacks.dart';
 import 'package:bilifast/comments/comment_overlays.dart';
 import 'package:bilifast/comments/comments_model.dart';
 import 'package:bilifast/comments/composer.dart';
+import 'package:bilifast/comments/picture_sheet.dart';
 import 'package:bilifast/comments/picture_viewer.dart';
 import 'package:bilifast/comments/thread_view.dart';
 import 'package:bilifast/shared/theme.dart';
@@ -764,6 +765,36 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
       expect(opacity(), inExclusiveRange(0, 1));
       await tester.pumpAndSettle();
+      expect(find.byType(PictureViewer), findsNothing);
+    });
+
+    testWidgets('back closes its open ⋮ sheet first, then the viewer; dismiss takes both', (tester) async {
+      final model = testComments();
+      final rig = await pumpOverlays(tester, model);
+      Future<ValueNotifier<bool>> openSheet() async {
+        rig.controller.viewPictures(pictures, 0);
+        await tester.pumpAndSettle();
+        await tester.tap(find.bySemanticsLabel('更多'));
+        await tester.pumpAndSettle();
+        return tester.widget<PictureSheet>(find.byType(PictureSheet)).open;
+      }
+
+      final sheet = await openSheet();
+      expect(sheet.value, isTrue);
+      rig.controller.close();
+      await tester.pumpAndSettle();
+      expect(sheet.value, isFalse);
+      expect(rig.controller.value, isA<PicturesOverlay>());
+      expect(find.byType(PictureViewer), findsOneWidget);
+      rig.controller.close();
+      await tester.pumpAndSettle();
+      expect(rig.controller.value, isNull);
+      expect(find.byType(PictureViewer), findsNothing);
+
+      expect((await openSheet()).value, isTrue);
+      rig.controller.dismiss();
+      await tester.pumpAndSettle();
+      expect(rig.controller.value, isNull);
       expect(find.byType(PictureViewer), findsNothing);
     });
 

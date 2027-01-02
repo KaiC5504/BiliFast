@@ -149,7 +149,7 @@ void main() {
       ),
     );
     expect(root.pictures, const [
-      CommentPicture(url: 'https://i0.hdslb.com/bfs/new_dyn/pic-1.jpg', width: 1080, height: 1920.5),
+      CommentPicture(url: 'https://i0.hdslb.com/bfs/new_dyn/pic-1.jpg', width: 1080, height: 1920.5, sizeKb: 12.3),
     ]);
     expect(root.runs, const [
       RichRun.text('看'),

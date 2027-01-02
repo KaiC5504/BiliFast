@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' show lerpDouble;
 
@@ -5,21 +6,43 @@ import 'package:bili_core/api.dart' hide RichText;
 import 'package:bili_core/devlog.dart';
 import 'package:flutter/cupertino.dart' show CupertinoActivityIndicator;
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:flutter/widgets.dart';
 
 import '../app/form_factor.dart';
+import '../shared/original_picture.dart';
+import '../shared/original_strips.dart' show StripPlan;
 import '../shared/remote_image.dart';
 import '../shared/theme.dart';
+import '../shared/toast.dart';
 import 'comment_row.dart' show CommentPictures;
+import 'picture_sheet.dart';
+import 'picture_viewer_row.dart';
 
 /// A comment's pictures over the whole box it is given: swipe sideways between them, pinch to zoom, tap or swipe up or
-/// down to close.
+/// down to close. Its row on top has 查看原图 and ⋮.
 class PictureViewer extends StatefulWidget {
-  const PictureViewer({super.key, required this.pictures, required this.initialIndex, required this.onClose});
+  const PictureViewer({
+    super.key,
+    required this.pictures,
+    required this.initialIndex,
+    required this.sheetOpen,
+    required this.onClose,
+    this.original = offeredOriginal,
+  });
 
   final List<CommentPicture> pictures;
   final int initialIndex;
+
+  /// Whether ⋮'s sheet is up. The host's, whose back closes the sheet before the viewer.
+  final ValueNotifier<bool> sheetOpen;
   final VoidCallback onClose;
+
+  /// A picture's original, or null for one shown as it is stored already. The viewer disposes it.
+  final OriginalPicture? Function(CommentPicture picture) original;
+
+  static OriginalPicture? offeredOriginal(CommentPicture picture) =>
+      OriginalPicture.offered(picture) ? OriginalPicture(picture) : null;
 
   @override
   State<PictureViewer> createState() => _PictureViewerState();
@@ -43,6 +66,12 @@ class _PictureViewerState extends State<PictureViewer> with SingleTickerProvider
   /// The box last laid out, which a turn of the screen changes.
   Size? _box;
 
+  /// By place in the list, made as each picture is first shown: they outlive the pages swiped away.
+  final _originals = <int, OriginalPicture?>{};
+
+  OriginalPicture? _originalAt(int index) =>
+      _originals.putIfAbsent(index, () => widget.original(widget.pictures[index]));
+
   int get _start => widget.pictures.isEmpty ? 0 : widget.initialIndex.clamp(0, widget.pictures.length - 1);
 
   @override
@@ -55,6 +84,17 @@ class _PictureViewerState extends State<PictureViewer> with SingleTickerProvider
     _thrown = Offset.zero;
     _thrownAway = false;
     if (_pages.hasClients) _pages.jumpToPage(_index);
+    if (listEquals(oldWidget.pictures, widget.pictures)) return;
+    final old = _originals.values.toList();
+    _originals.clear();
+    final sheetOpen = widget.sheetOpen;
+    // Once this frame has let go of the old pictures, and the sheet's other listeners can rebuild.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      for (final original in old) {
+        original?.dispose();
+      }
+      if (mounted) sheetOpen.value = false;
+    });
   }
 
   @override
@@ -62,6 +102,9 @@ class _PictureViewerState extends State<PictureViewer> with SingleTickerProvider
     _throwCurve?.dispose();
     _throw.dispose();
     _pages.dispose();
+    for (final original in _originals.values) {
+      original?.dispose();
+    }
     super.dispose();
   }
 
@@ -118,6 +161,22 @@ class _PictureViewerState extends State<PictureViewer> with SingleTickerProvider
     return _throw.forward(from: 0).orCancel.catchError((Object _) {});
   }
 
+  Future<void> _loadOriginal(int index) async {
+    final original = _originals[index];
+    final box = _box;
+    if (original == null || box == null || original.stage != OriginalStage.idle) return;
+    final loaded = await original.load(
+      box: box,
+      devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
+      long: isLongPicture(original.picture, box, pad: FormFactor.of(context).isPad),
+    );
+    if (!loaded && mounted && identical(_originals[index], original)) showToast(context, '加载失败');
+  }
+
+  void _openSheet() {
+    if (!_thrownAway) widget.sheetOpen.value = true;
+  }
+
   @override
   Widget build(BuildContext context) =>
       LayoutBuilder(builder: (context, constraints) => _viewer(context, constraints.biggest));
@@ -128,7 +187,6 @@ class _PictureViewerState extends State<PictureViewer> with SingleTickerProvider
       _box = box;
     }
     final pictures = widget.pictures;
-    final top = MediaQuery.paddingOf(context).top;
     final still = MediaQuery.disableAnimationsOf(context);
     final thrown = box.height <= 0
         ? 0.0
@@ -137,96 +195,95 @@ class _PictureViewerState extends State<PictureViewer> with SingleTickerProvider
     // A long picture's vertical drags scroll it, so only a tap closes it.
     final throwable =
         !_zoomed && !_thrownAway && pictures.isNotEmpty && !isLongPicture(pictures[_index], box, pad: pad);
-    return BlockSemantics(
-      child: TweenAnimationBuilder<double>(
-        tween: Tween(begin: still ? 1 : 0, end: 1),
-        duration: CommentTextTheme.viewerFadeIn,
-        curve: Curves.easeOut,
-        builder: (context, opacity, child) => Opacity(opacity: opacity, child: child),
-        child: GestureDetector(
-          // VoiceOver closes with 关闭; a swipe there would read as a scroll.
-          excludeFromSemantics: true,
-          onVerticalDragStart: throwable ? _grab : null,
-          onVerticalDragUpdate: throwable ? _carry : null,
-          onVerticalDragEnd: throwable ? _letGo : null,
-          onVerticalDragCancel: throwable ? _settleBack : null,
-          child: ColoredBox(
-            color: CommentTextTheme.viewerBackground.withValues(alpha: 1 - thrown),
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                Transform.translate(
-                  key: const ValueKey('picture-thrown'),
-                  offset: _thrown,
-                  child: Transform.scale(
-                    key: const ValueKey('picture-shrunk'),
-                    scale: lerpDouble(1, CommentTextTheme.viewerThrownScale, thrown),
-                    child: PageView.builder(
-                      controller: _pages,
-                      physics: _zoomed ? const NeverScrollableScrollPhysics() : null,
-                      itemCount: pictures.length,
-                      onPageChanged: (index) => setState(() => _index = index),
-                      itemBuilder: (context, index) => _PicturePage(
-                        key: ValueKey((index, pictures[index].url)),
-                        picture: pictures[index],
-                        box: box,
-                        pad: pad,
-                        label: '图片 ${index + 1}/${pictures.length}',
-                        onClose: widget.onClose,
-                        onZoomChanged: (zoomed) => setState(() => _zoomed = zoomed),
-                      ),
+    // Light on the black, whatever the page under it has: a post's is dark by day.
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light,
+      child: BlockSemantics(
+        child: TweenAnimationBuilder<double>(
+          tween: Tween(begin: still ? 1 : 0, end: 1),
+          duration: CommentTextTheme.viewerFadeIn,
+          curve: Curves.easeOut,
+          builder: (context, opacity, child) => Opacity(opacity: opacity, child: child),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              ValueListenableBuilder<bool>(
+                valueListenable: widget.sheetOpen,
+                builder: (context, open, child) => AbsorbPointer(
+                  absorbing: open,
+                  child: ExcludeSemantics(excluding: open, child: child),
+                ),
+                child: GestureDetector(
+                  // VoiceOver closes with 关闭; a swipe there would read as a scroll.
+                  excludeFromSemantics: true,
+                  onVerticalDragStart: throwable ? _grab : null,
+                  onVerticalDragUpdate: throwable ? _carry : null,
+                  onVerticalDragEnd: throwable ? _letGo : null,
+                  onVerticalDragCancel: throwable ? _settleBack : null,
+                  child: ColoredBox(
+                    color: CommentTextTheme.viewerBackground.withValues(alpha: 1 - thrown),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: _layers(box, pad: pad, thrown: thrown),
                     ),
                   ),
                 ),
-                if (pictures.isEmpty)
-                  GestureDetector(behavior: HitTestBehavior.opaque, excludeFromSemantics: true, onTap: widget.onClose),
-                if (pictures.length > 1)
-                  Positioned(
-                    top: top + CommentTextTheme.viewerCountTop,
-                    left: 0,
-                    right: 0,
-                    child: IgnorePointer(
-                      child: ExcludeSemantics(
-                        child: Opacity(
-                          opacity: 1 - thrown,
-                          child: Text(
-                            '${_index + 1}/${pictures.length}',
-                            key: const ValueKey('picture-count'),
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontFamily: BiliFonts.family,
-                              fontSize: CommentTextTheme.viewerCountText,
-                              fontWeight: FontWeight.w500,
-                              color: CommentTextTheme.viewerText,
-                              fontFeatures: const [FontFeature.tabularFigures()],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                Positioned(
-                  top: top,
-                  left: 0,
-                  width: CommentTextTheme.viewerCloseTarget,
-                  height: CommentTextTheme.viewerCloseTarget,
-                  child: Semantics(
-                    button: true,
-                    label: '关闭',
-                    onTap: widget.onClose,
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      excludeFromSemantics: true,
-                      onTap: widget.onClose,
-                    ),
-                  ),
-                ),
-              ],
-            ),
+              ),
+              if (pictures.isNotEmpty) PictureSheet(open: widget.sheetOpen, picture: pictures[_index]),
+            ],
           ),
         ),
       ),
     );
+  }
+
+  List<Widget> _layers(Size box, {required bool pad, required double thrown}) {
+    final pictures = widget.pictures;
+    return [
+      Transform.translate(
+        key: const ValueKey('picture-thrown'),
+        offset: _thrown,
+        child: Transform.scale(
+          key: const ValueKey('picture-shrunk'),
+          scale: lerpDouble(1, CommentTextTheme.viewerThrownScale, thrown),
+          child: PageView.builder(
+            controller: _pages,
+            physics: _zoomed ? const NeverScrollableScrollPhysics() : null,
+            itemCount: pictures.length,
+            onPageChanged: (index) => setState(() => _index = index),
+            itemBuilder: (context, index) => _PicturePage(
+              key: ValueKey((index, pictures[index].url)),
+              picture: pictures[index],
+              original: _originalAt(index),
+              box: box,
+              pad: pad,
+              label: '图片 ${index + 1}/${pictures.length}',
+              onClose: widget.onClose,
+              onZoomChanged: (zoomed) => setState(() => _zoomed = zoomed),
+            ),
+          ),
+        ),
+      ),
+      if (pictures.isEmpty)
+        GestureDetector(behavior: HitTestBehavior.opaque, excludeFromSemantics: true, onTap: widget.onClose),
+      Positioned(
+        top: MediaQuery.paddingOf(context).top,
+        left: 0,
+        right: 0,
+        child: Transform.translate(
+          key: const ValueKey('picture-row-thrown'),
+          offset: Offset(0, -_thrown.dy.abs() * CommentTextTheme.viewerRowThrow),
+          child: PictureViewerRow(
+            index: _index,
+            count: pictures.length,
+            original: pictures.isEmpty ? null : _originalAt(_index),
+            onClose: widget.onClose,
+            onOriginal: () => unawaited(_loadOriginal(_index)),
+            onMore: _openSheet,
+          ),
+        ),
+      ),
+    ];
   }
 }
 
@@ -234,6 +291,7 @@ class _PicturePage extends StatefulWidget {
   const _PicturePage({
     super.key,
     required this.picture,
+    required this.original,
     required this.box,
     required this.pad,
     required this.label,
@@ -242,6 +300,7 @@ class _PicturePage extends StatefulWidget {
   });
 
   final CommentPicture picture;
+  final OriginalPicture? original;
 
   /// The viewer's size.
   final Size box;
@@ -264,6 +323,11 @@ class _PicturePageState extends State<_PicturePage> with SingleTickerProviderSta
 
   /// Keeps the picture loaded while the [InteractiveViewer] around it is replaced.
   final _image = GlobalKey();
+
+  /// The cut of a picture too tall for one WebP, null for any other, and how its strips came in: null until the first
+  /// have, or none could.
+  StripPlan? _cut;
+  bool? _stripsCame;
 
   bool get _long => isLongPicture(widget.picture, widget.box, pad: widget.pad);
 
@@ -340,11 +404,32 @@ class _PicturePageState extends State<_PicturePage> with SingleTickerProviderSta
     final pixels = box * MediaQuery.devicePixelRatioOf(context);
     final picture = widget.picture;
     final long = _long;
-    final image = _LoadingPicture(
-      key: _image,
-      address: viewerAddress(picture, pixels, long: long),
+    final inStrips = long && PictureStrips.needed(picture, pixelWidth: pixels.width);
+    final cut = inStrips ? StripPlan.scaled(picture, pixelWidth: pixels.width) : null;
+    if (cut != _cut) {
+      // Another width brings other strips; one that leaves the picture at its own size keeps those there are.
+      _cut = cut;
+      _stripsCame = null;
+    }
+    final loading = _LoadingPicture(
+      key: inStrips ? null : _image,
+      address: inStrips ? null : viewerAddress(picture, pixels, long: long),
+      failed: _stripsCame == false,
+      loaded: _stripsCame ?? false,
       thumbnail: _thumbnail,
       firstScreen: long ? box.height : null,
+    );
+    final image = _withOriginal(
+      inStrips
+          ? PictureStrips(
+              key: _image,
+              picture: picture,
+              box: box,
+              transform: _transform,
+              onSettled: (came) => setState(() => _stripsCame = came),
+              under: loading,
+            )
+          : loading,
     );
     return Semantics(
       image: true,
@@ -370,6 +455,13 @@ class _PicturePageState extends State<_PicturePage> with SingleTickerProviderSta
         ),
       ),
     );
+  }
+
+  /// Inside the [InteractiveViewer], which never hears of the swap: a pinch or a zoom goes on through it.
+  Widget _withOriginal(Widget picture) {
+    final original = widget.original;
+    if (original == null) return picture;
+    return OriginalPictureView(original: original, box: widget.box, long: _long, transform: _transform, under: picture);
   }
 
   /// The largest of the list's thumbnails already in the image cache, so it shows at once while the picture loads.
@@ -403,11 +495,8 @@ const _phoneShape = 956 / 440;
 /// `c` keeps the whole picture), or for a [long] one by width alone so it can be read at full width.
 @visibleForTesting
 String viewerAddress(CommentPicture picture, Size pixels, {required bool long}) {
-  final secure = secureImageUrl(picture.url);
-  final uri = Uri.tryParse(secure);
-  if (pixels.isEmpty || uri == null || !uri.host.endsWith('hdslb.com') || uri.hasQuery || uri.path.contains('@')) {
-    return secure;
-  }
+  final secure = cdnOriginalUrl(picture.url);
+  if (secure == null || pixels.isEmpty) return secureImageUrl(picture.url);
   int side(double screen, double own) => (own > 0 ? math.min(screen, own) : screen).ceil();
   if (long) return '$secure@${side(pixels.width, picture.width)}w.webp';
   return '$secure@${side(pixels.width, picture.width)}w_${side(pixels.height, picture.height)}h.webp';
@@ -415,9 +504,19 @@ String viewerAddress(CommentPicture picture, Size pixels, {required bool long}) 
 
 /// The picture fading in over the list's [thumbnail] and a spinner, or a picture glyph if it fails.
 class _LoadingPicture extends StatelessWidget {
-  const _LoadingPicture({super.key, required this.address, required this.thumbnail, this.firstScreen});
+  const _LoadingPicture({
+    super.key,
+    required this.address,
+    required this.thumbnail,
+    required this.loaded,
+    required this.failed,
+    this.firstScreen,
+  });
 
-  final String address;
+  /// Null for a picture drawn in strips over this, which then only waits for them as [loaded] and [failed] say.
+  final String? address;
+  final bool loaded;
+  final bool failed;
   final StoredNetworkImage? thumbnail;
 
   /// A long picture's spinner and glyph sit in the middle of its first screenful, where the viewer opens.
@@ -440,6 +539,16 @@ class _LoadingPicture extends StatelessWidget {
     final still = MediaQuery.disableAnimationsOf(context);
     final fade = still ? Duration.zero : CommentTextTheme.viewerCrossFade;
     final under = thumbnail;
+    final address = this.address;
+    if (address == null) {
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          if (under != null) _thumbnailImage(under),
+          if (failed) _centred(const PictureFailedGlyph()) else if (!loaded) _centred(_spinner),
+        ],
+      );
+    }
     return Image(
       image: StoredNetworkImage(address, headers: BiliClient.mediaHeaders, still: false),
       fit: BoxFit.contain,
@@ -452,41 +561,37 @@ class _LoadingPicture extends StatelessWidget {
         return Stack(
           fit: StackFit.expand,
           children: [
-            if (under != null)
-              AnimatedOpacity(
-                opacity: loading ? 1 : 0,
-                duration: fade,
-                child: Image(
-                  image: under,
-                  fit: BoxFit.contain,
-                  gaplessPlayback: true,
-                  errorBuilder: (context, error, stack) => const SizedBox.shrink(),
-                ),
-              ),
+            if (under != null) AnimatedOpacity(opacity: loading ? 1 : 0, duration: fade, child: _thumbnailImage(under)),
             AnimatedOpacity(opacity: loading ? 0 : 1, duration: fade, curve: Curves.easeOut, child: child),
-            if (loading)
-              _centred(
-                CupertinoActivityIndicator(
-                  color: CommentTextTheme.viewerText,
-                  radius: CommentTextTheme.viewerSpinnerRadius,
-                ),
-              ),
+            if (loading) _centred(_spinner),
           ],
         );
       },
       errorBuilder: (context, error, stack) {
-        _logFailure(error);
+        _logFailure(address, error);
         return _centred(const PictureFailedGlyph());
       },
     );
   }
 
+  static const _spinner = CupertinoActivityIndicator(
+    color: CommentTextTheme.viewerText,
+    radius: CommentTextTheme.viewerSpinnerRadius,
+  );
+
+  static Widget _thumbnailImage(StoredNetworkImage thumbnail) => Image(
+    image: thumbnail,
+    fit: BoxFit.contain,
+    gaplessPlayback: true,
+    errorBuilder: (context, error, stack) => const SizedBox.shrink(),
+  );
+
   /// Once per host and kind of failure, as [RemoteImage] logs; the address itself stays out of the log.
   static final _logged = <String>{};
 
-  void _logFailure(Object error) {
+  void _logFailure(String address, Object error) {
     final host = Uri.tryParse(address)?.host ?? '';
-    final kind = error is NetworkImageLoadException ? '${error.statusCode}' : '${error.runtimeType}';
+    final kind = pictureFailure(error);
     if (!_logged.add('$host $kind')) return;
     Logger.shared.warn(LogCategory.ui, 'comment picture failed', {'host': host, 'error': kind});
   }

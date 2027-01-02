@@ -29,10 +29,13 @@ final class ComposeOverlay extends CommentOverlay {
 }
 
 final class PicturesOverlay extends CommentOverlay {
-  const PicturesOverlay(this.pictures, this.index);
+  PicturesOverlay(this.pictures, this.index);
 
   final List<CommentPicture> pictures;
   final int index;
+
+  /// Whether the viewer's ⋮ sheet is up.
+  final sheetOpen = ValueNotifier(false);
 }
 
 final class DeleteOverlay extends CommentOverlay {
@@ -51,7 +54,17 @@ class CommentOverlayController extends ValueNotifier<CommentOverlay?> {
 
   void confirmDelete(Comment comment) => value = DeleteOverlay(comment);
 
-  void close() => value = null;
+  /// One step back: the picture viewer's open sheet first, else the overlay.
+  void close() {
+    if (value case PicturesOverlay(:final sheetOpen) when sheetOpen.value) {
+      sheetOpen.value = false;
+    } else {
+      dismiss();
+    }
+  }
+
+  /// The overlay with whatever is open in it, for when what is under it goes.
+  void dismiss() => value = null;
 }
 
 /// The comments' in-page overlays, in the page's Stack: 评论详情 rising from the bottom over the tab row and the list,
@@ -345,7 +358,7 @@ class _CommentOverlaysState extends State<CommentOverlays> with TickerProviderSt
 
   /// Closes [overlay], unless another has taken its place since.
   void _closeIf(CommentOverlay overlay) {
-    if (identical(widget.controller.value, overlay)) widget.controller.close();
+    if (identical(widget.controller.value, overlay)) widget.controller.dismiss();
   }
 
   Widget _inCard(Widget child) => switch (widget.card) {
@@ -425,9 +438,15 @@ class _CommentOverlaysState extends State<CommentOverlays> with TickerProviderSt
         ),
         null => null,
       },
-      PicturesOverlay(:final pictures, :final index) => FadeTransition(
+      PicturesOverlay(:final pictures, :final index, :final sheetOpen) => FadeTransition(
         opacity: _fade,
-        child: PictureViewer(key: ValueKey(_opening), pictures: pictures, initialIndex: index, onClose: close),
+        child: PictureViewer(
+          key: ValueKey(_opening),
+          pictures: pictures,
+          initialIndex: index,
+          sheetOpen: sheetOpen,
+          onClose: close,
+        ),
       ),
       DeleteOverlay(:final comment) => _DeleteConfirm(
         motion: _settle,

@@ -22,9 +22,14 @@ enum FrameCapture {
     return UIImage(cgImage: frame)
   }
 
-  static func saveToPhotos(_ image: UIImage) async -> SaveResult {
+  /// Asks to add to Photos: nil when allowed, else the status that says no.
+  static func photosRefusal() async -> Int? {
     let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
-    guard status == .authorized || status == .limited else { return .refused(status.rawValue) }
+    return status == .authorized || status == .limited ? nil : status.rawValue
+  }
+
+  static func saveToPhotos(_ image: UIImage) async -> SaveResult {
+    if let status = await photosRefusal() { return .refused(status) }
     do {
       try await PHPhotoLibrary.shared().performChanges {
         _ = PHAssetChangeRequest.creationRequestForAsset(from: image)
