@@ -52,8 +52,8 @@ String _iphoneUserAgent(PhoneFacts phone, {required bool newer}) =>
 /// The answers that mean Bilibili no longer takes the app token (账号未登录, Access Key错误).
 const _rejectedTokenCodes = {-101, -2};
 
-/// Risk control's answers, which may be the ticket's fault and never get an automatic retry.
-const _riskControlCodes = {-352, -412};
+/// Risk control's answer over HTTP, which like its codes ([BiliRiskControlError.codes]) may be the ticket's fault and
+/// never gets an automatic retry.
 const _riskControlStatus = 412;
 
 /// The HTTP answers that may be the ticket's fault, beside [_rejectedTokenCodes] and risk control's.
@@ -143,7 +143,7 @@ extension BiliClientOfficial on BiliClient {
     if (store != null && ticket != null) {
       try {
         final envelope = await send(ticket);
-        final riskControl = _riskControlCodes.contains(envelope.code);
+        final riskControl = BiliRiskControlError.codes.contains(envelope.code);
         if (!riskControl && !_rejectedTokenCodes.contains(envelope.code)) return envelope;
         store._refused(ticket, {'path': path, 'code': envelope.code});
         if (riskControl) return envelope;

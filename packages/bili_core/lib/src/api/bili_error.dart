@@ -105,10 +105,13 @@ final class BiliNoAppTokenError extends BiliError {
   String toString() => 'BiliError.noAppToken';
 }
 
-/// Risk control turned down one of the iPhone app's own calls, over HTTP (412) or in its gRPC answer (-352, -412). What
+/// Risk control turned down one of the iPhone app's own calls, over HTTP (412) or in its gRPC answer ([codes]). What
 /// it was asked for ends here: neither the website nor another official call is asked in its place.
 final class BiliRiskControlError extends BiliError {
   const BiliRiskControlError(this.code);
+
+  /// The codes an answer itself carries.
+  static const codes = {-352, -412};
 
   final int code;
 

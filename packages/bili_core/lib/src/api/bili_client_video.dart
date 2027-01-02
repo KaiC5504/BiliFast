@@ -28,27 +28,21 @@ extension BiliClientVideo on BiliClient {
   }) async {
     final ask = _phonePages.ask(aid, login: _pageLogin);
     try {
-      final detail = await _phoneFirst<VideoDetail?>(
+      return await _phoneFirst(
         'view',
         () async {
-          try {
-            final page = await phoneVideoPage(aid: aid, source: source);
-            ask.answered(page, now: now());
-            return page.detail;
-          } on LeftToWebsite catch (left) {
-            // The call itself worked, so this is no failure of it.
-            _logger.info(LogCategory.api, 'phone page left to the website', {'why': left.why});
-            return null;
-          }
+          final page = await phoneVideoPage(aid: aid, source: source);
+          ask.answered(page, now: now());
+          return page.detail;
         },
         () {
           ask.settle();
           return web();
         },
       );
-      if (detail != null) return detail;
-      ask.settle();
-      return await web();
+    } on BiliRiskControlError catch (refusal) {
+      ask.settle(refusal);
+      rethrow;
     } finally {
       ask.settle();
     }
@@ -62,7 +56,7 @@ extension BiliClientVideo on BiliClient {
     return mid == null || mid == '${token.mid}' ? (session: session, accessToken: token.accessToken) : null;
   }
 
-  KeptPhonePage? _keptPage(int? aid) => _phonePages.of(aid, login: _pageLogin, now: now());
+  KeptPhonePage? _keptPage(int? aid) => callsAsPhone ? _phonePages.of(aid, login: _pageLogin, now: now()) : null;
 
   Future<PlayerInfo> playerInfo({required String bvid, required int cid}) =>
       get('/x/player/wbi/v2', query: {'bvid': bvid, 'cid': '$cid'}, signed: true, decode: PlayerInfo.fromJson);
@@ -89,10 +83,13 @@ extension BiliClientVideo on BiliClient {
 
   Future<List<VideoCard>> related({required String bvid}) async => (await relatedVideos(bvid: bvid)).cards;
 
-  /// The page asks beside its video's own call, so while the iPhone app's is out this waits for it.
+  /// The page asks beside its video's own call, so while the iPhone app's is out this waits for it, and ends with it
+  /// when risk control refuses it.
   Future<RelatedVideos> relatedVideos({required String bvid}) async {
     final aid = bvToAv(bvid);
-    if (_phonePages.asking(aid) case final out?) await out;
+    if (_phonePages.asking(aid) case final out?) {
+      if (await out case final refusal?) throw refusal;
+    }
     if (_keptPage(aid)?.takeRelated() case final kept?) return (cards: kept, whole: false);
     return (cards: await websiteRelated(bvid: bvid), whole: true);
   }
