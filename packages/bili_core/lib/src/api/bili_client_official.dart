@@ -22,11 +22,12 @@ const _androidHeaders = {
 const _iphoneLocale = 'zh-Hans_CN';
 
 const _likePath = '/x/v2/view/like';
+const _commentLikePath = '/x/v2/reply/action';
 
 /// The iPhone app makes its calls through two networking stacks. These leave by the newer one: they name the phone's own
 /// locale, end the User-Agent in `request_type/ktor` and carry [_newerStackHeaders]. The Android identity has no such
 /// difference.
-const _newerStackPaths = {'/x/v2/feed/index', _likePath, _spacePath, _spaceArchivePath};
+const _newerStackPaths = {'/x/v2/feed/index', _likePath, _commentLikePath, _spacePath, _spaceArchivePath};
 
 const _newerStackHeaders = {'engine': 'ignet_http', 'Accept-Charset': 'UTF-8'};
 
@@ -70,8 +71,9 @@ extension BiliClientOfficial on BiliClient {
     String path,
     Map<String, String> query,
     JsonDecode<T> decode, {
+    String host = BiliClient.appAPI,
     bool account = true,
-  }) async => _checked(await _officialCall(path, query, _officialToken(account), decode));
+  }) async => _checked(await _officialCall(path, query, _officialToken(account), decode, host: host));
 
   /// A write; the signed fields go in the form, as the app sends them.
   Future<T> _officialPost<T>(

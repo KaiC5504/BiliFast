@@ -140,6 +140,52 @@ extension BiliClientPhone on BiliClient {
     }
   }
 
+  /// A tap by [phone], the iPhone app's own call, or by [web] where that can't be made or the server answered it with a
+  /// refusal. One that got no answer may have been done, so it throws and nothing is asked in its place.
+  Future<void> _phoneWrite(String name, Future<void> Function() phone, Future<void> Function() web) async {
+    final attempt = callsAsPhone ? _phoneCalls.start(name, now()) : null;
+    if (attempt == null) return web();
+    final watch = Stopwatch()..start();
+    try {
+      await phone();
+      _phoneCalls.worked(attempt);
+      _logger.info(LogCategory.api, 'phone call ok', {'call': name, 'ms': watch.elapsedMilliseconds});
+    } catch (error) {
+      _logger.warn(LogCategory.api, 'phone call failed', {
+        'call': name,
+        'ms': watch.elapsedMilliseconds,
+        ..._phoneFailure(error),
+      });
+      if (error is BiliRiskControlError || error is BiliNetworkError) rethrow;
+      _stopIfRefused();
+      await _webInstead(attempt, error, web);
+    } finally {
+      _phoneCalls.over(attempt);
+    }
+  }
+
+  /// [call], one of the app's REST calls: risk control's refusal ends every call of the iPhone app's, as [_phoneCall]'s
+  /// does.
+  Future<T> _phoneRest<T>(Future<T> Function() call) async {
+    try {
+      return await call();
+    } on BiliError catch (error) {
+      if (!error.isRiskControl) rethrow;
+      final refusal = switch (error) {
+        BiliRiskControlError() => error,
+        BiliAPIError(:final code) => BiliRiskControlError(code),
+        _ => const BiliRiskControlError(_riskControlStatus),
+      };
+      _endedBy(refusal);
+      throw refusal;
+    }
+  }
+
+  void _endedBy(BiliRiskControlError refusal) {
+    _phoneCalls.refusal ??= refusal;
+    if (_phoneCalls.giveUpAll()) _logGivenUp('all', 'risk control');
+  }
+
   /// [_phoneFirst] for the video [aid] opened from [source]; [web]'s alone when either isn't known. The official app
   /// asks for a page and its streams only on the video page, and for danmaku [onAnyPage].
   Future<T> _phoneFirstFrom<T>(
@@ -190,6 +236,7 @@ extension BiliClientPhone on BiliClient {
   static Map<String, Object> _phoneFailure(Object error) => switch (error) {
     BiliRiskControlError() => _riskFields(error),
     BiliHTTPError(:final status) => {'status': status},
+    BiliAPIError(:final code) => {'code': code},
     PhoneCallRefused(:final status) => {'grpc': status ?? 'none'},
     BiliNetworkError() => BiliClient._networkFields(error),
     DecodeError(message: final why) ||
@@ -236,8 +283,7 @@ extension BiliClientPhone on BiliClient {
       return read(_phoneMessage(response));
     } on BiliRiskControlError catch (refusal) {
       if (ticket != null) store._refused(ticket, {'path': method, ..._riskFields(refusal)});
-      _phoneCalls.refusal ??= refusal;
-      if (_phoneCalls.giveUpAll()) _logGivenUp('all', 'risk control');
+      _endedBy(refusal);
       rethrow;
     } on BiliHTTPError catch (error) {
       if (ticket != null && _rejectedStatuses.contains(error.status)) {

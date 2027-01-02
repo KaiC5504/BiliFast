@@ -64,7 +64,7 @@ extension BiliClientComments on BiliClient {
   }
 
   Future<void> likeComment({required int aid, required int rpid, required bool on, int type = 1}) =>
-      postVoid('/x/v2/reply/action', form: _reaction(aid, rpid, on, type));
+      postVoid(_commentLikePath, form: _reaction(aid, rpid, on, type));
 
   Future<void> hateComment({required int aid, required int rpid, required bool on, int type = 1}) =>
       postVoid('/x/v2/reply/hate', form: _reaction(aid, rpid, on, type));
