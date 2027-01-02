@@ -2424,16 +2424,28 @@ abstract final class PictureSheetTheme {
   static const radius = 12.0;
   static const rise = HotListTheme.sheetIn;
   static const fall = HotListTheme.sheetOut;
+
+  /// 分享, 15 pt and heavy, 16 in, its ink centred 22.17 down; × centred on the same line.
+  static const titleText = 15.0;
+  static const titleLine = 21.0;
+  static const titleWeight = FontWeight.w600;
+  static const titleLeft = 16.0;
   static const titleCentre = 22.17;
   static const closeCentreRight = 26.0;
+
+  /// The targets, 66 apart from 12 in, as 热门's.
+  static const targetsLeft = HotListTheme.targetsLeft;
   static const targetIconTop = 44.0;
   static const ruleTop = 138.0;
+  static const rule = 1.0;
+  static Color get ruleInk => BiliColors.divider;
   static const saveTop = 452 / 3;
 
   /// 保存图片: a 20 × 19.33 glyph on a 44 circle.
   static Color get saveFill => tone(0xFFF4F4F4, 0xFF2F3134);
   static Color get saveInk => tone(0xFF757575, 0xFFA2A7AE);
   static const saveGlyph = Size(20, 58 / 3);
+  static const saveGlyphStroke = 2.0;
 }
 
 /// An upright video's full screen with 竖屏模式设置 off, measured on an official screenshot (430 × 932 pt, 59 above and

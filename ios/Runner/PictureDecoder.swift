@@ -1,6 +1,8 @@
 import Flutter
 import ImageIO
+import Photos
 import UIKit
+import UniformTypeIdentifiers
 
 /// Apple's decoder for the pictures Flutter's engine can't read (lib/shared/ios/picture_api.g.dart): Pigeon's
 /// PictureHostApi (PictureApi.g.swift).
@@ -78,11 +80,68 @@ enum PictureDecoder {
     let ms = Double(DispatchTime.now().uptimeNanoseconds - start) / 1_000_000
     return Pixels(bytes: bytes, width: outWidth, height: outHeight, rowBytes: rowBytes, ms: ms)
   }
+
+  /// The file itself becomes the asset, so its bytes stay as they are and a GIF keeps moving.
+  static func addToPhotos(_ file: URL) async -> Bool {
+    do {
+      try await PHPhotoLibrary.shared().performChanges {
+        PHAssetCreationRequest.forAsset().addResource(with: .photo, fileURL: file, options: nil)
+      }
+      return true
+    } catch {
+      let failure = error as NSError
+      NSLog("%@", "picture not added to photos: \(failure.domain) \(failure.code)")
+      return false
+    }
+  }
+
+  /// A WebP's or AVIF's copy in the temporary folder that Photos takes: PNG with alpha, else JPEG. Nil for the formats
+  /// Photos always takes, which it refused for another reason.
+  static func convertedForPhotos(_ file: URL) -> URL? {
+    let sourceOptions: [CFString: Any] = [kCGImageSourceShouldCache: false]
+    guard let source = CGImageSourceCreateWithURL(file as CFURL, sourceOptions as CFDictionary),
+          let type = CGImageSourceGetType(source) as String?,
+          ![UTType.jpeg, .png, .gif, .heic].contains(where: { $0.identifier == type }) else {
+      return nil
+    }
+    let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any]
+    let hasAlpha = (properties?[kCGImagePropertyHasAlpha as String] as? NSNumber)?.boolValue ?? false
+    let target: UTType = hasAlpha ? .png : .jpeg
+    let copy = FileManager.default.temporaryDirectory
+      .appendingPathComponent(UUID().uuidString)
+      .appendingPathExtension(hasAlpha ? "png" : "jpg")
+    guard let destination = CGImageDestinationCreateWithURL(
+      copy as CFURL, target.identifier as CFString, 1, nil
+    ) else {
+      return nil
+    }
+    let quality: [CFString: Any] = [kCGImageDestinationLossyCompressionQuality: 0.95]
+    CGImageDestinationAddImageFromSource(destination, source, 0, quality as CFDictionary)
+    guard CGImageDestinationFinalize(destination) else {
+      try? FileManager.default.removeItem(at: copy)
+      return nil
+    }
+    return copy
+  }
 }
 
 final class PictureHostApiImpl: PictureHostApi {
   func saveToPhotos(path: String) async throws -> PictureSave {
-    .failed
+    if let status = await FrameCapture.photosRefusal() {
+      NSLog("%@", "photos access refused: \(status)")
+      return .refused
+    }
+    let file = URL(fileURLWithPath: path)
+    if await PictureDecoder.addToPhotos(file) { return .saved }
+    let converted = await withCheckedContinuation { (continuation: CheckedContinuation<URL?, Never>) in
+      DispatchQueue.global(qos: .userInitiated).async {
+        continuation.resume(returning: PictureDecoder.convertedForPhotos(file))
+      }
+    }
+    guard let converted else { return .failed }
+    let added = await PictureDecoder.addToPhotos(converted)
+    try? FileManager.default.removeItem(at: converted)
+    return added ? .saved : .failed
   }
 
   func decodeCover(data: FlutterStandardTypedData, boxWidth: Int64, boxHeight: Int64) async throws -> DecodedPicture? {
