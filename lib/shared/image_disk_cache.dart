@@ -599,7 +599,9 @@ final class PictureAsk {
   final ValueChanged<double>? _onProgress;
 
   final _bytes = Completer<Uint8List>();
-  late _Load _load;
+
+  /// Null once it is over, as it holds the file even for an ask that was called off.
+  _Load? _load;
   double _progress = 0;
 
   Future<Uint8List> get bytes => _bytes.future;
@@ -610,8 +612,10 @@ final class PictureAsk {
     if (_bytes.isCompleted) return;
     _bytes.future.ignore();
     _bytes.completeError(const PictureDownloadException(PictureDownloadException.calledOff));
-    _load.asks.remove(this);
-    if (!_load.kept && _load.asks.isEmpty) _cache._callOff(_url, _load);
+    final load = _load!;
+    _load = null;
+    load.asks.remove(this);
+    if (!load.kept && load.asks.isEmpty) _cache._callOff(_url, load);
   }
 
   void _join(_Load load) {
@@ -621,6 +625,8 @@ final class PictureAsk {
       (bytes) {
         if (_bytes.isCompleted) return;
         _reached(1);
+        if (_bytes.isCompleted) return;
+        _load = null;
         _bytes.complete(bytes);
       },
       onError: (Object error, StackTrace stack) {
@@ -635,6 +641,7 @@ final class PictureAsk {
           );
           return;
         }
+        _load = null;
         _bytes.completeError(error, stack);
       },
     );

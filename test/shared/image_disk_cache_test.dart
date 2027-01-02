@@ -283,6 +283,18 @@ final class _Unlisted extends ImageDiskCache {
 
 const _denied = FileSystemException('Directory listing failed', '', OSError('Access is denied.', 5));
 
+/// Whether [gone] is let go by everyone: collected within some seconds of making garbage.
+Future<bool> collected(WeakReference<Object> gone) async {
+  final clock = Stopwatch()..start();
+  while (gone.target != null && clock.elapsed < const Duration(seconds: 10)) {
+    for (var i = 0; i < 20; i++) {
+      List<int>.filled(1 << 17, i);
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 1));
+  }
+  return gone.target == null;
+}
+
 void main() {
   final binding = TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -1087,6 +1099,27 @@ void main() {
       expect(names(), hasLength(2));
       expect(cache.fileOf(_c).existsSync(), isFalse);
       expect(logged('image not stored'), isEmpty);
+    });
+
+    test('called off holds nothing of a download that goes on for a list', () async {
+      final release = Completer<void>();
+      late WeakReference<Uint8List> file;
+      final cache = ImageDiskCache(
+        folder: folder.path,
+        fetch: (_, _) async {
+          await release.future;
+          final bytes = Uint8List(1 << 20)..[0] = 1;
+          file = WeakReference(bytes);
+          return bytes;
+        },
+      );
+      final listed = cache.bytes(_a).then((bytes) => bytes.length);
+      final off = cache.ask(_a)..cancel();
+      release.complete();
+      expect(await listed, 1 << 20);
+      await cache.settle();
+      expect(await collected(file), isTrue);
+      await expectLater(off.bytes, throwsA(isA<PictureDownloadException>()));
     });
 
     test('coming in keeps the connection counted as open; calling it off does not count as its loss', () async {
