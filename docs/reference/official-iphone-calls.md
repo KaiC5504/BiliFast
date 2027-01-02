@@ -112,9 +112,11 @@ the page before.
 | 14 | `normal` |
 
 The answer: 2 the video (1 aid, 2 cid, 3 seconds, 4 counts, 5 BV id, 6 copyright, 8 cover, 10 title), 3 what the account did (1 favourite,
-2 like, 3 coins, 5 follow, 6 dislike; an absent one is 0), 4 the uploader (3 name, 4 fans as text, 5 videos as text, 6 and 7 the follow, 11 face,
-12 mid, 15 fans), 5.1 the tabs, whose introduction holds modules by type (the definitions' `ModuleType`), 6 an `Any` of `ViewUgcAny` with the parts
-(5). A module's data: 3 the description, tags and publish time, 22 the related list, 16 the season, 9 the staff, 7 the honour. A related
+2 like, 3 coins, 6 dislike; an absent one is 0), 4 the uploader (3 name, 4 fans as text, 5 videos as text, 6 and 7 the follow, 11 face,
+12 mid), 5.1 the tabs, whose introduction holds modules by type (the definitions' `ModuleType`), 6 an `Any` of `ViewUgcAny` with the parts
+(5). A module's data: 3 the description, tags and publish time (and 9.2, the 争议 notice), 22 the related list, 16 the season, 9 the staff,
+7 the honour, 28 the 话题 and BGM chips (3 the name, 7 the kind, 10 the id). A season's episode gives its date as text (6, `2025年1月9日` or
+`3天前`) and its length in seconds (13). A related
 card's `basic_info` carries its own `track_id`.
 
 `bilibili.app.playerunite.v1.Player/PlayViewUnite`:
@@ -251,7 +253,8 @@ and `action_id`, `source=view_vvoucher`, `goto` empty. Like adds `channel`, `ogv
 | 稍后再看 | `6` | `main.later-watch.0.0` | no |
 | 竖屏, swiped to | `default-value` | the entry page's | yes |
 
-BiliFast's 相关视频, search and 动态 tab come from the website's API, which gives no `track_id`, so their plays send it empty.
+BiliFast's search and 动态 tab come from the website's API, which gives no `track_id`, so their plays send it empty, as does a
+相关视频 card of the website's list.
 动态's plays in place are not reported.
 
 In a 收藏 or 稍后再看 queue the videos after the first name their list, and one that follows from 相关视频 names 相关视频. That is

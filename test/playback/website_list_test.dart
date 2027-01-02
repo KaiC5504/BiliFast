@@ -204,6 +204,15 @@ void main() {
     expect(asked, [_source, null]);
     expect(prepared(), ['120 12 phone', '120 7 web']);
     expect(engine.released, ['tok1']);
+    expect(memory.hev1LabelsHoldHEV1, isFalse, reason: "the website's own labels are still to be tried");
+  });
+
+  test('direct mode plays an HEVC file that holds hvc1 with one call, whatever the website\'s labels held', () async {
+    memory.noteHEV1Entry();
+    final controller = make(mode: PlaybackMode.direct);
+    await controller.open(_bv);
+    expect(asked, [_source]);
+    expect(prepared(), ['120 12 phone']);
   });
 
   group('the codec picked in 设置', () {

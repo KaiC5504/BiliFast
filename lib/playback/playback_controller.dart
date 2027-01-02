@@ -2491,7 +2491,10 @@ class PlaybackController extends ChangeNotifier {
     final banned = {...excluded};
     if (banned.isNotEmpty) banned.add('other');
     final videos = dash.video
-        .where((stream) => !banned.contains(TrackSelector.codecKind(stream)) && !(skipHEV1 && _isHEV1(stream)))
+        .where(
+          (stream) =>
+              !banned.contains(TrackSelector.codecKind(stream)) && !(skipHEV1 && stream.located && _isHEV1(stream)),
+        )
         .toList();
     if (videos.isEmpty) return null;
     return TrackSelector.choose(
@@ -2641,6 +2644,7 @@ class PlaybackController extends ChangeNotifier {
     if (source.mode == PlaybackMode.direct && !directCanPlay(choice.video, sourceEntry: source.sourceEntry)) {
       _release(source.token);
       _logger.info(LogCategory.player, 'hev1 label holds hev1, choosing again for direct mode');
+      _refuseUnlabelled(choice);
       throw const _Reroute();
     }
     final previous = _token;
@@ -2664,9 +2668,15 @@ class PlaybackController extends ChangeNotifier {
     await _load(source, time, current);
   }
 
+  /// The iPhone app's answer doesn't say which HEVC its file holds, so [CodecMemory.hev1LabelsHoldHEV1] can't skip it:
+  /// once the file is known to hold hev1, its codec is out for this start.
+  void _refuseUnlabelled(TrackChoice choice) {
+    if (!choice.video.located) _rejectedHere.add(TrackSelector.codecKind(choice.video));
+  }
+
   void _noteSourceEntry(PreparedSource source, TrackChoice choice) {
     if (!_isHEV1(choice.video)) return;
-    if (source.sourceEntry == 'hev1') _memory.noteHEV1Entry();
+    if (source.sourceEntry == 'hev1' && choice.video.located) _memory.noteHEV1Entry();
     _logger.info(LogCategory.player, 'hev1 label', {
       'entry': source.sourceEntry ?? 'none',
       'rewritten': source.rewroteHEV1,
@@ -3467,6 +3477,7 @@ class PlaybackController extends ChangeNotifier {
       return;
     }
     if (activeMode == PlaybackMode.direct && !directCanPlay(choice.video, sourceEntry: _source?.sourceEntry)) {
+      _refuseUnlabelled(choice);
       await _chooseAgain(time);
       return;
     }
@@ -3668,7 +3679,9 @@ class PlaybackController extends ChangeNotifier {
     // A refusal withdrawn just now leaves AAC chosen where a pick takes FLAC again.
     final dash = _dash;
     final repick = dash != null && _choseFlac != _picksFlac(dash);
-    if (repick || !directCanPlay(choice.video, sourceEntry: _source?.sourceEntry)) {
+    final refused = !directCanPlay(choice.video, sourceEntry: _source?.sourceEntry);
+    if (refused) _refuseUnlabelled(choice);
+    if (repick || refused) {
       await _chooseAgain(time);
       return;
     }

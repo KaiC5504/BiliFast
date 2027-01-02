@@ -93,5 +93,5 @@ extension BiliClientFav on BiliClient {
 
   /// Takes the video out of every folder that holds it (视频's 取消收藏).
   Future<void> unfavouriteEverywhere({required int aid}) =>
-      postVoid('/x/v3/fav/resource/unfav-all', form: {'rid': '$aid', 'type': '2'});
+      changingPages(() => postVoid('/x/v3/fav/resource/unfav-all', form: {'rid': '$aid', 'type': '2'}));
 }

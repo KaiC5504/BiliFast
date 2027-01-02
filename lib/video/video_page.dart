@@ -1926,7 +1926,7 @@ class _VideoPageState extends State<VideoPage> with RouteAware, TickerProviderSt
         cidHint: card.cid > 0 ? card.cid : null,
         title: card.title,
         cover: card.cover,
-        source: bili.PlaySource.related,
+        source: bili.PlaySource.relatedCard(card),
       ),
     ),
   );
