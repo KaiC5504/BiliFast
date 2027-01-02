@@ -7,23 +7,37 @@ import 'search_filters.dart';
 abstract interface class SearchApi {
   Future<SearchDefaultWord?> defaultWord();
 
-  Future<List<HotWord>> hotWords();
+  /// 热搜 and 搜索发现 as 搜索 opens, each failing on its own.
+  HomeWords homeWords();
 
+  /// 搜索发现's next words, for 换一换.
   Future<List<DiscoveryWord>> discovery();
 
   Future<List<SearchSuggestion>> suggestions(String term);
 
   /// 综合: the mixed search with default [filters], the video search otherwise. 发布时间's window ends at [asOf], which
   /// the caller keeps the same for every page of one search and 筛选, so a later page doesn't ask a shifted window.
+  /// [after] is the last page's [SearchPage.next], and [fromTrackId] the grey word's own when that is what is searched.
   Future<SearchPage<SearchVideo>> videos(
     String keyword, {
     required int page,
     required SearchFilters filters,
     required DateTime asOf,
+    String? after,
+    String? fromTrackId,
   });
 
   Future<SearchPage<SearchUser>> users(String keyword, {required int page});
 }
+
+typedef HomeWords = ({Future<List<HotWord>> hot, Future<List<DiscoveryWord>> discovery});
+
+typedef MixedSearchCall = Future<SearchPage<SearchVideo>> Function({
+  required String keyword,
+  int page,
+  String? after,
+  String? fromTrackId,
+});
 
 typedef VideoSearchCall = Future<SearchPage<SearchVideo>> Function({
   required String keyword,
@@ -38,9 +52,8 @@ typedef VideoSearchCall = Future<SearchPage<SearchVideo>> Function({
 @visibleForTesting
 final class SearchCalls {
   const SearchCalls({
-    required this.riskCookies,
     required this.defaultWord,
-    required this.hotWords,
+    required this.homeWords,
     required this.discovery,
     required this.suggestions,
     required this.all,
@@ -49,23 +62,19 @@ final class SearchCalls {
   });
 
   SearchCalls.of(BiliClient client)
-    : riskCookies = client.ensureRiskCookies,
-      defaultWord = client.searchDefaultWord,
-      hotWords = client.hotWords,
+    : defaultWord = client.searchDefaultWord,
+      homeWords = client.searchHomeWords,
       discovery = client.discoveryWords,
       suggestions = client.searchSuggestions,
       all = client.searchAll,
       videos = client.searchVideos,
       users = client.searchUsers;
 
-  /// The website's fingerprint cookies. The web search answers -412 without them, in its JSON, which the client's
-  /// retry on HTTP 412 never sees.
-  final Future<void> Function() riskCookies;
   final Future<SearchDefaultWord?> Function() defaultWord;
-  final Future<List<HotWord>> Function() hotWords;
+  final HomeWords Function() homeWords;
   final Future<List<DiscoveryWord>> Function() discovery;
   final Future<List<SearchSuggestion>> Function(String term) suggestions;
-  final Future<SearchPage<SearchVideo>> Function({required String keyword, int page}) all;
+  final MixedSearchCall all;
   final VideoSearchCall videos;
   final Future<SearchPage<SearchUser>> Function({required String keyword, int page}) users;
 }
@@ -78,16 +87,13 @@ class ClientSearchApi implements SearchApi {
 
   final SearchCalls _calls;
 
-  // Every call is async, so one that throws before its request still fails as a future.
+  // Every other call is async, so one that throws before its request still fails as a future.
 
   @override
-  Future<SearchDefaultWord?> defaultWord() async {
-    await _calls.riskCookies();
-    return _calls.defaultWord();
-  }
+  Future<SearchDefaultWord?> defaultWord() async => _calls.defaultWord();
 
   @override
-  Future<List<HotWord>> hotWords() async => _calls.hotWords();
+  HomeWords homeWords() => _calls.homeWords();
 
   @override
   Future<List<DiscoveryWord>> discovery() async => _calls.discovery();
@@ -101,9 +107,12 @@ class ClientSearchApi implements SearchApi {
     required int page,
     required SearchFilters filters,
     required DateTime asOf,
+    String? after,
+    String? fromTrackId,
   }) async {
-    await _calls.riskCookies();
-    if (filters.isDefault) return _calls.all(keyword: keyword, page: page);
+    if (filters.isDefault) {
+      return _calls.all(keyword: keyword, page: page, after: after, fromTrackId: fromTrackId);
+    }
     final within = filters.published.within;
     return _calls.videos(
       keyword: keyword,
@@ -116,8 +125,6 @@ class ClientSearchApi implements SearchApi {
   }
 
   @override
-  Future<SearchPage<SearchUser>> users(String keyword, {required int page}) async {
-    await _calls.riskCookies();
-    return _calls.users(keyword: keyword, page: page);
-  }
+  Future<SearchPage<SearchUser>> users(String keyword, {required int page}) async =>
+      _calls.users(keyword: keyword, page: page);
 }

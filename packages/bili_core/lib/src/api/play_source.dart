@@ -1,4 +1,5 @@
 import 'feed_models.dart';
+import 'search_models.dart';
 import 'video_models.dart';
 
 /// Where a video was opened from and the page it plays on, as the official app's watch reports, 点赞 and 投币 name them.
@@ -48,8 +49,13 @@ final class PlaySource {
       ? related
       : PlaySource(fromSpmid: related.fromSpmid, from: related.from, trackId: card.trackId);
 
-  /// A search result. The official app sends 6 from some of them too; what sets those apart is not known.
+  /// A search result. The official app names a video inside an ad row 6 instead.
   static const search = PlaySource(fromSpmid: 'search.search-result.0.0', from: '3');
+
+  /// [search] from [video], whose answer's track id goes back with the play when it had one.
+  factory PlaySource.searchResult(SearchVideo video) => video.trackId == null
+      ? search
+      : PlaySource(fromSpmid: search.fromSpmid, from: search.from, trackId: video.trackId);
 
   /// A space's videos.
   static const space = PlaySource(fromSpmid: 'main.space.0.0', from: '66');
