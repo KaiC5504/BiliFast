@@ -411,6 +411,26 @@ void main() {
       await _toastGone(tester);
     });
 
+    testWidgets('another picture shared meanwhile, only that one opens, and a late failure says nothing', (
+      tester,
+    ) async {
+      await rig.mount(tester);
+      for (final fails in [false, true]) {
+        rig.shared.clear();
+        unawaited(rig.actions.share(rig.viewer, _picture, from: _tapped));
+        await tester.pump();
+        unawaited(rig.actions.share(rig.viewer, _other, from: _tappedAgain));
+        await tester.pump();
+        rig.arrive(_other, '/pictures/b.gif');
+        await _toastGone(tester);
+        fails ? rig.files[_picture.url]!.completeError(Exception('refused')) : rig.arrive();
+        await tester.pump();
+        await tester.pump();
+        expect(rig.shared.single.$1, '/pictures/b.gif');
+        expect(find.text('分享失败'), findsNothing);
+      }
+    });
+
     testWidgets('the newest to ask gone, the one before it still opens', (tester) async {
       await rig.mount(tester);
       unawaited(rig.actions.share(rig.page, _picture, from: _tapped));

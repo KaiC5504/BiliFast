@@ -54,8 +54,11 @@ class PictureActions {
   /// Who waits for each address, the newest last.
   final _sharing = <String, List<_ShareRequest>>{};
 
+  /// The address last asked to be shared.
+  String? _lastShared;
+
   /// Opens the share sheet over [context], from [from] on an iPad; not once [context]'s page is gone. Asked again while
-  /// the file is still coming, it opens once, for the newest request whose page is there.
+  /// the file is still coming, it opens once, for the newest request whose page is there, and not at all once another picture is shared.
   Future<void> share(BuildContext context, CommentPicture picture, {required Rect from}) async {
     // Windows' share window freezes the app.
     if (Platform.isWindows && identical(_share, sharePictureThroughSystem)) {
@@ -63,6 +66,7 @@ class PictureActions {
       return;
     }
     final request = (context: context, from: from);
+    _lastShared = picture.url;
     if (_sharing[picture.url] case final waiting?) {
       waiting.add(request);
       showToast(context, '正在加载…');
@@ -80,6 +84,7 @@ class PictureActions {
         notice.cancel();
         _sharing.remove(picture.url);
       }
+      if (_lastShared != picture.url) return;
       for (final (:context, :from) in requests.reversed) {
         if (!context.mounted) continue;
         await _share(file, mimeType: _mimeType(file.path), origin: _onScreen(from, MediaQuery.sizeOf(context)));
@@ -87,6 +92,7 @@ class PictureActions {
       }
     } catch (error) {
       Logger.shared.warn(LogCategory.ui, 'picture share failed', failureLogFields(error));
+      if (_lastShared != picture.url) return;
       for (final (:context, from: _) in requests.reversed) {
         if (!context.mounted) continue;
         showToast(context, '分享失败');

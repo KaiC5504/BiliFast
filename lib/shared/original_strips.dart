@@ -18,6 +18,16 @@ const pictureBudget = 100 * 1024 * 1024;
 double sharpestWidth(double width, double devicePixelRatio) =>
     width * devicePixelRatio * CommentTextTheme.viewerMaxScale;
 
+/// The longest side a WebP can have.
+const longestWebp = 16383;
+
+/// Whether the CDN won't ever scale or cut a picture as asked, where a busy or broken server may the next time.
+bool refusedForGood(Object? error) =>
+    error is NetworkImageLoadException &&
+    error.statusCode >= 400 &&
+    error.statusCode < 500 &&
+    !const {408, 412, 429}.contains(error.statusCode);
+
 final _logged = <String>{};
 
 /// Once per host and kind of failure; the address itself stays out of the log.
@@ -140,7 +150,7 @@ class PictureStripSet extends ChangeNotifier {
   /// can.
   Future<bool> get arrived => _arrived.future;
 
-  /// Once [arrived] said false: whether the CDN answered, but refused the cut or cut a picture of another size than
+  /// Once [arrived] said false: whether the CDN refused the cut for good, or cut a picture of another size than
   /// Bilibili told, so that only the picture uncut can be had.
   bool get uncuttable => _uncuttable;
 
@@ -152,6 +162,9 @@ class PictureStripSet extends ChangeNotifier {
 
   /// The strips that can be drawn, by index.
   Map<int, ui.Image> get images => {for (final MapEntry(:key, :value) in _strips.entries) key: ?value.image};
+
+  /// Whether any strip on screen can be drawn.
+  bool get drawnOnScreen => _onScreen.any((index) => _strips[index]?.image != null);
 
   void show(PictureSight sight) {
     if (_disposed || sight.box.isEmpty) return;
@@ -363,7 +376,7 @@ final class _Strip {
   Object? failure;
   DateTime failedAt = DateTime(0);
 
-  bool get refused => failure is _WrongStrip || failure is NetworkImageLoadException;
+  bool get refused => failure is _WrongStrip || refusedForGood(failure);
 
   void letGo() {
     gone = true;

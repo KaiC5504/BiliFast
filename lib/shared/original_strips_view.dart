@@ -91,16 +91,13 @@ class PictureStrips extends StatefulWidget {
   final Widget under;
 
   /// Called once the strips first on screen are there (true), or the picture could not be had (false); and again (true)
-  /// when a strip comes after all.
+  /// when one comes on screen after all.
   final ValueChanged<bool>? onSettled;
-
-  /// The tallest a WebP can be.
-  static const _tallest = 16383;
 
   /// Whether [picture] scaled to [pixelWidth] is too tall for the CDN's one WebP.
   static bool needed(CommentPicture picture, {required double pixelWidth}) {
     final plan = StripPlan.scaled(picture, pixelWidth: pixelWidth);
-    return plan != null && plan.height > _tallest;
+    return plan != null && plan.height > longestWebp;
   }
 
   /// The whole of [picture] in one WebP no wider than [plan], for one that can't be cut. Both sides are given, and the
@@ -108,7 +105,7 @@ class PictureStrips extends StatefulWidget {
   @visibleForTesting
   static String wholeAddress(CommentPicture picture, StripPlan plan) {
     final budget = math.sqrt(pictureBudget / (plan.width * plan.height * 4));
-    final scale = [1.0, budget, _tallest / plan.height].reduce(math.min);
+    final scale = [1.0, budget, longestWebp / plan.height].reduce(math.min);
     final width = math.max((plan.width * scale).floor(), 1);
     final height = math.max((plan.height * scale).floor(), 1);
     return suffixedImageUrl(picture.url, '@${width}w_${height}h.webp');
@@ -175,9 +172,7 @@ class _PictureStripsState extends State<PictureStrips> {
 
   void _cutInto(StripPlan plan) {
     final strips = _strips = PictureStripSet(plan);
-    strips.addListener(() {
-      if (_settled == false && strips.images.isNotEmpty) _settle(true);
-    });
+    strips.addListener(_cameAfterAll);
     strips.arrived.then((shown) {
       if (!mounted || !identical(_strips, strips)) return;
       if (shown || !strips.uncuttable) return _settle(shown);
@@ -212,11 +207,23 @@ class _PictureStripsState extends State<PictureStrips> {
     widget.onSettled?.call(shown);
   }
 
-  void _look() => _strips?.show((
-    box: widget.box,
-    devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
-    transform: widget.transform.value,
-  ));
+  void _look() {
+    _strips?.show((
+      box: widget.box,
+      devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
+      transform: widget.transform.value,
+    ));
+    _cameAfterAll();
+  }
+
+  /// Strips fetched ahead don't count until they are scrolled to.
+  void _cameAfterAll() {
+    if (_settled != false || !(_strips?.drawnOnScreen ?? false)) return;
+    // A look can come while the viewer builds, when it can't be told.
+    scheduleMicrotask(() {
+      if (mounted && _settled == false) _settle(true);
+    });
+  }
 
   @override
   Widget build(BuildContext context) {

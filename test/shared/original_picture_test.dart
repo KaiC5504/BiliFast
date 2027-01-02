@@ -82,6 +82,9 @@ void main() {
   Completer<void>? hold;
   late bool offline;
 
+  /// The addresses whose next answer is a 503.
+  late Set<String> failing;
+
   setUp(() {
     folder = Directory.systemTemp.createTempSync('original_picture');
     OriginalFiles.folder = Directory('${folder.path}/copies');
@@ -92,6 +95,7 @@ void main() {
     answers = {};
     hold = null;
     offline = false;
+    failing = {};
     cache = ImageDiskCache.shared = ImageDiskCache(
       folder: '${folder.path}/stored',
       fetch: (url, _) async {
@@ -99,6 +103,7 @@ void main() {
         await hold?.future;
         if (offline) throw const PictureDownloadException('offline');
         final answer = answers['$url'];
+        if (failing.remove('$url')) throw NetworkImageLoadException(statusCode: 503, uri: url);
         if (answer == null) throw NetworkImageLoadException(statusCode: 404, uri: url);
         return answer;
       },
@@ -356,6 +361,16 @@ void main() {
       expect(asked, [plan.address(0), picture.url]);
     });
 
+    test('a busy server is not taken for that, and the next try is cut', () async {
+      answers[picture.url] = await _png(64, 9000, const Color(0xFF00FF00));
+      await cut(plan);
+      failing.add(plan.address(0));
+      expect(await load(), isFalse);
+      expect(original.stage, OriginalStage.idle);
+      expect(await load(), isTrue);
+      expect(asked, isNot(contains(picture.url)));
+    });
+
     test('a lost connection is not taken for that', () async {
       offline = true;
       expect(await load(), isFalse);
@@ -376,6 +391,11 @@ void main() {
       expect(scaled('a.png', 9000, 9000), 'https://i1.hdslb.com/bfs/a.png@5120w_5120h.png');
       expect(scaled('a.PNG', 30000, 2000), 'https://i1.hdslb.com/bfs/a.PNG@5280w_352h.png');
       expect(scaled('a.webp', 9000, 9000), 'https://i1.hdslb.com/bfs/a.webp@5120w_5120h_100q.webp');
+      expect(
+        scaled('a.webp', 2000, 30000, long: true),
+        'https://i1.hdslb.com/bfs/a.webp@1092w_16383h_100q.webp',
+        reason: 'a WebP is no taller',
+      );
       expect(scaled('a.png', 8000, 5000), isNull);
       expect(scaled('a.jpg', 9000, 9000), isNull);
       expect(scaled('a.gif', 9000, 9000), isNull);
@@ -402,11 +422,17 @@ void main() {
       expect(await refused.load(box: const Size(100, 200), devicePixelRatio: 1, long: false), isTrue);
       expect(asked.skip(1), ['$original@400w_400h.png', original]);
 
+      failing.add('$original@300w_300h.png');
+      final busy = OriginalPicture(huge);
+      addTearDown(busy.dispose);
+      expect(await busy.load(box: const Size(75, 150), devicePixelRatio: 1, long: false), isFalse);
+      expect(asked.skip(3), ['$original@300w_300h.png'], reason: 'whole it takes 300 MB');
+
       offline = true;
       final lost = OriginalPicture(huge);
       addTearDown(lost.dispose);
       expect(await lost.load(box: const Size(50, 100), devicePixelRatio: 1, long: false), isFalse);
-      expect(asked.skip(3), ['$original@200w_200h.png']);
+      expect(asked.skip(4), ['$original@200w_200h.png']);
       await cache.settle();
     });
   });
@@ -1211,6 +1237,35 @@ void main() {
       await tester.pumpWidget(strips(const Size(128, 64)));
       await pumpUntil(tester, () => settled.length > 1, 'never settled');
       expect(asked.skip(2), [if (whole(128) != whole(64)) whole(128)]);
+      await picturesStored(tester, cache);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('PictureStrips says a strip fetched ahead came only once it is scrolled to', (tester) async {
+      const picture = CommentPicture(url: 'https://i0.hdslb.com/bfs/ahead.jpg', width: 64, height: 30000);
+      final plan = StripPlan.scaled(picture, pixelWidth: 64)!;
+      await tester.runAsync(() => cut(plan));
+      failing.add(plan.address(0));
+      // The first strip's last rows are on screen, the second just below them.
+      final seam = plan.drawn(0).bottom.toDouble();
+      final transform = ValueNotifier(Matrix4.translationValues(0, -(seam - _box.height), 0));
+      addTearDown(transform.dispose);
+      final settled = <bool>[];
+      await tester.pumpWidget(
+        page(
+          PictureStrips(picture: picture, box: _box, transform: transform, under: under, onSettled: settled.add),
+          height: 30000,
+        ),
+      );
+      await pumpUntil(tester, () => settled.isNotEmpty, 'never settled');
+      await picturesStored(tester, cache);
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+      await tester.pump();
+      expect(asked.toSet(), {plan.address(0), plan.address(1)});
+      expect(settled, [false]);
+      transform.value = Matrix4.translationValues(0, -seam, 0);
+      await pumpUntil(tester, () => settled.length > 1, 'never told');
+      expect(settled, [false, true]);
       await picturesStored(tester, cache);
       await tester.pumpWidget(const SizedBox());
     });

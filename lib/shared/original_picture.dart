@@ -161,7 +161,8 @@ class OriginalPicture extends ChangeNotifier {
           look,
           own: (width: picture.width.round(), height: picture.height.round()),
         );
-      } on NetworkImageLoadException catch (error) {
+      } catch (error) {
+        if (!refusedForGood(error)) rethrow;
         logOriginalFailure(scaled, error);
       }
     }
@@ -204,11 +205,15 @@ class OriginalPicture extends ChangeNotifier {
     final height = picture.height.round();
     if (url == null || width <= 0 || height <= 0 || width * height <= _largestWhole) return null;
     if (RegExp(r'\.(jpe?g|gif)$', caseSensitive: false).hasMatch(url)) return null;
-    final scale = _decodeScale(width, height, look.box, look.devicePixelRatio, long: look.long);
-    int side(int own) => math.max((own * scale).floor(), 1);
     // A PNG stays one: it loses nothing, and is smaller than the original as it has fewer pixels. Any other kind would
     // grow many times over as a PNG.
-    final kind = url.toLowerCase().endsWith('.png') ? '.png' : '_100q.webp';
+    final png = url.toLowerCase().endsWith('.png');
+    final kind = png ? '.png' : '_100q.webp';
+    final scale = math.min(
+      _decodeScale(width, height, look.box, look.devicePixelRatio, long: look.long),
+      png ? 1.0 : longestWebp / math.max(width, height),
+    );
+    int side(int own) => math.max((own * scale).floor(), 1);
     return '$url@${side(width)}w_${side(height)}h$kind';
   }
 
