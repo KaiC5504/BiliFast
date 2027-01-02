@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:io' show SocketException;
 import 'dart:typed_data';
 
 import 'package:bili_core/api.dart';
 import 'package:bili_core/devlog.dart';
 import 'package:bili_core/src/api/phone_call.dart' show LeftToWebsite;
+import 'package:bili_core/src/api/phone_lists.dart' show PhoneHistory;
 import 'package:bili_core/src/api/phone_search.dart';
 import 'package:bili_core/src/danmaku/protobuf_reader.dart' show ProtobufError;
 import 'package:bili_core/src/shared/protobuf_message.dart';
@@ -103,14 +105,17 @@ void main() {
       }
     });
 
-    test('a mark that comes back unchanged, or a later page without a row, ends the search', () {
+    test('a mark that comes back unchanged ends the search', () {
       final same = PhoneSearch.read(_A.page([_A.other(25)], next: 'MARK-1'), page: 2, after: 'MARK-1');
-      final none = PhoneSearch.read(_A.page([], next: 'MARK-2'), page: 2, after: 'MARK-1');
-      expect([same.hasMore, none.hasMore], [isFalse, isFalse]);
+      expect(same.hasMore, isFalse);
     });
 
-    test('a first page without a row, and videos that can\'t be read, are no answer', () {
+    test('a page without a row, and videos that can\'t be read, are no answer', () {
       expect(() => PhoneSearch.read(_A.page([]), page: 1), throwsA(isA<LeftToWebsite>()));
+      expect(
+        () => PhoneSearch.read(_A.page([], next: 'MARK-2'), page: 2, after: 'MARK-1'),
+        throwsA(isA<LeftToWebsite>()),
+      );
       expect(() => PhoneSearch.read(_A.page([_A.video(0)]), page: 1), throwsA(isA<DecodeError>()));
       expect(() => PhoneSearch.read(Uint8List.fromList([0xFF, 0xFF]), page: 1), throwsA(isA<ProtobufError>()));
     });
@@ -181,6 +186,21 @@ void main() {
       expect((await words.hot).first.keyword, '热一');
       expect((await words.discovery).first.keyword, '发现词一');
       expect(_A.asked(http), ['SQUARE', 'discovery']);
+    });
+
+    test('a part the answer lacks is not asked for once risk control has refused another call', () async {
+      http.routes[_A.squarePath] = (200, _A.square(discovery: ''));
+      final gate = http.gates[_A.squarePath] = Completer<void>();
+      final words = client.searchHomeWords();
+      await pumpEventQueue();
+      http.dataRoutes['/${PhoneHistory.method}'] = (412, Uint8List(0));
+      await expectLater(client.history(), throwsA(isA<BiliRiskControlError>()));
+      gate.complete();
+      await Future.wait([
+        expectLater(words.hot, completion(hasLength(2))),
+        expectLater(words.discovery, throwsA(isA<BiliRiskControlError>())),
+      ]);
+      expect(_A.asked(http), isNot(contains('discovery')));
     });
 
     test("an answer without words, or none, leaves both to the website's calls, each failing on its own", () async {

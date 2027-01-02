@@ -59,7 +59,7 @@ final class _Http implements HTTPTransport {
       : json(request, null);
 
   static HTTPResponse refused(HTTPRequest request) => isGrpc(request)
-      ? answer(request, headers: const {'grpc-status': '2'})
+      ? answer(request, headers: const {'grpc-status': '2', 'grpc-message': '65004'})
       : json(request, null, code: 65004, message: '手机的话');
 
   static HTTPResponse riskControl(HTTPRequest request) => answer(request, status: 412);

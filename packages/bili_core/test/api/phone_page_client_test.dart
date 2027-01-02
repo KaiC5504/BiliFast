@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:bili_core/api.dart';
 import 'package:bili_core/devlog.dart';
+import 'package:bili_core/src/api/phone_relation.dart' show PhoneRelation;
 import 'package:test/test.dart';
 
 import 'phone_view_answer.dart';
@@ -64,6 +65,7 @@ final class _Http implements HTTPTransport {
     final path = request.url.path;
     await holds[path]?.future;
     if (path == _A.method) return phone?.call(request) ?? page(request);
+    if (path == '/${PhoneRelation.method}') return page(request, answer: Uint8List(0));
     return HTTPResponse(
       status: 200,
       headers: const {},

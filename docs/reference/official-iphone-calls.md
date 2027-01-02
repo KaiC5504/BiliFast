@@ -55,8 +55,8 @@ region headers and `x-bili-locale-bin`, which BiliFast doesn't.
 ### The newer calls
 
 The app's calls leave through two networking stacks. The newer one's carry ` request_type/ktor`, the `engine` and
-`Accept-Charset` headers and the phone's own locale in `s_locale` (`<language>_<region>`): 推荐, like, a space and its
-videos. The others (nearly all heartbeats, history reports, 竖屏's feed, 不感兴趣, coin, favourites, search) have none of
+`Accept-Charset` headers and the phone's own locale in `s_locale` (`<language>_<region>`): 推荐, like, a comment's like, a
+space and its videos. The others (nearly all heartbeats, history reports, 竖屏's feed, 不感兴趣, coin, favourites, search) have none of
 these and a fixed `s_locale`. A few heartbeats left by the newer stack; BiliFast sends all of them as the older one does.
 
 ## The ticket: `bilibili.api.ticket.v1.Ticket/GetTicket`
@@ -265,7 +265,8 @@ and `action_id`, `source=view_vvoucher`, `goto` empty. Like adds `channel`, `ogv
   `from_spmid`, `track_id`, `channel`, `container_uuid` (a lower-case UUID, one a list) and `scm_action_id` (8 hex digits). The app also names
   the list's `ordering`, which BiliFast leaves out.
 
-A tap the server answered with a refusal is asked of the website; one that got no answer may have been done and is not repeated.
+A tap the server refused is asked of the website; one with no answer, or a server's fault for an answer, may have been done and is not
+repeated.
 
 ## Search
 

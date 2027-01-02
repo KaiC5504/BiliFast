@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -21,11 +22,15 @@ final class FakeHTTP implements HTTPTransport {
   /// Checked before everything else; null passes the request on to the routes.
   (int, String)? Function(HTTPRequest request)? answer;
 
+  /// A path's answer waits for its gate.
+  final Map<String, Completer<void>> gates = {};
+
   final List<HTTPRequest> requests = [];
 
   @override
   Future<HTTPResponse> send(HTTPRequest request) async {
     requests.add(request);
+    if (gates[request.url.path] case final gate?) await gate.future;
     if (answer?.call(request) case (final int status, final String body)) {
       return HTTPResponse(status: status, headers: {}, body: utf8.encode(body), finalURL: request.url);
     }

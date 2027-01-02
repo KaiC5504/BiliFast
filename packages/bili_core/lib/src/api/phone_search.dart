@@ -32,12 +32,12 @@ abstract final class PhoneSearch {
     12: fromTrackId == null ? null : ProtobufWriter.of({1: 'from_trackid', 2: fromTrackId}).data,
   }).data;
 
-  /// The page's videos; ads and every other card are left out. Throws [LeftToWebsite] for a first page without a row, so
-  /// that the website is the one to say there is nothing.
+  /// The page's videos; ads and every other card are left out. Throws [LeftToWebsite] for a page without a row, so that
+  /// the website is the one to say there is nothing, or nothing more.
   static SearchPage<SearchVideo> read(Uint8List answer, {required int page, String? after}) {
     final reply = ProtobufMessage(answer);
     final rows = reply.messages(4);
-    if (rows.isEmpty && after == null) throw const LeftToWebsite('no rows');
+    if (rows.isEmpty) throw const LeftToWebsite('no rows');
     final trackId = reply.text(2);
     final cards = [
       for (final row in rows)
@@ -47,7 +47,7 @@ abstract final class PhoneSearch {
     if (videos.isEmpty && cards.isNotEmpty) throw const DecodeError('no readable video');
     final next = reply.message(11)?.text(1) ?? '';
     // A mark that comes back unchanged would ask for the same page for ever.
-    return SearchPage(items: videos, page: page, pages: page, next: rows.isEmpty || next == after ? '' : next);
+    return SearchPage(items: videos, page: page, pages: page, next: next == after ? '' : next);
   }
 
   static SearchVideo? _video(ProtobufMessage row, ProtobufMessage card, String pageTrackId) {

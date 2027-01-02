@@ -91,8 +91,8 @@ extension BiliClientSearch on BiliClient {
       () async {
         final (:hot, :discovery) = await _phoneSquare();
         return (
-          hot: hot.isEmpty ? (hotWords()..ignore()) : Future.value(hot),
-          discovery: discovery.isEmpty ? (discoveryWords()..ignore()) : Future.value(discovery),
+          hot: hot.isEmpty ? null : Future.value(hot),
+          discovery: discovery.isEmpty ? null : Future.value(discovery),
         );
       },
       () async {
@@ -103,7 +103,16 @@ extension BiliClientSearch on BiliClient {
         return (hot: hot, discovery: discovery);
       },
     );
-    return (hot: asked.then((words) => words.hot), discovery: asked.then((words) => words.discovery));
+    Future<List<T>> orAsked<T>(Future<List<T>>? words, Future<List<T>> Function() ask) {
+      if (words != null) return words;
+      _stopIfRefused();
+      return ask();
+    }
+
+    return (
+      hot: asked.then((words) => orAsked(words.hot, hotWords)),
+      discovery: asked.then((words) => orAsked(words.discovery, discoveryWords)),
+    );
   }
 
   /// bilibili热搜's ten words (`/x/v2/search/trending/ranking`).

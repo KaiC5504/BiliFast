@@ -6,7 +6,9 @@ import 'dart:typed_data';
 import 'package:bili_core/api.dart';
 import 'package:bili_core/devlog.dart';
 import 'package:bili_core/src/api/grpc_frame.dart';
+import 'package:bili_core/src/api/grpc_refusal.dart';
 import 'package:bili_core/src/shared/protobuf_message.dart';
+import 'package:bili_core/src/shared/protobuf_writer.dart';
 import 'package:test/test.dart';
 
 import 'ticket_call_test.dart' show buvid, fingerprintId;
@@ -163,13 +165,18 @@ void main() {
         }
       });
 
-      test('refused, the website is asked', () async {
-        http.phone = (request) => _Http.isGrpc(request)
-            ? _Http.answer(request, headers: const {'grpc-status': '22009'})
-            : _Http.code(request, 22009, '已达上限');
-        await tap.send(client, _source);
-        expect(http.paths, ['phone ${tap.phone}', 'web ${tap.web}']);
-      });
+      for (final headers in const [
+        {'grpc-status': '22009'},
+        {'grpc-status': '2', 'grpc-message': '22009'},
+        {'grpc-status': '12'},
+      ]) {
+        test('refused ($headers), the website is asked', () async {
+          http.phone = (request) =>
+              _Http.isGrpc(request) ? _Http.answer(request, headers: headers) : _Http.code(request, 22009, '已达上限');
+          await tap.send(client, _source);
+          expect(http.paths, ['phone ${tap.phone}', 'web ${tap.web}']);
+        });
+      }
 
       for (final (name, error) in <(String, Exception)>[
         ('timed out', TimeoutException('made up')),
@@ -179,6 +186,41 @@ void main() {
           http.phone = (_) => throw error;
           await expectLater(tap.send(client, _source), throwsA(isA<BiliNetworkError>()));
           expect(http.paths, ['phone ${tap.phone}']);
+        });
+      }
+
+      for (final (name, status, code, body) in <(String, int, int, String?)>[
+        ('a gateway timeout', 504, 14, null),
+        ('a service timeout', 200, 4, '{"code":-504,"message":"made up"}'),
+        ('a server\'s error', 200, 13, '{"code":-500,"message":"made up"}'),
+        ('an answer that can\'t be read', 200, 0, '{"code":'),
+      ]) {
+        test('$name: it may have been done, so nothing else is asked', () async {
+          http.phone = (request) => _Http.isGrpc(request)
+              ? _Http.answer(
+                  request,
+                  headers: {if (code != 0) 'grpc-status': '$code'},
+                  body: code == 0 ? [1, 2] : const [],
+                )
+              : _Http.answer(request, status: status, body: utf8.encode(body ?? ''));
+          await expectLater(tap.send(client, _source), throwsA(anything));
+          expect(http.paths, ['phone ${tap.phone}']);
+        });
+      }
+
+      for (final (name, error, next) in <(String, Exception, String)>[
+        ('timed out', TimeoutException('made up'), 'web ${tap.web}'),
+        ('a phone\'s own timeout', const BiliError.network('NSError', code: -1001), 'web ${tap.web}'),
+        ('a lost connection', const SocketException('made up'), 'phone ${tap.phone}'),
+      ]) {
+        test('$name: the next tap goes to ${next.split(' ').first}', () async {
+          http.phone = (_) => throw error;
+          await expectLater(tap.send(client, _source), throwsA(isA<BiliNetworkError>()));
+          http
+            ..asked.clear()
+            ..phone = null;
+          await tap.send(client, _source);
+          expect(http.paths, [next]);
         });
       }
 
@@ -205,6 +247,7 @@ void main() {
         ('an Android token', (client) => client.appToken = token(OfficialIdentity.android), _source),
         ('no token', (client) => client.appToken = null, _source),
         ('no device id', (client) => client.appBuvid = null, _source),
+        ('another account\'s token', (client) => client.cookies.set('DedeUserID', '8'), _source),
         ('no play named', (_) {}, null),
         ('竖屏', (_) {}, _vertical),
       ]) {
@@ -216,6 +259,29 @@ void main() {
       }
     });
   }
+
+  test('Bilibili\'s own code is read from a refusal\'s message or its details', () {
+    String details(int code) => base64.encode(
+      ProtobufWriter.of({
+        1: 2,
+        3: ProtobufWriter.of({
+          1: 'made.up/Status',
+          2: ProtobufWriter.of({1: code}).data,
+        }).data,
+      }).data,
+    );
+    for (final (headers, code) in [
+      ({'grpc-status-details-bin': details(22009)}, 22009),
+      ({'grpc-status-details-bin': details(-504)}, -504),
+      (const {'grpc-message': '22009'}, 22009),
+      (const {'grpc-message': '-504'}, -504),
+      (const {'grpc-message': 'made up 22009'}, null),
+      (const {'grpc-status-details-bin': 'not base64!'}, null),
+      (const <String, String>{}, null),
+    ]) {
+      expect(GrpcRefusal.code(headers), code, reason: '$headers');
+    }
+  });
 
   test('关注 names the person, the page, the part and the play', () async {
     await client.follow(mid: _mid, on: true, source: _source, cid: _cid, pageId: _page);

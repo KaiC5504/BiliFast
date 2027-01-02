@@ -70,7 +70,7 @@ Future<void> shareFileThroughSystem(String path, Rect? origin) async {
 }
 
 /// 设置 → 开发者 (dev builds), in 设置's look: 网络 (节点测速, 速度测试), 状态, 调试 (旋转动画, 重置编码记忆,
-/// 官方接口打开视频, 官方接口) and 日志 (the forwarder, 导出日志, 清除日志, 测试崩溃).
+/// 使用官方接口, 官方接口) and 日志 (the forwarder, 导出日志, 清除日志, 测试崩溃).
 class DeveloperPage extends StatefulWidget {
   const DeveloperPage({
     super.key,
@@ -246,7 +246,7 @@ class _DeveloperPageState extends State<DeveloperPage> with SingleTickerProvider
     unawaited(AppScope.of(context).device.orientation.setTurnTakeover(drawn));
   }
 
-  /// From the next video on.
+  /// From the next call on.
   void _setOpensAsPhone(bool on) {
     setState(() => _prefs.opensAsPhone = on);
     AppScope.of(context).environment.client.opensAsPhone = on;
@@ -416,7 +416,7 @@ class _DeveloperPageState extends State<DeveloperPage> with SingleTickerProvider
           if (_isIphone)
             SettingsSwitchRow(
               key: const ValueKey('dev-opens-as-phone'),
-              title: '官方接口打开视频',
+              title: '使用官方接口',
               value: _prefs.opensAsPhone,
               onChanged: _setOpensAsPhone,
             ),
