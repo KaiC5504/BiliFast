@@ -92,7 +92,7 @@ final class CommentMember {
 }
 
 final class CommentPicture {
-  const CommentPicture({required this.url, required this.width, required this.height});
+  const CommentPicture({required this.url, required this.width, required this.height, this.sizeKb = 0});
 
   factory CommentPicture.fromJson(Object? json) {
     final object = JsonObject.from(json);
@@ -102,6 +102,7 @@ final class CommentPicture {
       url: url,
       width: attempt(() => object.number('img_width')) ?? 0,
       height: attempt(() => object.number('img_height')) ?? 0,
+      sizeKb: attempt(() => object.number('img_size')) ?? 0,
     );
   }
 
@@ -109,12 +110,19 @@ final class CommentPicture {
   final double width;
   final double height;
 
-  @override
-  bool operator ==(Object other) =>
-      other is CommentPicture && other.url == url && other.width == width && other.height == height;
+  /// The original file's size; 0 when Bilibili doesn't say.
+  final double sizeKb;
 
   @override
-  int get hashCode => Object.hash(url, width, height);
+  bool operator ==(Object other) =>
+      other is CommentPicture &&
+      other.url == url &&
+      other.width == width &&
+      other.height == height &&
+      other.sizeKb == sizeKb;
+
+  @override
+  int get hashCode => Object.hash(url, width, height, sizeKb);
 
   @override
   String toString() => 'CommentPicture($url, $width x $height)';
@@ -577,6 +585,9 @@ final class UploadedPicture {
   final int width;
   final int height;
   final double sizeKb;
+
+  CommentPicture get asComment =>
+      CommentPicture(url: url, width: width.toDouble(), height: height.toDouble(), sizeKb: sizeKb);
 
   /// One entry of `/x/v2/reply/add`'s `pictures`.
   Map<String, Object> toJson() => {'img_src': url, 'img_width': width, 'img_height': height, 'img_size': sizeKb};

@@ -199,7 +199,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('dynamic-picture-1')));
       await tester.pump();
       expect(find.byKey(const ValueKey('dynamic-picture-viewer')), findsOneWidget);
-      expect(find.text('2/3'), findsOneWidget);
+      expect(find.text('2 / 3'), findsOneWidget);
       final navigator = tester.state<NavigatorState>(find.byType(Navigator));
       expect(await navigator.maybePop(), isTrue);
       await tester.pump();

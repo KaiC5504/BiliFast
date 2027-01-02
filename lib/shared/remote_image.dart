@@ -45,11 +45,26 @@ String coverImageUrl(String url, {required int width, required int height}) =>
 
 /// [url] with the CDN's processing [suffix] (`@…`), on Bilibili's image hosts and only where the address has none yet.
 String suffixedImageUrl(String url, String suffix) {
+  final original = cdnOriginalUrl(url);
+  return original == null ? secureImageUrl(url) : '$original$suffix';
+}
+
+/// [url]'s original, as [secureImageUrl], where Bilibili's image CDN takes a processing suffix (`@…`) after it; null
+/// for another host's picture and an address that has a suffix or a query already.
+String? cdnOriginalUrl(String url) {
   final secure = secureImageUrl(url);
   final uri = Uri.tryParse(secure);
-  if (uri == null || !uri.host.endsWith('hdslb.com') || uri.hasQuery || uri.path.contains('@')) return secure;
-  return '$secure$suffix';
+  if (uri == null || !uri.host.endsWith('hdslb.com') || uri.hasQuery || uri.path.contains('@')) return null;
+  return secure;
 }
+
+/// What a picture's failure is logged as: the CDN's status, or the error's kind, never its text, which can carry the
+/// address.
+String pictureFailure(Object error) => switch (error) {
+  NetworkImageLoadException(:final statusCode) => '$statusCode',
+  PictureDownloadException(:final reason) => reason,
+  _ => '${error.runtimeType}',
+};
 
 /// Fills the box it is given with the image, grey (or [placeholder]) until it arrives and then faded in. Sizes are
 /// rounded up to steps, so cards of nearly the same width share one cached download; a [cover] is asked by its
@@ -269,11 +284,7 @@ class RemoteImage extends StatelessWidget {
     final uri = Uri.tryParse(address);
     final host = uri?.host ?? '';
     final status = error is NetworkImageLoadException ? error.statusCode : null;
-    final kind = status != null
-        ? '$status'
-        : error is PictureDownloadException
-        ? error.reason
-        : '${error.runtimeType}';
+    final kind = pictureFailure(error);
     if (!_loggedFailures.add('$host $kind')) return;
     Logger.shared.warn(LogCategory.ui, 'image failed', {
       'host': host,

@@ -31,7 +31,8 @@ void main() {
   }
 
   List<ImageProvider> images(WidgetTester tester) => [
-    for (final image in tester.widgetList<Image>(find.byType(Image))) image.image,
+    for (final image in tester.widgetList<Image>(find.byType(Image)))
+      if (image.image is! AssetBundleImageProvider) image.image,
   ];
 
   testWidgets('avatar frames and badges come from the pictures kept on the phone, and still move', (tester) async {
@@ -98,7 +99,16 @@ void main() {
     expect(thumbnail.still, isFalse, reason: 'a GIF keeps moving');
     expect(pictures.downloads, [thumbnail.url]);
 
-    await show(tester, PictureViewer(pictures: const [_picture], initialIndex: 0, onClose: () {}));
+    await show(
+      tester,
+      PictureViewer(
+        pictures: const [_picture],
+        initialIndex: 0,
+        sheetOpen: ValueNotifier(false),
+        onClose: () {},
+        original: (_) => null,
+      ),
+    );
     await tester.pump();
     final [picture, under] = images(tester);
     expect(under, thumbnail, reason: 'found in the image cache under the key the list used');

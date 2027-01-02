@@ -5,6 +5,7 @@ library;
 import 'dart:convert' show jsonDecode;
 
 import 'bvid.dart';
+import 'comment_models.dart' show CommentPicture;
 import 'json.dart';
 import 'skin_models.dart' show argbColour;
 
@@ -181,11 +182,18 @@ final class DynamicVideo extends DynamicMajor {
 }
 
 final class DynamicPicture {
-  const DynamicPicture({required this.url, this.width = 0, this.height = 0});
+  const DynamicPicture({required this.url, this.width = 0, this.height = 0, this.sizeKb = 0});
 
   final String url;
   final int width;
   final int height;
+
+  /// The original file's size; 0 when Bilibili doesn't say.
+  final double sizeKb;
+
+  /// As the picture viewer takes it.
+  CommentPicture get asComment =>
+      CommentPicture(url: url, width: width.toDouble(), height: height.toDouble(), sizeKb: sizeKb);
 }
 
 /// `major.opus`: a 图文 post's pictures, and an article's [title].
@@ -819,6 +827,7 @@ DynamicPictures? _pictures(List<Object?> pictures, {required String url, String 
       url: address,
       width: _int(picture.map['width']) ?? 0,
       height: _int(picture.map['height']) ?? 0,
+      sizeKb: attempt(() => picture.number('size')) ?? 0,
     );
   });
   if (decoded.isEmpty && title.isEmpty) return null;

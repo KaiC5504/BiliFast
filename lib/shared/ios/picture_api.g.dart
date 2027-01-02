@@ -152,6 +152,58 @@ class DecodedPicture {
   }
 }
 
+/// What came of saving a picture to Photos: whether it is there, and the errors on the way by domain and code.
+class PictureSaved {
+  PictureSaved({required this.saved, required this.converted, required this.errors});
+
+  bool saved;
+
+  /// Photos refused the file as it is, so a PNG or JPEG copy was tried.
+  bool converted;
+
+  List<String> errors;
+
+  List<Object?> _toList() {
+    return <Object?>[saved, converted, errors];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static PictureSaved decode(Object result) {
+    result as List<Object?>;
+    return PictureSaved(
+      saved: result[0]! as bool,
+      converted: result[1]! as bool,
+      errors: (result[2]! as List<Object?>).cast<String>(),
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! PictureSaved || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(saved, other.saved) &&
+        _deepEquals(converted, other.converted) &&
+        _deepEquals(errors, other.errors);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'PictureSaved(saved: $saved, converted: $converted, errors: $errors)';
+  }
+}
+
 class _PigeonCodec extends StandardMessageCodec {
   const _PigeonCodec();
   @override
@@ -161,6 +213,9 @@ class _PigeonCodec extends StandardMessageCodec {
       buffer.putInt64(value);
     } else if (value is DecodedPicture) {
       buffer.putUint8(129);
+      writeValue(buffer, value.encode());
+    } else if (value is PictureSaved) {
+      buffer.putUint8(130);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -172,13 +227,15 @@ class _PigeonCodec extends StandardMessageCodec {
     switch (type) {
       case 129:
         return DecodedPicture.decode(readValue(buffer)!);
+      case 130:
+        return PictureSaved.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
     }
   }
 }
 
-/// Apple's own decoder (PictureDecoder.swift), for the formats Flutter's engine can't read (AVIF).
+/// Apple's own decoder (PictureDecoder.swift), for the formats Flutter's engine can't read (AVIF), and Photos.
 class PictureHostApi {
   /// Constructor for [PictureHostApi]. The [binaryMessenger] named argument is
   /// available for dependency injection. If it is left null, the default
@@ -211,5 +268,45 @@ class PictureHostApi {
       isNullValid: true,
     );
     return pigeonVar_replyValue as DecodedPicture?;
+  }
+
+  /// Whether the app may add to Photos, asking the user the first time.
+  Future<bool> mayAddToPhotos() async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.bilifast.PictureHostApi.mayAddToPhotos$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as bool;
+  }
+
+  /// Adds the file at [path] to Photos as it is, so a GIF keeps moving. Asks for no access: [mayAddToPhotos] does.
+  Future<PictureSaved> saveToPhotos(String path) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.bilifast.PictureHostApi.saveToPhotos$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[path]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as PictureSaved;
   }
 }

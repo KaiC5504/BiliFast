@@ -33,7 +33,7 @@ ENTITLEMENTS_MAGIC = b"\xfa\xde\x71\x71"
 
 # What the build configs write; a wrong or empty value is rejected at upload too late.
 PURPOSE_STRINGS = {
-    "NSPhotoLibraryAddUsageDescription": "用于把视频截图保存到相册。",
+    "NSPhotoLibraryAddUsageDescription": "用于把视频截图和图片保存到相册。",
     "NSLocalNetworkUsageDescription": "用于把调试日志发送到你电脑上的日志服务器。",
 }
 

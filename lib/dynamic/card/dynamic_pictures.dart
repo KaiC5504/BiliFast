@@ -219,8 +219,8 @@ class DynamicPictureStrip extends StatelessWidget {
 }
 
 /// The comments' picture viewer over everything, a see-through route on the root navigator: the 关注 tab has no page
-/// Stack of its own, and the page under it stops being current, so its inline video pauses. Back closes it, as do a
-/// tap and a swipe up or down.
+/// Stack of its own, and the page under it stops being current, so its inline video pauses. Back closes its ⋮ sheet,
+/// else the viewer, as do a tap and a swipe up or down.
 void showDynamicPictures(BuildContext context, List<DynamicPicture> pictures, int index) {
   if (pictures.isEmpty) return;
   unawaited(Navigator.of(context, rootNavigator: true).push(_PictureViewerRoute(pictures: pictures, index: index)));
@@ -231,6 +231,7 @@ class _PictureViewerRoute extends PopupRoute<void> {
 
   final List<DynamicPicture> pictures;
   final int index;
+  final _sheetOpen = ValueNotifier(false);
 
   @override
   Color? get barrierColor => null;
@@ -261,13 +262,21 @@ class _PictureViewerRoute extends PopupRoute<void> {
   Widget buildPage(BuildContext context, Animation<double> animation, Animation<double> secondaryAnimation) => Material(
     key: const ValueKey('dynamic-picture-viewer'),
     type: MaterialType.transparency,
-    child: PictureViewer(
-      pictures: [
-        for (final picture in pictures)
-          CommentPicture(url: picture.url, width: picture.width.toDouble(), height: picture.height.toDouble()),
-      ],
-      initialIndex: index,
-      onClose: _close,
+    child: ValueListenableBuilder<bool>(
+      valueListenable: _sheetOpen,
+      builder: (context, open, child) => PopScope<void>(
+        canPop: !open,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) _sheetOpen.value = false;
+        },
+        child: child!,
+      ),
+      child: PictureViewer(
+        pictures: [for (final picture in pictures) picture.asComment],
+        initialIndex: index,
+        sheetOpen: _sheetOpen,
+        onClose: _close,
+      ),
     ),
   );
 }

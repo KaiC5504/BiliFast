@@ -8,6 +8,7 @@ import plistlib
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -575,6 +576,16 @@ class OtherWorkflowsTest(unittest.TestCase):
                 self.assertNotIn("environment", job, f"{path.name}: {name}")
             self.assertNotRegex(text, SECRET_REF, path.name)
             self.assertNotRegex(text, r"app-store-connect|altool", path.name)
+
+    def test_the_ipa_check_expects_the_permission_texts_the_app_has(self):
+        # The check runs after the whole signed build, so a stale text there costs a release run.
+        sys.path.insert(0, str(ROOT / "scripts"))
+        try:
+            from ipa_manifest import PURPOSE_STRINGS
+        finally:
+            sys.path.pop(0)
+        info = plistlib.loads((ROOT / "ios/Runner/Info.plist").read_bytes())
+        self.assertEqual({key: info.get(key) for key in PURPOSE_STRINGS}, PURPOSE_STRINGS)
 
 
 if __name__ == "__main__":
